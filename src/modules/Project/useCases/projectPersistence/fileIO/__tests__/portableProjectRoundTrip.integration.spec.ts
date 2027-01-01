@@ -4,6 +4,10 @@ const { resetProjectFileIoFixture, setProjectFileIoDesktopRuntime } = await vi.h
     async () => import('../../../../repositories/__tests__/projectFileIoTestFixture')
 );
 
+const readPause = vi.hoisted(() => ({
+    wait: null as (() => Promise<void>) | null,
+}));
+
 const capturedFile = vi.hoisted(() => ({
     blob: null as Blob | null,
     media: new Map<string, Blob>(),
@@ -15,6 +19,27 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
         ...actual,
+        openCachedAudioBufferExport: (input: Parameters<typeof actual.openCachedAudioBufferExport>[0]) => {
+            const opened = actual.openCachedAudioBufferExport(input);
+            return {
+                release: opened.release,
+                exportBuffers: async () => {
+                    const buffers = await opened.exportBuffers();
+                    const reader = buffers['buf-snapshot'];
+                    if (reader && readPause.wait) {
+                        const wait = readPause.wait;
+                        buffers['buf-snapshot'] = {
+                            ...reader,
+                            readChannelSlice: async (channel, start, count) => {
+                                await wait();
+                                return reader.readChannelSlice(channel, start, count);
+                            },
+                        };
+                    }
+                    return buffers;
+                },
+            };
+        },
         getAudioContext: () => ({
             createBuffer: (numberOfChannels: number, length: number, sampleRate: number) => {
                 const channels = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
@@ -82,7 +107,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
-import { trackStore } from '#/modules/Arrangement/stores';
+import { trackStore, type MarkerStoreState } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import {
     cacheAudioBuffer,
@@ -93,12 +118,19 @@ import {
     getCachedAudioBuffer,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
-import { clearUndoHistory, executeAppAction, resetActionReplayAuthority } from '#/modules/Command/useCases';
+import { clearUndoHistory, executeAppAction, resetActionReplayAuthority, undo } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
-import { registerCrdtStorageRuntime, removeCrdtDoc, resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
+import {
+    captureProjectRootIdentity,
+    getCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { readPortableBundleBlob } from '../../../../__tests__/portableBundleTestHelper';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { arrangementStore } from '../../../../stores/arrangementStore';
 import { missingMediaStore } from '../../../../stores/missingMediaStore';
@@ -136,6 +168,9 @@ describe('portableProjectRoundTrip integration', () => {
             request.onerror = () => reject(request.error ?? new Error('Failed to open sourdaw-audio IDB'));
         });
         try {
+            if (!database.objectStoreNames.contains('buffers') || !database.objectStoreNames.contains('bufferMeta')) {
+                return;
+            }
             const transaction = database.transaction(['buffers', 'bufferMeta'], 'readwrite');
             transaction.objectStore('buffers').clear();
             transaction.objectStore('bufferMeta').clear();
@@ -264,6 +299,81 @@ describe('portableProjectRoundTrip integration', () => {
         removeCrdtDoc('root');
         agentProjectRepairStateStore.set(null);
         vi.unstubAllGlobals();
+    });
+
+    it('imports the captured project state when a marker is added during the audio read', async () => {
+        const samples = new Float32Array([0.25, -0.5, 0.75, -0.125]);
+        cacheAudioBuffer({ bufferId: 'buf-snapshot', buffer: makeAudioBuffer(samples) });
+        await executeAppAction({
+            type: 'addTrack',
+            payload: { id: 'track-snapshot', name: 'Snapshot', kind: 'audio', select: false },
+        });
+        await executeAppAction({
+            type: 'addClip',
+            payload: {
+                id: 'clip-snapshot',
+                trackId: 'track-snapshot',
+                startBeat: 0,
+                endBeat: 4,
+                name: 'Snapshot Clip',
+                type: 'audio',
+                audioBufferId: 'buf-snapshot',
+            },
+        });
+        await executeAppAction({
+            type: 'addMarker',
+            payload: { markerId: 'marker-before', beat: 4, name: 'Before', color: '#aa0000' },
+        });
+        flushAutomergeStorageWrites();
+
+        const reading = Promise.withResolvers<void>();
+        const resume = Promise.withResolvers<void>();
+        readPause.wait = () => {
+            reading.resolve();
+            return resume.promise;
+        };
+
+        const exporting = exportProjectFile();
+        try {
+            const first = await Promise.race([
+                reading.promise.then(() => ({ kind: 'reading' as const })),
+                exporting.then((outcome) => ({ kind: 'finished' as const, outcome })),
+            ]);
+            if (first.kind === 'finished') {
+                throw new Error(`Export ${first.outcome} before reading audio`);
+            }
+            expect(capturedFile.blob).toBeNull();
+            await executeAppAction({
+                type: 'addMarker',
+                payload: { markerId: 'marker-after', beat: 8, name: 'After', color: '#0000aa' },
+            });
+            const root = getCrdtDoc<{ markers: MarkerStoreState }>('root');
+            expect(root?.markers.markers).toEqual([
+                expect.objectContaining({ id: 'marker-before', beat: 4, name: 'Before', color: '#aa0000' }),
+                expect.objectContaining({ id: 'marker-after', beat: 8, name: 'After', color: '#0000aa' }),
+            ]);
+        } finally {
+            resume.resolve();
+            readPause.wait = null;
+            await exporting;
+        }
+        await expect(exporting).resolves.toBe('written');
+        expect(capturedFile.blob).not.toBeNull();
+
+        clearCachedAudioBuffers();
+        await clearAudioIdbStores();
+        projectStore.set(null);
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+
+        const track = trackStore.value?.tracks.find((item) => item.id === 'track-snapshot');
+        const clip = track?.clips.find((item) => item.id === 'clip-snapshot');
+        expect(clip?.audioBufferId).toBe('buf-snapshot');
+        const restoredRoot = getCrdtDoc<{ markers: MarkerStoreState }>('root');
+        expect(restoredRoot?.markers.markers).toEqual([
+            expect.objectContaining({ id: 'marker-before', beat: 4, name: 'Before', color: '#aa0000' }),
+        ]);
+        const restored = getCachedAudioBuffer({ bufferId: 'buf-snapshot' });
+        expect(Array.from(restored?.getChannelData(0) ?? [])).toEqual(Array.from(samples));
     });
 
     it('exports and re-imports active, alternative, inactive-arrangement, frozen, and original media with zero missing assets', async () => {
@@ -435,7 +545,10 @@ describe('portableProjectRoundTrip integration', () => {
         await exportProjectFile();
 
         expect(capturedFile.blob).not.toBeNull();
-        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Project exported successfully'), 'info');
+        expect(notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('Project exported to "Portable_Round_Trip.sourdaw"'),
+            'info'
+        );
 
         const zip = await readRandomAccessZip(blobToRandomAccessZipSource(capturedFile.blob!));
         expect(zip.entryOrder.at(-1)).toBe('manifest.json');
@@ -513,5 +626,141 @@ describe('portableProjectRoundTrip integration', () => {
         const inactiveFrozenAsset = manifest.assets.find((asset) => asset.bufferIds.includes('buf-frozen'));
         expect(activeFrozenAsset?.freezeProjectIds?.['buf-active-frozen']).toBe(createdAt);
         expect(inactiveFrozenAsset?.freezeProjectIds?.['buf-frozen']).toBe(createdAt);
+    });
+
+    it('preserves the open project and undo after invalid portable import, then accepts a valid retry', async () => {
+        await executeAppAction({
+            type: 'addTrack',
+            payload: { id: 'incoming-midi', name: 'Incoming MIDI', kind: 'midi', select: false },
+        });
+        const incomingProject = projectStore.value!;
+        await exportProjectFile();
+        expect(capturedFile.blob).not.toBeNull();
+        const validBundle = capturedFile.blob!;
+
+        await newProject('Outgoing Project');
+        await executeAppAction({
+            type: 'addTrack',
+            payload: { id: 'outgoing-midi', name: 'Outgoing MIDI', kind: 'midi', select: false },
+        });
+        const expectedOutgoingProject = {
+            projectId: projectStore.value!.projectId,
+            name: 'Outgoing Project',
+            initialized: true,
+            loading: false,
+        };
+        expect(projectStore.value).toMatchObject(expectedOutgoingProject);
+        const outgoingRoot = captureProjectRootIdentity();
+        const outgoingTrack = expect.objectContaining({ id: 'outgoing-midi', name: 'Outgoing MIDI', kind: 'midi' });
+        const readAuthorityTracks = () =>
+            getCrdtDoc<{ tracks: NonNullable<typeof trackStore.value> }>('root')?.tracks.tracks;
+        expect(expectedOutgoingProject.projectId).not.toBe(incomingProject.projectId);
+        capturedFile.blob = validBundle.slice(0, 4);
+        vi.mocked(notifyUser).mockClear();
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(false);
+        expect(notifyUser).toHaveBeenCalledWith('Failed to read project file', 'error');
+        expect(projectStore.value).toMatchObject(expectedOutgoingProject);
+        expect(captureProjectRootIdentity()).toBe(outgoingRoot);
+        expect(readAuthorityTracks()).toContainEqual(outgoingTrack);
+        expect(trackStore.value?.tracks).toContainEqual(outgoingTrack);
+
+        await undo();
+        expect(readAuthorityTracks()).not.toContainEqual(outgoingTrack);
+        expect(trackStore.value?.tracks).not.toContainEqual(outgoingTrack);
+        expect(projectStore.value).toMatchObject(expectedOutgoingProject);
+        expect(captureProjectRootIdentity()).toBe(outgoingRoot);
+
+        capturedFile.blob = validBundle;
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+        expect(projectStore.value).toMatchObject({ projectId: incomingProject.projectId, name: incomingProject.name });
+        expect(captureProjectRootIdentity()).not.toBe(outgoingRoot);
+        const incomingTrack = expect.objectContaining({ id: 'incoming-midi', name: 'Incoming MIDI', kind: 'midi' });
+        expect(readAuthorityTracks()).toContainEqual(incomingTrack);
+        expect(trackStore.value?.tracks).toContainEqual(incomingTrack);
+    });
+
+    it('exports and re-imports a freeze-only buffer named only by a top-level frozenBufferId', async () => {
+        const legacySamples = new Float32Array([0.25, -0.75, 0.5, -0.125]);
+        const createdAt = projectStore.value?.createdAt;
+        if (createdAt === undefined) {
+            throw new Error('Expected open project createdAt');
+        }
+
+        cacheAudioBuffer({
+            bufferId: 'buf-legacy-frozen',
+            buffer: makeAudioBuffer(legacySamples),
+        });
+        await executeAppAction({
+            type: 'addTrack',
+            payload: { id: 'track-legacy-frozen', name: 'Legacy Frozen', kind: 'audio', select: false },
+        });
+        const currentArr = arrangementStore.value;
+        const liveTrackState = trackStore.value;
+        if (!currentArr || !liveTrackState) {
+            throw new Error('Expected an open arrangement');
+        }
+        const legacyTracks = liveTrackState.tracks.map((track) => {
+            if (track.id !== 'track-legacy-frozen') {
+                return track;
+            }
+            return {
+                ...track,
+                frozen: true,
+                frozenBufferId: 'buf-legacy-frozen',
+                freezeState: { status: 'unfrozen' as const },
+            };
+        });
+        trackStore.set({ ...liveTrackState, tracks: legacyTracks });
+        arrangementStore.set({
+            ...currentArr,
+            arrangements: currentArr.arrangements.map((arrangement) => {
+                if (arrangement.id !== currentArr.activeArrangementId) {
+                    return arrangement;
+                }
+                return {
+                    ...arrangement,
+                    tracks: {
+                        ...arrangement.tracks,
+                        selectedTrackId: liveTrackState.selectedTrackId,
+                        tracks: legacyTracks,
+                    },
+                };
+            }),
+        });
+        flushAutomergeStorageWrites();
+
+        await exportProjectFile();
+
+        expect(capturedFile.blob).not.toBeNull();
+        const bundle = await readPortableBundleBlob(capturedFile.blob!);
+        const legacyTrack = bundle.snapshot.arrangement.tracks.find((track) => track.id === 'track-legacy-frozen');
+        expect(legacyTrack?.frozenBufferId).toBe('buf-legacy-frozen');
+        expect(legacyTrack?.freezeState).toEqual({ status: 'unfrozen' });
+        expect(bundle.manifest.missingBufferIds).toEqual([]);
+        expect(bundle.manifest.assets.flatMap((asset) => asset.bufferIds)).toEqual(['buf-legacy-frozen']);
+        expect(
+            bundle.manifest.assets.find((asset) => asset.bufferIds.includes('buf-legacy-frozen'))?.freezeProjectIds?.[
+                'buf-legacy-frozen'
+            ]
+        ).toBe(createdAt);
+
+        clearCachedAudioBuffers();
+        await clearAudioIdbStores();
+        projectStore.set(null);
+        vi.mocked(notifyUser).mockClear();
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+        expect(missingMediaStore.value?.items).toEqual([]);
+        const importedTrack = trackStore.value?.tracks.find((track) => track.id === 'track-legacy-frozen');
+        expect(importedTrack?.frozenBufferId).toBe('buf-legacy-frozen');
+        expect(importedTrack?.freezeState).toEqual({ status: 'unfrozen' });
+
+        await clearRuntimeCachedAudioBuffers();
+        const reloaded = await captureCachedAudioBuffersForExport({ bufferIds: ['buf-legacy-frozen'] });
+        const reader = reloaded['buf-legacy-frozen'];
+        expect(reader).toBeDefined();
+        const actual = await reader!.readChannelSlice(0, 0, legacySamples.length);
+        expect(Array.from(actual)).toEqual(Array.from(legacySamples));
+        expect(reader?.freezeProjectId).toBe(createdAt);
     });
 });

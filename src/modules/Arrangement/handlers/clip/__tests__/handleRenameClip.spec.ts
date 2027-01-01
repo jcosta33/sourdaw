@@ -54,4 +54,25 @@ describe('handleRenameClip', () => {
 
         expect(desc.inverseAction).toBeNull();
     });
+
+    it('returns conflict when guarded rename writer returns false, while unguarded returns no-write', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', clips: [{ id: 'c1', name: 'Live' }] }],
+        });
+        mocks.renameClip.mockReturnValue(false);
+
+        expect(
+            handleRenameClip.execute({
+                type: 'renameClip',
+                payload: { clipId: 'c1', name: 'Restored', expectedName: 'Live' },
+            })
+        ).toEqual({ status: 'conflict' });
+
+        expect(
+            handleRenameClip.execute({
+                type: 'renameClip',
+                payload: { clipId: 'c1', name: 'Direct' },
+            })
+        ).toEqual({ status: 'no-write' });
+    });
 });

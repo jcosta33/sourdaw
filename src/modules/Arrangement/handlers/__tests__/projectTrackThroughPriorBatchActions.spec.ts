@@ -190,4 +190,53 @@ describe('projectTrackThroughPriorBatchActions', () => {
         expect(projected.automationMode).toBe('touch');
         expect(track.automationMode).toBe('read');
     });
+
+    it('plans a later batch action against a Bacteria factory patch after a snapshot sibling moved', () => {
+        const routed = { sourceId: 'macro1', targetParam: 'band0_gain', amount: 0.4, bipolar: false };
+        const nextRoute = { sourceId: 'lfo1', targetParam: 'mix', amount: 0.7, bipolar: true };
+        const beforeSnapshots = [{ id: 'A', name: 'A', paramValues: { mix: 0.2 } }];
+        const movedSnapshots = [{ id: 'A', name: 'A', paramValues: { mix: 0.9 } }];
+        const track: Track = {
+            ...trackWithClips('track-1', []),
+            devices: [
+                {
+                    id: 'bacteria',
+                    type: 'bacteria',
+                    name: 'Bacteria',
+                    bypassed: false,
+                    parameterValues: { band2_bitDepth: 4, bitDepth: 11 },
+                    deviceState: { version: 1, data: { modAssignments: [routed], snapshots: movedSnapshots } },
+                },
+            ],
+        };
+        const factory = {
+            type: 'setBacteriaFactoryPatch',
+            payload: {
+                trackId: 'track-1',
+                deviceId: 'bacteria',
+                deviceIds: ['bacteria'],
+                label: 'Load Bitcrush Cascade',
+                before: {
+                    name: 'Bitcrush Cascade',
+                    deviceState: { version: 1, data: { modAssignments: [routed], snapshots: beforeSnapshots } },
+                    parameterValues: { band2_bitDepth: 4 },
+                },
+                after: {
+                    name: 'Init',
+                    deviceState: { version: 1, data: { modAssignments: [nextRoute], snapshots: beforeSnapshots } },
+                    parameterValues: { band2_bitDepth: null },
+                },
+                deviceStateDataKeys: ['modAssignments'],
+            },
+        } satisfies AppAction;
+
+        const projected = projectFor(track, [factory]);
+
+        expect(projected.devices[0]?.parameterValues).toEqual({ bitDepth: 11 });
+        expect(projected.devices[0]?.deviceState).toEqual({
+            version: 1,
+            data: { modAssignments: [nextRoute], snapshots: movedSnapshots },
+        });
+        expect(track.devices[0]?.parameterValues).toHaveProperty('band2_bitDepth', 4);
+    });
 });

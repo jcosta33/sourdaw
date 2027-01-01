@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 test.describe('AI Features', () => {
     test.beforeEach(async ({ page }) => {
@@ -8,8 +8,7 @@ test.describe('AI Features', () => {
     });
 
     test('Generative AI panel shows generation options when toggled', async ({ page }) => {
-        // Detailed grid option semantics live in GenerativeAiPanel.spec.tsx.
-        await page.getByRole('button', { name: 'Generate', exact: true }).click();
+        await choose_view_entry(page, 'toggle-generate');
         await expect(page.getByRole('button', { name: 'Patterns', exact: true })).toBeVisible();
 
         await page.getByRole('button', { name: 'AI', exact: true }).click();
@@ -21,16 +20,21 @@ test.describe('AI Features', () => {
 
     test('AI chat panel toggles and shows empty state with composer', async ({ page }) => {
         await page.getByRole('button', { name: 'Toggle AI chat panel' }).click();
-        await expect(page.getByText(/The kitchen is quiet/i)).toBeVisible({ timeout: 5000 });
+        await expect(
+            page.getByText('Ask about music production, finding your way around, or your project.', { exact: true })
+        ).toBeVisible({ timeout: 5000 });
 
-        const composer = page.getByPlaceholder(/message/i).or(page.getByRole('textbox').last());
-        await expect(composer.first()).toBeVisible({ timeout: 5000 });
+        const composer = page.getByRole('textbox', { name: 'Chat message input' });
+        await expect(composer).toBeVisible({ timeout: 5000 });
 
         await page.getByRole('button', { name: 'Toggle AI chat panel' }).click();
-        await expect(page.getByText(/The kitchen is quiet/i)).toBeHidden();
+        await expect(
+            page.getByText('Ask about music production, finding your way around, or your project.', { exact: true })
+        ).toBeHidden();
     });
 
     test('AI action history toggle opens panel with content', async ({ page }) => {
+        await page.getByTestId('prompt-input').click();
         const history = page.getByRole('button', { name: /Toggle AI action history/i });
         await history.click();
         await page.waitForTimeout(500);

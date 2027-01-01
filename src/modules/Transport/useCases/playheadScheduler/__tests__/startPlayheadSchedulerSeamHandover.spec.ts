@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { holdSynthVoice } from '../../../__tests__/holdSynthVoice';
 import { defaultTransportState } from '../../../models/TransportState';
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { metronomeSchedulingState } from '../../scheduling/metronomeSchedulingState';
@@ -66,6 +67,11 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         findActiveVcaTrack: vi.fn(),
         getHeldClips: actual.getHeldClips,
         sanitizeTrackSnapshot: actual.sanitizeTrackSnapshot,
+        readSoloWithheldPadTrackIds: () => new Set<string>(),
+        readSoloPadWithholding: () => ({
+            withheldPadTrackIds: new Set<string>(),
+            withheldPadHostTrackIds: new Set<string>(),
+        }),
         isFrozenTrackRefusingRecording: actual.isFrozenTrackRefusingRecording,
         addWarpMarker: actual.addWarpMarker,
         readMusicalRange: actual.readMusicalRange,
@@ -164,6 +170,11 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
     };
 });
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    acceptsExternalPluginAutomationParameter: vi.fn(),
+    clampDeviceParameterValue: vi.fn(),
+    clampExternalPluginAutomationValue: vi.fn(),
+    getAutomationDeviceDescriptor: vi.fn(),
+    isDeviceParameterAutomatable: vi.fn(),
     captureRecordingCommitRetirement: () => {
         throw new Error('This playback fixture must not admit a recording commit');
     },
@@ -223,6 +234,9 @@ const frozenBuffer = vi.hoisted(() => ({ duration: 8 }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         findPadOutputHost: actual.findPadOutputHost,
         hostsStoredControllers: actual.hostsStoredControllers,
         readStoredControllerDefault: actual.readStoredControllerDefault,
@@ -234,6 +248,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         builtinSynthVoice: { read: () => synthVoices },
@@ -322,6 +337,8 @@ const synthVoices = vi.hoisted(() => ({
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        captureExternalPluginAttachment: () => null,
+        registerFaustDSP: actual.registerFaustDSP,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,
         forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
@@ -461,6 +478,26 @@ describe('startPlayheadScheduler seam handover', () => {
     afterEach(() => {
         disposePlayheadScheduler();
         vi.unstubAllGlobals();
+    });
+
+    it('forgets a held synth voice when a failed initial emission stops the scheduled sources', async () => {
+        transportStoreState.value = playingState();
+        const prepared = prepareInitialBrowserPlayback(schedulerSession.generation);
+        if (!prepared) {
+            throw new Error('Missing initial browser programme');
+        }
+        const advance = holdSynthVoice();
+        advance.mockImplementationOnce(() => {
+            throw new Error('the initial emission fails');
+        });
+        expect(await startPlayheadScheduler(prepared, vi.fn())).toBe(false);
+        expect(advance).toHaveBeenCalledTimes(1);
+        advance.mockClear();
+
+        startPlayheadScheduler();
+        await runTick(schedulerWorker());
+
+        expect(advance).not.toHaveBeenCalled();
     });
 
     it('publishes the admitted initial seam against its final clock anchor', async () => {

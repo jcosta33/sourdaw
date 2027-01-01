@@ -1,8 +1,10 @@
 import { type ReactElement } from 'react';
 
 import { fireEvent, render, screen } from '@testing-library/react';
+import { Folder } from 'lucide-react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { DawBrowserRow } from '#/components/daw/DawBrowserRow';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 
@@ -101,21 +103,27 @@ type RenderSamplesTabInput = {
 };
 
 const renderSamplesTab = ({ preview = createPreview(), samples = mockSamples }: RenderSamplesTabInput = {}) => {
+    const onImport = vi.fn<() => void>();
     renderWithTooltip(
         <SamplesTab
             samples={samples}
             favorites={new Set()}
             onToggleFavorite={vi.fn<(id: string) => void>()}
+            onImport={onImport}
             preview={preview}
         />
     );
 
-    return { preview };
+    return { preview, onImport };
 };
 
 const clickPreviewButton = (sampleName: string) => {
     fireEvent.click(screen.getByRole('button', { name: `Preview ${sampleName}` }));
 };
+
+// No layout is computed here, so the classes that set a height stand for it.
+const heightClassNames = (element: Element | null): string[] =>
+    Array.from(element?.classList ?? []).filter((name) => /^(?:h|min-h|max-h)-/.test(name));
 
 const cachedBuffer: AudioBuffer = {
     copyFromChannel: vi.fn<(destination: Float32Array, channelNumber: number, bufferOffset?: number) => void>(),
@@ -128,6 +136,28 @@ const cachedBuffer: AudioBuffer = {
 };
 
 describe('SamplesTab', () => {
+    it('shows the sample count beside an Import key that opens the file picker', () => {
+        const { onImport } = renderSamplesTab();
+
+        expect(screen.getByText(`${mockSamples.length} samples`)).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+
+        expect(onImport).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the Import key when the list is empty', () => {
+        renderSamplesTab({ samples: [] });
+
+        expect(screen.getByRole('button', { name: 'Import' })).toBeTruthy();
+    });
+
+    it('leaves out the sample count when the list is empty', () => {
+        renderSamplesTab({ samples: [] });
+
+        expect(screen.queryByText(/\bsamples?$/)).not.toBeInTheDocument();
+        expect(screen.queryByText('0 samples')).not.toBeInTheDocument();
+    });
+
     beforeEach(() => {
         vi.mocked(getCachedAudioBuffer).mockReset();
         vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
@@ -220,6 +250,7 @@ describe('SamplesTab', () => {
                 samples={mockSamples}
                 favorites={new Set()}
                 onToggleFavorite={onToggleFavorite}
+                onImport={vi.fn<() => void>()}
                 preview={createPreview()}
             />
         );
@@ -229,6 +260,61 @@ describe('SamplesTab', () => {
 
         expect(addBrowserSample).not.toHaveBeenCalled();
         expect(onToggleFavorite).toHaveBeenCalledExactlyOnceWith('s1');
+    });
+
+    it('titles a named category with the shared group title', () => {
+        renderSamplesTab();
+
+        const group = screen.getByRole('group', { name: 'Drums' });
+
+        expect(group).toContainElement(screen.getByText('Kick'));
+        expect(screen.getByText('Drums')).toHaveClass('px-1', 'text-[11px]', 'text-[var(--color-browser-row-meta)]');
+    });
+
+    it('draws no title over samples in the default import category', () => {
+        renderSamplesTab({ samples: mockSamples.map((sample) => ({ ...sample, category: 'Imported' })) });
+
+        expect(screen.queryByRole('group')).toBeNull();
+        expect(screen.getByText('Kick')).toBeInTheDocument();
+    });
+
+    it('takes the browser row insets, hover fill and name tone', () => {
+        renderSamplesTab();
+
+        const row = screen.getByText('Kick').closest('[draggable="true"]');
+        const add = screen.getByRole('button', { name: 'Add Kick to timeline' });
+
+        expect(row).toHaveClass('rounded-[4px]', 'pl-3', 'pr-2.5', 'hover:bg-[var(--color-browser-row-hover)]');
+        expect(add).toHaveClass('text-text-name', 'group-hover:text-text-primary');
+    });
+
+    it('gives a sample line the height of a browser row', () => {
+        renderSamplesTab();
+        renderWithTooltip(<DawBrowserRow icon={Folder} label="Presets" onClick={vi.fn<() => void>()} />);
+
+        const sampleLine = screen.getByRole('button', { name: 'Add Kick to timeline' }).parentElement;
+        const browserRow = screen.getByRole('button', { name: 'Presets' });
+
+        expect(heightClassNames(sampleLine)).toEqual(heightClassNames(browserRow));
+    });
+
+    it('states the sample count and the drop hint beneath the rows', () => {
+        renderSamplesTab();
+
+        expect(screen.getByText('2 samples')).toBeInTheDocument();
+        expect(screen.getByText('Drop audio files here, or use Import.')).toBeInTheDocument();
+    });
+
+    it('says once that there are no samples, with no box, icon or repeated instruction', () => {
+        renderSamplesTab({ samples: [] });
+
+        const sentence = screen.getByText('No samples yet');
+
+        expect(sentence.tagName).toBe('P');
+        expect(sentence.querySelector('svg')).toBeNull();
+        expect(sentence.parentElement?.querySelector('svg, .daw-empty-state-surface')).toBeNull();
+        expect(screen.getByText('Drop audio files here, or use Import.')).toBeInTheDocument();
+        expect(screen.queryByText(/drag audio files/i)).not.toBeInTheDocument();
     });
 
     it('hands a clicked sample to the shared browser placement', () => {

@@ -1,4 +1,4 @@
-# ADR 0030: LLM batches may bind a newly created bus
+# Architecture ADR 0030: LLM batches may bind a newly created bus
 
 - Status: Accepted
 - Date: 2026-08-01

@@ -1,9 +1,12 @@
-/* SPDX-FileCopyrightText: Copyright Sourdaw Ltd. */
+/* SPDX-FileCopyrightText: Copyright the Sourdaw contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /*
- * Type-edge cruise: applies architecture boundary rules to `import type` /
- * type-only edges that the value-edge cruise cannot see.
+ * Type-edge cruise: a focused second pass that applies selected architecture
+ * boundary rules from the main config to type-only edges only. The main cruise
+ * already emits and tags type-only edges (`tsPreCompilationDeps: 'specify'`),
+ * so these edges are not invisible to it; this pass keeps a separate
+ * type-only-scoped rule set.
  *
  * Run via `pnpm deps:validate` (third cruise). The checker uses --no-cache
  * and requires zero error rows.

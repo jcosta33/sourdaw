@@ -3,7 +3,7 @@ import { type BuiltinDeviceType, resolveBuiltinDeviceType } from '#/utils/builti
 /**
  * Whether a built-in device type's native body is set up from calibration state
  * the runtime holds, so an offline render captures it with the document. Exhaustive
- * over the vocabulary, so a new built-in id fails to compile here until decided (ADR 0063).
+ * over the vocabulary, so a new built-in id fails to compile here until decided.
  */
 const CAPTURES_NATIVE_CALIBRATION_BY_DEVICE_TYPE: { readonly [Type in BuiltinDeviceType]: boolean } = {
     'builtin-eq': false,

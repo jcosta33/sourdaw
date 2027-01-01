@@ -81,6 +81,31 @@ describe('projectedTakeLaneOwners split Undo prefix', () => {
         expect(mocks.state.value).toEqual(before);
     });
 
+    it('selects the restored split parent when only its live right sibling is selected', () => {
+        const parent = { ...createTake(source.id, 'Parent pass', 0, 4), id: 'parent-take', selected: false };
+        const left = { ...parent, endBeat: 2 };
+        const right = {
+            ...parent,
+            id: 'parent-take:time-delete-right:2:2',
+            clipId: 'split-right',
+            startBeat: 2,
+            selected: true,
+        };
+        const transition = {
+            laneId: 'source-lane',
+            trackId: 'track',
+            takesBefore: [parent],
+            takesAfter: [left, right],
+            regionsBefore: [],
+            regionsAfter: [],
+        };
+        mocks.state.value!.lanes[0]!.takes = [left, right];
+        const action = structuredClone(undoSplit);
+        action.payload.reKeyedTakeLanes = [transition];
+
+        expect(projectedTakeLaneOwners([action])[0]?.takes).toEqual([{ ...parent, selected: true }]);
+    });
+
     it('projects owned comp deltas for a later guard and preserves unrelated live regions', () => {
         const before = { ...originalTake, startBeat: 0, endBeat: 4 };
         const left = { ...before, endBeat: 2 };

@@ -171,7 +171,22 @@ test.describe('Sample Library', () => {
                 if (!response.ok) {
                     throw new Error('Sample fixture could not be read');
                 }
-                const expected = await audio.getAudioContext().decodeAudioData(await response.arrayBuffer());
+                // The checked-in fixture is 20,332 frames at 44.1 kHz. The project context runs at
+                // 48 kHz, so the resampled length is fixed independently of the decoder under test.
+                const targetSampleRate = audio.getAudioContext().sampleRate;
+                if (actual.sampleRate !== targetSampleRate) {
+                    return false;
+                }
+                if (actual.length !== Math.round((20_332 * targetSampleRate) / 44_100)) {
+                    return false;
+                }
+                // Decode the same bytes through the import path so the placed clip's PCM is checked
+                // against the buffer that import produces, not the context's different resampler.
+                const expected = await audio.decodeAudioFileBuffer(
+                    new File([await response.arrayBuffer()], 'DCClar_stac_F2_v1_rr1_sum.wav', {
+                        type: 'audio/wav',
+                    })
+                );
                 if (
                     actual.sampleRate !== expected.sampleRate ||
                     actual.length !== expected.length ||

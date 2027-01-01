@@ -1,6 +1,6 @@
 /**
- * Routing-local view shape of Arrangement's Track model (AGENTS.md §95 —
- * model isolation). These are NOT re-exports: the routing views read the
+ * Routing-local view shape of Arrangement's Track model.
+ * These are NOT re-exports: the routing views read the
  * Arrangement track store as a contract but keep their own narrow view type,
  * so a change to Arrangement's model surfaces as a structural break at the
  * consumption site — the intended signal.
@@ -23,4 +23,5 @@ export type Track = {
     outputId: string;
     parentId: string | null;
     hidden: boolean;
+    collapsed: boolean;
 };

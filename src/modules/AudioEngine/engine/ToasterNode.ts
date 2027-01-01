@@ -1,8 +1,8 @@
 /**
  * ToasterNode — AudioWorkletNode wrapper for the Toaster drum machine.
  *
- * Same pattern as FermenterNode: caches the compiled WASM module, resumes AudioContext,
- * provides noteOn/noteOff/setParam/setPadParam via MessagePort.
+ * Caches the compiled WASM module, resumes AudioContext, and provides
+ * noteOn/noteOff/setParam/setPadParam via MessagePort.
  */
 
 import { raceAbortSignal } from '#/infra/audioWorklet/raceAbortSignal';
@@ -12,6 +12,7 @@ import { INIT_SAB_MESSAGE_TYPE } from '#/infra/audioWorklet/workletPortMessages'
 import { logger } from '#/infra/logger/appLogger';
 
 import { STEREO_CHANNEL_COUNT } from '../models/ChannelLaw';
+import { type ToasterNoteOnOptions } from '../models/NoteInputRequests';
 import { TOASTER_AUTOMATION_PARAM_IDS } from '../models/ToasterAutomationParams';
 import {
     TOASTER_OFFLINE_NOTES_ADMITTED,
@@ -36,11 +37,10 @@ import type { AudioProcessorLifecycleState } from '../models/AudioEngineState';
 const DEFAULT_WASM_URL = '/wasm/daw-dsp/daw_dsp_bg.wasm';
 const TOASTER_PAD_COUNT = 16;
 /**
- * Re-exported from `models/ToasterAutomationParams` so this node stays the
- * single import site for consumers, while the table itself lives where the
- * AudioWorklet processor may also read it — `services/` cannot import `engine/`,
- * and the worklet's ordinal guard has to be *derived* from this table rather
- * than restate its size. See that file for the ordinal contract.
+ * Re-exported so this node stays the single import site for consumers, while
+ * the table lives where the AudioWorklet processor may also read it — the
+ * worklet cannot import the engine layer, and its ordinal guard has to be
+ * *derived* from this table rather than restate its size.
  */
 export { TOASTER_AUTOMATION_PARAM_IDS };
 
@@ -68,10 +68,9 @@ type OfflineAutomationSegment = {
     endValue: number;
 };
 /**
- * The schedule law shared with the worklet's own copy in
- * `worklets/toasterProcessor.ts` — keep the two identical. Segments chain
- * from the first one, whose opening frame may sit anywhere at or past 0
- * (#4744): a clip-scoped lane on a clip that starts after the export region
+ * The schedule law shared with the worklet's own copy — keep the two identical.
+ * Segments chain from the first one, whose opening frame may sit anywhere at
+ * or past 0: a clip-scoped lane on a clip that starts after the export region
  * start compiles to a stream opening mid-render, and the parameter holds its
  * pre-stream value until that frame — the same thing live playback does.
  */
@@ -107,12 +106,9 @@ type ScheduleToasterHitInput = {
  * `TOASTER_PAD_PARAM_IDS` entries — here, on the main thread, never in the
  * worklet: `scheduledHit` is dispatched inside `process()`, where the
  * string-keyed `set_pad_param` glue heap-allocates once per locked parameter
- * per hit (#4633). A name without an id is dropped. The old path forwarded it
- * verbatim to Rust, where the snake_case spellings of these same 17 names and
- * a handful of synth params (`snappy`, `base_freq`, …) would have applied —
- * but no producer, current or historical, ever writes those keys into a
- * step's `paramLocks` (only persisted, hand-edited pattern JSON could carry
- * them), so dropping them narrows no reachable behavior (#4842 review).
+ * per hit. A name without an id is dropped: no producer writes such keys into
+ * a step's `paramLocks` (only persisted, hand-edited pattern JSON could carry
+ * them), so dropping them narrows no reachable behavior.
  */
 function toScheduledPadParamIds(
     padParams: Array<{ name: string; value: number }>
@@ -127,11 +123,23 @@ function toScheduledPadParamIds(
     return mapped;
 }
 
+function toasterNoteOnOptions(sampleFrameOrOptions: number | ToasterNoteOnOptions | undefined): ToasterNoteOnOptions {
+    if (typeof sampleFrameOrOptions === 'number') {
+        return { sampleFrame: sampleFrameOrOptions };
+    }
+    return sampleFrameOrOptions ?? {};
+}
+
 export type ToasterNodeResult = {
     workletNode: AudioWorkletNode;
     outputNode: GainNode;
-    noteOn: (pad: number, velocity: number, midiNote?: number, sampleFrame?: number) => void;
-    noteOff: (pad: number, sampleFrame?: number) => void;
+    noteOn: (
+        pad: number,
+        velocity: number,
+        midiNote?: number,
+        sampleFrameOrOptions?: number | ToasterNoteOnOptions
+    ) => void;
+    noteOff: (pad: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
     scheduleHit: (input: ScheduleToasterHitInput) => void;
     cancelScheduled: () => void;
     allNotesOff: () => void;
@@ -313,19 +321,40 @@ export async function createToasterNode(
     return {
         workletNode: node,
         outputNode,
-        noteOn(pad: number, velocity: number, midiNote: number = 60, sampleFrame?: number) {
+        noteOn(
+            pad: number,
+            velocity: number,
+            midiNote: number = 60,
+            sampleFrameOrOptions?: number | ToasterNoteOnOptions
+        ) {
             if (!bypassed) {
-                postNote({
+                const options = toasterNoteOnOptions(sampleFrameOrOptions);
+                const { sampleFrame, channel, voiceId } = options;
+                const message: ToasterNoteMessage = {
                     type: 'noteOn',
                     pad,
                     velocity: Math.min(127, Math.max(0, velocity)),
                     note: midiNote,
                     sampleFrame,
-                });
+                };
+                if (channel !== undefined) {
+                    message.channel = channel;
+                }
+                if (voiceId !== undefined) {
+                    message.voiceId = voiceId;
+                }
+                postNote(message);
             }
         },
-        noteOff(pad: number, sampleFrame?: number) {
-            postNote({ type: 'noteOff', pad, sampleFrame });
+        noteOff(pad: number, sampleFrame?: number, channel?: number, voiceId?: number) {
+            const message: ToasterNoteMessage = { type: 'noteOff', pad, sampleFrame };
+            if (channel !== undefined) {
+                message.channel = channel;
+            }
+            if (voiceId !== undefined) {
+                message.voiceId = voiceId;
+            }
+            postNote(message);
         },
         scheduleHit({ pad, velocity, midiNote = 60, sampleFrame, padParams, fillCondition }) {
             if (bypassed) {
@@ -419,7 +448,7 @@ export async function createToasterNode(
             try {
                 outputNode.disconnect();
             } catch {
-                // ignore
+                // Already disconnected.
             }
         },
         destroy() {
@@ -447,7 +476,7 @@ export async function createToasterNode(
             try {
                 node.disconnect();
             } catch {
-                // ignore
+                // Already disconnected.
             }
             if (ctx.state === 'closed') {
                 runtimeFaulted = true;

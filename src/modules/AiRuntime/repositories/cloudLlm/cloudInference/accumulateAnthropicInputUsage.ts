@@ -29,7 +29,7 @@ function normalizeAnthropicInputUsageState(state: AnthropicInputUsageState): {
     const counters = [state.rawInputTokens, state.cacheReadInputTokens, state.cacheWriteInputTokens];
     const hasReportedCounter = counters.some((counter) => counter !== undefined);
     const hasReportedRawInput = state.rawInputTokens !== undefined;
-    const hasMalformedCounter = counters.some((counter) => counter === null);
+    const hasMalformedCounter = counters.includes(null);
     let totalInputTokens = 0;
     for (const counter of counters) {
         totalInputTokens += counter ?? 0;

@@ -7,42 +7,31 @@ import { chatStore } from '../stores/chatStore';
 import { pendingActionConfirmationStore } from '../stores/pendingActionConfirmationStore';
 import { type ThreadContextSources } from '../transformers/buildThreadContext';
 
-import { readConfirmationBatchId } from './agentRequestOrchestration/readConfirmationBatchId';
-import { readMetricCreativeAuthorityIds } from './readMetricCreativeAuthorityIds';
+import { assembleThreadContextSources } from './assembleThreadContextSources';
 
-function groupIdsOf(entries: ReadonlyArray<{ groupId?: string }>): ReadonlySet<string> {
-    return new Set(entries.flatMap((entry) => (entry.groupId === undefined ? [] : [entry.groupId])));
-}
-
-function readThreadConfirmations(confirmationId?: string): ThreadContextSources['confirmations'] {
+function readStoredConfirmations(onlyId: string | undefined) {
     const confirmations = pendingActionConfirmationStore.value?.confirmations ?? [];
-    const matching =
-        confirmationId === undefined ? confirmations : confirmations.filter(({ id }) => id === confirmationId);
-    return matching.map((confirmation) => ({
-        ...confirmation,
-        batchId: readConfirmationBatchId(confirmation),
-        creativeAuthorityIds: readMetricCreativeAuthorityIds(confirmation.approvalSnapshot.metricGoalState),
-    }));
+    if (onlyId === undefined) {
+        return confirmations;
+    }
+    return confirmations.filter(({ id }) => id === onlyId);
 }
 
-function readThreadRuns(onlyRunId?: string): ThreadContextSources['runs'] {
+function readStoredRuns(onlyRunId: string | undefined) {
     const runs = agentRunStore.value?.runs ?? [];
-    const matching = onlyRunId === undefined ? runs : runs.filter(({ runId }) => runId === onlyRunId);
-    return matching.map((run) => ({
-        ...run,
-        creativeAuthorityIds: readMetricCreativeAuthorityIds(run.plan?.metricGoalState),
-    }));
+    if (onlyRunId === undefined) {
+        return runs;
+    }
+    return runs.filter(({ runId }) => runId === onlyRunId);
 }
 
 export function readChatThreadContextSources(only?: { confirmationId: string; runId: string }): ThreadContextSources {
-    const history = undoHistoryStore.value;
-    return {
+    return assembleThreadContextSources({
         messages: chatStore.value?.messages ?? [],
-        confirmations: readThreadConfirmations(only?.confirmationId),
-        runs: readThreadRuns(only?.runId),
+        confirmations: readStoredConfirmations(only?.confirmationId),
+        runs: readStoredRuns(only?.runId),
         actionGroups: aiActionHistoryStore.value?.groups ?? [],
+        history: undoHistoryStore.value ?? { past: [], future: [] },
         projectId: captureProjectIdentity(),
-        pastGroupIds: groupIdsOf(history?.past ?? []),
-        futureGroupIds: groupIdsOf(history?.future ?? []),
-    };
+    });
 }

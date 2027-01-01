@@ -189,6 +189,17 @@ describe('TrackAutomationSection', () => {
         expect(mockRemoveAutomationLane).toHaveBeenCalledWith('lane-1');
     });
 
+    it('writes a parameter row quietly until it is acted on', () => {
+        render(<TrackAutomationSection track={mockTrack} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add automation lane' }));
+
+        expect(screen.getByRole('menuitem', { name: 'Gain' })).toHaveClass(
+            'text-text-secondary',
+            'hover:text-text-primary',
+            'focus-visible:text-text-primary'
+        );
+    });
+
     it('identifies an existing Gain lane and leaves it alone', () => {
         mockUseStore.mockReturnValue({
             lanes: [{ id: 'gain-1', trackId: 'track-1', parameterId: 'gain', parameterName: 'Gain', visible: true }],
@@ -197,6 +208,7 @@ describe('TrackAutomationSection', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Add automation lane' }));
         const existing = screen.getByRole('menuitem', { name: /Gain.*existing lane/i });
         expect(existing).toBeDisabled();
+        expect(screen.getByText('Existing lane')).toHaveClass('text-text-secondary!');
         fireEvent.click(existing);
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });

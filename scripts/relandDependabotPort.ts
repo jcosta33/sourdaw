@@ -65,7 +65,6 @@ export type RelandDependabotPort = {
     readStagedFile: (lanePath: string, path: string) => string;
     hasRootNodeModules: (lanePath: string) => boolean;
     prepareRootNpm: (lanePath: string) => void;
-    prepareServerNpm: (lanePath: string) => void;
     prepareCargo: (lanePath: string) => void;
     restampDependencyBump: (lanePath: string) => RestampResult;
     checkReleaseInventory: (lanePath: string) => void;
@@ -394,26 +393,6 @@ function prepareRootNpmInLane(lanePath: string, run: typeof spawnRun): void {
     );
 }
 
-function prepareServerNpmInLane(lanePath: string, run: typeof spawnRun): void {
-    run(
-        'node',
-        [
-            'scripts/resourceGuard.ts',
-            '--profile',
-            'focused',
-            '--max-rss-mib',
-            '2048',
-            '--',
-            'npm',
-            '--prefix',
-            'server',
-            'ci',
-            '--ignore-scripts',
-        ],
-        { cwd: lanePath, env: isolatedGitEnv() }
-    );
-}
-
 function prepareCargoInLane(lanePath: string, run: typeof spawnRun): void {
     run(
         'node',
@@ -518,7 +497,6 @@ export function shellPort(
         readStagedFile: (lanePath, path) => readGitObjectInLane(lanePath, `:${path}`, capture),
         hasRootNodeModules: (lanePath) => existsSync(join(lanePath, 'node_modules')),
         prepareRootNpm: (lanePath) => prepareRootNpmInLane(lanePath, run),
-        prepareServerNpm: (lanePath) => prepareServerNpmInLane(lanePath, run),
         prepareCargo: (lanePath) => prepareCargoInLane(lanePath, run),
         restampDependencyBump: (lanePath) => runRestampChild(lanePath, run),
         checkReleaseInventory: (lanePath) => {

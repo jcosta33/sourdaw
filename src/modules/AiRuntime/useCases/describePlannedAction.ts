@@ -23,6 +23,7 @@ import { describeSendRange } from './plannedActionDescriptions/describeSendRange
 import { describeShortOverlapRemoval } from './plannedActionDescriptions/describeShortOverlapRemoval';
 import { describeSidechainRoute } from './plannedActionDescriptions/describeSidechainRoute';
 import { describeTrackGain } from './plannedActionDescriptions/describeTrackGain';
+import { describeYeastProcessorAction } from './plannedActionDescriptions/describeYeastProcessorAction';
 
 type DescribePlannedActionInput = {
     action: AppAction;
@@ -276,6 +277,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     removeShortMidiOverlaps: (action) => describeShortOverlapRemoval(action) ?? describeAction(action),
     createDrumPreviewBranches: describeDrumPreviewBranches,
     deleteDrumPreviewBranches: describeFromRegistry,
+    pruneUnreachableYeastRacks: describeFromRegistry,
     copyMidiArticulations: (action, context) => describeCopiedArticulations(action, context) ?? describeAction(action),
     restoreMidiClipNotes: describeFromRegistry,
     quantizeNoteLengths: (action, context) =>
@@ -329,6 +331,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     importMidiFile: describeFromRegistry,
     normalizeClip: describeNormalizedClip,
     relinkClipAudioSources: describeFromRegistry,
+    setClipDenoiseAudio: describeFromRegistry,
     reverseClip: describeFromRegistry,
     restoreReversedClip: describeFromRegistry,
     glueClips: describeGluedClips,
@@ -384,6 +387,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     thinAutomation: describeFromRegistry,
     quantizeAutomation: describeFromRegistry,
     restoreAutomationLanePoints: describeFromRegistry,
+    recordHostedParameterTouch: describeFromRegistry,
     restoreAutomationPointPresence: describeFromRegistry,
     loadPreset: describeFromRegistry,
     restorePresetDeviceChain: describeFromRegistry,
@@ -397,6 +401,8 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     restoreClipLoopLength: describeFromRegistry,
     createGrooveTemplate: describeFromRegistry,
     renameGrooveTemplate: describeFromRegistry,
+    editMixerSnapshot: describeFromRegistry,
+    applyMixerSnapshot: describeFromRegistry,
     restoreGrooveTemplateName: describeFromRegistry,
     deleteGrooveTemplate: describeFromRegistry,
     restoreDeletedGrooveTemplate: describeFromRegistry,
@@ -513,6 +519,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     searchSamples: describeFromRegistry,
     createCompGroup: describeFromRegistry,
     togglePunchRecording: describeFromRegistry,
+    editLoopStationSlot: describeFromRegistry,
     toggleLoopRecord: describeFromRegistry,
     triggerScene: describeFromRegistry,
     nextSetlistItem: describeFromRegistry,
@@ -553,16 +560,20 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     setClipWarpState: describeFromRegistry,
     setWarpAlgorithm: describeFromRegistry,
     setWarpPitchShift: describeFromRegistry,
-    setYeastProcessorParam: describeFromRegistry,
-    setYeastArpPattern: describeFromRegistry,
-    setYeastProcessorBypass: describeFromRegistry,
-    addYeastProcessor: describeFromRegistry,
-    removeYeastProcessor: describeFromRegistry,
-    reorderYeastProcessor: describeFromRegistry,
+    setYeastProcessorParam: describeYeastProcessorAction,
+    setYeastArpPattern: describeYeastProcessorAction,
+    setYeastProcessorBypass: describeYeastProcessorAction,
+    addYeastProcessor: describeYeastProcessorAction,
+    removeYeastProcessor: describeYeastProcessorAction,
+    reorderYeastProcessor: describeYeastProcessorAction,
     commitRecording: describeFromRegistry,
     discardRecording: describeFromRegistry,
     restoreRecording: describeFromRegistry,
     appendOverdubControllers: describeFromRegistry,
+    addMidiFx: describeFromRegistry,
+    removeMidiFx: describeFromRegistry,
+    bypassMidiFx: describeFromRegistry,
+    updateMidiFxParam: describeFromRegistry,
     removeOverdubControllers: describeFromRegistry,
 };
 

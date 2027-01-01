@@ -1,6 +1,7 @@
 import { getAudioContext } from '#/modules/AudioEngine/useCases';
 import { prepareExternalProjectDocument } from '#/modules/CrdtDocument/useCases';
 import { bytesToBase64 } from '#/utils/base64';
+import { readCommittedLoopStation, type CommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { type ProjectPcmDurabilitySource } from '../../repositories/project/prepareRegularProjectPcm';
 import { projectDirectory } from '../../repositories/project/projectDirectory';
@@ -10,13 +11,36 @@ import {
 } from '../../repositories/project/projectDirectoryBinding';
 
 import { collectProjectAllBufferIds } from './helpers/collectProjectAllBufferIds';
+import { collectProjectAudioBufferIds } from './helpers/collectProjectAudioBufferIds';
 import { collectProjectOriginalHashes } from './helpers/collectProjectOriginalHashes';
-import { isHydratableProjectData } from './helpers/isHydratableProjectData';
+import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
+import { hasCommittedLoopOnNonAudioTrack } from './helpers/hasCommittedLoopOnNonAudioTrack';
+import { isHydratableProjectData, type HydratableProjectData } from './helpers/isHydratableProjectData';
 
 const { openProjectDirectory } = projectDirectoryBinding;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function asStringOrNull(value: unknown): string | null {
+    return typeof value === 'string' ? value : null;
+}
+
+function formatClipMediaBinding(
+    clip: Record<string, unknown>,
+    bufferField: 'audioBufferId' | 'bufferId'
+): string | null {
+    const values = [
+        asStringOrNull(clip[bufferField]),
+        asStringOrNull(clip.originalAudioBufferId),
+        asStringOrNull(clip.denoisedAudioBufferId),
+        asStringOrNull(clip.assetHash),
+    ];
+    if (values.every((value) => value === null)) {
+        return null;
+    }
+    return JSON.stringify(values);
 }
 
 function collectTrackMediaBindings(
@@ -43,21 +67,14 @@ function collectTrackMediaBindings(
                 return;
             }
             for (const [clipIndex, clip] of clips.entries()) {
-                if (!isRecord(clip)) {
+                const binding = isRecord(clip) ? formatClipMediaBinding(clip, bufferField) : null;
+                if (binding === null) {
                     continue;
                 }
-                const bufferId = clip[bufferField];
-                const hash = clip.assetHash;
-                if (typeof bufferId !== 'string' && typeof hash !== 'string') {
-                    continue;
-                }
-                const clipId = typeof clip.id === 'string' ? clip.id : clipIndex;
+                const clipId = isRecord(clip) && typeof clip.id === 'string' ? clip.id : clipIndex;
                 bindings.set(
                     JSON.stringify([scope, trackIndex, trackId, alternativeIndex, alternativeId, clipIndex, clipId]),
-                    JSON.stringify([
-                        typeof bufferId === 'string' ? bufferId : null,
-                        typeof hash === 'string' ? hash : null,
-                    ])
+                    binding
                 );
             }
         };
@@ -76,7 +93,8 @@ function collectTrackMediaBindings(
 function collectDirectoryMediaBindings(
     tracks: unknown,
     arrangements: unknown,
-    bufferField: 'audioBufferId' | 'bufferId'
+    bufferField: 'audioBufferId' | 'bufferId',
+    loopStation?: CommittedLoopStation
 ): Map<string, string> {
     const bindings = new Map<string, string>();
     collectTrackMediaBindings(bindings, tracks, 'active', bufferField);
@@ -95,6 +113,9 @@ function collectDirectoryMediaBindings(
             );
         }
     }
+    for (const slot of loopStation?.slots ?? []) {
+        bindings.set(JSON.stringify(['loopStation', slot.id, slot.trackId, slot.row, slot.column]), slot.audioBufferId);
+    }
     return bindings;
 }
 
@@ -110,6 +131,47 @@ function sameMediaBindings(left: ReadonlyMap<string, string>, right: ReadonlyMap
     return true;
 }
 
+function validateCommittedLoopPcm(
+    loopStation: CommittedLoopStation | undefined,
+    decoded: ReadonlyMap<string, AudioBuffer>
+): void {
+    for (const slot of loopStation?.slots ?? []) {
+        if (!decoded.has(slot.audioBufferId)) {
+            throw new Error('Project directory is missing ordinary PCM for a committed loop');
+        }
+    }
+}
+
+function validateDirectoryMediaBindings(
+    data: HydratableProjectData,
+    rootMediaSlots: Awaited<ReturnType<typeof prepareExternalProjectDocument>>['rootMediaSlots']
+): void {
+    const documentArrangements = isRecord(rootMediaSlots.arrangements)
+        ? rootMediaSlots.arrangements.arrangements
+        : null;
+    const documentTracks = isRecord(rootMediaSlots.tracks) ? rootMediaSlots.tracks.tracks : null;
+    const documentLoopStation = readCommittedLoopStation(rootMediaSlots.loopStation);
+    if (hasCommittedLoopOnNonAudioTrack(documentLoopStation, documentTracks, documentArrangements)) {
+        throw new Error('Project directory document has a committed loop assigned to a non-audio track');
+    }
+    const documentBindings = collectDirectoryMediaBindings(
+        documentTracks,
+        documentArrangements,
+        'audioBufferId',
+        documentLoopStation
+    );
+    const snapshotBindings = collectDirectoryMediaBindings(
+        data.arrangement.tracks,
+        data.arrangements,
+        'bufferId',
+        data.loopStation
+    );
+    // A matching set of files cannot prove that each clip, freeze or loop owns the same media.
+    if (!sameMediaBindings(documentBindings, snapshotBindings)) {
+        throw new Error('Project directory media references differ between its document and snapshot');
+    }
+}
+
 export type PreparedProjectDirectoryRead = {
     projectId: string;
     projectName: string;
@@ -121,8 +183,71 @@ export type PreparedProjectDirectoryRead = {
         { sampleRate: number; numberOfChannels: number; channelData: string[]; freezeProjectId: number }
     >;
     media: ReadonlyMap<string, Uint8Array>;
+    /** Set for a shared project: its audio is still on the way, so none of it is missing yet. */
+    audioArrivesFromSession?: true;
     commitDocument: Awaited<ReturnType<typeof prepareExternalProjectDocument>>['commit'];
 };
+
+function selectDeferredDirectoryPcm(snapshot: string): ReadonlySet<string> {
+    let data: unknown;
+    try {
+        data = JSON.parse(snapshot);
+    } catch (error) {
+        if (error instanceof SyntaxError) {
+            return new Set();
+        }
+        throw error;
+    }
+    if (!isHydratableProjectData(data)) {
+        return new Set();
+    }
+    return collectDeferredDirectoryPcm(data);
+}
+
+function collectDeferredDirectoryPcm(data: HydratableProjectData): ReadonlySet<string> {
+    if (!data.activeArrangementId) {
+        return new Set();
+    }
+    const activeIds = new Set([
+        ...collectProjectAudioBufferIds({ data }),
+        ...collectTrackStateAudioBufferIds(data.arrangement),
+    ]);
+    const inactiveIds = new Set<string>();
+    for (const arrangement of data.arrangements ?? []) {
+        if (arrangement.id === data.activeArrangementId || !arrangement.tracks) {
+            continue;
+        }
+        for (const id of collectTrackStateAudioBufferIds(arrangement.tracks)) {
+            if (!activeIds.has(id)) {
+                inactiveIds.add(id);
+            }
+        }
+    }
+    return inactiveIds;
+}
+
+function validateDirectoryPcm(
+    content: Awaited<ReturnType<typeof projectDirectory.readForReopen>>,
+    data: HydratableProjectData
+): void {
+    const expectedPcm = new Set(collectProjectAllBufferIds(data));
+    if (
+        expectedPcm.size !== content.pcm.durabilitySources.size + content.pcm.frozen.size ||
+        [...expectedPcm].some((id) => !content.pcm.durabilitySources.has(id) && !content.pcm.frozen.has(id))
+    ) {
+        throw new Error('Project directory PCM references differ from its document');
+    }
+    const deferred = collectDeferredDirectoryPcm(data);
+    for (const entry of content.manifest.pcm) {
+        if (
+            entry.freezeProjectId === undefined &&
+            !deferred.has(entry.bufferId) &&
+            !content.pcm.decoded.has(entry.bufferId)
+        ) {
+            throw new Error(`Project directory active PCM was not prepared: ${entry.bufferId}`);
+        }
+    }
+}
 
 /** Validate the entire generation and prepare playable buffers before changing the open project. */
 export async function prepareProjectDirectoryRead(
@@ -130,12 +255,10 @@ export async function prepareProjectDirectoryRead(
     shouldContinue: () => boolean
 ): Promise<PreparedProjectDirectoryRead> {
     const directory = await openProjectDirectory(binding.root, binding.projectId, false);
-    const content = await projectDirectory.readForReopen(
-        directory,
-        binding.projectId,
-        shouldContinue,
-        (channels, length, sampleRate) => getAudioContext().createBuffer(channels, length, sampleRate)
-    );
+    const content = await projectDirectory.readForReopen(directory, binding.projectId, shouldContinue, {
+        createBuffer: (channels, length, sampleRate) => getAudioContext().createBuffer(channels, length, sampleRate),
+        selectDeferred: selectDeferredDirectoryPcm,
+    });
     if (!shouldContinue()) {
         throw new Error('Project directory read was superseded');
     }
@@ -151,13 +274,8 @@ export async function prepareProjectDirectoryRead(
     if (expectedHashes.size !== manifestHashes.size || [...expectedHashes].some((hash) => !manifestHashes.has(hash))) {
         throw new Error('Project directory media references differ from its document');
     }
-    const expectedPcm = new Set(collectProjectAllBufferIds(data));
-    if (
-        expectedPcm.size !== content.pcm.decoded.size + content.pcm.frozen.size ||
-        [...expectedPcm].some((id) => !content.pcm.decoded.has(id) && !content.pcm.frozen.has(id))
-    ) {
-        throw new Error('Project directory PCM references differ from its document');
-    }
+    validateDirectoryPcm(content, data);
+    validateCommittedLoopPcm(data.loopStation, content.pcm.decoded);
     const frozenAudioBuffers: PreparedProjectDirectoryRead['frozenAudioBuffers'] = {};
     for (const [bufferId, entry] of content.pcm.frozen) {
         const length = (entry.channels[0]?.byteLength ?? 0) / Float32Array.BYTES_PER_ELEMENT;
@@ -175,18 +293,7 @@ export async function prepareProjectDirectoryRead(
     if (!shouldContinue()) {
         throw new Error('Project directory document validation was superseded');
     }
-    const documentArrangements = isRecord(preparedDocument.rootMediaSlots.arrangements)
-        ? preparedDocument.rootMediaSlots.arrangements.arrangements
-        : null;
-    const documentTracks = isRecord(preparedDocument.rootMediaSlots.tracks)
-        ? preparedDocument.rootMediaSlots.tracks.tracks
-        : null;
-    const documentBindings = collectDirectoryMediaBindings(documentTracks, documentArrangements, 'audioBufferId');
-    const snapshotBindings = collectDirectoryMediaBindings(data.arrangement.tracks, data.arrangements, 'bufferId');
-    // A matching set of files cannot prove that each clip or freeze owns the same media.
-    if (!sameMediaBindings(documentBindings, snapshotBindings)) {
-        throw new Error('Project directory media references differ between its document and snapshot');
-    }
+    validateDirectoryMediaBindings(data, preparedDocument.rootMediaSlots);
     return {
         projectId: binding.projectId,
         projectName: data.meta.name,

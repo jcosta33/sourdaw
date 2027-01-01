@@ -1,14 +1,14 @@
 import { type Page } from '@playwright/test';
 
-import { KOKORO_MODEL_ARTIFACT } from '../../src/modules/BrowserAi/models/KokoroArtifactManifest';
+import { KOKORO_MODEL_ARTIFACT } from '#/infra/release/kokoroModelArtifact';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 const KOKORO_DOWNLOAD_URL = KOKORO_MODEL_ARTIFACT.url;
 
 async function open_preferences_ai_section(page: Page): Promise<void> {
-    await page.getByTestId('toggle-preferences').click();
+    await choose_view_entry(page, 'toggle-preferences');
     const dialog = page.getByRole('dialog');
     await dialog.waitFor({ state: 'visible' });
     await dialog.getByRole('button', { name: 'AI', exact: true }).click();
@@ -27,15 +27,10 @@ test.describe('Browser AI model admission', () => {
         const dialog = page.getByRole('dialog');
 
         await expect(dialog.getByRole('button', { name: /Download Kokoro-82M \(q8f16\)/ })).toBeVisible();
-        await expect(dialog.getByText('DDSP Instruments', { exact: true })).toBeVisible();
-        for (const instrumentName of ['Violin', 'Flute', 'Trumpet', 'Tenor Saxophone']) {
-            await expect(
-                dialog.getByRole('button', { name: new RegExp(`^Download ${instrumentName} \\(`) })
-            ).toBeVisible();
-        }
+        await expect(dialog.getByText('DDSP Instruments', { exact: true })).toHaveCount(0);
         await expect(
             dialog.getByRole('button', { name: /^Download (Violin|Flute|Trumpet|Tenor Saxophone) \(/ })
-        ).toHaveCount(4);
+        ).toHaveCount(0);
         await expect(dialog.getByRole('button', { name: /Remove .+ from storage/ })).toHaveCount(0);
         await expect(dialog.getByRole('button', { name: /Retry downloading .+/ })).toHaveCount(0);
         await expect(dialog.getByText('Unavailable', { exact: true })).toHaveCount(0);

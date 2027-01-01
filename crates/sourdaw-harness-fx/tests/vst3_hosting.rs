@@ -128,6 +128,57 @@ fn lifecycle_log(wrapper: &Vst3Wrapper) -> Vec<u8> {
     component
 }
 
+#[test]
+fn detector_state_setter_trace_distinguishes_owner_and_worker_per_instance() {
+    use daw_plugin_host::vst3_wrapper::encode_state;
+    use sourdaw_harness_fx::VST3_DETECTOR_CLASS_ID;
+
+    let plugin = InstalledPlugin::create("vst3-state-setter-thread-trace");
+    let mut traced = plugin.vst3_class(&VST3_DETECTOR_CLASS_ID, ProcessMode::Realtime);
+    let mut unarmed = plugin.vst3_class(&VST3_DETECTOR_CLASS_ID, ProcessMode::Realtime);
+    let traced_before = lifecycle_log(&traced);
+    let unarmed_before = lifecycle_log(&unarmed);
+    // The fixture wire protocol arms one instance and encodes each setter as
+    // component/view/editor followed by owner/worker.
+    let arm = encode_state(b"sourdaw:vst3:setter-trace:v1", b"editor");
+    let near_arm = encode_state(b"sourdaw:vst3:setter-trace:v1x", b"editor");
+    let ordinary = encode_state(b"ordinary component state", b"editor");
+
+    traced.set_state(&arm).unwrap();
+    unarmed.set_state(&near_arm).unwrap();
+    assert_eq!(&lifecycle_log(&traced)[traced_before.len()..], b"CoVoEo");
+    assert_eq!(lifecycle_log(&unarmed), unarmed_before);
+
+    let owner = std::thread::current().id();
+    let (worker, traced_result, unarmed_result) = std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                (
+                    std::thread::current().id(),
+                    traced.set_state(&ordinary),
+                    unarmed.set_state(&ordinary),
+                )
+            })
+            .join()
+            .unwrap()
+    });
+    assert_ne!(worker, owner);
+    traced_result.unwrap();
+    unarmed_result.unwrap();
+    assert_eq!(
+        &lifecycle_log(&traced)[traced_before.len()..],
+        b"CoVoEoCwVwEw"
+    );
+    assert_eq!(lifecycle_log(&unarmed), unarmed_before);
+
+    traced.set_state(&ordinary).unwrap();
+    assert_eq!(
+        &lifecycle_log(&traced)[traced_before.len()..],
+        b"CoVoEoCwVwEwCoVoEo"
+    );
+    assert_eq!(lifecycle_log(&unarmed), unarmed_before);
+}
+
 /// The ordered phases of a restart, folding consecutive calls of the same
 /// kind together. An arrangement call separates the two bus description reads.
 fn cycle_shape(calls: &[u8]) -> Vec<u8> {
@@ -918,6 +969,38 @@ fn a_write_whose_flush_the_processor_refuses_lands_on_the_next_block() {
 }
 
 #[test]
+fn inactive_bus_tables_match_the_declared_rows_across_io_restart() {
+    use sourdaw_harness_fx::VST3_DETECTOR_CLASS_ID;
+
+    let _hint = refusal_hint_guard();
+    let plugin = InstalledPlugin::create("vst3-inactive-bus-tables");
+    let mut wrapper = plugin.vst3_class(&VST3_DETECTOR_CLASS_ID, ProcessMode::Realtime);
+    let (left, right) = distinct_pair();
+    let half = |samples: &[f32]| {
+        samples
+            .iter()
+            .map(|sample| sample * 0.5)
+            .collect::<Vec<_>>()
+    };
+    let expected = (half(&left), half(&right));
+
+    wrapper.set_parameter(LEVEL_PARAM_ID, 0.5);
+    assert_eq!(
+        process(&mut wrapper, &left, &right),
+        expected,
+        "the processor rejects the initial block unless every inactive row has its full table"
+    );
+
+    wrapper.set_parameter(WIDEN_OUTPUT_PARAM_ID, 1.0);
+    assert!(wrapper.apply_component_restart().unwrap());
+    assert_eq!(
+        process(&mut wrapper, &left, &right),
+        expected,
+        "the widening inactive output requires all six slots after restart"
+    );
+}
+
+#[test]
 fn a_latency_reactivation_silences_the_old_detector_token_until_fresh_selection() {
     use daw_plugin_host::traits::{AudioPortIdentity, Vst3LiveAudioPortId};
     use daw_plugin_host::{HostedDetectorBinding, HostedRuntime};
@@ -926,6 +1009,12 @@ fn a_latency_reactivation_silences_the_old_detector_token_until_fresh_selection(
     let plugin = InstalledPlugin::create("vst3-detector-latency-restart");
     let mut runtime =
         HostedRuntime::from(plugin.vst3_class(&VST3_DETECTOR_CLASS_ID, ProcessMode::Realtime));
+    let wrapper = match &mut runtime {
+        HostedRuntime::Vst3(wrapper) => Some(wrapper),
+        HostedRuntime::Clap(_) => None,
+    }
+    .expect("the runtime was constructed from a VST3 wrapper");
+    wrapper.set_parameter(LEVEL_PARAM_ID, 0.5);
     let key_b = |runtime: &HostedRuntime| {
         runtime
             .audio_ports()
@@ -962,9 +1051,10 @@ fn a_latency_reactivation_silences_the_old_detector_token_until_fresh_selection(
         .unwrap()
         .unwrap()
         .identity();
-    let mut wet = programme;
-    wet[1][3] = 0.0;
-    wet[1][5] = -0.75;
+    let scaled = [[0.0625; 8], [-0.125; 8]];
+    let mut wet = scaled;
+    wet[1][3] = 0.125;
+    wet[1][5] = -0.625;
     assert_eq!(render(&mut runtime, active), wet);
 
     let wrapper = match &mut runtime {
@@ -973,7 +1063,7 @@ fn a_latency_reactivation_silences_the_old_detector_token_until_fresh_selection(
     }
     .expect("the runtime was constructed from a VST3 wrapper");
     assert_eq!(wrapper.reactivate_for_latency().unwrap(), 0);
-    assert_eq!(render(&mut runtime, active), programme);
+    assert_eq!(render(&mut runtime, active), scaled);
     assert!(runtime
         .prepare_vst3_detector_input(active)
         .unwrap()
@@ -985,7 +1075,11 @@ fn a_latency_reactivation_silences_the_old_detector_token_until_fresh_selection(
         .unwrap()
         .unwrap()
         .identity();
-    assert_eq!(render(&mut runtime, active), programme);
+    assert_eq!(
+        render(&mut runtime, active),
+        scaled,
+        "the selected detector still requires real zero-filled scratch when its token is stale"
+    );
     assert_eq!(render(&mut runtime, fresh), wet);
 }
 

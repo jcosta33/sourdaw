@@ -4,10 +4,8 @@
  * Everything here is either telemetry pushed *out* of the analyser or the
  * display-mode preference, which is pure panel chrome. The concert-A reference
  * is deliberately absent: it is an input to the DSP, so it lives on
- * `Device.parameterValues` as `a4_hz` (see `models/A4Reference.ts`). Mirroring
- * it here as well gave the panel a second copy that the engine never read and
- * the project-open reset cleared, which is how the reference knob came to move
- * a number on screen and nothing else.
+ * `Device.parameterValues` as `a4_hz`. A second copy here would be one the
+ * engine never reads and the project-open reset clears.
  */
 
 export type DisplayMode = 'needle' | 'strobe' | 'poly';

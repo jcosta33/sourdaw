@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, close_view_menu, launch_new_project, open_view_menu, setupWorkspace } from './e2eUtils';
 
 test.describe('Virtual keyboard & panel toggles — test-id targeted', () => {
     test.beforeEach(async ({ page }) => {
@@ -9,25 +9,29 @@ test.describe('Virtual keyboard & panel toggles — test-id targeted', () => {
 
     test('virtual keyboard toggle opens and closes via test ID', async ({ page }) => {
         const vkToggle = page.getByTestId('toggle-virtual-keyboard');
+        await open_view_menu(page);
         await expect(vkToggle).toBeVisible();
-        await expect(vkToggle).toHaveAttribute('aria-pressed', 'false');
+        await expect(vkToggle).toHaveAttribute('aria-checked', 'false');
 
         // Open.
         await vkToggle.click();
-        await expect(vkToggle).toHaveAttribute('aria-pressed', 'true');
+        await open_view_menu(page);
+        await expect(vkToggle).toHaveAttribute('aria-checked', 'true');
+        await close_view_menu(page);
 
         // Virtual keyboard should be visible.
         const keyboard = page.getByRole('region', { name: 'Virtual Piano Keyboard' });
         await expect(keyboard).toBeVisible({ timeout: 5000 });
 
         // Close.
-        await vkToggle.click();
-        await expect(vkToggle).toHaveAttribute('aria-pressed', 'false');
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
+        await open_view_menu(page);
+        await expect(vkToggle).toHaveAttribute('aria-checked', 'false');
         await expect(keyboard).not.toBeVisible();
     });
 
     test('Escape closes the virtual keyboard without it holding focus', async ({ page }) => {
-        await page.getByTestId('toggle-virtual-keyboard').click();
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
         const keyboard = page.getByRole('region', { name: 'Virtual Piano Keyboard' });
         await expect(keyboard).toBeVisible();
 
@@ -36,11 +40,12 @@ test.describe('Virtual keyboard & panel toggles — test-id targeted', () => {
 
         await page.keyboard.press('Escape');
         await expect(keyboard).not.toBeVisible();
-        await expect(page.getByTestId('toggle-virtual-keyboard')).toHaveAttribute('aria-pressed', 'false');
+        await open_view_menu(page);
+        await expect(page.getByTestId('toggle-virtual-keyboard')).toHaveAttribute('aria-checked', 'false');
     });
 
     test('virtual keyboard close button works', async ({ page }) => {
-        await page.getByTestId('toggle-virtual-keyboard').click();
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
         await page.waitForTimeout(500);
 
         const keyboard = page.getByRole('region', { name: 'Virtual Piano Keyboard' });
@@ -50,8 +55,9 @@ test.describe('Virtual keyboard & panel toggles — test-id targeted', () => {
         await page.getByRole('button', { name: 'Close virtual keyboard' }).click();
         await expect(keyboard).not.toBeVisible();
 
-        // The toggle should reflect closed state.
-        await expect(page.getByTestId('toggle-virtual-keyboard')).toHaveAttribute('aria-pressed', 'false');
+        // The View menu should reflect closed state.
+        await open_view_menu(page);
+        await expect(page.getByTestId('toggle-virtual-keyboard')).toHaveAttribute('aria-checked', 'false');
     });
 
     test('inspector toggle opens and closes via aria-label', async ({ page }) => {

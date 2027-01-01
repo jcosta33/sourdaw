@@ -4,15 +4,21 @@ import { handleLockClip } from '../handleLockClip';
 
 const mocks = vi.hoisted(() => ({
     lockClip: vi.fn(),
+    getTrackStoreState: vi.fn<() => { tracks: { id: string; clips: { id: string; locked: boolean }[] }[] } | null>(),
 }));
 
 vi.mock('../../../useCases/clipEditing/lockClip', () => ({
     lockClip: mocks.lockClip,
 }));
 
+vi.mock('../../../useCases/getTrackStoreState', () => ({
+    getTrackStoreState: mocks.getTrackStoreState,
+}));
+
 describe('handleLockClip', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.getTrackStoreState.mockReturnValue(null);
     });
 
     it('executes lockClip with the provided payload', () => {
@@ -40,5 +46,26 @@ describe('handleLockClip', () => {
 
     it('is undoable', () => {
         expect(handleLockClip.undoable).toBe(true);
+    });
+
+    it('returns conflict when guarded lock writer returns false, while unguarded returns no-write', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', clips: [{ id: 'c1', locked: true }] }],
+        });
+        mocks.lockClip.mockReturnValue(false);
+
+        expect(
+            handleLockClip.execute({
+                type: 'lockClip',
+                payload: { clipId: 'c1', locked: false, expectedLocked: true },
+            })
+        ).toEqual({ status: 'conflict' });
+
+        expect(
+            handleLockClip.execute({
+                type: 'lockClip',
+                payload: { clipId: 'c1', locked: false },
+            })
+        ).toEqual({ status: 'no-write' });
     });
 });

@@ -17,6 +17,12 @@ import type { ClipRenderModel, TimelineRenderModel } from '../../models/Timeline
 
 type SourceTimeline = NonNullable<TimelineRenderModel['sourceTimeline']>;
 
+/** A timeline model, or only the part of one a waveform's peaks are placed in. */
+type WaveformWindow = (
+    | TimelineRenderModel
+    | Pick<TimelineRenderModel, 'viewportStartBeat' | 'viewportEndBeat' | 'pixelsPerBeat' | 'tempo' | 'sourceTimeline'>
+) & { minBins?: number };
+
 function flatSourceTimeline(secondsPerBeat: number): SourceTimeline {
     return {
         secondsAtBeat: (beat) => beat * secondsPerBeat,
@@ -132,7 +138,7 @@ function layoutKey({
     maxBins,
 }: {
     clip: ClipRenderModel;
-    model: TimelineRenderModel;
+    model: WaveformWindow;
     visibleStartBeat: number;
     visibleEndBeat: number;
     sampleRate: number;
@@ -159,6 +165,7 @@ function layoutKey({
         visibleStartBeat,
         visibleEndBeat,
         model.pixelsPerBeat,
+        model.minBins,
         sampleRate,
         bufferLength,
         maxBins,
@@ -168,7 +175,7 @@ function layoutKey({
 function isCachedLayoutValid(
     cached: CachedLayout | undefined,
     clip: ClipRenderModel,
-    model: TimelineRenderModel,
+    model: WaveformWindow,
     key: string
 ): cached is CachedLayout {
     return (
@@ -253,12 +260,16 @@ type OccurrenceContext = {
     lastIteration: number;
     visibleStartBeat: number;
     visibleEndBeat: number;
-    model: TimelineRenderModel;
+    model: WaveformWindow;
     timeline: SourceTimeline;
     sampleRate: number;
     bufferLength: number;
     maxBins: number;
 };
+
+function passBinCount(audibleBeats: number, { model, maxBins }: OccurrenceContext): number {
+    return Math.max(model.minBins ?? 0, Math.min(maxBins, Math.floor(audibleBeats * model.pixelsPerBeat)));
+}
 
 function buildWarpedSegmentOccurrence({
     segment,
@@ -273,7 +284,7 @@ function buildWarpedSegmentOccurrence({
     warpMap: WarpMap;
     context: OccurrenceContext;
 }): AudioWaveformOccurrence | null {
-    const { visibleStartBeat, visibleEndBeat, model, timeline, sampleRate, bufferLength, maxBins } = context;
+    const { visibleStartBeat, visibleEndBeat, timeline, sampleRate, bufferLength } = context;
     const segmentStartBeat = iterationStartBeat + segment.startOffsetBeats;
     const segmentEndBeat = iterationStartBeat + segment.endOffsetBeats;
     const visStartBeat = Math.max(segmentStartBeat, visibleStartBeat);
@@ -305,7 +316,7 @@ function buildWarpedSegmentOccurrence({
     if (endSample <= startSample) {
         return null;
     }
-    const numBins = Math.min(maxBins, Math.floor((audibleEndBeat - audibleStartBeat) * model.pixelsPerBeat));
+    const numBins = passBinCount(audibleEndBeat - audibleStartBeat, context);
     if (numBins <= 0) {
         return null;
     }
@@ -380,7 +391,6 @@ function appendUnwarpedOccurrences(
         timeline,
         sampleRate,
         bufferLength,
-        maxBins,
     } = context;
     for (let iteration = firstIteration; iteration < lastIteration; iteration++) {
         const iterationStartBeat = source.startBeat + iteration * loopLengthBeats;
@@ -419,7 +429,7 @@ function appendUnwarpedOccurrences(
             if (!visibleSpan) {
                 continue;
             }
-            const numBins = Math.min(maxBins, Math.floor(visibleSpan.audibleTimelineBeats * model.pixelsPerBeat));
+            const numBins = passBinCount(visibleSpan.audibleTimelineBeats, context);
             if (numBins > 0) {
                 occurrences.push({ iteration: occurrences.length, span: visibleSpan, numBins });
             }
@@ -436,7 +446,7 @@ export function getAudioWaveformOccurrences({
     maxBins,
 }: {
     clip: ClipRenderModel;
-    model: TimelineRenderModel;
+    model: WaveformWindow;
     sampleRate: number;
     bufferLength: number;
     maxBins: number;
@@ -509,7 +519,7 @@ export function getAudioWaveformPeakBeats({
     binCount,
 }: {
     clip: ClipRenderModel;
-    model: TimelineRenderModel;
+    model: WaveformWindow;
     occurrence: AudioWaveformOccurrence;
     binCount: number;
 }): Float64Array {

@@ -353,7 +353,7 @@ describe('project projection after a partial bundle merge', () => {
                         if (!(reason instanceof Error)) {
                             throw new TypeError('Expected Vitest timeout error');
                         }
-                        expect(reason.name).toBe('Error');
+                        expect(reason.name).toBe('TestTimeoutError');
                         expect(reason.message).toMatch(/^Test timed out in 5000ms\./);
                         await expect(
                             projectCase(async ({ open }) => {

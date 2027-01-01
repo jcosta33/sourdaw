@@ -1,14 +1,13 @@
 /**
- * The review dossier's canonical byte form and hash chain (#2999, spec #2995 AC-009/AC-010; #3375,
- * spec #3367 AC-004): per-event field ordering, the sequence/predecessor digest chain, `headDigest`
- * and `dossierDigest`, assembly of a chained record from a validated payload, the coarse size
- * ceiling, and serialization. `reviewDossier.ts` owns the record's types, readers and validation;
- * this module owns turning a validated payload into canonical bytes and back-stop digests. It also
- * owns the `assessmentImpact` field's four-token vocabulary and reader, the one definition the
- * record reader and the caller-input parser share, the `assessmentIgnoredReason` acknowledgement's
- * reader and `none`-only consistency rule, and the caller-authored `signalDispositions` list's
- * five-token vocabulary and structural reader. Every import from the record module is type-only,
- * so the dependency runs one way.
+ * The review dossier's canonical byte form and hash chain: per-event field ordering, the
+ * sequence/predecessor digest chain, `headDigest` and `dossierDigest`, assembly of a chained record
+ * from a validated payload, the coarse size ceiling, and serialization. The record module owns the
+ * record's types, readers and validation; this module owns turning a validated payload into canonical
+ * bytes and back-stop digests. It also owns the `assessmentImpact` field's four-token vocabulary and
+ * reader, the one definition the record reader and the caller-input parser share, the
+ * `assessmentIgnoredReason` acknowledgement's reader and `none`-only consistency rule, and the
+ * caller-authored `signalDispositions` list's five-token vocabulary and structural reader. Every
+ * import from the record module is type-only, so the dependency runs one way.
  */
 
 import { createHash } from 'node:crypto';
@@ -26,7 +25,7 @@ export const GENESIS_DIGEST: string = '0'.repeat(64);
 
 /**
  * The four outcomes, in their canonical order. This array is the vocabulary's definition: the type
- * is derived from it and a spec pins its exact contents, so widening it reddens a test rather than
+ * is derived from it and a test pins its exact contents, so widening it reddens that test rather than
  * passing silently.
  */
 export const ASSESSMENT_IMPACTS = ['none', 'limitation-only', 'stance-changed', 'finding-led'] as const;
@@ -36,7 +35,7 @@ export type AssessmentImpact = (typeof ASSESSMENT_IMPACTS)[number];
  * The admission gate, as a total map keyed by the union rather than a set built from the array: a
  * token added to either the array (widening the union) or this map (an excess key) fails to compile,
  * so a widened token cannot reach `readAssessmentImpact` with the guard still returning a value its
- * union does not carry. Exported so the pin spec asserts its live key set, which catches a run-time
+ * union does not carry. Exported so the pinning test asserts its live key set, which catches a run-time
  * widening the type cannot see (an `Object.assign` onto the map).
  */
 export const ASSESSMENT_IMPACT_MEMBERSHIP: Record<AssessmentImpact, true> = {
@@ -119,7 +118,7 @@ export function assertAssessmentIgnoredReasonConsistent(payload: DossierPayload)
 
 /**
  * The five outcomes a round may record for a fired semantic signal, in their canonical order. This
- * array is the vocabulary's definition: the type is derived from it and a spec pins its exact
+ * array is the vocabulary's definition: the type is derived from it and a test pins its exact
  * contents, so widening it reddens a test rather than passing silently. Three of the five record a
  * dismissal as readily as a confirmation, and none is a verdict: the token records what the round
  * found, never that it agrees with the assessment, and confers no approval or merge authority.
@@ -137,7 +136,7 @@ export type SignalDisposition = (typeof SIGNAL_DISPOSITIONS)[number];
  * The admission gate, as a total map keyed by the union rather than a set built from the array, for
  * the same reason `ASSESSMENT_IMPACT_MEMBERSHIP` is one: a token added to either the array
  * (widening the union) or this map (an excess key) fails to compile, and the exported key set lets a
- * spec catch a run-time widening the type cannot see.
+ * test catch a run-time widening the type cannot see.
  */
 export const SIGNAL_DISPOSITION_MEMBERSHIP: Record<SignalDisposition, true> = {
     'confirmed-and-fixed': true,
@@ -501,12 +500,11 @@ export function dossierPayload(dossier: ReviewDossier, events: ReviewDossierEven
 }
 
 /**
- * The digest the reviewer publication authorized (#3376, spec #3367 AC-005; #4584): the dossier
- * exactly as it stood when delivery was authorized, before the post-publication
- * `delivery-authorized` and `review-reassessed` events were appended in the same write. Rebuilding
- * without those events reproduces the authorization-time digest byte for byte because the chain is
- * deterministic, which is what lets delivery prove the authorized evidence is the evidence this
- * head still carries.
+ * The digest the reviewer publication authorized: the dossier exactly as it stood when delivery was
+ * authorized, before the post-publication `delivery-authorized` and `review-reassessed` events were
+ * appended in the same write. Rebuilding without those events reproduces the authorization-time
+ * digest byte for byte because the chain is deterministic, which is what lets delivery prove the
+ * authorized evidence is the evidence this head still carries.
  */
 export function authorizedEvidenceDigest(dossier: ReviewDossier): string {
     const events = dossier.events.filter(

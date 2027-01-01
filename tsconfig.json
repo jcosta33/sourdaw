@@ -1,8 +1,7 @@
 {
     // Spec-inclusive project for `pnpm typecheck:test`, editor discovery, and
-    // oxlint type-aware linting (tsgolint discovers `tsconfig.json` per file).
-    // `pnpm typecheck` (app gate) uses tsconfig.app.json, which re-excludes
-    // specs — the app typecheck scope is unchanged.
+    // oxlint type-aware linting (tsgolint discovers the nearest TypeScript
+    // project per file). `pnpm typecheck` excludes specs.
     "compilerOptions": {
         "target": "ES2022",
         "lib": ["ES2024", "DOM", "DOM.Iterable"],

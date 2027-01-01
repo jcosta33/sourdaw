@@ -4,8 +4,8 @@
     "artifact": "darwin-arm64",
     "runtimeManifest": "ELECTRON-SOURCES.json",
     "requiredMaterial": {
-        "electronSource": "electron-5be310e6f2e0fe786f6496fb7cfbf113f99c8139.tar.gz",
-        "electronCommit": "electron-5be310e6f2e0fe786f6496fb7cfbf113f99c8139.commit",
+        "electronSource": "electron-3063fa910c04f81378d6d50fe1927cad605131bf.tar.gz",
+        "electronCommit": "electron-3063fa910c04f81378d6d50fe1927cad605131bf.commit",
         "ffmpegSource": "ffmpeg-9db86ce5b5b454dfc96c435f9f0723012980c37f.tar.gz",
         "ffmpegCommit": "ffmpeg-9db86ce5b5b454dfc96c435f9f0723012980c37f.commit",
         "ffmpegBuild": "ffmpeg-build-material.json",
@@ -13,7 +13,7 @@
     },
     "electron": {
         "repository": "https://github.com/electron/electron",
-        "revision": "5be310e6f2e0fe786f6496fb7cfbf113f99c8139",
+        "revision": "3063fa910c04f81378d6d50fe1927cad605131bf",
         "buildInputs": [
             ".github/actions/build-electron/action.yml",
             "DEPS",

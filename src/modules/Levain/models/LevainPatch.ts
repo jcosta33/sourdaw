@@ -7,10 +7,6 @@
  * (legato, expression, articulation, release triggers, round-robin management).
  */
 
-// ---------------------------------------------------------------------------
-// Instrument types
-// ---------------------------------------------------------------------------
-
 export type InstrumentFamily = 'strings' | 'brass' | 'woodwinds' | 'percussion' | 'choir';
 
 /**
@@ -19,12 +15,11 @@ export type InstrumentFamily = 'strings' | 'brass' | 'woodwinds' | 'percussion' 
  * A runtime array rather than a bare type union because the id is now project
  * truth: `LevainDeviceState` reads one back out of a saved file or a peer's
  * document, and a reader has to be able to tell a real id from a typo. Without
- * this list the only place an unknown id would surface is a 404 on
- * `/samples/levain/<id>/manifest.json`, several async hops after the patch has
- * already been built with the wrong family and key range.
+ * this list the only place an unknown id would surface is a 404 from the
+ * sample-manifest request, several async hops after the patch has already been
+ * built with the wrong family and key range.
  */
 export const INSTRUMENT_IDS = [
-    // Strings
     'violin-1',
     'violin-2',
     'viola',
@@ -33,14 +28,12 @@ export const INSTRUMENT_IDS = [
     'solo-violin',
     'solo-viola',
     'solo-cello',
-    // Brass
     'trumpet',
     'horn',
     'trombone',
     'tuba',
     'solo-trumpet',
     'solo-horn',
-    // Woodwinds
     'flute',
     'oboe',
     'clarinet',
@@ -49,7 +42,6 @@ export const INSTRUMENT_IDS = [
     'english-horn',
     'bass-clarinet',
     'contrabassoon',
-    // Percussion
     'timpani',
     'snare',
     'bass-drum',
@@ -63,7 +55,6 @@ export const INSTRUMENT_IDS = [
     'tam-tam',
     'triangle',
     'harp',
-    // Choir
     'soprano',
     'alto',
     'tenor',
@@ -77,19 +68,14 @@ export type InstrumentId = (typeof INSTRUMENT_IDS)[number];
  *
  * Named rather than spelled at each default site because both carriers have to
  * agree on it: the Web Audio worklet plays this instrument for a device nobody
- * has edited, and the native mapper has to be handed the same one's bank
- * (`levainNativeBankKey.ts`) or the two engines sound different instruments for
- * one strip.
+ * has edited, and the native mapper has to be handed the same one's bank or the
+ * two engines sound different instruments for one strip.
  */
 export const DEFAULT_LEVAIN_INSTRUMENT_ID: InstrumentId = 'violin-1';
 
 export function isInstrumentId(value: unknown): value is InstrumentId {
-    return typeof value === 'string' && INSTRUMENT_IDS.some((id) => id === value);
+    return typeof value === 'string' && (INSTRUMENT_IDS as readonly string[]).includes(value);
 }
-
-// ---------------------------------------------------------------------------
-// Articulation types
-// ---------------------------------------------------------------------------
 
 export type ArticulationType =
     | 'sustain'
@@ -166,9 +152,10 @@ export type ArticulationEntry = {
     enabled: boolean;
 };
 
-// ---------------------------------------------------------------------------
-// Mic positions
-// ---------------------------------------------------------------------------
+/** The articulations there are to choose from, of a patch's list. */
+export function offeredArticulations(articulations: readonly ArticulationEntry[]): ArticulationEntry[] {
+    return articulations.filter((articulation) => articulation.enabled);
+}
 
 export type MicPositionType =
     'close' | 'decca-tree' | 'room' | 'outrigger' | 'balcony' | 'leader' | 'spot' | 'surround';
@@ -210,10 +197,6 @@ export type MicPositionState = {
     phaseInvert: boolean;
 };
 
-// ---------------------------------------------------------------------------
-// Expression configuration
-// ---------------------------------------------------------------------------
-
 export type CcCurve = 'linear' | 's-curve' | 'logarithmic';
 
 export type ExpressionConfig = {
@@ -225,10 +208,6 @@ export type ExpressionConfig = {
     vibratoOnsetDelay: number; // seconds
 };
 
-// ---------------------------------------------------------------------------
-// Legato configuration
-// ---------------------------------------------------------------------------
-
 export type LegatoConfig = {
     enabled: boolean;
     adaptiveSpeed: boolean;
@@ -236,10 +215,6 @@ export type LegatoConfig = {
     fastThresholdMs: number;
     portamentoVelocityThreshold: number; // 0-127
 };
-
-// ---------------------------------------------------------------------------
-// Humanization
-// ---------------------------------------------------------------------------
 
 export type HumanizeConfig = {
     amount: number; // 0-1 (master humanize knob)
@@ -250,59 +225,38 @@ export type HumanizeConfig = {
     seed: number; // RNG seed for deterministic renders
 };
 
-// ---------------------------------------------------------------------------
-// Release trigger
-// ---------------------------------------------------------------------------
-
 export type ReleaseTriggerConfig = {
     enabled: boolean;
     durationScaleMax: number; // seconds
     dynamicScale: boolean;
 };
 
-// ---------------------------------------------------------------------------
-// Main patch model
-// ---------------------------------------------------------------------------
-
 export type LevainPatch = {
     version: number;
     name: string;
 
-    // Instrument identity
     instrumentId: InstrumentId;
     instrumentFamily: InstrumentFamily;
     keyRange: [number, number]; // MIDI note range
 
-    // Articulations
     articulations: ArticulationEntry[];
     currentArticulation: ArticulationType;
 
-    // Mic positions
     micPositions: MicPositionState[];
 
-    // Expression (CC1/CC11/velocity model)
     expression: ExpressionConfig;
 
-    // Legato
     legato: LegatoConfig;
 
-    // Humanization
     humanize: HumanizeConfig;
 
-    // Release triggers
     releaseTriggers: ReleaseTriggerConfig;
 
-    // Master controls
     masterGain: number; // 0-2
 
-    // 8 assignable macros (musical labels)
     macros: [number, number, number, number, number, number, number, number];
     macroLabels: [string, string, string, string, string, string, string, string];
 };
-
-// ---------------------------------------------------------------------------
-// Defaults
-// ---------------------------------------------------------------------------
 
 export const DEFAULT_EXPRESSION_CONFIG: ExpressionConfig = {
     cc1Curve: 's-curve',

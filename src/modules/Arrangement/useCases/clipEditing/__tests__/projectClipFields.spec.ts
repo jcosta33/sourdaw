@@ -2,11 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { type Clip, createTrack, type Track } from '../../../models/Track';
+import { clipHasNotesBeforeOffset } from '../clipHasNotesBeforeOffset';
 import { planMidiSlip } from '../planMidiSlip';
 import { planStartTrim } from '../planStartTrim';
 import { projectClipFields } from '../projectClipFields';
-import { trimmedLoopOriginBeat } from '../trimmedLoopOriginBeat';
-import { trimmedMidiOffset } from '../trimmedMidiOffset';
 import { trimmedStartBeat } from '../trimmedStartBeat';
 
 function trackWith(...clips: Clip[]): Track {
@@ -72,6 +71,57 @@ describe('projectClipFields', () => {
 
         projectClipFields({ type: 'trimClipEnd', payload: { clipId: 'c1', newEndBeat: 5 } }, projected);
         expect(clip.endBeat).toBe(5);
+    });
+
+    it('projects the length and anchor an end trim writes on a looped clip that stored neither', () => {
+        const clip = ClipDummy.create({ id: 'c1', startBeat: 8, endBeat: 12, loopEnabled: true });
+        const saved = structuredClone(clip);
+        const projected = trackWith(clip);
+
+        projectClipFields({ type: 'trimClipEnd', payload: { clipId: 'c1', newEndBeat: 16 } }, projected);
+
+        expect(clip).toStrictEqual({ ...saved, endBeat: 16, loopLength: 4, loopOriginBeat: 8 });
+    });
+
+    it('leaves loop fields unchanged when a recorded no-loopChange trim is projected as replay', () => {
+        const clip = ClipDummy.create({ id: 'c1', startBeat: 8, endBeat: 12, loopEnabled: true });
+        const saved = structuredClone(clip);
+        const projected = trackWith(clip);
+
+        projectClipFields({ type: 'trimClipEnd', payload: { clipId: 'c1', newEndBeat: 16 } }, projected, {
+            replaysRecordedHistory: true,
+        });
+
+        expect(clip).toStrictEqual({ ...saved, endBeat: 16 });
+    });
+
+    it('keeps a recorded keyless leftward MIDI start trim anchorless but still mints a fresh one', () => {
+        const recorded = ClipDummy.create({
+            id: 'recorded',
+            type: 'midi',
+            startBeat: 6,
+            endBeat: 12,
+            loopEnabled: true,
+            loopLength: 4,
+        });
+        const fresh = ClipDummy.create({
+            id: 'fresh',
+            type: 'midi',
+            startBeat: 6,
+            endBeat: 12,
+            loopEnabled: true,
+            loopLength: 4,
+        });
+        const projected = trackWith(recorded, fresh);
+
+        projectClipFields({ type: 'trimClipStart', payload: { clipId: 'recorded', newStartBeat: 4 } }, projected, {
+            replaysRecordedHistory: true,
+        });
+        expect(recorded).toMatchObject({ startBeat: 4, loopEnabled: true });
+        expect(Object.hasOwn(recorded, 'loopOriginBeat')).toBe(false);
+
+        projectClipFields({ type: 'trimClipStart', payload: { clipId: 'fresh', newStartBeat: 4 } }, projected);
+        expect(fresh.loopOriginBeat).toBe(6);
     });
 
     it('projects a nudge with its anchors and drops an anchor the plan no longer carries', () => {
@@ -167,7 +217,7 @@ describe('projectClipFields', () => {
         expect(Object.hasOwn(projected.clips[0]!, 'loopOriginBeat')).toBe(false);
     });
 
-    it('reads the offset a start trim leaves, wrapped into the loop, and the stored one when nothing is written', () => {
+    it('plans the offset a start trim leaves, wrapped into the loop, or no plan when the head cannot move', () => {
         const looped = ClipDummy.create({
             type: 'midi',
             startBeat: 0,
@@ -177,31 +227,36 @@ describe('projectClipFields', () => {
             midiOffsetBeats: 0,
         });
 
-        expect(trimmedMidiOffset(looped, { clipId: looped.id, newStartBeat: 10 })).toBe(2);
-        expect(trimmedMidiOffset(looped, { clipId: looped.id, newStartBeat: 16 })).toBe(0);
-        expect(trimmedMidiOffset(looped, { clipId: looped.id, newStartBeat: Number.NaN })).toBe(0);
+        expect(planStartTrim(looped, 10)).toMatchObject({ clip: { midiOffsetBeats: 2 } });
+        expect(planStartTrim(looped, 16)).toBeNull();
+        expect(planStartTrim(looped, Number.NaN)).toBeNull();
     });
 
-    it('reads the anchor a start trim leaves: minted, kept, restored exactly, or the stored one when nothing is written', () => {
+    it('plans the anchor a start trim leaves: minted, kept, restored exactly, or no plan when the head cannot move', () => {
         const looped = ClipDummy.create({ type: 'midi', startBeat: 1, endBeat: 9, loopEnabled: true });
         const anchored = ClipDummy.create({ type: 'midi', startBeat: 1, endBeat: 9, loopOriginBeat: 0.5 });
         const flat = ClipDummy.create({ type: 'midi', startBeat: 1, endBeat: 9, loopEnabled: false });
+        const planWithNotes = (clip: Clip, newStartBeat: number, anchorBeat?: number | null) =>
+            planStartTrim(clip, newStartBeat, {
+                anchorBeat,
+                hasNotesBeforeOffset: clipHasNotesBeforeOffset(clip, Math.max(0, newStartBeat)),
+            });
 
-        expect(trimmedLoopOriginBeat(looped, { clipId: looped.id, newStartBeat: 3 })).toBe(1);
-        expect(trimmedLoopOriginBeat(anchored, { clipId: anchored.id, newStartBeat: 3 })).toBe(0.5);
-        expect(trimmedLoopOriginBeat(flat, { clipId: flat.id, newStartBeat: 3 })).toBeNull();
-        expect(trimmedLoopOriginBeat(looped, { clipId: looped.id, newStartBeat: 3, loopOriginBeat: null })).toBeNull();
-        expect(trimmedLoopOriginBeat(flat, { clipId: flat.id, newStartBeat: 3, loopOriginBeat: 0.25 })).toBe(0.25);
-        expect(
-            trimmedLoopOriginBeat(looped, {
-                clipId: looped.id,
-                newStartBeat: 3,
-                loopOriginBeat: 0.25,
-                appliedLoopOriginBeat: null,
-            })
-        ).toBeNull();
-        expect(trimmedLoopOriginBeat(anchored, { clipId: anchored.id, newStartBeat: 9 })).toBe(0.5);
-        expect(trimmedLoopOriginBeat(anchored, { clipId: anchored.id, newStartBeat: Number.NaN })).toBe(0.5);
+        expect(planWithNotes(looped, 3)).toMatchObject({ clip: { loopOriginBeat: 1 } });
+        expect(planWithNotes(anchored, 3)).toMatchObject({ clip: { loopOriginBeat: 0.5 } });
+        const flatPlan = planWithNotes(flat, 3);
+        if (flatPlan === null || flatPlan === 'refused') {
+            throw new Error('Expected a flat start trim plan');
+        }
+        expect(flatPlan.clip.loopOriginBeat ?? null).toBeNull();
+        const clearedLoop = planWithNotes(looped, 3, null);
+        if (clearedLoop === null || clearedLoop === 'refused') {
+            throw new Error('Expected a cleared start trim plan');
+        }
+        expect(clearedLoop.clip.loopOriginBeat ?? null).toBeNull();
+        expect(planWithNotes(flat, 3, 0.25)).toMatchObject({ clip: { loopOriginBeat: 0.25 } });
+        expect(planWithNotes(anchored, 9)).toBeNull();
+        expect(planWithNotes(anchored, Number.NaN)).toBeNull();
     });
 
     it('wraps a fresh slip into the loop and restores a recorded one verbatim', () => {

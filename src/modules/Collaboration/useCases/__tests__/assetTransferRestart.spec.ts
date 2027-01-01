@@ -492,7 +492,11 @@ describe('persisted asset restart over production serialized frames', () => {
         const manifest = sender.sent.find((message) => control(message).type === 'asset.manifest');
         expect(manifest).toBeDefined();
         await restarted.transfer.handleMessage('sender', manifest!);
-        const repository = Reflect.get(restarted.transfer, 'resumeRepository') as {
+        const state: unknown = Reflect.get(restarted.transfer, 'state');
+        if (!state || typeof state !== 'object' || Array.isArray(state)) {
+            throw new TypeError('Expected the transfer state owner');
+        }
+        const repository = Reflect.get(state, 'resumeRepository') as {
             remove: (metadata: ResumeMetadata) => Promise<boolean>;
         };
         const cleanupError = new Error('storage unavailable');
@@ -533,7 +537,11 @@ describe('persisted asset restart over production serialized frames', () => {
         async (outcome) => {
             const { sender, receiver, hash, bytes } = await partialFixture();
             vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-            const repository = Reflect.get(receiver.transfer, 'resumeRepository') as {
+            const state: unknown = Reflect.get(receiver.transfer, 'state');
+            if (!state || typeof state !== 'object' || Array.isArray(state)) {
+                throw new TypeError('Expected the transfer state owner');
+            }
+            const repository = Reflect.get(state, 'resumeRepository') as {
                 remove: (metadata: ResumeMetadata) => Promise<boolean>;
             };
             const removeExact = repository.remove.bind(repository);

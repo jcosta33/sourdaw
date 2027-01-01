@@ -1,6 +1,5 @@
 /**
- * The device-parameter lane the native export would silently drop, if any
- * (#3776).
+ * The device-parameter lane the native export would silently drop, if any.
  *
  * The native render stamps a lane only when it resolves, under the built-in
  * law, to a device on its strip. A lane that names a device the strip holds
@@ -9,15 +8,15 @@
  * otherwise print a file with that lane missing, while the Web Audio render
  * may well carry it. So the export declines instead, and the caller's
  * fallback renders it through Web Audio with a warning; the live producer
- * names the same lanes as exclusions (`projectLiveAutomationWrites.ts`).
+ * names the same lanes as exclusions.
  *
  * An orphan lane — its device removed from the chain, which
- * `prepareRemoveDevice.ts` does without deleting the lane — names no device the
+ * device removal does without deleting the lane — names no device the
  * strip holds, and both engines already write nothing for it, so it declines
  * nothing. "Names a device the strip holds" is read the way the scheduler
  * resolves a lane (`resolveDeviceAutomationTargetIndex`): a canonical lane by
  * its owner's id, a legacy typed lane by its owner's type, and a bare legacy
- * lane by any device already holding that parameter key — the presence both
+ * lane by any device admitting that parameter — the presence both
  * renderers' laws require before they admit it.
  */
 
@@ -25,6 +24,7 @@ import { type Track } from '#/modules/Arrangement/stores';
 
 import { type AutomationLane } from '../../models/AutomationViewTypes';
 import { type OfflineDeviceAutomationLaw } from '../../repositories/offlineScheduler/automationScheduling';
+import { engineParameterAdmissionRegistry } from '../engineParameterAdmissionRegistry';
 
 import { clipBoundsById } from './clipBoundsById';
 import { deviceParameterLanes } from './deviceParameterLanes';
@@ -34,7 +34,9 @@ import { type StripAutomationDeviceEntry } from './projectStripAutomationWrites'
 function namesDeviceOnStrip(lane: AutomationLane, track: Track): boolean {
     const separatorIndex = lane.parameterId.indexOf(':');
     if (separatorIndex < 0) {
-        return track.devices.some((device) => device.parameterValues[lane.parameterId] !== undefined);
+        return track.devices.some(
+            (device) => engineParameterAdmissionRegistry.resolveAutomation(device)?.[lane.parameterId] !== undefined
+        );
     }
     const ownerId = lane.parameterId.slice(0, separatorIndex);
     return track.devices.some((device) => device.id === ownerId || device.type === ownerId);

@@ -71,7 +71,7 @@ pub async fn revoke_plugin_folder_grant(path: String) -> Result<(), String> {
 }
 
 /// Why a plugin folder command refused. `Display` is the text the renderer
-/// receives, byte-identical to the text it replaced (ADR 0059).
+/// receives.
 #[derive(Debug)]
 enum PluginFolderCommandError {
     Refused(PluginFolderRefusal),

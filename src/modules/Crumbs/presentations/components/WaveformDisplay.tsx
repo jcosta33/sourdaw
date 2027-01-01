@@ -5,15 +5,16 @@
 
 import { type ReactElement, useEffect, useRef } from 'react';
 
+import { useThemeRevision } from '#/components/useThemeRevision';
+
 type WaveformDisplayProps = {
     instanceId: string;
     peaks: number[];
     totalFrames: number;
     onPositionSubscribe: (instanceId: string, callback: (pos: number) => void) => () => void;
-    color?: string;
     backgroundColor?: string;
-    cursorColor?: string;
     height?: number;
+    /** The waveform is drawn in the canvas's text colour. */
     className?: string;
 };
 
@@ -22,14 +23,13 @@ export const WaveformDisplay = ({
     peaks,
     totalFrames,
     onPositionSubscribe,
-    color = '#60C8E0',
     backgroundColor = 'transparent',
-    cursorColor = 'rgba(255, 200, 100, 0.85)',
     height = 120,
     className = '',
 }: WaveformDisplayProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const cursorRef = useRef<HTMLDivElement>(null);
+    const themeRevision = useThemeRevision();
 
     // Repaint on data/styling change AND on container resize. The canvas is fluid
     // (w-full), so a window/panel resize changes its measured width; observing it
@@ -69,8 +69,7 @@ export const WaveformDisplay = ({
 
             const binWidth = w / numBins;
 
-            ctx.fillStyle = color;
-            ctx.globalAlpha = 0.85;
+            ctx.fillStyle = getComputedStyle(canvas).color;
 
             for (let i = 0; i < numBins; i++) {
                 const min = peaks[i * 2] ?? 0;
@@ -81,10 +80,8 @@ export const WaveformDisplay = ({
                 const yBot = mid - min * mid;
                 const barHeight = Math.max(1, yBot - yTop);
 
-                ctx.fillRect(x, yTop, Math.max(1, binWidth - 0.5), barHeight);
+                ctx.fillRect(x, yTop, Math.max(1, binWidth), barHeight);
             }
-
-            ctx.globalAlpha = 1;
         };
 
         if (typeof ResizeObserver === 'undefined') {
@@ -99,7 +96,7 @@ export const WaveformDisplay = ({
         return () => {
             observer.disconnect();
         };
-    }, [peaks, color, backgroundColor]);
+    }, [peaks, backgroundColor, themeRevision]);
 
     // Update cursor position directly via DOM mutation to avoid React re-renders.
     useEffect(() => {
@@ -122,13 +119,8 @@ export const WaveformDisplay = ({
             <canvas ref={canvasRef} className={`w-full ${className}`} style={{ height }} />
             <div
                 ref={cursorRef}
-                className="pointer-events-none absolute top-0"
-                style={{
-                    width: 1,
-                    height,
-                    backgroundColor: cursorColor,
-                    display: 'none',
-                }}
+                className="pointer-events-none absolute top-0 border-l border-text-primary"
+                style={{ height, display: 'none' }}
             />
         </div>
     );

@@ -11,16 +11,16 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { loadFaustCompilerForSpec } from '../../../testing/loadFaustCompilerForSpec';
 
 /**
- * Behavior proof for hammond-b3.dsp rotary modulation (#3783):
+ * Behavior proof for the Hammond B3 rotary modulation:
  *
- * Defect:
- * Hammond B3's right rotary modulation adds 1.5708 to oscillator frequency:
+ * The right rotary modulation must not add 1.5708 to oscillator frequency:
  *   leslie_r = ... * (1.0 + leslie_depth * os.osc(leslie_speed + 1.5708));
- * instead of applying a 90-degree (pi/2) phase offset:
+ * it must apply a 90-degree (pi/2) phase offset:
  *   leslie_r = ... * (1.0 + leslie_depth * os.oscp(leslie_speed, ma.PI * 0.5));
  *
- * At a 6 Hz Leslie speed the channels therefore modulated at 6 Hz (Left) and
- * 7.5708 Hz (Right), producing an uncoupled drift rather than a shared rotor.
+ * Using the frequency offset, at a 6 Hz Leslie speed the channels modulate at
+ * 6 Hz (Left) and 7.5708 Hz (Right), producing an uncoupled drift rather than a
+ * shared rotor.
  */
 
 const DSP_FILE = 'src/modules/PluginHost/useCases/faustEngine/dsp/hammond-b3.dsp';
@@ -154,24 +154,22 @@ describe('hammond-b3.dsp stereo rotor modulation (#3783)', () => {
             leslie_depth: 0.8,
         });
 
-        // Analyze final 3 seconds (sample 48000 to 192000)
         const startSample = 48_000;
         const endSample = 48_000 * 4;
 
         // At 6 Hz modulation on a 440 Hz carrier:
         // Expected lower sideband is 440 - 6 = 434 Hz
-        // The defective right channel modulated at 6 + 1.5708 = 7.5708 Hz, giving 440 - 7.5708 = 432.4292 Hz
+        // A frequency-offset right channel would modulate at 6 + 1.5708 = 7.5708 Hz,
+        // giving 440 - 7.5708 = 432.4292 Hz
         const leftTarget = computeFourierComponent(left, sampleRate, 434, startSample, endSample);
         const rightTarget = computeFourierComponent(right, sampleRate, 434, startSample, endSample);
 
         const leftSpurious = computeFourierComponent(left, sampleRate, 432.4292, startSample, endSample);
         const rightSpurious = computeFourierComponent(right, sampleRate, 432.4292, startSample, endSample);
 
-        // Left channel has 434 Hz sideband and no 432.4292 Hz sideband
         expect(leftTarget.magnitude).toBeGreaterThan(0.04);
         expect(leftSpurious.magnitude).toBeLessThan(0.005);
 
-        // Right channel MUST ALSO have 434 Hz sideband and NO 432.4292 Hz sideband
         expect(rightTarget.magnitude).toBeGreaterThan(0.04);
         expect(rightSpurious.magnitude).toBeLessThan(0.005);
     });
@@ -203,8 +201,6 @@ describe('hammond-b3.dsp stereo rotor modulation (#3783)', () => {
         const leftSideband = computeFourierComponent(left, sampleRate, 434, startSample, endSample);
         const rightSideband = computeFourierComponent(right, sampleRate, 434, startSample, endSample);
 
-        // The phase difference between the lower sidebands reflects the modulation phase offset
-        // Wrapping phase difference to [-PI, PI]
         let phaseDiff = rightSideband.phase - leftSideband.phase;
         while (phaseDiff > Math.PI) {
             phaseDiff -= 2 * Math.PI;
@@ -213,8 +209,8 @@ describe('hammond-b3.dsp stereo rotor modulation (#3783)', () => {
             phaseDiff += 2 * Math.PI;
         }
 
-        // Target phase offset is pi/2 (or -pi/2 depending on sideband demodulation sign)
-        // |phaseDiff| should be close to pi / 2 (approx 1.57 rad)
+        // The target offset is pi/2, or -pi/2 depending on the sideband
+        // demodulation sign.
         expect(Math.abs(phaseDiff)).toBeCloseTo(Math.PI / 2, 1);
     });
 
@@ -290,7 +286,6 @@ describe('hammond-b3.dsp stereo rotor modulation (#3783)', () => {
         });
 
         // When depth is 0, both channels are (tonewheel) * (1.0 + 0) * env * gain
-        // They must be bit-identical
         let maxDiff = 0;
         for (let i = 0; i < left.length; i++) {
             const diff = Math.abs((left[i] ?? 0) - (right[i] ?? 0));
@@ -300,7 +295,6 @@ describe('hammond-b3.dsp stereo rotor modulation (#3783)', () => {
         }
         expect(maxDiff).toBe(0);
 
-        // And no sideband at 434 Hz
         const leftSideband = computeFourierComponent(left, sampleRate, 434, 48_000, 48_000 * 4);
         expect(leftSideband.magnitude).toBeLessThan(0.001);
     });

@@ -2,12 +2,10 @@
 /**
  * Runner for the wasm leg of the per-quantum device cost table.
  *
- *     node crates/daw-dsp/benches/wasm/run.mjs [--warmup N] [--measure N] [--json out.json]
- *
  * Drives every device's committed wasm build inside a real
  * `AudioWorkletGlobalScope` in Google Chrome and prints the same distribution
- * the native leg in `benches/quantum.rs` prints, so the two columns of the
- * table are comparable line for line.
+ * the native leg prints, so the two columns of the table are comparable line
+ * for line.
  *
  * Why this exists as its own runner rather than as part of `cargo bench`: a
  * native number is a lower bound, not the answer. Production compiles this DSP
@@ -20,7 +18,7 @@
  * Rows are separated by production **cost site** rather than lumped into one
  * budget. Grand Boule renders on a Worker; this harness times the same kernel
  * in its worklet realm, while the ring consumer carries the audio-thread cost.
- * See `COST_SITE` in `deviceRecipes.js`.
+ * Each recipe declares its cost site via `COST_SITE`.
  *
  * # The clock
  *
@@ -28,7 +26,7 @@
  * probed on Chrome 150, the only clock-shaped globals there are `Date` (1 ms)
  * and `currentTime` (the audio clock, which advances by exactly one quantum per
  * render call however long that call took). The worklet therefore reads a
- * shared-memory tick counter driven by a spinning worker; see `tickClock.js`.
+ * shared-memory tick counter driven by a spinning worker.
  *
  * The rate is calibrated **inside** each row's timed window, in segments, and
  * the per-row spread of those segment rates is published. A single before/after
@@ -67,7 +65,7 @@
  *   and no quieter machine will change it.
  * - **If the floor fits, that does not prove the device fits under real load.**
  *   It bounds the compute, not the deadline. The instrument for the deadline
- *   question is AC-3's dropout observation, which takes genuine underruns from
+ *   question is a dropout observation, which takes genuine underruns from
  *   `AudioContext.playbackStats` on a live context and is hardware-independent
  *   enough to run contended. The two answer different questions and neither
  *   substitutes for the other.
@@ -109,9 +107,8 @@ import { renderConsoleReference } from './renderTable.mjs';
 import { startServer } from './server.mjs';
 
 /**
- * The page realm's contract, declared in `pageHarness.d.mts` — the entry point
- * lives in an inline `index.html` script and the rows are posted by
- * `quantumCostProcessor.js`, both plain JavaScript.
+ * The page realm's contract: the entry point is an inline page script and the
+ * rows are posted from the worklet processor, both plain JavaScript.
  *
  * @typedef {import('./pageHarness.mjs').QuantumCostTableConfig} QuantumCostTableConfig
  * @typedef {import('./pageHarness.mjs').QuantumCostOccupancyCheck} QuantumCostOccupancyCheck
@@ -345,12 +342,11 @@ const MAX_CALIBRATION_SPREAD_PCT = 150;
  * Measurements a row may take before a spread over `MAX_CALIBRATION_SPREAD_PCT`
  * refuses the run: the first, then up to two re-measures of that row alone.
  *
- * On a shared hosted runner the spinning clock thread can be starved for part
- * of one row's window: run 37797465510 refused `bacteria_smudge` at 160% on a
- * head that passed three other runs unchanged. That drift belongs to the
- * window, not the row, so a fresh window is the remedy, while a clock that
- * breaks the ceiling in three consecutive windows of one row is a fault the
- * run must refuse. Each re-measure costs one row, a twentieth of a full table.
+ * A spinning clock thread can be starved for part of one row's window. That
+ * drift belongs to the window, not the row, so a fresh window is the remedy,
+ * while a clock that breaks the ceiling in three consecutive windows of one row
+ * is a fault the run must refuse. Each re-measure costs one row, a twentieth of
+ * a full table.
  */
 const MAX_CALIBRATION_ATTEMPTS = 3;
 
@@ -371,7 +367,7 @@ const MAX_CALIBRATION_ATTEMPTS = 3;
  * record of how starved the clock was.
  *
  * A row over this threshold reports no floor. It still reports its contaminated
- * median, which remains a valid *upper* bound — see the note on bounds below.
+ * median, which remains a valid *upper* bound.
  */
 const MAX_ZERO_TICK_FRACTION = 0.01;
 
@@ -405,8 +401,8 @@ function parseArgs(argv) {
         headed: false,
         // Subset runs are for investigating one question. A partial run is not
         // a table: its rows were taken at another moment, on a different
-        // machine state, from the ones already in `quantum-cost-table.md`. A
-        // drifting row re-measured inside one run is not a subset run; see
+        // machine state, from the ones already retained. A drifting row
+        // re-measured inside one run is not a subset run; see
         // `remeasureDriftingRows`.
         deviceIds: [],
     };
@@ -637,10 +633,6 @@ function machineRecord() {
 /**
  * Load above which the run refuses to stand behind its own numbers: half the
  * logical cores.
- *
- * Here because the first full run of this table was taken while another agent
- * worktree ran the whole vitest suite — load average 25 on a 12-core machine —
- * and nothing in the output said so.
  */
 /**
  * @returns {number}
@@ -805,7 +797,6 @@ async function main() {
     const machine = machineRecord();
     const loadAfter = os.loadavg()[0];
 
-    // -- analysis ----------------------------------------------------------
     const calibration = calibrateQuantumMeasurementPayload(payload);
     if (calibration.status === 'refused') {
         const report = calibrationFailureReport(calibration.failure);
@@ -844,11 +835,11 @@ async function main() {
         const warmupTotalMs = result.warmupTotalTicks / medianRate;
         const computeTotalMs = timedTotalMs + warmupTotalMs;
         // The independent reference: `performance.now()` on the main thread
-        // around the whole render. The previous cross-check compared the timed
-        // sum against a worklet wall clock that also covered the 4000 warm-up
-        // quanta, so it tolerated ~20% overstatement and bounded understatement
-        // not at all — which is the direction a starved spinner fails in. Both
-        // directions are bounded now, against a clock the worklet cannot see.
+        // around the whole render. Comparing the timed sum against a worklet
+        // wall clock that also covered warm-up quanta would tolerate
+        // overstatement and bound understatement not at all — the direction a
+        // starved spinner fails in. Both directions are bounded here, against a
+        // clock the worklet cannot see.
         const wallRatio = computeTotalMs / result.mainThreadWallMs;
 
         const stats = summarise(samplesMs);
@@ -908,7 +899,7 @@ async function main() {
     /** @type {Record<string, AnalyzedRow>} */
     const byId = Object.fromEntries(rows.map((row) => [row.id, row]));
 
-    // -- gates, all evaluated BEFORE anything is printed --------------------
+    // Gates, all evaluated BEFORE anything is printed.
     /** @type {string[]} */
     const failures = [];
     for (const row of rows) {
@@ -947,7 +938,6 @@ async function main() {
         return;
     }
 
-    // -- report ------------------------------------------------------------
     const pct = (ms) => `${sig2((ms / BUDGET_MS) * 100)}%`;
     const us = (ms) => sig2(ms * 1000);
 
@@ -1069,8 +1059,6 @@ async function main() {
         console.log('');
     }
 
-    // -- reference project --------------------------------------------------
-    //
     // The project total needs every member row. A `--devices` subset run does
     // not have them, and inventing a total from the rows that happen to be
     // present is exactly the kind of number this instrument exists to refuse:

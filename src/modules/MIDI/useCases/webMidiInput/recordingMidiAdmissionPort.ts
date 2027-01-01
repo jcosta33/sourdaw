@@ -48,7 +48,7 @@ function readConfigured(caller: string): RecordingMidiAdmissionPort {
     return configured;
 }
 
-/** Filled by `registerLiveMidiInputPorts()`, which `main.tsx` runs before the first render and bootstrap runs again; a read before either throws. */
+/** Filled by `registerLiveMidiInputPorts()`, which runs before the first render and again during bootstrap; a read before either throws. */
 export const recordingMidiAdmissionPort: RecordingMidiAdmissionPort = {
     isRecordingMidiInputExcluded: (audioTime, trackId, clipId) =>
         readConfigured('isRecordingMidiInputExcluded').isRecordingMidiInputExcluded(audioTime, trackId, clipId),

@@ -1,5 +1,6 @@
 import { copyPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
+import { clearInvalidMidiOutputRoutes } from '#/utils/midiOutputRouting';
 import { settleFreezingSnapshot } from '#/utils/settleFreezingSnapshot';
 import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
@@ -9,6 +10,15 @@ import {
 } from '../../../models/ProjectData';
 import { type ProjectClip, type ProjectTrack, type ProjectTrackAlternative } from '../../../stores/arrangementStore';
 import { type HydratableProjectTrack } from '../helpers/isHydratableProjectData';
+
+function copyDenoiseAudioFields(clip: SerializedProjectClip, target: ProjectClip): void {
+    if (clip.originalAudioBufferId !== undefined) {
+        target.originalAudioBufferId = clip.originalAudioBufferId;
+    }
+    if (clip.denoisedAudioBufferId !== undefined) {
+        target.denoisedAudioBufferId = clip.denoisedAudioBufferId;
+    }
+}
 
 function hydrateClip(clip: SerializedProjectClip): ProjectClip {
     const audioTimeFields: Pick<
@@ -71,6 +81,7 @@ function hydrateClip(clip: SerializedProjectClip): ProjectClip {
         overrides: clip.overrides,
         kneadState: clip.kneadState,
     };
+    copyDenoiseAudioFields(clip, hydrated);
     if (clip.skipMicroFadeIn === true) {
         hydrated.skipMicroFadeIn = true;
     }
@@ -178,5 +189,5 @@ function hydrateTrack(track: HydratableProjectTrack): ProjectTrack {
 }
 
 export function hydrateArrangementTracks(tracks: readonly HydratableProjectTrack[]): ProjectTrack[] {
-    return breakTrackParentCycles(deduplicateTrackIds(tracks.map(hydrateTrack)));
+    return clearInvalidMidiOutputRoutes(breakTrackParentCycles(deduplicateTrackIds(tracks.map(hydrateTrack))));
 }

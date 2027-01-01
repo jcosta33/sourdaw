@@ -1,163 +1,163 @@
-import { warpedBeatAtSource, type WarpMap } from '#/utils/audioWarpMap';
-import { canvasFont } from '#/utils/UI/canvasFont';
-import { resolveToken } from '#/utils/UI/resolveToken';
+import { BEATS_PER_BAR, resolveTimeLineWidth } from '../pianoRoll/gridRenderer';
+import { drawBeatRuler } from '../pianoRoll/rulerRenderer';
 
-import { type WaveformWarpState } from '../../views/ClipView/waveform/waveformModel';
+import { drawGainStrip } from './waveformGainStrip';
+import { fadeLineGains, fadeLineY, resolveWaveformLayout, type WaveformLayout } from './waveformLayout';
+import { drawWarpMarkers } from './waveformMarkers';
+import { getWaveformPalette, type WaveformPalette } from './waveformPalette';
+import { beatAtX, leftOffset, lineXAtBeat, type WaveformFrame, type WaveformScene, xAtBeat } from './waveformScene';
+import { drawWave } from './waveformWave';
+
+const FADE_LINE_WIDTH = 1.2;
 
 export type WaveformRendererInput = {
     canvas: HTMLCanvasElement;
-    width: number;
-    height: number;
-    devicePixelRatio: number;
-    peaks: ArrayLike<number>;
-    hasBuffer: boolean;
-    beatWidth: number;
-    warpState: WaveformWarpState;
-    warpMap?: WarpMap | null;
-    sourceDurationSeconds?: number;
+    frame: WaveformFrame;
+    scene: WaveformScene;
 };
 
-type WaveformPeaksInput = {
-    width: number;
-    height: number;
-    peaks: ArrayLike<number>;
-    hasBuffer: boolean;
-    beatWidth: number;
-    warpMap?: WarpMap | null;
-    sourceDurationSeconds?: number;
+type PaintInput = {
+    ctx: CanvasRenderingContext2D;
+    frame: WaveformFrame;
+    layout: WaveformLayout;
+    palette: WaveformPalette;
+    scene: WaveformScene;
 };
 
-type WaveformGridInput = {
-    width: number;
-    height: number;
-    beatWidth: number;
-};
+function drawGround({ ctx, frame, palette, scene }: PaintInput): void {
+    ctx.fillStyle = palette.rowShaded;
+    ctx.fillRect(0, 0, frame.width, frame.height);
 
-type WaveformMarkersInput = {
-    width: number;
-    height: number;
-    beatWidth: number;
-    warpState: WaveformWarpState;
-};
-
-const drawWaveformPlaceholder = (ctx: CanvasRenderingContext2D, width: number, height: number): void => {
-    const middleY = height / 2;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
-    const numberOfBars = Math.floor(width / 3);
-    for (let barIndex = 0; barIndex < numberOfBars; barIndex++) {
-        const normalizedTime = barIndex / numberOfBars;
-        const amplitude =
-            Math.abs(Math.sin(normalizedTime * Math.PI * 8) * Math.cos(normalizedTime * Math.PI * 3)) * 0.6 + 0.05;
-        const barHeight = amplitude * height * 0.4;
-        ctx.fillRect(barIndex * 3, middleY - barHeight, 2, barHeight * 2);
-    }
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
-    ctx.font = canvasFont({ family: 'sans', sizePx: 11 });
-    ctx.textAlign = 'center';
-    ctx.fillText('Audio clip — drop an audio file to load waveform', width / 2, middleY - height * 0.35);
-};
-
-const drawWaveformPeaks = (ctx: CanvasRenderingContext2D, input: WaveformPeaksInput): void => {
-    const { width, height, peaks, hasBuffer, beatWidth, warpMap, sourceDurationSeconds } = input;
-    const middleY = height / 2;
-    if (!hasBuffer || peaks.length === 0) {
-        drawWaveformPlaceholder(ctx, width, height);
+    const clipWindow = scene.timeline.clipWindow;
+    if (!clipWindow) {
         return;
     }
-    const useWarp =
-        warpMap !== null && warpMap !== undefined && sourceDurationSeconds !== undefined && sourceDurationSeconds > 0;
-    const xForBin = (index: number): number =>
-        useWarp ? warpedBeatAtSource(warpMap, (index / peaks.length) * sourceDurationSeconds) * beatWidth : index;
-    ctx.fillStyle = 'rgba(90, 150, 115, 0.5)';
-    ctx.beginPath();
-    ctx.moveTo(xForBin(0), middleY);
-    for (let peakIndex = 0; peakIndex < peaks.length; peakIndex++) {
-        ctx.lineTo(xForBin(peakIndex), middleY - (peaks[peakIndex] ?? 0) * middleY * 0.9);
-    }
-    ctx.lineTo(xForBin(peaks.length - 1), middleY);
-    for (let peakIndex = peaks.length - 1; peakIndex >= 0; peakIndex--) {
-        ctx.lineTo(xForBin(peakIndex), middleY + (peaks[peakIndex] ?? 0) * middleY * 0.9);
-    }
-    ctx.closePath();
-    ctx.fill();
-};
+    const startX = lineXAtBeat(frame, clipWindow.startBeat);
+    const endX = lineXAtBeat(frame, clipWindow.endBeat);
+    ctx.fillStyle = palette.row;
+    ctx.fillRect(startX, 0, endX - startX, frame.height);
+}
 
-const drawWaveformBeatGrid = (ctx: CanvasRenderingContext2D, input: WaveformGridInput): void => {
-    for (let beatIndex = 0; beatIndex < input.width / input.beatWidth; beatIndex++) {
-        const beatX = beatIndex * input.beatWidth;
-        ctx.strokeStyle = beatIndex % 4 === 0 ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.03)';
-        ctx.beginPath();
-        ctx.moveTo(beatX, 0);
-        ctx.lineTo(beatX, input.height);
-        ctx.stroke();
+function drawGrid({ ctx, frame, palette }: PaintInput, top: number, height: number): void {
+    const lineWidth = resolveTimeLineWidth(frame.devicePixelRatio);
+    const lastBeat = Math.ceil(beatAtX(frame, frame.width));
+    // The song starts at beat 0, so nothing is ruled before it.
+    for (let beat = Math.max(0, Math.floor(frame.leftBeat)); beat <= lastBeat; beat++) {
+        ctx.fillStyle = beat % BEATS_PER_BAR === 0 ? palette.lineBar : palette.lineBeat;
+        ctx.fillRect(lineXAtBeat(frame, beat), top, lineWidth, height);
     }
-};
+}
 
-const drawWaveformWarpMarkers = (ctx: CanvasRenderingContext2D, input: WaveformMarkersInput): void => {
-    if (!input.warpState.enabled) {
+function drawFadeLines({ ctx, frame, layout, palette, scene }: PaintInput): void {
+    const { clip, timeline } = scene;
+    const clipWindow = timeline.clipWindow;
+    if (!clip || !clipWindow) {
         return;
     }
-    for (const marker of input.warpState.markers) {
-        const markerX = marker.warpedBeat * input.beatWidth;
-        if (markerX < 0 || markerX > input.width) {
+
+    const fades = [
+        {
+            beats: clip.fadeInBeats,
+            fromBeat: clipWindow.startBeat,
+            gains: fadeLineGains('fadeIn', clip),
+        },
+        {
+            beats: clip.fadeOutBeats,
+            fromBeat: clipWindow.endBeat - clip.fadeOutBeats,
+            gains: fadeLineGains('fadeOut', clip),
+        },
+    ];
+
+    ctx.strokeStyle = palette.fade;
+    ctx.lineWidth = FADE_LINE_WIDTH;
+    for (const fade of fades) {
+        if (!(fade.beats > 0)) {
             continue;
         }
-        ctx.strokeStyle = 'rgba(176, 128, 48, 0.75)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([4, 3]);
-        ctx.beginPath();
-        ctx.moveTo(markerX, 0);
-        ctx.lineTo(markerX, input.height);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.lineWidth = 1;
-        ctx.fillStyle = 'rgba(176, 128, 48, 0.85)';
-        ctx.beginPath();
-        ctx.moveTo(markerX - 5, 0);
-        ctx.lineTo(markerX + 5, 0);
-        ctx.lineTo(markerX, 8);
-        ctx.closePath();
-        ctx.fill();
-        ctx.font = canvasFont({ family: 'sans', sizePx: 9 });
-        ctx.fillStyle = 'rgba(176, 128, 48, 0.7)';
-        ctx.textAlign = 'center';
-        ctx.fillText(marker.originalBeat.toFixed(1), markerX, input.height - 4);
+        const fromX = xAtBeat(frame, fade.fromBeat);
+        const toX = xAtBeat(frame, fade.fromBeat + fade.beats);
+        for (const side of [-1, 1] as const) {
+            ctx.beginPath();
+            ctx.moveTo(fromX, fadeLineY(layout, fade.gains.from, side));
+            ctx.lineTo(toX, fadeLineY(layout, fade.gains.to, side));
+            ctx.stroke();
+        }
     }
-};
+}
 
-export const drawWaveform = (input: WaveformRendererInput): void => {
-    const {
-        canvas,
-        width,
-        height,
-        devicePixelRatio,
-        peaks,
-        hasBuffer,
-        beatWidth,
-        warpState,
-        warpMap,
-        sourceDurationSeconds,
-    } = input;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
+function drawClipEdges({ ctx, frame, layout, palette, scene }: PaintInput): void {
+    const clipWindow = scene.timeline.clipWindow;
+    if (!clipWindow) {
         return;
     }
-    canvas.width = width * devicePixelRatio;
-    canvas.height = height * devicePixelRatio;
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
-    ctx.scale(devicePixelRatio, devicePixelRatio);
+    const height = layout.height - layout.waveTop;
+    ctx.fillStyle = palette.edge;
+    const lineWidth = resolveTimeLineWidth(frame.devicePixelRatio);
+    ctx.fillRect(lineXAtBeat(frame, clipWindow.startBeat), layout.waveTop, lineWidth, height);
+    ctx.fillRect(lineXAtBeat(frame, clipWindow.endBeat) - lineWidth, layout.waveTop, lineWidth, height);
+}
 
-    ctx.fillStyle = resolveToken('--color-bg-overlay', '#151515');
-    ctx.fillRect(0, 0, width, height);
-    const middleY = height / 2;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-    ctx.beginPath();
-    ctx.moveTo(0, middleY);
-    ctx.lineTo(width, middleY);
-    ctx.stroke();
+// The ruler draws in beat space, so the canvas is moved there for it.
+function drawRuler({ ctx, frame }: PaintInput): void {
+    const offset = leftOffset(frame);
+    ctx.save();
+    ctx.translate(-offset, 0);
+    ctx.textAlign = 'left';
+    drawBeatRuler({
+        ctx,
+        startPx: offset,
+        widthPx: frame.width,
+        beatWidth: frame.beatWidth,
+        dpr: frame.devicePixelRatio,
+    });
+    ctx.restore();
+}
 
-    drawWaveformPeaks(ctx, { width, height, peaks, hasBuffer, beatWidth, warpMap, sourceDurationSeconds });
-    drawWaveformBeatGrid(ctx, { width, height, beatWidth });
-    drawWaveformWarpMarkers(ctx, { width, height, beatWidth, warpState });
-};
+// Assigning either dimension reallocates the backing store, so a scroll repaint leaves them alone.
+export function prepareCanvas(
+    canvas: HTMLCanvasElement,
+    ctx: CanvasRenderingContext2D,
+    { frame }: { frame: Pick<WaveformFrame, 'width' | 'height' | 'devicePixelRatio'> }
+): void {
+    const { devicePixelRatio } = frame;
+    const width = Math.round(frame.width * devicePixelRatio);
+    const height = Math.round(frame.height * devicePixelRatio);
+    if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+        canvas.style.width = `${frame.width}px`;
+        canvas.style.height = `${frame.height}px`;
+    }
+    ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    ctx.clearRect(0, 0, frame.width, frame.height);
+}
+
+export function drawWaveform(input: WaveformRendererInput): void {
+    const { canvas, frame, scene } = input;
+    const ctx = canvas.getContext('2d');
+    if (!ctx || !(frame.width > 0) || !(frame.height > 0)) {
+        return;
+    }
+    prepareCanvas(canvas, ctx, input);
+
+    const layout = resolveWaveformLayout(frame.height);
+    const palette = getWaveformPalette(scene.color);
+    const paint: PaintInput = { ctx, frame, layout, palette, scene };
+
+    drawGround(paint);
+    drawGrid(paint, layout.waveTop, layout.waveHeight);
+    drawWave(paint);
+    ctx.fillStyle = palette.lineBeat;
+    ctx.fillRect(0, Math.round(layout.middle), frame.width, 1);
+    drawFadeLines(paint);
+    drawWarpMarkers(paint);
+    if (layout.gainTop !== null) {
+        drawGainStrip({
+            ...paint,
+            top: layout.gainTop,
+            drawGrid: (top, height) => drawGrid(paint, top, height),
+        });
+    }
+    drawClipEdges(paint);
+    drawRuler(paint);
+}

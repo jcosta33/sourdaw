@@ -1,4 +1,4 @@
-import { type ComponentProps } from 'react';
+import { type ComponentProps, type MouseEvent } from 'react';
 
 import { cva, type VariantProps } from 'class-variance-authority';
 import { Slot } from 'radix-ui';
@@ -19,13 +19,13 @@ const ON_TEXT = 'active:text-text-primary';
 const KEY_LABEL =
     'text-(--key-text) [--key-text:var(--color-text-secondary)] hover:[--key-text:var(--color-text-primary)] active:[--key-text:var(--color-text-primary)] aria-pressed:[--key-text:var(--color-text-primary)] aria-checked:[--key-text:var(--color-text-primary)] aria-selected:[--key-text:var(--color-text-primary)]';
 const NEUTRAL_KEY = `${KEY_LABEL} ${KEY_SURFACE}`;
-/** A `default` key that has something open is pressed in too, with no lamp or line. */
+/** A `default` key that has something open is pressed in too, with no lamp and no tint. */
 const OPEN_KEY = 'aria-expanded:daw-key-on aria-expanded:[--key-text:var(--color-text-primary)]';
 const DANGER_KEY = `text-state-danger [--key-light:var(--color-state-danger)] daw-lamp-tone ${KEY_SURFACE}`;
 const FLAT = `text-text-secondary hover:bg-accent hover:text-text-primary ${ON_SURFACE} ${ON_TEXT}`;
-/** A key with no room for a lamp dot beside its icon carries the line while it is on. */
-const ON_LINE =
-    'aria-pressed:daw-lamp-line [&[role=switch][aria-checked=true]]:daw-lamp-line [&[role=checkbox][aria-checked=true]]:daw-lamp-line';
+/** A key with no room for a lamp dot beside its icon lights the icon while it is on. */
+const ON_ICON =
+    'aria-pressed:daw-lamp-icon [&[role=switch][aria-checked=true]]:daw-lamp-icon [&[role=checkbox][aria-checked=true]]:daw-lamp-icon';
 
 // The variants drawn as flat keys. A flat key has no border, so where its width comes from padding the
 // pixel a border used to take on each side is added to the padding.
@@ -57,9 +57,23 @@ const buttonVariants = cva(
             },
             size: {
                 default: 'h-7 px-3.5 text-xs rounded-sm',
+                lg: 'h-9 rounded-sm px-4 text-[13px]',
+                xl: 'h-10 rounded-sm px-[18px] text-sm',
                 inline: "gap-1 p-0 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 xs: "h-5 gap-1 rounded-micro px-1.5 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 sm: 'h-[26px] gap-1.5 rounded-sm px-2 text-[11px]',
+                /** A key in a dialog's foot, where the decision is taken. */
+                dialog: 'h-9 rounded-sm px-5 text-xs',
+                /** A key of a question that waits for an answer: a confirmation or a prompt. */
+                question: 'h-8 rounded-sm px-4 text-xs',
+                /** A named key of the transport and title bars: its lamp, then its word. */
+                bar: 'h-[26px] rounded-sm px-[9px] text-dense',
+                /** A device panel's key. */
+                panel: 'h-7 min-w-7 gap-[7px] rounded-sm px-[11px] text-xs leading-[1.3]',
+                /** A device panel's key where the row is tight. */
+                'panel-sm': 'h-6 min-w-7 gap-[7px] rounded-sm px-[11px] text-xs leading-[1.3]',
+                /** One choice in a `panel` size `DawKeySlot`; the `segment` look sets its label and corner. */
+                'panel-segment': 'h-6 px-2.5',
                 icon: 'size-8 rounded-sm',
                 'icon-xs':
                     "size-5 flex items-center justify-center rounded-micro p-0 [&_svg:not([class*='size-'])]:size-3",
@@ -68,31 +82,51 @@ const buttonVariants = cva(
                 'icon-transport': 'size-6 flex items-center justify-center rounded-sm p-0',
                 /** The normal key with an icon in it. */
                 'icon-wide': 'h-[26px] w-[34px] flex items-center justify-center rounded-sm p-0',
+                /** A device panel's square key. */
+                'icon-panel':
+                    "size-7 flex items-center justify-center rounded-sm p-0 [&_svg:not([class*='size-'])]:size-[15px]",
+                /** The square key beside `panel-sm`. */
+                'icon-panel-sm':
+                    "size-6 flex items-center justify-center rounded-sm p-0 [&_svg:not([class*='size-'])]:size-[15px]",
                 bare: '',
             },
             fullWidth: { true: 'w-full' },
             /** Take an equal share of the free space in a flex parent. */
             grow: { true: 'min-w-0 flex-1' },
+            /** `false` leaves out the lamp dot, for a key whose own label already says its state. */
+            lamp: { true: '', false: '' },
         },
         compoundVariants: [
             { variant: [...QUIET_VARIANTS], class: 'daw-key-quiet disabled:opacity-100' },
             { variant: [...FLAT_VARIANTS], size: 'xs', class: 'px-[7px]' },
             { variant: [...FLAT_VARIANTS], size: 'sm', class: 'px-[9px]' },
-            { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm'], class: 'daw-lamp' },
-            { variant: [...LAMP_VARIANTS], size: 'icon', class: 'daw-lamp-over' },
+            { variant: 'primary', size: 'lg', class: 'px-[18px] text-sm' },
+            { variant: 'primary', size: 'question', class: 'text-[13px]' },
             {
                 variant: [...LAMP_VARIANTS],
-                size: ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide'],
-                class: ON_LINE,
+                size: ['default', 'lg', 'xl', 'xs', 'sm', 'bar', 'panel', 'panel-sm'],
+                lamp: true,
+                class: 'daw-lamp',
             },
+            { variant: [...LAMP_VARIANTS], size: 'icon', lamp: true, class: 'daw-lamp-over' },
+            {
+                variant: [...LAMP_VARIANTS],
+                size: ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon-panel', 'icon-panel-sm'],
+                class: ON_ICON,
+            },
+            // The main key of a dialog's foot has a larger label than the keys beside it.
+            { variant: 'primary', size: 'dialog', class: 'text-sm font-normal' },
             // A row's content can take two lines, so its sizes set a floor rather than a height.
             { variant: 'row', size: 'default', className: 'h-auto min-h-7 py-1' },
+            { variant: 'row', size: 'lg', className: 'h-auto min-h-9 py-1' },
+            { variant: 'row', size: 'xl', className: 'h-auto min-h-10 py-1' },
             { variant: 'row', size: 'sm', className: 'h-auto min-h-6 py-0.5' },
             { variant: 'row', size: 'xs', className: 'h-auto min-h-5 py-0.5' },
         ],
         defaultVariants: {
             variant: 'default',
             size: 'default',
+            lamp: true,
         },
     }
 );
@@ -107,6 +141,12 @@ const isCurrent = (state: ComponentProps<'button'>['aria-current']): boolean =>
 /** A segment's label and corner are the same at every size, which `size` alone would not leave them. */
 const SEGMENT_LABEL = 'text-xs rounded-md';
 
+/** A device panel's segment lies flat: a quiet fill says it is chosen, and holding it down presses nothing in. */
+const PANEL_SEGMENT_CLASS_NAMES = {
+    selected: 'bg-choice-fill daw-forced-on text-choice',
+    idle: 'text-choice-idle hover:bg-choice-fill-hover hover:text-choice',
+} as const;
+
 /** A row that can be chosen is dim while another one is. A row with no chosen state is an action, so it is bright. */
 function rowClassName(selected: boolean, props: ComponentProps<'button'>): string {
     if (selected || isCurrent(props['aria-current'])) {
@@ -119,8 +159,15 @@ function rowClassName(selected: boolean, props: ComponentProps<'button'>): strin
 }
 
 /** The looks of `segment` and `row` that depend on whether the button is the selected one. */
-function selectionClassName(variant: string | null, props: ComponentProps<'button'>): string | undefined {
+function selectionClassName(
+    variant: string | null,
+    size: string | null,
+    props: ComponentProps<'button'>
+): string | undefined {
     const selected = isOn(props['aria-pressed']) || isOn(props['aria-checked']) || isOn(props['aria-selected']);
+    if (variant === 'segment' && size === 'panel-segment') {
+        return cn(SEGMENT_LABEL, selected ? PANEL_SEGMENT_CLASS_NAMES.selected : PANEL_SEGMENT_CLASS_NAMES.idle);
+    }
     if (variant === 'segment') {
         return cn(
             SEGMENT_LABEL,
@@ -134,6 +181,10 @@ function selectionClassName(variant: string | null, props: ComponentProps<'butto
     }
     return undefined;
 }
+
+const cancelDefault = (event: MouseEvent<HTMLButtonElement>): void => {
+    event.preventDefault();
+};
 
 type ButtonStyle = VariantProps<typeof buttonVariants>;
 
@@ -149,11 +200,17 @@ function Button({
     asChild = false,
     fullWidth,
     grow,
+    lamp,
+    unavailable = false,
+    onClick,
+    onMouseDown,
     ...props
 }: ComponentProps<'button'> &
     ButtonLook &
-    Pick<ButtonStyle, 'fullWidth' | 'grow'> & {
+    Pick<ButtonStyle, 'fullWidth' | 'grow' | 'lamp'> & {
         asChild?: boolean;
+        /** Can't be used yet, but stays in the Tab order: drawn like a disabled key, with no click or press focus. */
+        unavailable?: boolean;
     }) {
     const Comp = asChild ? Slot.Root : 'button';
 
@@ -162,12 +219,20 @@ function Button({
             data-slot="button"
             data-variant={variant}
             data-size={size}
+            data-unavailable={unavailable || undefined}
+            aria-disabled={unavailable || undefined}
             className={cn(
-                buttonVariants({ variant, size, fullWidth, grow }),
-                selectionClassName(variant, props),
+                buttonVariants({ variant, size, fullWidth, grow, lamp }),
+                selectionClassName(variant, size, props),
+                // After the looks, whose text size would otherwise drop it from the merged classes.
+                size === 'panel-segment' && 'leading-[1.3]',
                 className
             )}
             {...props}
+            // A click also submits a form or follows a link, so an unavailable key cancels it.
+            onClick={unavailable ? cancelDefault : onClick}
+            // A press on a disabled key gives it no focus, so one on an unavailable key gives none either.
+            onMouseDown={unavailable ? cancelDefault : onMouseDown}
         />
     );
 }

@@ -1,7 +1,4 @@
-/**
- * CrustMeteringStrip — L/R output meters, GR meter, LUFS readouts, TP LED.
- */
-import { type ReactElement } from 'react';
+import { type HTMLAttributes, type ReactElement } from 'react';
 
 import { DawHitArea } from '#/components/daw/DawHitArea';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
@@ -25,9 +22,8 @@ type Props = {
     onResetTp: () => void;
 };
 
-function dbToNorm(db: number, min = -60, max = 6): number {
-    return Math.max(0, Math.min(1, (db - min) / (max - min)));
-}
+const OUTPUT_MIN_DB = -60;
+const OUTPUT_MAX_DB = 6;
 
 function lufsColor(lufs: number, target: number | null): string {
     if (target === null) {
@@ -43,29 +39,56 @@ function lufsColor(lufs: number, target: number | null): string {
     return 'var(--color-text-primary)';
 }
 
-const MeterBar = ({ value, id }: { value: number; id: string }): ReactElement => {
+const MeterBar = ({ value }: { value: number }): ReactElement => {
+    const valid = Number.isFinite(value);
+    const clamped = valid ? Math.max(OUTPUT_MIN_DB, Math.min(OUTPUT_MAX_DB, value)) : OUTPUT_MIN_DB;
+    const normalized = (clamped - OUTPUT_MIN_DB) / (OUTPUT_MAX_DB - OUTPUT_MIN_DB);
+    let valueText = '—';
+    let aria: Pick<
+        HTMLAttributes<HTMLDivElement>,
+        'role' | 'aria-label' | 'aria-valuemin' | 'aria-valuemax' | 'aria-valuenow' | 'aria-valuetext'
+    > = { role: 'img', 'aria-label': 'Processed peak: No data' };
+
+    if (valid) {
+        let ariaText = 'Below meter floor';
+        if (value !== -100) {
+            valueText = `${value.toFixed(1)} dBFS`;
+            ariaText = valueText;
+        }
+        aria = {
+            role: 'meter',
+            'aria-label': 'Processed peak',
+            'aria-valuemin': OUTPUT_MIN_DB,
+            'aria-valuemax': OUTPUT_MAX_DB,
+            'aria-valuenow': clamped,
+            'aria-valuetext': ariaText,
+        };
+    }
+
     let color: string;
-    if (value > 0.9) {
+
+    if (normalized > 0.9) {
         color = '#C44030';
-    } else if (value > 0.7) {
+    } else if (normalized > 0.7) {
         color = '#D4A847';
     } else {
         color = '#4A9ECC';
     }
+
     return (
-        <div
-            id={id}
-            className="relative min-h-[60px] overflow-hidden rounded-sm border border-control-rail-edge/40 bg-surface-inset"
-            role="meter"
-            aria-valuenow={Math.round(value * 100)}
-            aria-valuemin={0}
-            aria-valuemax={100}
-        >
+        <Stack gap={0.5} className="row-span-2 min-w-0 text-center">
             <div
-                className="absolute bottom-0 left-0 right-0 transition-none"
-                style={{ height: `${value * 100}%`, background: color, borderRadius: 2 }}
-            />
-        </div>
+                className="relative min-h-[60px] grow overflow-hidden rounded-sm border border-control-rail-edge/40 bg-surface-inset"
+                {...aria}
+            >
+                <div
+                    className="absolute bottom-0 left-0 right-0 transition-none"
+                    style={{ height: `${normalized * 100}%`, background: color, borderRadius: 2 }}
+                />
+            </div>
+            <span className="text-nano font-mono text-muted-foreground">Peak</span>
+            <span className="text-nano font-mono text-muted-foreground">{valueText}</span>
+        </Stack>
     );
 };
 
@@ -104,7 +127,6 @@ export const CrustMeteringStrip = ({
     lufsTarget,
     onResetTp,
 }: Props): ReactElement => {
-    const outNorm = dbToNorm(outputDb);
     const grNorm = Math.min(1, Math.max(0, Math.abs(grDb) / 18));
     const intColor = lufsColor(lufsIntegrated, lufsTarget);
     const grc = grColor(grDb);
@@ -127,9 +149,9 @@ export const CrustMeteringStrip = ({
                 <Grid
                     gapX={1}
                     gapY={0.5}
-                    className="grow grid-cols-[minmax(0,1fr)_0.75rem_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] text-center"
+                    className="grow grid-cols-[minmax(0,1fr)_0.75rem] grid-rows-[minmax(0,1fr)_auto] text-center"
                 >
-                    <MeterBar value={outNorm} id="crust-meter-l" />
+                    <MeterBar value={outputDb} />
                     <div
                         className="relative overflow-hidden rounded-sm border border-control-rail-edge/40 bg-surface-inset"
                         title={`GR: ${grDb.toFixed(1)} dB`}
@@ -139,8 +161,6 @@ export const CrustMeteringStrip = ({
                             style={{ height: `${grNorm * 100}%`, background: grc, borderRadius: 2 }}
                         />
                     </div>
-                    <MeterBar value={outNorm * 0.97} id="crust-meter-r" />
-                    <span className="text-nano font-mono text-muted-foreground">L</span>
                     <span
                         className="text-nano font-mono"
                         style={{ color: grTextColorValue }}
@@ -148,7 +168,6 @@ export const CrustMeteringStrip = ({
                     >
                         GR
                     </span>
-                    <span className="text-nano font-mono text-muted-foreground">R</span>
                 </Grid>
             </MeterSection>
 

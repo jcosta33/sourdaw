@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { decodeTrackSnapshot, sanitizeTrackSnapshot, type Clip, type Track } from '../trackStore';
+import { decodeTrackSnapshot, sanitizeTrackSnapshot } from '../trackSnapshotDecode';
+import { type Clip, type Track } from '../trackStore';
 
 const audioClip: Clip = {
     id: 'clip-audio',
@@ -74,6 +75,9 @@ const zeroLengthClip: Clip = {
 
 const preRollClip: Clip = { ...zeroLengthClip, id: 'clip-pre-roll', name: 'Pre-roll', startBeat: -2, endBeat: 1 };
 
+const altBZeroLengthClip: Clip = { ...zeroLengthClip, id: 'clip-zero-alt-b', name: 'Zero B' };
+const altBPreRollClip: Clip = { ...preRollClip, id: 'clip-pre-roll-alt-b', name: 'Pre-roll B' };
+
 const fullTrack: Track = {
     id: 'track-full',
     name: 'Full',
@@ -129,7 +133,7 @@ const fullTrack: Track = {
     activeAlternativeId: 'alt-a',
     alternatives: [
         { id: 'alt-a', name: 'A', clips: [audioClip] },
-        { id: 'alt-b', name: 'B', clips: [zeroLengthClip, preRollClip] },
+        { id: 'alt-b', name: 'B', clips: [altBZeroLengthClip, altBPreRollClip] },
     ],
     vcaGroupId: 'vca-1',
     midiOutputTrackId: 'track-midi',

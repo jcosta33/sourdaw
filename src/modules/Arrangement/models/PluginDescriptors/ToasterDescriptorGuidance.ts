@@ -4,8 +4,7 @@ import { parameterGuidance } from './DescriptorGuidance';
 import { NO_SOURCE_SPECIFIC_MODULATION, instrumentGuidance } from './GuidanceProfiles';
 
 /**
- * Guidance for Toaster, taken from `crates/daw-dsp/src/toaster/engine.rs` and
- * the host-side swing projections.
+ * Guidance for Toaster.
  *
  * Per sample each pad voice goes to the master or one of four bus
  * compressors, and its pre-pan signal times the pad's own sends feeds a shared

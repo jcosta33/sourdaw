@@ -16,7 +16,6 @@ import {
 } from '../../stores/yeastStore';
 import { hydrateYeastState } from '../hydrateYeastState';
 import { publishYeastRuntimeStatus } from '../publishYeastRuntimeStatus';
-import { setYeastUiLevel } from '../setYeastUiLevel';
 
 const runtimeState: {
     status: 'uninitialized' | 'ready' | 'unavailable';
@@ -86,25 +85,6 @@ describe('yeast deleted-device write guards (#8598)', () => {
         configureAutomergeStoragePort(null);
         setActiveYeastDevice(null);
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
-    });
-
-    it('does not write a deleted pinned device rack when setYeastUiLevel changes', () => {
-        setActiveYeastDevice(DEV_A);
-
-        trackStore.set({
-            tracks: [midiTrack(TRACK_B, DEV_B)],
-            selectedTrackId: TRACK_B,
-            ghostClips: [],
-        });
-        flushAutomergeStorageWrites();
-        const headsBefore = getHeads(document);
-
-        setYeastUiLevel(3);
-        flushAutomergeStorageWrites();
-
-        expect(slotRackKeys(document)).toEqual([]);
-        expect(getHeads(document)).toEqual(headsBefore);
-        expect(yeastStore.value?.uiLevel).toBe(3);
     });
 
     it('skips publishing runtime status for a deleted non-active device without touching pin, document, or store', () => {
@@ -195,40 +175,5 @@ describe('yeast deleted-device write guards (#8598)', () => {
 
         expect(slotRackKeys(document)).toContain('stored-only-dev');
         expect(readAllYeastRackEntries().map((entry) => entry.deviceId)).toContain('stored-only-dev');
-    });
-
-    it('does not adopt a legacy v1 flat slot when operating on a deleted device', () => {
-        document = change(document, (draft) => {
-            draft.yeast = {
-                schemaVersion: 1,
-                processors: {
-                    'legacy-proc': {
-                        deleted: false,
-                        order: 0,
-                        value: {
-                            id: 'legacy-proc',
-                            type: 'chord',
-                            name: 'Legacy Chord',
-                            bypassed: false,
-                        },
-                    },
-                },
-            };
-        });
-        const originalSlot = structuredClone(document.yeast);
-        yeastStore.hydrate();
-        setActiveYeastDevice(DEV_A);
-
-        trackStore.set({
-            tracks: [midiTrack(TRACK_B, DEV_B)],
-            selectedTrackId: TRACK_B,
-            ghostClips: [],
-        });
-
-        setYeastUiLevel(3);
-        publishYeastRuntimeStatus(DEV_A);
-        flushAutomergeStorageWrites();
-
-        expect(structuredClone(document.yeast)).toEqual(originalSlot);
     });
 });

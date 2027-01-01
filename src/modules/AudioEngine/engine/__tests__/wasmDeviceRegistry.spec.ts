@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
@@ -450,30 +452,43 @@ describe('findWasmDescriptor', () => {
         expect(grinderNodeMocks.reset).toHaveBeenCalledTimes(1);
     });
 
+    it('replays and writes bare Bacteria gain only to bands that inherit it', async () => {
+        const parameterValues = { gain: -6, band1_gain: -18 };
+        const track = {
+            ...createTrack({ id: 'track-1', name: 'Audio', kind: 'audio' }),
+            devices: [{ id: 'bacteria-1', name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues }],
+        };
+        const original = trackStore.value;
+        trackStore.set({ ...defaultTrackState, tracks: [track] });
+        try {
+            const { result, onLoaded, placeholder, loadPromise } = createBacteriaFixture(track.id);
+            placeholder.controller?.setParam('gain', 6);
+            await loadPromise;
+
+            const inheriting = ['band0_gain', 'band2_gain', 'band3_gain', 'band4_gain', 'band5_gain'];
+            expect(vi.mocked(result.setParam).mock.calls).toEqual(inheriting.map((id) => [id, 6]));
+            vi.mocked(result.setParam).mockClear();
+            const controller = onLoaded.mock.calls[0]?.[0].controller;
+            controller?.setParam('gain', -6);
+            controller?.setParam('band1_gain', -15);
+            expect(vi.mocked(result.setParam).mock.calls).toEqual([
+                ...inheriting.map((id) => [id, -6]),
+                ['band1_gain', -15],
+            ]);
+        } finally {
+            trackStore.set(original);
+        }
+    });
+
     // Bacteria's structured routing arrives spelled as a patch and must reach
     // BacteriaNode.setModAssignments as one replacement; a patch carrying no
     // table leaves the engine table alone.
     it('routes the Bacteria assignment table through the loaded patch door', async () => {
-        const onLoaded = vi.fn();
-        bacteriaNodeMocks.createBacteriaNode.mockResolvedValue(createBacteriaNodeResult());
-
-        const desc = findWasmDescriptor('bacteria', matchesFaustModule);
-        if (!desc) {
-            throw new Error('Expected bacteria descriptor to be registered');
-        }
-
-        const { loadPromise } = desc.create({
-            context: createRegistryAudioContext(),
-            collaborators: engineDeviceCollaborators,
-            deviceId: 'bacteria-1',
-            deviceType: 'bacteria',
-            onLoaded,
-        });
-
+        const { onLoaded, loadPromise } = createBacteriaFixture();
         await loadPromise;
 
         expect(onLoaded).toHaveBeenCalledTimes(1);
-        const loadedNode = onLoaded.mock.calls[0]![0] as BuiltinDeviceNode;
+        const loadedNode = onLoaded.mock.calls[0]![0];
         if (!loadedNode.controller?.setPatch) {
             throw new Error('Expected loaded Bacteria controller to expose setPatch');
         }
@@ -487,6 +502,25 @@ describe('findWasmDescriptor', () => {
         expect(bacteriaNodeMocks.setModAssignments).toHaveBeenCalledTimes(1);
     });
 });
+
+function createBacteriaFixture(trackId?: string) {
+    const descriptor = findWasmDescriptor('bacteria', matchesFaustModule);
+    if (!descriptor) {
+        throw new Error('Expected Bacteria descriptor to be registered');
+    }
+    const result = createBacteriaNodeResult();
+    const onLoaded = vi.fn<(node: BuiltinDeviceNode) => void>();
+    bacteriaNodeMocks.createBacteriaNode.mockResolvedValue(result);
+    const load = descriptor.create({
+        context: createRegistryAudioContext(),
+        collaborators: engineDeviceCollaborators,
+        trackId,
+        deviceId: 'bacteria-1',
+        deviceType: 'bacteria',
+        onLoaded,
+    });
+    return { ...load, result, onLoaded };
+}
 
 function createBacteriaNodeResult(): BacteriaNodeResult {
     return {
@@ -519,6 +553,8 @@ function createProofNodeResult(): ProofNodeResult {
         disconnect: vi.fn(),
         onLatencyChanged: proofNodeMocks.onLatencyChanged,
         onMeterData: proofNodeMocks.onMeterData,
+        acceptsScheduledParam: vi.fn(),
+        scheduleParam: vi.fn(),
         ready: Promise.resolve({ latency: 0 }),
         reorderModules: proofNodeMocks.reorderModules,
         resetIntegrated: proofNodeMocks.resetIntegrated,

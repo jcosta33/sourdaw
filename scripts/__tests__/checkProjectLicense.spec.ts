@@ -25,14 +25,12 @@ import {
     SPDX_OWNERSHIP_HEADER,
     validateDependencyLicenseReport,
     validateProjectLicense,
-    validateServerThirdPartyNotices,
 } from '../checkProjectLicense';
 import { readReleaseInventory } from '../checkReleaseInventory';
 import { licenceInputDigest } from '../dependencyLicenseInputProjection';
 import {
     assertLicenseExpressionEvidence,
     expectedProofIdentities,
-    collectNpmLockDependencyLicenses,
     buildDependencyLicenseArtifacts,
     CARGO_RUNTIME_FEATURE_SELECTION,
     collectCargoDependencyLicenses,
@@ -44,8 +42,6 @@ import {
     readDependencyLicenseProofManifest,
     normalizeProofArchiveMemberPath,
     renderDependencyLicenseReport,
-    renderServerThirdPartyNotices,
-    SERVER_THIRD_PARTY_NOTICES_PATH,
     validateDependencyLicenseProof,
     type DependencyLicenseProof,
     type DependencyLicenseRecord,
@@ -68,6 +64,14 @@ const ownershipFiles = [
 function write(root: string, path: string, contents: string): void {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), contents);
+}
+
+function writePnpmProofLock(root: string, name: string, version: string, integrity: string): void {
+    write(
+        root,
+        'pnpm-lock.yaml',
+        `lockfileVersion: '9.0'\npackages:\n  "${name}@${version}":\n    resolution:\n      integrity: ${integrity}\n`
+    );
 }
 
 function writeCargoInventoryFixture(root: string): void {
@@ -175,7 +179,6 @@ describe('project license', () => {
         root = mkdtempSync(join(tmpdir(), 'sourdaw-project-license-'));
         const license = readFileSync(join(process.cwd(), 'LICENSE'), 'utf8');
         const distributedLicense = readFileSync(join(process.cwd(), 'public/legal/Apache-2.0.txt'), 'utf8');
-        const serverThirdPartyNotices = readFileSync(join(process.cwd(), 'server/THIRD-PARTY-NOTICES.md'), 'utf8');
         const adaptedSourceLicense = readFileSync(join(process.cwd(), 'public/legal/MI-PLAITS-DSP-RS-MIT.txt'), 'utf8');
         const originalSourceLicense = readFileSync(
             join(process.cwd(), 'public/legal/MUTABLE-INSTRUMENTS-PLAITS-MIT.txt'),
@@ -183,17 +186,12 @@ describe('project license', () => {
         );
         write(root, 'LICENSE', license);
         write(root, 'public/legal/Apache-2.0.txt', distributedLicense);
-        write(root, 'server/LICENSE', license);
         write(root, 'NOTICE', PROJECT_NOTICE);
         write(root, 'public/legal/SOURDAW-NOTICE.txt', DISTRIBUTION_PROJECT_NOTICE);
-        write(root, 'server/NOTICE', DISTRIBUTION_PROJECT_NOTICE);
         write(root, 'public/legal/THIRD-PARTY-NOTICES.md', '# Third-Party Notices\n');
         write(root, 'public/legal/MI-PLAITS-DSP-RS-MIT.txt', adaptedSourceLicense);
         write(root, 'public/legal/MUTABLE-INSTRUMENTS-PLAITS-MIT.txt', originalSourceLicense);
-        write(root, 'server/THIRD-PARTY-NOTICES.md', serverThirdPartyNotices);
         write(root, 'package.json', JSON.stringify({ license: PROJECT_LICENSE_ID }));
-        write(root, 'server/package.json', JSON.stringify({ license: PROJECT_LICENSE_ID }));
-        write(root, 'server/package-lock.json', JSON.stringify({ packages: { '': { license: PROJECT_LICENSE_ID } } }));
         for (const path of ownershipFiles) {
             write(root, path, `${SPDX_OWNERSHIP_HEADER}export {};\n`);
         }
@@ -202,6 +200,20 @@ describe('project license', () => {
             'public/samples/levain/provenance.tsv',
             'scripts/checkLevainProvenance.ts',
             'scripts/checkReleaseInventory.ts',
+            'scripts/release-inventory/contracts.ts',
+            'scripts/release-inventory/ddsp.ts',
+            'scripts/release-inventory/distribution-contracts.ts',
+            'scripts/release-inventory/grand-boule-measurement.ts',
+            'scripts/release-inventory/grand-boule-release.ts',
+            'scripts/release-inventory/grand-boule.ts',
+            'scripts/release-inventory/inventory.ts',
+            'scripts/release-inventory/owner-icon-decoding.ts',
+            'scripts/release-inventory/owner-visual-assets.ts',
+            'scripts/release-inventory/repository-read.ts',
+            'scripts/release-inventory/repository-snapshot.ts',
+            'scripts/release-inventory/source-analysis.ts',
+            'scripts/release-inventory/surfaces.ts',
+            'scripts/release-inventory/wasm.ts',
         ]) {
             write(root, path, 'current');
         }
@@ -235,7 +247,9 @@ describe('project license', () => {
         expect(validateProjectLicense(root, cargo)).toEqual([]);
     });
 
-    it('validates the locked Cargo inventory without invoking cargo', () => {
+    // Cold live node_modules crawl (359 packages / 1,267 dirs / 22,595 files) plus `pnpm licenses list --prod --json`:
+    // ~3.4s cold / 5.5s uncontended, 14.7s under parallel native builds (#5898), and 27.6s under host contention.
+    it('validates the locked Cargo inventory without invoking cargo', { timeout: 60_000 }, () => {
         const unavailableCargoPath = mkdtempSync(join(tmpdir(), 'sourdaw-unavailable-cargo-'));
         const originalPath = process.env.PATH;
         const originalSentinelPath = process.env.CARGO_SENTINEL_PATH;
@@ -330,14 +344,6 @@ describe('project license', () => {
             };
             lockPackages.push(`  "${name}@1.0.0":\n    resolution:\n      integrity: ${integrity}`);
         }
-        const serverRecord: DependencyLicenseRecord = {
-            ecosystem: 'npm',
-            name: 'fixture-server',
-            version: '1.0.0',
-            license: 'MIT',
-            legalFiles: [legalFile],
-            graphs: ['server/package-lock.json'],
-        };
         const cargoRecord: DependencyLicenseRecord = {
             ecosystem: 'cargo',
             name: 'fixture-cargo',
@@ -349,7 +355,6 @@ describe('project license', () => {
         };
         const legalReference = { label: legalFile.label, sha256: legalFile.sha256 };
         write(root, 'pnpm-lock.yaml', `lockfileVersion: '9.0'\npackages:\n${lockPackages.join('\n')}\n`);
-        write(root, 'server/package-lock.json', '{"packages":{}}\n');
         write(root, 'Cargo.lock', '');
         write(root, 'release/spdx-license-texts/MIT.txt', legalContents);
         write(
@@ -396,7 +401,6 @@ describe('project license', () => {
         const options = {
             loadPnpmLockPackages,
             collectNpmDependencies: () => records,
-            collectNpmLockDependencies: () => [serverRecord],
             collectCargoDependencies: () => [cargoRecord],
         };
         const first = buildDependencyLicenseArtifacts(root, options);
@@ -408,6 +412,154 @@ describe('project license', () => {
         expect(firstBuildLookupCount).toBeGreaterThan(1);
         expect(secondBuildLookupCount).toBeGreaterThan(1);
         expect(parseCount).toBe(2);
+    });
+
+    it('parses Cargo.lock once per artifact build across repeated Cargo proof lookups', () => {
+        const legalContents = readFileSync(join(process.cwd(), 'release/spdx-license-texts/MIT.txt'), 'utf8');
+        const legalSha256 = createHash('sha256').update(legalContents).digest('hex');
+        const legalFile = { label: 'MIT.txt', sha256: legalSha256, contents: legalContents };
+        const legalReference = { label: legalFile.label, sha256: legalFile.sha256 };
+        const crateNames = ['fixture-cargo-alpha', 'fixture-cargo-beta'];
+        const cargoSource = 'registry+https://index.crates.io/';
+        const records: DependencyLicenseRecord[] = [];
+        const proofs: Record<string, DependencyLicenseProof> = {};
+        const lockBlocks: string[] = [];
+        const checksums = new Map<string, string | undefined>();
+        for (const name of crateNames) {
+            const archive = gzipSync(
+                Buffer.concat([
+                    encodeTarEntry(`${name}-1.0.0/LICENSE`, 'File', Buffer.from(legalContents)),
+                    Buffer.alloc(1024),
+                ])
+            );
+            const archivePath = `release/dependency-license-proofs/${name}.crate`;
+            mkdirSync(dirname(join(root, archivePath)), { recursive: true });
+            writeFileSync(join(root, archivePath), archive);
+            const checksum = createHash('sha256').update(archive).digest('hex');
+            records.push({
+                ecosystem: 'cargo',
+                name,
+                version: '1.0.0',
+                license: 'MIT',
+                legalFiles: [],
+                cargoSource,
+                graphs: ['Cargo.lock'],
+            });
+            proofs[`cargo:${name}@1.0.0`] = {
+                source: `https://crates.io/api/v1/crates/${name}/1.0.0/download`,
+                revision: `sha256:${checksum}`,
+                files: [{ archivePath, sourcePath: 'LICENSE', sha256: legalSha256 }],
+            };
+            lockBlocks.push(
+                `[[package]]\nname = "${name}"\nversion = "1.0.0"\nsource = "${cargoSource}"\nchecksum = "${checksum}"\n`
+            );
+            checksums.set(`${name}\u00001.0.0\u0000${cargoSource}`, checksum);
+        }
+        write(root, 'pnpm-lock.yaml', "lockfileVersion: '9.0'\npackages: {}\n");
+        write(root, 'Cargo.lock', lockBlocks.join('\n'));
+        write(
+            root,
+            DEPENDENCY_LICENSE_PROOFS_PATH,
+            `${JSON.stringify(
+                {
+                    schemaVersion: 5,
+                    packages: proofs,
+                    cargoRuntimeInventory: {
+                        cargoLockSha256: '0'.repeat(64),
+                        sourceInputs: [{ path: 'Cargo.lock', projection: 'whole-file', sha256: '0'.repeat(64) }],
+                        featureSelection: CARGO_RUNTIME_FEATURE_SELECTION,
+                        packages: records.map((record) => {
+                            const proof = proofs[`cargo:${record.name}@${record.version}`]!;
+                            return {
+                                name: record.name,
+                                version: record.version,
+                                source: record.cargoSource,
+                                license: record.license,
+                                legalFiles: [legalReference],
+                                reportedLegalFiles: [
+                                    { label: `LICENSE from ${proof.source}@${proof.revision}`, sha256: legalSha256 },
+                                ],
+                            };
+                        }),
+                    },
+                },
+                null,
+                4
+            )}\n`
+        );
+
+        let parseCount = 0;
+        let lookupCount = 0;
+        const loadCargoChecksums = () => {
+            parseCount += 1;
+            return new Proxy(checksums, {
+                get: (target, prop) => {
+                    if (prop === 'get') {
+                        return (key: string) => {
+                            lookupCount += 1;
+                            return target.get(key);
+                        };
+                    }
+                    const value = Reflect.get(target, prop, target);
+                    return typeof value === 'function' ? value.bind(target) : value;
+                },
+            });
+        };
+
+        const options = {
+            loadCargoChecksums,
+            collectNpmDependencies: () => [],
+            collectCargoDependencies: () => records,
+        };
+        const first = buildDependencyLicenseArtifacts(root, options);
+        const firstBuildLookupCount = lookupCount;
+        const second = buildDependencyLicenseArtifacts(root, options);
+        const secondBuildLookupCount = lookupCount - firstBuildLookupCount;
+
+        expect(second).toEqual(first);
+        expect(firstBuildLookupCount).toBeGreaterThan(1);
+        expect(secondBuildLookupCount).toBeGreaterThan(1);
+        expect(parseCount).toBe(2);
+    });
+
+    it('indexes Cargo.lock once across the locked Cargo inventory', () => {
+        writeCargoInventoryFixture(root);
+        const checksums = new Map<string, string | undefined>();
+        for (const block of readFileSync(join(root, 'Cargo.lock'), 'utf8').split('[[package]]')) {
+            const name = /^name = "([^"\r\n]*)"$/mu.exec(block)?.[1];
+            const version = /^version = "([^"\r\n]*)"$/mu.exec(block)?.[1];
+            const source = /^source = "([^"\r\n]*)"$/mu.exec(block)?.[1];
+            if (name === undefined || version === undefined || source === undefined) {
+                continue;
+            }
+            const key = `${name}\u0000${version}\u0000${source}`;
+            if (!checksums.has(key)) {
+                checksums.set(key, /^checksum = "([0-9a-f]{64})"$/mu.exec(block)?.[1]);
+            }
+        }
+        let parseCount = 0;
+        let lookupCount = 0;
+        const loadCargoChecksums = () => {
+            parseCount += 1;
+            return new Proxy(checksums, {
+                get: (target, prop) => {
+                    if (prop === 'get') {
+                        return (key: string) => {
+                            lookupCount += 1;
+                            return target.get(key);
+                        };
+                    }
+                    const value = Reflect.get(target, prop, target);
+                    return typeof value === 'function' ? value.bind(target) : value;
+                },
+            });
+        };
+
+        const records = collectCargoDependencyLicenses(root, loadCargoChecksums);
+
+        expect(records.length).toBeGreaterThan(1);
+        expect(lookupCount).toBe(records.length);
+        expect(parseCount).toBe(1);
     });
 
     it('binds the offline Cargo inventory to the shipped feature contract', () => {
@@ -452,7 +604,7 @@ describe('project license', () => {
         const report = readFileSync(reportPath, 'utf8');
         writeFileSync(
             reportPath,
-            report.replace('cargo:automerge@0.12.0 | MIT |', 'cargo:automerge@0.12.0 | MIT OR Apache-2.0 |')
+            report.replace('cargo:automerge@0.13.0 | MIT |', 'cargo:automerge@0.13.0 | MIT OR Apache-2.0 |')
         );
 
         expect(() => collectCargoDependencyLicenses(root)).toThrow('Cargo dependency inventory drifted');
@@ -462,7 +614,7 @@ describe('project license', () => {
         writeCargoInventoryFixture(root);
         const reportPath = join(root, DEPENDENCY_LICENSE_REPORT_PATH);
         const report = readFileSync(reportPath, 'utf8');
-        const automerge = /^cargo:automerge@0\.12\.0 \| MIT \| ([^|]+) \| Cargo\.lock$/mu.exec(report)?.[1];
+        const automerge = /^cargo:automerge@0\.13\.0 \| MIT \| ([^|]+) \| Cargo\.lock$/mu.exec(report)?.[1];
         expect(automerge).toBeDefined();
         writeFileSync(
             reportPath,
@@ -605,19 +757,15 @@ describe('project license', () => {
 
     it('rejects shipped license and notice drift', () => {
         write(root, 'public/legal/Apache-2.0.txt', 'wrong');
-        write(root, 'server/LICENSE', 'wrong');
         write(root, 'NOTICE', 'wrong');
         write(root, 'public/legal/SOURDAW-NOTICE.txt', 'wrong');
-        write(root, 'server/NOTICE', 'wrong');
         write(root, 'public/legal/MI-PLAITS-DSP-RS-MIT.txt', 'wrong');
         write(root, 'public/legal/MUTABLE-INSTRUMENTS-PLAITS-MIT.txt', 'wrong');
         expect(validateProjectLicense(root, cargo)).toEqual(
             expect.arrayContaining([
                 'public/legal/Apache-2.0.txt: Apache-2.0 text drifted',
-                'server/LICENSE: Apache-2.0 text drifted',
                 'NOTICE: project attribution drifted',
                 'public/legal/SOURDAW-NOTICE.txt: project attribution drifted',
-                'server/NOTICE: project attribution drifted',
                 'public/legal/MI-PLAITS-DSP-RS-MIT.txt: upstream MIT license drifted',
                 'public/legal/MUTABLE-INSTRUMENTS-PLAITS-MIT.txt: original upstream MIT license drifted',
             ])
@@ -639,27 +787,9 @@ describe('project license', () => {
         );
     });
 
-    it('rejects duplicate keys in every project package manifest', () => {
+    it('rejects duplicate keys in the project package manifest', () => {
         write(root, 'package.json', '{"license":"MIT","license":"Apache-2.0"}');
         expect(() => validateProjectLicense(root, cargo)).toThrow('package.json: duplicate key');
-
-        write(root, 'package.json', JSON.stringify({ license: PROJECT_LICENSE_ID }));
-        write(root, 'server/package.json', '{"license":"MIT","license":"Apache-2.0"}');
-        expect(() => validateProjectLicense(root, cargo)).toThrow('server/package.json: duplicate key');
-
-        write(root, 'server/package.json', JSON.stringify({ license: PROJECT_LICENSE_ID }));
-        write(root, 'server/package-lock.json', '{"packages":{"":{"license":"MIT","license":"Apache-2.0"}}}');
-        expect(() => validateProjectLicense(root, cargo)).toThrow('server/package-lock.json: duplicate key');
-    });
-
-    it('rejects server/package.json drift independently', () => {
-        write(root, 'server/package.json', JSON.stringify({ license: 'MIT' }));
-        expect(validateProjectLicense(root, cargo)).toContain('server/package.json: license must be Apache-2.0');
-    });
-
-    it('rejects server/package-lock.json drift independently', () => {
-        write(root, 'server/package-lock.json', JSON.stringify({ packages: { '': { license: 'MIT' } } }));
-        expect(validateProjectLicense(root, cargo)).toContain('server/package-lock.json: license must be Apache-2.0');
     });
 
     it('rejects stale proprietary headers and retired project-grant obligations', () => {
@@ -713,107 +843,15 @@ describe('project license', () => {
         ).toThrow('npm:missing@1.0.0: required dependency license record is unavailable');
     });
 
-    it('binds the report to both JavaScript lock graphs', () => {
+    it('binds the report to the pnpm lock graph', () => {
         const legalFile = { label: 'LICENSE', sha256: 'a'.repeat(64), contents: 'exact terms\n' };
         const report = renderDependencyLicenseReport(
             [{ ecosystem: 'npm', name: 'alpha', version: '1.0.0', license: 'MIT', legalFiles: [legalFile] }],
             {
                 'pnpm-lock.yaml': 'b'.repeat(64),
-                'server/package-lock.json': 'c'.repeat(64),
             }
         );
         expect(report).toContain(`- pnpm-lock.yaml sha256:${'b'.repeat(64)}`);
-        expect(report).toContain(`- server/package-lock.json sha256:${'c'.repeat(64)}`);
-    });
-
-    it('collects root server dependencies and optional dependencies without server/node_modules', () => {
-        write(
-            root,
-            'server/package-lock.json',
-            JSON.stringify({
-                packages: {
-                    '': { dependencies: { ws: '8.21.1' }, optionalDependencies: { optional: '2.0.0' } },
-                    'node_modules/ws': {
-                        version: '8.21.1',
-                        license: 'MIT',
-                        resolved: 'https://registry.npmjs.org/ws/-/ws-8.21.1.tgz',
-                        integrity: 'sha512-ws',
-                    },
-                    'node_modules/optional': {
-                        version: '2.0.0',
-                        license: 'MIT',
-                        resolved: 'https://registry.npmjs.org/optional/-/optional-2.0.0.tgz',
-                        integrity: 'sha512-optional',
-                    },
-                    'node_modules/dev-only': { version: '1.0.0', license: 'MIT', dev: true },
-                    'node_modules/unreachable': { version: '1.0.0', license: 'MIT' },
-                },
-            })
-        );
-        expect(collectNpmLockDependencyLicenses(root)).toEqual([
-            expect.objectContaining({ name: 'optional', version: '2.0.0', serverLockPath: 'node_modules/optional' }),
-            expect.objectContaining({
-                ecosystem: 'npm',
-                name: 'ws',
-                version: '8.21.1',
-                serverLockPath: 'node_modules/ws',
-                graphs: ['server/package-lock.json'],
-                legalFiles: [],
-            }),
-        ]);
-    });
-
-    it('rejects incomplete server closures and preserves nested lock identity', () => {
-        const lock = (packages: Record<string, unknown>): void =>
-            write(root, 'server/package-lock.json', JSON.stringify({ packages }));
-
-        lock({ '': { dependencies: { missing: '1.0.0' } } });
-        expect(() => collectNpmLockDependencyLicenses(root)).toThrow('server production dependency is missing');
-
-        lock({ '': { dependencies: { dev: '1.0.0' } }, 'node_modules/dev': { version: '1.0.0', dev: true } });
-        expect(() => collectNpmLockDependencyLicenses(root)).toThrow('server production dependency is marked dev-only');
-
-        lock({
-            '': { dependencies: { native: '1.0.0' } },
-            'node_modules/native': { version: '1.0.0', license: 'MIT', os: ['darwin'] },
-        });
-        expect(() => collectNpmLockDependencyLicenses(root)).toThrow('platform-restricted server dependency may ship');
-
-        const source = 'https://registry.npmjs.org/ws/-/ws-8.23.0.tgz';
-        const revision =
-            'sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==';
-        lock({
-            '': { dependencies: { parent: '1.0.0' } },
-            'node_modules/parent': {
-                version: '1.0.0',
-                license: 'MIT',
-                dependencies: { ws: '8.23.0' },
-            },
-            'node_modules/parent/node_modules/ws': {
-                version: '8.23.0',
-                license: 'MIT',
-                resolved: source,
-                integrity: revision,
-            },
-        });
-        const nested = collectNpmLockDependencyLicenses(root).find(({ name }) => name === 'ws')!;
-        expect(nested.serverLockPath).toBe('node_modules/parent/node_modules/ws');
-        const archivePath = 'release/dependency-license-proofs/ws-8.23.0.tgz';
-        mkdirSync(dirname(join(root, archivePath)), { recursive: true });
-        writeFileSync(join(root, archivePath), readFileSync(join(process.cwd(), archivePath)));
-        expect(
-            validateDependencyLicenseProof(root, nested, {
-                source,
-                revision,
-                files: [
-                    {
-                        archivePath,
-                        sourcePath: 'LICENSE',
-                        sha256: '2b29dcfe0d6471f7e8c92c5fb38c9f93edee10330937055440192f1832b1ecef',
-                    },
-                ],
-            })
-        ).toHaveLength(1);
     });
 
     it('excludes host-selected package archives from the cross-platform dependency report', () => {
@@ -896,38 +934,30 @@ describe('project license', () => {
     });
 
     it('binds fallback proof evidence to the locked package archive', () => {
+        const licenseBytes = readFileSync(join(process.cwd(), 'release/spdx-license-texts/MIT.txt'));
+        const legalSha256 = createHash('sha256').update(licenseBytes).digest('hex');
+        const archivePath = 'release/dependency-license-proofs/example-1.0.0.tgz';
+        const archiveBytes = gzipSync(
+            Buffer.concat([encodeTarEntry('package/LICENSE', 'File', licenseBytes), Buffer.alloc(1024)])
+        );
+        mkdirSync(dirname(join(root, archivePath)), { recursive: true });
+        writeFileSync(join(root, archivePath), archiveBytes);
+        const revision = `sha512-${createHash('sha512').update(archiveBytes).digest('base64')}`;
+        const source = 'https://registry.npmjs.org/example/-/example-1.0.0.tgz';
+        const writeLock = (integrity: string): void => writePnpmProofLock(root, 'example', '1.0.0', integrity);
         const record: DependencyLicenseRecord = {
             ecosystem: 'npm',
-            name: 'ws',
-            version: '8.23.0',
+            name: 'example',
+            version: '1.0.0',
             license: 'MIT',
             legalFiles: [],
-            serverLockPath: 'node_modules/ws',
-            graphs: ['server/package-lock.json'],
+            graphs: ['pnpm-lock.yaml'],
         };
-        const source = 'https://registry.npmjs.org/ws/-/ws-8.23.0.tgz';
-        const revision =
-            'sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==';
-        const writeLock = (integrity: string): void =>
-            write(
-                root,
-                'server/package-lock.json',
-                JSON.stringify({ packages: { 'node_modules/ws': { version: '8.23.0', resolved: source, integrity } } })
-            );
         writeLock(revision);
-        const archivePath = 'release/dependency-license-proofs/ws-8.23.0.tgz';
-        mkdirSync(dirname(join(root, archivePath)), { recursive: true });
-        writeFileSync(join(root, archivePath), readFileSync(join(process.cwd(), archivePath)));
         const proof: DependencyLicenseProof = {
             source,
             revision,
-            files: [
-                {
-                    archivePath,
-                    sourcePath: 'LICENSE',
-                    sha256: '2b29dcfe0d6471f7e8c92c5fb38c9f93edee10330937055440192f1832b1ecef',
-                },
-            ],
+            files: [{ archivePath, sourcePath: 'LICENSE', sha256: legalSha256 }],
         };
 
         expect(validateDependencyLicenseProof(root, record, proof)).toHaveLength(1);
@@ -935,22 +965,22 @@ describe('project license', () => {
         proof.files![0]!.sha256 = '0'.repeat(64);
         expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow('dependency proof drifted');
 
-        proof.files![0]!.sha256 = '2b29dcfe0d6471f7e8c92c5fb38c9f93edee10330937055440192f1832b1ecef';
-        const archive = readFileSync(join(root, archivePath));
-        archive[archive.length - 1] = archive[archive.length - 1]! ^ 1;
-        writeFileSync(join(root, archivePath), archive);
+        proof.files![0]!.sha256 = legalSha256;
+        const tampered = Buffer.from(archiveBytes);
+        tampered[tampered.length - 1] = tampered[tampered.length - 1]! ^ 1;
+        writeFileSync(join(root, archivePath), tampered);
         expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow(
             'proof archive does not match the locked package'
         );
 
-        const truncated = archive.subarray(0, -1);
+        const truncated = archiveBytes.subarray(0, -1);
         const truncatedRevision = `sha512-${createHash('sha512').update(truncated).digest('base64')}`;
         writeFileSync(join(root, archivePath), truncated);
         writeLock(truncatedRevision);
         proof.revision = truncatedRevision;
         expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow('proof archive is malformed');
 
-        writeFileSync(join(root, archivePath), readFileSync(join(process.cwd(), archivePath)));
+        writeFileSync(join(root, archivePath), archiveBytes);
         writeLock(revision);
         proof.revision = 'sha512-stale';
         expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow(
@@ -958,63 +988,48 @@ describe('project license', () => {
         );
 
         proof.revision = revision;
-        proof.files![0]!.archivePath = 'ws-8.23.0.tgz';
+        proof.files![0]!.archivePath = 'example-1.0.0.tgz';
         expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow(
             'proof archive path must be canonical and confined'
         );
     });
 
     it('confines checked-in proof archives to the exact proof root', () => {
+        const archiveBytes = gzipSync(Buffer.alloc(1024));
+        const revision = `sha512-${createHash('sha512').update(archiveBytes).digest('base64')}`;
+        writePnpmProofLock(root, 'example', '1.0.0', revision);
         const record: DependencyLicenseRecord = {
             ecosystem: 'npm',
-            name: 'ws',
-            version: '8.23.0',
+            name: 'example',
+            version: '1.0.0',
             license: 'MIT',
             legalFiles: [],
-            serverLockPath: 'node_modules/ws',
-            graphs: ['server/package-lock.json'],
+            graphs: ['pnpm-lock.yaml'],
         };
-        const source = 'https://registry.npmjs.org/ws/-/ws-8.23.0.tgz';
-        const revision =
-            'sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==';
-        write(
-            root,
-            'server/package-lock.json',
-            JSON.stringify({
-                packages: { 'node_modules/ws': { version: '8.23.0', resolved: source, integrity: revision } },
-            })
-        );
         const proof: DependencyLicenseProof = {
-            source,
+            source: 'https://registry.npmjs.org/example/-/example-1.0.0.tgz',
             revision,
             files: [
                 {
-                    archivePath: 'release/dependency-license-proofs/../ws-8.23.0.tgz',
+                    archivePath: 'release/dependency-license-proofs/../example-1.0.0.tgz',
                     sourcePath: 'LICENSE',
-                    sha256: '2b29dcfe0d6471f7e8c92c5fb38c9f93edee10330937055440192f1832b1ecef',
+                    sha256: '0'.repeat(64),
                 },
             ],
         };
-        write(root, 'release/dependency-license-proofs/placeholder', 'x');
-        writeFileSync(
-            join(root, 'release/ws-8.23.0.tgz'),
-            readFileSync(join(process.cwd(), 'release/dependency-license-proofs/ws-8.23.0.tgz'))
-        );
+        writeFileSync(join(root, 'release/example-1.0.0.tgz'), archiveBytes);
         expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow(
             'proof archive path must be canonical and confined under release/dependency-license-proofs/'
         );
 
-        proof.files![0]!.archivePath = 'release/dependency-license-proofs-confused/ws-8.23.0.tgz';
+        proof.files![0]!.archivePath = 'release/dependency-license-proofs-confused/example-1.0.0.tgz';
         mkdirSync(dirname(join(root, proof.files![0]!.archivePath)), { recursive: true });
-        writeFileSync(
-            join(root, proof.files![0]!.archivePath),
-            readFileSync(join(process.cwd(), 'release/dependency-license-proofs/ws-8.23.0.tgz'))
-        );
+        writeFileSync(join(root, proof.files![0]!.archivePath), archiveBytes);
         expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow(
             'proof archive path must be canonical and confined under release/dependency-license-proofs/'
         );
 
-        proof.files![0]!.archivePath = 'release/dependency-license-proofs/./ws-8.23.0.tgz';
+        proof.files![0]!.archivePath = 'release/dependency-license-proofs/./example-1.0.0.tgz';
         expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow(
             'proof archive path must be canonical and confined under release/dependency-license-proofs/'
         );
@@ -1034,21 +1049,14 @@ describe('project license', () => {
         writeFileSync(join(root, archivePath), archive);
         const revision = `sha512-${createHash('sha512').update(archive).digest('base64')}`;
         const source = 'https://registry.npmjs.org/example/-/example-1.0.0.tgz';
-        write(
-            root,
-            'server/package-lock.json',
-            JSON.stringify({
-                packages: { 'node_modules/example': { version: '1.0.0', resolved: source, integrity: revision } },
-            })
-        );
+        writePnpmProofLock(root, 'example', '1.0.0', revision);
         const record: DependencyLicenseRecord = {
             ecosystem: 'npm',
             name: 'example',
             version: '1.0.0',
             license: 'MIT',
             legalFiles: [],
-            serverLockPath: 'node_modules/example',
-            graphs: ['server/package-lock.json'],
+            graphs: ['pnpm-lock.yaml'],
         };
         const proof: DependencyLicenseProof = {
             source,
@@ -1075,21 +1083,14 @@ describe('project license', () => {
         writeFileSync(join(root, archivePath), archive);
         const revision = `sha512-${createHash('sha512').update(archive).digest('base64')}`;
         const source = 'https://registry.npmjs.org/example/-/example-1.0.0.tgz';
-        write(
-            root,
-            'server/package-lock.json',
-            JSON.stringify({
-                packages: { 'node_modules/example': { version: '1.0.0', resolved: source, integrity: revision } },
-            })
-        );
+        writePnpmProofLock(root, 'example', '1.0.0', revision);
         const record: DependencyLicenseRecord = {
             ecosystem: 'npm',
             name: 'example',
             version: '1.0.0',
             license: 'MIT',
             legalFiles: [],
-            serverLockPath: 'node_modules/example',
-            graphs: ['server/package-lock.json'],
+            graphs: ['pnpm-lock.yaml'],
         };
 
         const [legal] = validateDependencyLicenseProof(root, record, {
@@ -1145,6 +1146,14 @@ describe('project license', () => {
             `[[package]]\nname = "example"\nversion = "1.0.0"\nsource = "git+https://example.com/example"\nchecksum = "${checksum}"\n`
         );
         expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow('Cargo.lock checksum is missing');
+
+        write(
+            root,
+            'Cargo.lock',
+            `[[package]]\nname = "example"\nversion = "1.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n` +
+                `[[package]]\nname = "example"\nversion = "1.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "${checksum}"\n`
+        );
+        expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow('Cargo.lock checksum is missing');
     });
 
     it('rejects proof source traversal after separator normalization', () => {
@@ -1154,21 +1163,14 @@ describe('project license', () => {
         const archive = readFileSync(join(root, archivePath));
         const revision = `sha512-${createHash('sha512').update(archive).digest('base64')}`;
         const source = 'https://registry.npmjs.org/example/-/example-1.0.0.tgz';
-        write(
-            root,
-            'server/package-lock.json',
-            JSON.stringify({
-                packages: { 'node_modules/example': { version: '1.0.0', resolved: source, integrity: revision } },
-            })
-        );
+        writePnpmProofLock(root, 'example', '1.0.0', revision);
         const record: DependencyLicenseRecord = {
             ecosystem: 'npm',
             name: 'example',
             version: '1.0.0',
             license: 'MIT',
             legalFiles: [],
-            serverLockPath: 'node_modules/example',
-            graphs: ['server/package-lock.json'],
+            graphs: ['pnpm-lock.yaml'],
         };
 
         expect(() =>
@@ -1194,21 +1196,14 @@ describe('project license', () => {
         writeFileSync(join(root, archivePath), malformedArchive);
         const revision = `sha512-${createHash('sha512').update(malformedArchive).digest('base64')}`;
         const source = 'https://registry.npmjs.org/example/-/example-1.0.0.tgz';
-        write(
-            root,
-            'server/package-lock.json',
-            JSON.stringify({
-                packages: { 'node_modules/example': { version: '1.0.0', resolved: source, integrity: revision } },
-            })
-        );
+        writePnpmProofLock(root, 'example', '1.0.0', revision);
         const record: DependencyLicenseRecord = {
             ecosystem: 'npm',
             name: 'example',
             version: '1.0.0',
             license: 'MIT',
             legalFiles: [],
-            serverLockPath: 'node_modules/example',
-            graphs: ['server/package-lock.json'],
+            graphs: ['pnpm-lock.yaml'],
         };
 
         expect(() =>
@@ -1236,21 +1231,14 @@ describe('project license', () => {
         const archive = readFileSync(join(root, archivePath));
         const revision = `sha512-${createHash('sha512').update(archive).digest('base64')}`;
         const source = 'https://registry.npmjs.org/example/-/example-1.0.0.tgz';
-        write(
-            root,
-            'server/package-lock.json',
-            JSON.stringify({
-                packages: { 'node_modules/example': { version: '1.0.0', resolved: source, integrity: revision } },
-            })
-        );
+        writePnpmProofLock(root, 'example', '1.0.0', revision);
         const record: DependencyLicenseRecord = {
             ecosystem: 'npm',
             name: 'example',
             version: '1.0.0',
             license: 'MIT',
             legalFiles: [],
-            serverLockPath: 'node_modules/example',
-            graphs: ['server/package-lock.json'],
+            graphs: ['pnpm-lock.yaml'],
         };
 
         expect(() =>
@@ -1338,8 +1326,7 @@ describe('project license', () => {
                 },
             ],
             metadataFiles: [metadata],
-            serverLockPath: 'node_modules/example',
-            graphs: ['pnpm-lock.yaml', 'server/package-lock.json'],
+            graphs: ['pnpm-lock.yaml'],
         };
         write(
             root,
@@ -1347,19 +1334,6 @@ describe('project license', () => {
             'lockfileVersion: 9.0\npackages:\n  example@1.0.0:\n    resolution:\n      integrity: sha512-example\n'
         );
         const source = 'https://registry.npmjs.org/example/-/example-1.0.0.tgz';
-        write(
-            root,
-            'server/package-lock.json',
-            JSON.stringify({
-                packages: {
-                    'node_modules/example': {
-                        version: '1.0.0',
-                        resolved: source,
-                        integrity: 'sha512-example',
-                    },
-                },
-            })
-        );
         write(
             root,
             'release/spdx-license-texts/MIT.txt',
@@ -1384,19 +1358,7 @@ describe('project license', () => {
         expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow('assembled proof metadata drifted');
 
         proof.assembled!.metadata[0]!.sha256 = metadata.sha256;
-        write(
-            root,
-            'server/package-lock.json',
-            JSON.stringify({
-                packages: {
-                    'node_modules/example': {
-                        version: '1.0.0',
-                        resolved: 'https://registry.npmjs.org/example/-/other.tgz',
-                        integrity: 'sha512-example',
-                    },
-                },
-            })
-        );
+        writePnpmProofLock(root, 'example', '1.0.0', 'sha512-other-integrity');
         expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow(
             'proof source identity does not match the locked package'
         );
@@ -1454,32 +1416,6 @@ describe('project license', () => {
         rmSync(join(root, DEPENDENCY_LICENSE_REPORT_PATH));
         expect(validateDependencyLicenseReport(root, 'expected')).toEqual([
             `${DEPENDENCY_LICENSE_REPORT_PATH}: dependency license report missing`,
-        ]);
-    });
-
-    it('generates the standalone server notice from the same exact dependency records', () => {
-        const legalFile = { label: 'LICENSE', sha256: 'a'.repeat(64), contents: 'exact ws terms\n' };
-        const expected = renderServerThirdPartyNotices([
-            {
-                ecosystem: 'npm',
-                name: 'ws',
-                version: '8.21.1',
-                license: 'MIT',
-                legalFiles: [legalFile],
-                graphs: ['server/package-lock.json'],
-            },
-        ]);
-        write(root, SERVER_THIRD_PARTY_NOTICES_PATH, expected);
-        expect(validateServerThirdPartyNotices(root, expected)).toEqual([]);
-
-        write(root, SERVER_THIRD_PARTY_NOTICES_PATH, expected.replace('exact ws terms', 'replacement'));
-        expect(validateServerThirdPartyNotices(root, expected)).toEqual([
-            `${SERVER_THIRD_PARTY_NOTICES_PATH}: third-party notices drifted`,
-        ]);
-
-        rmSync(join(root, SERVER_THIRD_PARTY_NOTICES_PATH));
-        expect(validateServerThirdPartyNotices(root, expected)).toEqual([
-            `${SERVER_THIRD_PARTY_NOTICES_PATH}: third-party notices missing`,
         ]);
     });
 });

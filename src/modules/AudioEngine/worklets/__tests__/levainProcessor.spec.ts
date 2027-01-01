@@ -266,7 +266,7 @@ function uploadSample(proc: LevainProcessorLike, loadToken: number, sampleId: nu
         channels: 1,
         sampleRate: 48_000,
     });
-    send(proc, { type: 'sampleChunk', loadToken, sampleId, data: new Float32Array(pcm) });
+    send(proc, { type: 'sampleChunk', loadToken, sampleId, floatOffset: 0, data: new Float32Array(pcm) });
     send(proc, { type: 'sealSample', loadToken, sampleId });
 }
 
@@ -509,8 +509,8 @@ describe('LevainProcessor message handling', () => {
             return { type: 'beginSample', loadToken: 1, sampleId, frameCount, channels: 1, sampleRate: 48000 };
         }
 
-        function chunkMessage(pcm: number[], sampleId = 0): unknown {
-            return { type: 'sampleChunk', loadToken: 1, sampleId, data: new Float32Array(pcm) };
+        function chunkMessage(pcm: number[], sampleId = 0, floatOffset = 0): unknown {
+            return { type: 'sampleChunk', loadToken: 1, sampleId, floatOffset, data: new Float32Array(pcm) };
         }
 
         function isChunkAnswer(message: unknown): boolean {
@@ -531,7 +531,7 @@ describe('LevainProcessor message handling', () => {
 
             send(proc, beginMessage(4));
             send(proc, chunkMessage([0.25, 0.5, 0.75]));
-            send(proc, chunkMessage([1]));
+            send(proc, chunkMessage([1], 0, 3));
             send(proc, { type: 'sealSample', loadToken: 1, sampleId: 0 });
 
             expect(method('begin_sample')!.args).toEqual([4, 1, 48000]);
@@ -542,8 +542,8 @@ describe('LevainProcessor message handling', () => {
             expect(method('seal_sample')!.args).toEqual([0]);
             expect(sampleBankErrors(proc)).toEqual([]);
             expect(proc.port.postMessage.mock.calls.filter(([message]) => isChunkAnswer(message))).toEqual([
-                [{ type: 'sampleChunkWritten', loadToken: 1, sampleId: 0 }],
-                [{ type: 'sampleChunkWritten', loadToken: 1, sampleId: 0 }],
+                [{ type: 'sampleChunkWritten', loadToken: 1, sampleId: 0, floatOffset: 0 }],
+                [{ type: 'sampleChunkWritten', loadToken: 1, sampleId: 0, floatOffset: 3 }],
             ]);
         });
 
@@ -553,7 +553,7 @@ describe('LevainProcessor message handling', () => {
             send(proc, chunkMessage([0.25, 0.5, 0.75]));
 
             memory.buffer = memory.buffer.transfer(HEAP_BYTES * 2);
-            send(proc, chunkMessage([1]));
+            send(proc, chunkMessage([1], 0, 3));
             send(proc, { type: 'sealSample', loadToken: 1, sampleId: 0 });
 
             expect(sampleBankErrors(proc)).toEqual([]);
@@ -594,7 +594,7 @@ describe('LevainProcessor message handling', () => {
             send(proc, beginMessage(4));
             send(proc, chunkMessage([1, 2, 3]));
 
-            send(proc, chunkMessage([4, 5]));
+            send(proc, chunkMessage([4, 5], 0, 3));
 
             expect(sampleBankErrors(proc)).toEqual(['Levain sample chunk does not fit the open sample']);
             expect(calls.filter((call) => call.method === 'commit_sample_frames')).toHaveLength(1);
@@ -1039,7 +1039,7 @@ describe('LevainProcessor message handling', () => {
             crossfadeOutMs: 80,
         };
         send(proc, { ...base, transitionType: 'slurred', dynamic: 'pp' });
-        send(proc, { ...base, transitionType: 'portamento', dynamic: 'ff' });
+        send(proc, { ...base, transitionType: 'portamento', dynamic: 'ff', micId: 1 });
         send(proc, { ...base, transitionType: 'slurred', dynamic: 'mf', crossfadeOutMs: 0 });
         // A transition left over from a superseded load must not reach the
         // sounding bank's transition store.
@@ -1048,12 +1048,12 @@ describe('LevainProcessor message handling', () => {
         const registered = calls.filter((call) => call.method === 'add_legato_transition');
         expect(registered).toHaveLength(3);
         // add_legato_transition(interval, transitionType, dynamic, sampleId,
-        //                       crossfadeOutMs)
-        expect(registered[0]!.args).toEqual([-3, 0, 0, 7, 80]);
-        expect(registered[1]!.args).toEqual([-3, 1, 5, 7, 80]);
+        //                       crossfadeOutMs, micId)
+        expect(registered[0]!.args).toEqual([-3, 0, 0, 7, 80, undefined]);
+        expect(registered[1]!.args).toEqual([-3, 1, 5, 7, 80, 1]);
         // 0 is "unauthored" — it reaches the DSP as 0 and the adaptive default
         // applies there, rather than being dropped on this side.
-        expect(registered[2]!.args).toEqual([-3, 0, 3, 7, 0]);
+        expect(registered[2]!.args).toEqual([-3, 0, 3, 7, 0, undefined]);
     });
 
     it('stages zone tables into the engine in order and commits only after the seal, building nothing', async () => {
@@ -1093,9 +1093,9 @@ describe('LevainProcessor message handling', () => {
         ]);
         const answers = proc.port.postMessage.mock.calls.map(([message]) => message as { type?: string });
         expect(answers.filter((message) => message.type === 'zoneTableChunkWritten')).toEqual([
-            { type: 'zoneTableChunkWritten', loadToken: 1 },
-            { type: 'zoneTableChunkWritten', loadToken: 1 },
-            { type: 'zoneTableChunkWritten', loadToken: 1 },
+            { type: 'zoneTableChunkWritten', loadToken: 1, table: 'lut', start: 0 },
+            { type: 'zoneTableChunkWritten', loadToken: 1, table: 'lut', start: 2 },
+            { type: 'zoneTableChunkWritten', loadToken: 1, table: 'arena', start: 0 },
         ]);
     });
 

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
     installNativePreparationWorker,
@@ -15,10 +15,13 @@ import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stor
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 const CREATED_AT = 1_700_000_000_000;
-const PCM = new Float32Array([0, 1, -1, 0]);
+const PCM_SOURCE = new Float32Array([0, 1, -1, 0]);
+// PCM16 codes normalize by 32768, so a source at ±1 decodes as ±32767 / 32768.
+const PCM = new Float32Array([0, 0x7fff / 0x8000, -0x7fff / 0x8000, 0]);
 const AUDIO_DATABASE_NAME = 'sourdaw-audio';
 const AUDIO_BUFFER_STORE_NAME = 'buffers';
 const PROJECT_AUDIO_STORAGE_LOCK_NAME = 'sourdaw:project-audio-storage';
+const MODULE_LOAD_TIMEOUT_MS = 180_000;
 
 type Deferred<T> = {
     promise: Promise<T>;
@@ -73,7 +76,7 @@ function decodeMonoWave(bytes: ArrayBuffer): AudioBuffer {
     const sampleCount = view.getUint32(40, true) / Int16Array.BYTES_PER_ELEMENT;
     const channel = new Float32Array(sampleCount);
     for (let index = 0; index < sampleCount; index++) {
-        channel[index] = view.getInt16(44 + index * Int16Array.BYTES_PER_ELEMENT, true) / 0x7fff;
+        channel[index] = view.getInt16(44 + index * Int16Array.BYTES_PER_ELEMENT, true) / 0x8000;
     }
     return {
         copyFromChannel: (destination: Float32Array, _channelNumber: number, startInChannel = 0) => {
@@ -186,19 +189,86 @@ function createStageReporter(): (stage: string) => void {
     };
 }
 
+async function loadSavedAudioCollectionRaceModules() {
+    return Promise.all([
+        import('#/modules/AudioEngine/useCases'),
+        import('#/modules/Arrangement/useCases'),
+        Promise.all([
+            import('../collectDurableOwnedAudioBufferIds'),
+            import('../../../getDurableProjectOwnerId'),
+            import('../../getProjectSnapshotKey'),
+            import('../../newProject'),
+            import('../../saveProject/saveProject'),
+            import('../../projectIdentityTransitionDependencies'),
+        ]).then(
+            ([
+                { collectDurableOwnedAudioBufferIds },
+                { getDurableProjectOwnerId },
+                { getProjectSnapshotKey },
+                { newProject },
+                { saveProject },
+                { setProjectIdentityTransitionDependencies },
+            ]) => ({
+                collectDurableOwnedAudioBufferIds,
+                getDurableProjectOwnerId,
+                getProjectSnapshotKey,
+                newProject,
+                saveProject,
+                setProjectIdentityTransitionDependencies,
+            })
+        ),
+        import('../../../../stores/projectStore'),
+        import('#/modules/Arrangement/stores'),
+        import('#/modules/CrdtDocument/useCases'),
+        import('../../helpers/resetModuleStoresToDefault'),
+        import('../../../createFreshProjectMetadata'),
+        import('#/modules/Collaboration/ports'),
+        import('../../../../repositories/project/readNamedProjectJson'),
+        import('#/app/registerProjectLifecycle'),
+        import('#/app/registerDeviceEnginePorts'),
+        import('#/app/registerSupportingServicePorts'),
+        import('#/app/configureProjectOriginalMediaPort'),
+        import('#/app/__tests__/fillCommandRegisteredPorts'),
+        import('#/app/__tests__/fillCrdtDocumentRegisteredPorts'),
+        import('#/app/__tests__/fillTransportRegisteredPorts'),
+        import('#/modules/WorkspaceShell/useCases'),
+    ]);
+}
+
 describe('saved audio collection race', () => {
     let installation: TransactionalIndexedDbInstallation;
     let lockManager: ControlledLockManager;
+    let modules: Awaited<ReturnType<typeof loadSavedAudioCollectionRaceModules>>;
+    let getDatabase: ReturnType<typeof captureOpenedDatabases>;
 
-    beforeEach(() => {
+    // The cold module load took 42 s on a loaded machine, longer than the race window the case times (#9045).
+    beforeAll(async () => {
+        // Some modules read these as they load and keep the result: project storage keeps its database handle.
         installNativePreparationWorker();
         clearHandlerRegistry();
         window.localStorage.clear();
         lockManager = createControlledLockManager();
         vi.stubGlobal('navigator', { ...navigator, locks: lockManager.locks });
+        const nativeClone = structuredClone;
+        vi.stubGlobal('structuredClone', (value: unknown) => {
+            const cloned: unknown = nativeClone(value);
+            if (
+                typeof value === 'object' &&
+                value !== null &&
+                'blob' in value &&
+                value.blob instanceof Blob &&
+                typeof cloned === 'object' &&
+                cloned !== null
+            ) {
+                Reflect.set(cloned, 'blob', value.blob.slice(0, value.blob.size, value.blob.type));
+            }
+            return cloned;
+        });
         installation = installTransactionalIndexedDb();
         injectDependencies(notifyUser, { eventBus: { emit: vi.fn(() => Promise.resolve()) } });
-    });
+        getDatabase = captureOpenedDatabases();
+        modules = await loadSavedAudioCollectionRaceModules();
+    }, MODULE_LOAD_TIMEOUT_MS);
 
     afterEach(async () => {
         await settleNativePreparationWorkers();
@@ -209,12 +279,11 @@ describe('saved audio collection race', () => {
         vi.restoreAllMocks();
         await installation.dispose();
         window.localStorage.clear();
+        vi.unstubAllGlobals();
     });
 
     it('never publishes a named snapshot without PCM when collection wins admission before the first save', async () => {
         const reportStage = createStageReporter();
-        const getDatabase = captureOpenedDatabases();
-        reportStage('imports:start');
         const [
             audio,
             arrangement,
@@ -233,49 +302,8 @@ describe('saved audio collection race', () => {
             { fillCommandRegisteredPorts },
             { fillCrdtDocumentRegisteredPorts },
             { fillTransportRegisteredPorts },
-        ] = await Promise.all([
-            import('#/modules/AudioEngine/useCases'),
-            import('#/modules/Arrangement/useCases'),
-            Promise.all([
-                import('../collectDurableOwnedAudioBufferIds'),
-                import('../../../getDurableProjectOwnerId'),
-                import('../../getProjectSnapshotKey'),
-                import('../../newProject'),
-                import('../../saveProject/saveProject'),
-                import('../../projectIdentityTransitionDependencies'),
-            ]).then(
-                ([
-                    { collectDurableOwnedAudioBufferIds },
-                    { getDurableProjectOwnerId },
-                    { getProjectSnapshotKey },
-                    { newProject },
-                    { saveProject },
-                    { setProjectIdentityTransitionDependencies },
-                ]) => ({
-                    collectDurableOwnedAudioBufferIds,
-                    getDurableProjectOwnerId,
-                    getProjectSnapshotKey,
-                    newProject,
-                    saveProject,
-                    setProjectIdentityTransitionDependencies,
-                })
-            ),
-            import('../../../../stores/projectStore'),
-            import('#/modules/Arrangement/stores'),
-            import('#/modules/CrdtDocument/useCases'),
-            import('../../helpers/resetModuleStoresToDefault'),
-            import('../../../createFreshProjectMetadata'),
-            import('#/modules/Collaboration/ports'),
-            import('../../../../repositories/project/readNamedProjectJson'),
-            import('#/app/registerProjectLifecycle'),
-            import('#/app/registerDeviceEnginePorts'),
-            import('#/app/registerSupportingServicePorts'),
-            import('#/app/configureProjectOriginalMediaPort'),
-            import('#/app/__tests__/fillCommandRegisteredPorts'),
-            import('#/app/__tests__/fillCrdtDocumentRegisteredPorts'),
-            import('#/app/__tests__/fillTransportRegisteredPorts'),
-        ]);
-        reportStage('imports:done');
+            { getWorkspaceHandlers },
+        ] = modules;
         registerDeviceEnginePorts();
         const context = audio.readAudioEngine().context as AudioContext & {
             createBuffer: typeof createAudioBuffer;
@@ -288,7 +316,6 @@ describe('saved audio collection race', () => {
         reportStage('restore:done');
         arrangement.setArrangementEventBus({ emit: vi.fn(() => Promise.resolve()) });
         registerHandlerMap(arrangement.getArrangementHandlers());
-        const { getWorkspaceHandlers } = await import('#/modules/WorkspaceShell/useCases');
         registerHandlerMap({ saveProject: getWorkspaceHandlers().saveProject });
 
         crdt.registerCrdtStorageRuntime();
@@ -311,15 +338,18 @@ describe('saved audio collection race', () => {
         });
 
         reportStage('importAudioFile:start');
-        await expect(arrangement.importAudioFile(makeMonoWave(PCM), { shouldContinue: () => true })).resolves.toBe(
-            'completed'
-        );
+        await expect(
+            arrangement.importAudioFile(makeMonoWave(PCM_SOURCE), { shouldContinue: () => true })
+        ).resolves.toBe('completed');
         reportStage('importAudioFile:done');
         const importedClip = trackStore.value?.tracks.flatMap((track) => track.clips)[0];
         const bufferId = importedClip?.audioBufferId;
         if (!bufferId) {
             throw new Error('Expected the real import path to publish an audio clip.');
         }
+        const importedSamples = audio.getCachedAudioBuffer({ bufferId })?.getChannelData(0);
+        expect(importedSamples).toEqual(PCM);
+        expect(importedSamples?.[1]).toBe(0x7fff / 0x8000);
 
         const censusObserved = deferred<Awaited<ReturnType<typeof project.collectDurableOwnedAudioBufferIds>>>();
         const releaseCapturedCensus = deferred<void>();

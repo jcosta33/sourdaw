@@ -11,12 +11,11 @@ export function createFlushHandlers(deps: BridgeDeps): CreateFlushHandlersOutput
      * The transient half of a gesture: drive the engine so the compressor
      * responds under the user's thumb, and write nothing to project truth.
      *
-     * A `RotaryKnob` sweep emits `onChange(value, true)` on every pointer-move
-     * that crosses a step (`RotaryKnob.tsx:305`) and once more with `false` on
-     * release (`:189`). Persisting each of those would put one Automerge
-     * transaction and one undo entry per frame into the history for a single
-     * knob move. The value the user settles on is committed once, by
-     * `setGlutenParamWithAudio`'s non-transient branch.
+     * A knob sweep emits `onChange(value, true)` on every pointer-move that
+     * crosses a step and once more with `false` on release. Persisting each of
+     * those would put one Automerge transaction and one undo entry per frame into
+     * the history for a single knob move. The value the user settles on is
+     * committed once, by `setGlutenParamWithAudio`'s non-transient branch.
      */
     function previewParam(_compositeKey: string, entry: GlutenBatchEntry): void {
         const target = deps.resolveEligibleDeviceWriteTarget(entry.deviceId);

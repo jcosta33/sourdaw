@@ -42,6 +42,19 @@ export function Box<TItem extends object>({ count }: { count: number; items?: TI
 `,
 };
 
+type ConfiguredParser = {
+    parseForESLint: (code: string, options?: unknown) => ReturnType<typeof upstreamParseForESLint>;
+};
+
+function isConfiguredParser(value: unknown): value is ConfiguredParser {
+    return (
+        typeof value === 'object' &&
+        value !== null &&
+        'parseForESLint' in value &&
+        typeof value.parseForESLint === 'function'
+    );
+}
+
 function isGetNodeChildren(value: unknown): value is GetNodeChildren {
     return typeof value === 'function';
 }
@@ -111,8 +124,20 @@ describe('releasing TypeScript parser', () => {
         return found;
     }
 
+    function requireConfigured() {
+        if (!config) {
+            throw new Error('ESLint did not load the configuration');
+        }
+        const parser: unknown = config.languageOptions.parser;
+        if (!isConfiguredParser(parser)) {
+            throw new Error('ESLint configuration has no parser with parseForESLint');
+        }
+        return { config, parser };
+    }
+
     function configuredParse(name: keyof typeof samples) {
-        return config.languageOptions.parser.parseForESLint(samples[name], options(name));
+        const { parser } = requireConfigured();
+        return parser.parseForESLint(samples[name], options(name));
     }
 
     it('leaves no child list cached on a typed file, unlike the upstream parser', () => {
@@ -144,13 +169,18 @@ describe('releasing TypeScript parser', () => {
     });
 
     it('still lets a type-aware rule report', () => {
+        const { config, parser } = requireConfigured();
+        const reactPlugin = config.plugins['@eslint-react'];
+        if (!reactPlugin) {
+            throw new Error('ESLint configuration did not register @eslint-react');
+        }
         const messages = new Linter({ cwd: directory }).verify(
             samples['box.tsx'],
             [
                 {
                     files: ['**/*.tsx'],
-                    languageOptions: { parser: config.languageOptions.parser, parserOptions: options('box.tsx') },
-                    plugins: { '@eslint-react': config.plugins['@eslint-react'] },
+                    languageOptions: { parser, parserOptions: options('box.tsx') },
+                    plugins: { '@eslint-react': reactPlugin },
                     settings: config.settings,
                     rules: { [RULE]: 'error' },
                 },
@@ -162,7 +192,8 @@ describe('releasing TypeScript parser', () => {
     });
 
     it('parses a file that has no program', () => {
-        const result = config.languageOptions.parser.parseForESLint('export const value: number = 1;\n', {
+        const { parser } = requireConfigured();
+        const result = parser.parseForESLint('export const value: number = 1;\n', {
             sourceType: 'module',
         });
 

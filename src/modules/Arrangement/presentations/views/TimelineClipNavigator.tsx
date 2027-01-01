@@ -273,7 +273,7 @@ function TimelineClipNavigatorView({
             />
             <p id={`${id}-help`} className="mb-2 text-text-secondary">
                 Type to filter. Arrow Down enters results; arrows, Home and End browse. Space toggles selection; Enter
-                selects and reveals. Escape closes.
+                selects and reveals. Escape goes back.
             </p>
             <p id={`${id}-count`} aria-live="polite" aria-atomic="true" className="mb-1 text-xs text-text-secondary">
                 {total} of {unfilteredTotal} clips

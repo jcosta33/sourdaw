@@ -24,8 +24,8 @@ const CONFIRMED: TreeStop = { root: 4242, members: [4242], survivors: [], confir
 const MARGIN_MS = 500;
 
 describe('the emergency path fits inside the resource guard grace (#8651)', () => {
-    it('reads the guard force-kill delay from resourceGuard.ts, so drift fails here', () => {
-        const source = readFileSync(join(import.meta.dirname, '..', 'resourceGuard.ts'), 'utf8');
+    it('reads the guard force-kill delay from the run monitor, so drift fails here', () => {
+        const source = readFileSync(join(import.meta.dirname, '..', 'resource-guard', 'run-monitor.ts'), 'utf8');
         const match = /setTimeout\(\(\) => terminateTree\('SIGKILL'\), ([\d_]+)\)/u.exec(source);
 
         expect(match?.[1]).toBeDefined();

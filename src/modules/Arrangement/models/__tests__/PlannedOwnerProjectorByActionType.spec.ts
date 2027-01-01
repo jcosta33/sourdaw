@@ -60,6 +60,7 @@ describe('plannedOwnerProjectorByActionType', () => {
                     label: 'Patch',
                     before: { name: 'A', deviceState: null, parameterValues: {} },
                     after: { name: 'B', deviceState: null, parameterValues: {} },
+                    deviceStateDataKeys: ['modAssignments'],
                 },
             },
         },

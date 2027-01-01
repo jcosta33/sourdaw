@@ -6,9 +6,8 @@ import { DEFAULT_BEAT_MERGE_EPSILON } from './automation/batchAddAutomationPoint
 import { getAutomationLaneCeiling } from './automation/getAutomationLaneCeiling';
 import { mergeAutomationPointBatch } from './automation/mergeAutomationPointBatch';
 
-// Local shape (AGENTS.md model isolation). Structurally compatible with what
-// Arrangement's `generateShapePoints` accepts; we do not import the type from
-// another module's transformer or use case surface.
+// Local shape, structurally compatible with what Arrangement's `generateShapePoints`
+// accepts; we do not import the type from another module's transformer or use case surface.
 type AutomationShapeType = 'sine' | 'triangle' | 'sawtooth-up' | 'sawtooth-down' | 'square' | 'random';
 
 /** Hump character of the 'smooth' shape: 0.5 gives the symmetric S-hump. */
@@ -86,10 +85,8 @@ function generateAutomationShapePoints({
             ];
         case 'random': {
             // Seed the RNG from the cycle's start beat so the same insertion
-            // reproduces the same points across CRDT collaborators — matching the
-            // deterministic (Mulberry32) stance computeModulatorValue took for the
-            // same reason. A bare Math.random() here would make two collaborators
-            // diverge on a merge.
+            // reproduces the same points across CRDT collaborators. A bare
+            // Math.random() here would make two collaborators diverge on a merge.
             const count = 8;
             const rng = createSeededRandom(Math.round(startBeat * 1000));
             const points: AutomationPoint[] = [];

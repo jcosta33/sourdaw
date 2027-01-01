@@ -55,7 +55,7 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
 
 vi.mock('#/modules/AudioRendering/useCases', () => ({
     disposeExactAgentSectionRenderArtifact: vi.fn(),
-    getAgentMeasurementArtifact: vi.fn(),
+    getAgentAuditionPair: vi.fn(),
     getAgentSectionRenderArtifacts: vi.fn(),
     getExactAgentSectionRenderArtifact: vi.fn(),
     getSectionRenderFollowUpFailure: () => null,
@@ -64,7 +64,7 @@ vi.mock('#/modules/AudioRendering/useCases', () => ({
     renderAgentPreviewMeasurementScope: vi.fn(),
     renderAgentMeasurementWindows: vi.fn(),
     renderAgentPreviewMeasurementWindows: vi.fn(),
-    retainAgentMeasurementRenders: vi.fn(),
+    retainAgentAuditionPair: vi.fn(),
     retryAgentProjectSectionRenders: mocks.retryRenders,
 }));
 
@@ -74,7 +74,8 @@ vi.mock('../../../stores/chatStore', () => ({
     updateChatMessage: mocks.updateChat,
 }));
 
-vi.mock('../../../stores/pendingActionConfirmationStore', () => ({
+vi.mock('../../../stores/pendingActionConfirmationStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../stores/pendingActionConfirmationStore')>()),
     getPendingActionConfirmation: () => undefined,
     replacePendingActionExecutions: () => undefined,
     updatePendingActionConfirmationStatus: mocks.updateConfirmation,

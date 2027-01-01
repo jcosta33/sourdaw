@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import { resolveNativeBacteriaModAssignments } from '#/modules/Bacteria/useCases';
 
 import { type TempoTimeline } from '../../../models/TempoTimeline';
 import { normalizeTrack, type Clip } from '../../../models/Track';
 import { createTrackFreezeSourceSignature } from '../../../services/createTrackFreezeSourceSignature';
 import { isExactClipSnapshot } from '../../../stores/isExactClipSnapshot';
-import { decodeTrackSnapshot, trackStore } from '../../../stores/trackStore';
+import { decodeTrackSnapshot } from '../../../stores/trackSnapshotDecode';
+import { trackStore } from '../../../stores/trackStore';
 import { crossfadeClips } from '../crossfadeClips';
 import { prepareClipSplit } from '../prepareClipSplit';
 import { projectClipFields } from '../projectClipFields';
@@ -218,8 +220,14 @@ describe('partial clip fade lifecycle', () => {
     it('changes track freeze source signature only when partial fade endpoints are present', () => {
         const base = makeAudioClip({ fadeOutBeats: 2 });
         const partial = makeAudioClip({ fadeOutBeats: 2, fadeOutStartGain: 0.5 });
-        const sigBase = createTrackFreezeSourceSignature({ clips: [base], devices: [] });
-        const sigPartial = createTrackFreezeSourceSignature({ clips: [partial], devices: [] });
+        const sigBase = createTrackFreezeSourceSignature(
+            { clips: [base], devices: [] },
+            resolveNativeBacteriaModAssignments
+        );
+        const sigPartial = createTrackFreezeSourceSignature(
+            { clips: [partial], devices: [] },
+            resolveNativeBacteriaModAssignments
+        );
         expect(sigPartial).not.toBe(sigBase);
         expect(sigBase).not.toContain(':pf=');
     });

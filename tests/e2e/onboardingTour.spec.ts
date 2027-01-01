@@ -13,15 +13,12 @@ const HYDRATION_ENTRY = isBuiltE2eShardRun(env)
     : '/tests/e2e/persistedHydrationEntry.ts';
 
 /**
- * `setupWorkspace()` (see e2eUtils.ts) deliberately seeds
- * `wd:onboarding-completed` so unrelated specs never race the tour. This
- * harness intentionally omits that key to reproduce a genuine first-run
- * profile: only the alpha notice is pre-dismissed (it isn't what this spec
- * is about), so `AppShell`'s real auto-trigger effect — start the tour once
- * a project is initialized and has at least one track — fires for real. A
- * brand-new project already carries a "Master" track (see
- * `newProject.ts`), so the tour opens as soon as the workspace mounts, with
- * no bypass and no manual `startOnboardingTour()` call from the test.
+ * `wd:onboarding-completed` stays absent to reproduce a genuine first-run
+ * profile: only the alpha notice is pre-dismissed (it isn't what this spec is
+ * about), so the real auto-trigger fires — start the tour once a project is
+ * initialized and has at least one track. A brand-new project already carries a
+ * "Master" track, so the tour opens as soon as the workspace mounts, with no
+ * bypass and no manual start call from the test.
  */
 async function setup_fresh_onboarding_workspace(page: Page): Promise<void> {
     const alphaDismissed = superjsonStringify(true);
@@ -53,6 +50,8 @@ test.describe('Onboarding tour (fresh profile, no bypass)', () => {
         await expect(tour).toBeVisible();
         await expect(tour.getByText('Step 1 of 10')).toBeVisible();
         await expect(tour.getByRole('heading', { name: 'Transport' })).toBeVisible();
+        await expect(tour.getByText('Tracks with recorded or imported material play back from here.')).toBeVisible();
+        await expect(tour.getByText(/pre-wired|hear what you've got/i)).toHaveCount(0);
         await expect(tour.getByRole('button', { name: 'Back' })).toBeDisabled();
     });
 

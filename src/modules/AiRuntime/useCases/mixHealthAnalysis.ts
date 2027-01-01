@@ -53,6 +53,20 @@ function escapeProjectString(value: string): string {
     );
 }
 
+function describeBrightness(avgSpectralCentroid: number): string {
+    if (!Number.isFinite(avgSpectralCentroid)) {
+        return '  - Brightness: unavailable';
+    }
+    return `  - Brightness: ${avgSpectralCentroid.toFixed(0)} Hz`;
+}
+
+function describeTonalBalance(avgSpectralFlatness: number): string {
+    if (!Number.isFinite(avgSpectralFlatness)) {
+        return '  - Tonal vs Noise: unavailable';
+    }
+    return `  - Tonal vs Noise: ${avgSpectralFlatness < 0.3 ? 'Tonal' : 'Noisy'}`;
+}
+
 function describeTrackSource(track: Track): string[] {
     const audioBufferId = track.clips.find((clip) => clip.type === 'audio' && clip.audioBufferId)?.audioBufferId;
     const features = audioBufferId ? summarizeFeatures(audioBufferId) : null;
@@ -62,8 +76,8 @@ function describeTrackSource(track: Track): string[] {
 
     return [
         `  - RMS Profile: Peak ${(features.peakRms * 100).toFixed(1)}%, Avg ${(features.avgRms * 100).toFixed(1)}%`,
-        `  - Brightness: ${features.avgSpectralCentroid.toFixed(0)} Hz`,
-        `  - Tonal vs Noise: ${features.avgSpectralFlatness < 0.3 ? 'Tonal' : 'Noisy'}`,
+        describeBrightness(features.avgSpectralCentroid),
+        describeTonalBalance(features.avgSpectralFlatness),
     ];
 }
 

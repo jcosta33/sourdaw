@@ -136,7 +136,6 @@ function readScene(scene: Scene) {
 const baselineRead = { description: printedBaseline, refs: baselineRefs };
 
 const unprintedEdits: [string, Scene][] = [
-    ['the track MIDI output route changes', withTarget({ midiOutputTrackId: OTHER_ID })],
     ['the track active alternative changes', withTarget({ activeAlternativeId: 'alt-2' })],
     ['a lane gets ghost points', withLane({ ghostPoints: [point] })],
     ['a lane gets trim points', withLane({ trimPoints: [point] })],
@@ -164,6 +163,7 @@ const unprintedEdits: [string, Scene][] = [
 
 const printedTrackEdits: [string, Scene][] = [
     ['a source track changes kind', withMember({ kind: 'midi' })],
+    ['a source track MIDI output route changes', withMember({ midiOutputTrackId: OTHER_ID })],
     ['a source track is muted (its key feeds a detector)', withMember({ muted: true })],
     ['a source track fader moves', withMember({ gain: 0.3 })],
     ['a source track pan moves', withMember({ pan: -0.5 })],
@@ -183,6 +183,7 @@ const printedTrackEdits: [string, Scene][] = [
         withMember({ freezeState: { status: 'frozen', frozenBufferId: 'buffer-1' } }),
     ],
     ['the target kind changes', withTarget({ kind: 'audio' })],
+    ['the target MIDI output route changes', withTarget({ midiOutputTrackId: OTHER_ID })],
     ['the target gains a clip', withTarget({ clips: [clip] })],
     ['the target chain gains a device', withTarget({ devices: [compressor, { ...compressor, id: 'device-2' }] })],
     ['the target gets a parent', withTarget({ parentId: 'folder-1' })],

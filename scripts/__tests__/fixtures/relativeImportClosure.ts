@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { snapshotImportSpecifiers } from '../../trustedGithubWriteBootstrap.ts';
+import { snapshotImportSpecifiers } from '../../trusted-github/import-scan.ts';
 
 /** The repository-relative paths `entry` reaches through relative imports, itself included. */
 export function relativeImportClosure(repositoryRoot: string, entry: string): string[] {

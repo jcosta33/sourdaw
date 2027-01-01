@@ -82,9 +82,13 @@ describe('loadSampleFromPath', () => {
         mocks.loadSample.mockResolvedValue(makeLoadResult());
         mocks.getWaveformPeaks.mockResolvedValue([0.2]);
         try {
-            await loadSampleFromPath('inst1', '/sample.wav');
+            const readFirstCategory = await loadSampleFromPath('inst1', '/sample.wav');
             expect(changed).toHaveBeenCalledExactlyOnceWith('inst1');
-            await loadSampleFromPath('inst1', '/sample.wav');
+            expect(readFirstCategory?.()).toBe('percussive');
+            const replacement = loadSampleFromPath('inst1', '/sample.wav');
+            expect(readFirstCategory?.()).toBeUndefined();
+            const readReplacementCategory = await replacement;
+            expect(readReplacementCategory?.()).toBe('percussive');
             expect(changed).toHaveBeenCalledTimes(2);
         } finally {
             unsubscribe();
@@ -92,7 +96,7 @@ describe('loadSampleFromPath', () => {
     });
 
     it('orchestrates loading process', async () => {
-        mocks.loadSample.mockResolvedValue(makeLoadResult());
+        mocks.loadSample.mockResolvedValue(makeLoadResult({ channels: 1 }));
         mocks.getWaveformPeaks.mockResolvedValue([0.1, 0.5, 0.2]);
 
         await loadSampleFromPath('inst1', '/path/to/kick.wav');
@@ -175,7 +179,38 @@ describe('loadSampleFromPath', () => {
 
         await loadSampleFromPath('inst1', '/short.wav', 800);
 
-        expect(mocks.getWaveformPeaks).toHaveBeenCalledWith('inst1', 7, 0);
+        expect(mocks.getWaveformPeaks).toHaveBeenCalledWith('inst1', 7, 0, 2);
+    });
+
+    it('asks for enough pairs to fill the screen when the caller measures no width', async () => {
+        // 120000 frames over 1168px is finer than a level-1 block; over 800px it would not be.
+        mocks.loadSample.mockResolvedValue(makeLoadResult({ sampleId: 4, frameCount: 120_000 }));
+        mocks.getWaveformPeaks.mockResolvedValue([]);
+
+        await loadSampleFromPath('inst1', '/bar.wav');
+
+        expect(mocks.getWaveformPeaks).toHaveBeenCalledWith('inst1', 4, 0, 2);
+    });
+
+    it('draws one min and max per column over both channels of a stereo file', async () => {
+        mocks.loadSample.mockResolvedValue(makeLoadResult({ sampleId: 5, channels: 2 }));
+        // Left min, left max, right min, right max for each of two columns.
+        mocks.getWaveformPeaks.mockResolvedValue([-0.2, 0.3, -0.9, 0.1, -0.6, 0.2, -0.1, 0.8]);
+
+        await loadSampleFromPath('inst1', '/stereo.wav');
+
+        expect(mocks.getWaveformPeaks).toHaveBeenCalledWith('inst1', 5, 0, 2);
+        expect(mocks.setWaveformPeaks).toHaveBeenCalledWith('inst1', [-0.9, 0.3, -0.6, 0.8]);
+    });
+
+    it('reads the only channel of a mono file as it comes', async () => {
+        mocks.loadSample.mockResolvedValue(makeLoadResult({ sampleId: 6, channels: 1 }));
+        mocks.getWaveformPeaks.mockResolvedValue([-0.2, 0.3, -0.9, 0.1]);
+
+        await loadSampleFromPath('inst1', '/mono.wav');
+
+        expect(mocks.getWaveformPeaks).toHaveBeenCalledWith('inst1', 6, 0, 0);
+        expect(mocks.setWaveformPeaks).toHaveBeenCalledWith('inst1', [-0.2, 0.3, -0.9, 0.1]);
     });
 
     it('requests a coarser mipmap level for a long recording to bound the payload', async () => {
@@ -187,7 +222,7 @@ describe('loadSampleFromPath', () => {
         await loadSampleFromPath('inst1', '/long.wav', 800);
 
         // base_block 64 × 2^level >= frameCount / (width*2) = 1800 → first is 2048 at level 5.
-        expect(mocks.getWaveformPeaks).toHaveBeenCalledWith('inst1', 9, 5);
+        expect(mocks.getWaveformPeaks).toHaveBeenCalledWith('inst1', 9, 5, 2);
     });
 
     it('clamps the requested level to the coarsest available so the backend never rejects it', async () => {
@@ -243,7 +278,7 @@ describe('loadSampleFromPath', () => {
         await fastLoad;
 
         resolveSlowDecode(makeLoadResult({ sampleId: 2 }));
-        await slowLoad;
+        await expect(slowLoad).resolves.toBeUndefined();
 
         expect(mocks.setActiveSample).toHaveBeenCalledTimes(1);
         expect(mocks.setActiveSample).toHaveBeenCalledWith(

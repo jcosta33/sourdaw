@@ -169,6 +169,7 @@ function stripState(input: {
         pan: number;
         muted: boolean;
         soloGated: boolean;
+        soloGateAuthoritative?: boolean;
         vcaMultiplier: number;
         soloed?: boolean;
         soloSafe?: boolean;
@@ -178,6 +179,7 @@ function stripState(input: {
         pan: track.pan,
         muted: track.muted,
         soloGated: soloGatedTrackIds.has(track.id),
+        soloGateAuthoritative: true,
         vcaMultiplier,
     };
     if (track.soloed) {

@@ -36,8 +36,9 @@ beforeAll(() => {
 
 describe('APP_ENTRY_URL', () => {
     it('should load a pathname the client router matches', () => {
-        // The router's only route is `/`; an `/index.html` entry renders its
-        // not-found view inside the packaged shell while the web app works.
+        // The entry pathname is what the client router matches; an explicit
+        // HTML entry renders its not-found view inside the packaged shell while
+        // the web app works.
         expect(new URL(APP_ENTRY_URL).pathname).toBe('/');
     });
 });
@@ -58,10 +59,10 @@ describe('resolveRequestPath', () => {
     });
 
     it('should answer a NUL byte in the path instead of throwing', () => {
-        // `app://sourdaw/a%00.js` decodes to a path containing `\0`, for which
-        // `statSync` throws `ERR_INVALID_ARG_VALUE` — `throwIfNoEntry: false`
-        // suppresses only `ENOENT`/`ENOTDIR`. Unhandled, that rejects a request
-        // that has to answer 404.
+        // An encoded NUL byte in the URL decodes to a path containing `\0`, for
+        // which `statSync` throws `ERR_INVALID_ARG_VALUE` — `throwIfNoEntry:
+        // false` suppresses only `ENOENT`/`ENOTDIR`. Unhandled, that rejects a
+        // request that has to answer 404.
         expect(() => resolveRequestPath(roots(), '/a%00.js')).not.toThrow();
         expect(resolveRequestPath(roots(), '/a%00.js')).toBe(join(distDir, 'a\0.js'));
         expect(resolveRequestPath(roots(), '/route%00x')).toBe(join(distDir, 'index.html'));

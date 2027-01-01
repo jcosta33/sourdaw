@@ -6,6 +6,9 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '#/compone
 import { cn } from '#/utils/Styles/cn';
 
 import { DIALOG_SERVICE_LAYER } from './dialogServiceLayer';
+import { FateLines } from './FateLines';
+import { QuestionText } from './QuestionText';
+import { QUESTION_TITLE, QUESTION_WINDOW } from './questionWindow';
 import { useConfirmationDialog } from './useConfirmationDialog';
 import { useFocusEachRequest } from './useFocusEachRequest';
 
@@ -53,6 +56,12 @@ export const ConfirmDialog = (): ReactElement => {
                             event.stopPropagation();
                         }
                         if (event.key === 'Enter') {
+                            // A Return already held when the question came, from the control that asked, is not an
+                            // answer. Cancelling it keeps the button from being pressed.
+                            if (event.repeat) {
+                                event.preventDefault();
+                                return;
+                            }
                             if (event.target instanceof HTMLElement && event.target.tagName === 'BUTTON') {
                                 return;
                             }
@@ -68,21 +77,28 @@ export const ConfirmDialog = (): ReactElement => {
                         }
                     }}
                     overlayClassName={DIALOG_SERVICE_LAYER}
-                    className={cn(
-                        'gap-0 min-w-[320px] max-w-[480px] sm:max-w-[480px] rounded-lg p-4',
-                        DIALOG_SERVICE_LAYER,
-                        isDanger
-                            ? 'outline-solid outline-1 -outline-offset-1 outline-[var(--color-state-danger)]/40'
-                            : ''
-                    )}
+                    className={cn(QUESTION_WINDOW, DIALOG_SERVICE_LAYER)}
                 >
-                    {pending.title ? <DialogTitle className="mb-2">{pending.title}</DialogTitle> : null}
-                    <DialogDescription>{pending.message}</DialogDescription>
-                    <Row align="stretch" justify="end" gap={2} className="mt-4">
-                        <Button ref={cancelRef} variant="ghost" size="sm" onClick={cancel}>
+                    <QuestionText requestId={pending.id}>
+                        {pending.title ? <DialogTitle className={QUESTION_TITLE}>{pending.title}</DialogTitle> : null}
+                        {pending.fate ? (
+                            <FateLines fate={pending.fate} />
+                        ) : (
+                            <DialogDescription className="mt-[10px] text-[13px] leading-[19px] text-text-secondary first:mt-0">
+                                {pending.message}
+                            </DialogDescription>
+                        )}
+                    </QuestionText>
+                    <Row data-slot="dialog-footer" wrap justify="end" gap={3} className="mt-[22px]">
+                        <Button
+                            ref={cancelRef}
+                            size="question"
+                            className={isDanger ? 'text-text-primary' : undefined}
+                            onClick={cancel}
+                        >
                             {pending.cancelLabel ?? 'Cancel'}
                         </Button>
-                        <Button variant={isDanger ? 'destructive' : 'default'} size="sm" onClick={confirm}>
+                        <Button variant={isDanger ? 'destructive' : 'primary'} size="question" onClick={confirm}>
                             {pending.confirmLabel ?? 'OK'}
                         </Button>
                     </Row>

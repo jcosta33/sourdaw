@@ -24,6 +24,7 @@ import { soloTrackExclusive } from '../../useCases/toggleTrackState/soloTrackExc
 import { useTrackMuteToggle } from '../hooks/useTrackMuteToggle';
 
 import { TrackContextMenu } from './TrackContextMenu';
+import { DisabledTrackBadge } from './TrackHeader/DisabledTrackBadge';
 import { getHiddenTrackRowClass, HiddenTrackBadge } from './TrackHeader/HiddenTrackBadge';
 import { InlineTrackName } from './TrackHeader/InlineTrackName';
 import { LevainLoadingSpinner } from './TrackHeader/LevainLoadingSpinner';
@@ -88,7 +89,8 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
             <div
                 className={cn(
                     'track-row-ground track-row-folder relative flex shrink-0 items-center gap-[7px] pr-[9px] pl-3 select-none',
-                    getHiddenTrackRowClass(track.hidden)
+                    getHiddenTrackRowClass(track.hidden),
+                    isSelected && 'daw-forced-on'
                 )}
                 data-selected={isSelected ? true : undefined}
                 data-track-menu-anchor
@@ -111,11 +113,17 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
                         <ChevronDown className="size-[13px]" aria-hidden="true" />
                     )}
                 </Button>
-                <span className="track-row-title min-w-0 flex-1 truncate text-xs tracking-[0.01em] text-text-secondary">
+                <span
+                    className={cn(
+                        'track-row-title min-w-0 flex-1 truncate text-xs tracking-[0.01em] text-text-secondary',
+                        track.disabled && 'text-label-unavailable'
+                    )}
+                >
                     {track.name}
                 </span>
+                <DisabledTrackBadge disabled={track.disabled} />
                 <HiddenTrackBadge hidden={track.hidden} />
-                {freezeErrorContent}
+                <FreezeStatus track={track} freezeErrorContent={freezeErrorContent} />
                 {track.muted && shouldCreateLiveTrackStrip(track, hostsPadOutputs) ? (
                     <span title="Muted" className="flex shrink-0 text-text-secondary">
                         <VolumeX className="size-3" aria-hidden="true" />
@@ -213,8 +221,9 @@ function ChannelTrackHeader({
         <TrackContextMenu track={track}>
             <div
                 className={cn(
-                    'track-row-ground track-row-channel @container/track-header relative isolate flex shrink-0 cursor-pointer items-center gap-2 pr-[9px]',
-                    getHiddenTrackRowClass(track.hidden)
+                    'group/track-row track-row-ground track-row-channel @container/track-header relative isolate flex shrink-0 cursor-pointer items-center gap-2 pr-[9px]',
+                    getHiddenTrackRowClass(track.hidden),
+                    isSelected && 'daw-forced-on'
                 )}
                 data-selected={isSelected ? true : undefined}
                 data-track-menu-anchor
@@ -222,11 +231,12 @@ function ChannelTrackHeader({
             >
                 <span aria-hidden="true" className="track-row-strip mr-1 w-0.5 shrink-0 self-stretch" />
 
-                {/* One line, so that a narrow column can order every key and the meter; see `main.css`. */}
+                {/* One line, so that a narrow column can order every key and the meter. */}
                 <div className="track-row-line flex min-w-0 flex-1 items-center gap-2 self-stretch">
                     <div className="track-row-name flex min-w-0 flex-1 items-center gap-1 overflow-clip [overflow-clip-margin:2px]">
                         <LevainLoadingSpinner track={track} />
                         <InlineTrackName track={track} />
+                        <DisabledTrackBadge disabled={track.disabled} />
                         <HiddenTrackBadge hidden={track.hidden} />
                         <FreezeStatus track={track} freezeErrorContent={freezeErrorContent} />
                     </div>

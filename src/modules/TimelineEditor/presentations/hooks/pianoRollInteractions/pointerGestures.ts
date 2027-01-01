@@ -6,7 +6,6 @@ import { addMidiNote, removeMidiNote } from '#/modules/MIDI/useCases';
 
 import { getDefaultNoteVelocity } from '../../helpers/getDefaultNoteVelocity';
 import {
-    RULER_HEIGHT,
     type DragState,
     getPianoRollRowAtY,
     getPianoRollRowTop,
@@ -20,6 +19,7 @@ import {
     type PianoRollInteractionContext,
     appendNotesToClip,
     cellStartAtPointer,
+    dropStampIfRulerHeldPointer,
     editFrozenNote,
     insertFrozenNote,
     isStampedCell,
@@ -31,6 +31,7 @@ import {
     storedNoteId,
     toContentX,
 } from './interactionModel';
+import { isUnderRuler, pointDraggedRow, resolvePointed } from './pointedRow';
 import { handlePianoRollMouseUp } from './pointerRelease';
 import { clearHoverAudition, updateHoverNotePreview } from './usePianoRollInteractionLifecycle';
 
@@ -193,11 +194,20 @@ function beginPaintNoteGesture(ctx: PianoRollInteractionContext, x: number, pitc
         velocity,
     });
     if (inserted) {
+        // The take writes its row later, under an id of its own, so the held note is known by its cell.
+        args.dragPreviewRef.current = {
+            noteIds: new Set(),
+            beatDelta: 0,
+            pitchDelta: 0,
+            isHeld: (held) => isStampedCell(held, { pitch, beat }),
+        };
         args.setSelectedNoteIds(new Set());
         return;
     }
     const note = addMidiNote(targets.targetClipId, pitch, beat, args.gridSnap, velocity);
     refs.paintNotesRef.current = new Set([note.id]);
+    // Held like dragged notes, so they are edged in ink: the set itself, which grows with the paint.
+    args.dragPreviewRef.current = { noteIds: refs.paintNotesRef.current, beatDelta: 0, pitchDelta: 0 };
     refs.dragRef.current = createDragState({
         mode: 'paint',
         noteId: null,
@@ -314,7 +324,7 @@ export function handlePianoRollMouseDown(ctx: PianoRollInteractionContext, event
     const rect = canvas.getBoundingClientRect();
     const x = toContentX(args.scrollRef, event.clientX, rect);
     const rawY = event.clientY - rect.top;
-    if (rawY < RULER_HEIGHT) {
+    if (isUnderRuler(ctx, rawY)) {
         return;
     }
     const noteY = rawY - getPianoRollRowTop(0);
@@ -337,9 +347,10 @@ function handleIdlePointerMove(ctx: PianoRollInteractionContext, event: MouseEve
     }
     const rect = canvas.getBoundingClientRect();
     const hx = toContentX(args.scrollRef, event.clientX, rect);
-    const hy = event.clientY - rect.top - getPianoRollRowTop(0);
-    if (hy >= 0) {
-        const hit = hitTestAt(ctx, hx, hy);
+    const rawY = event.clientY - rect.top;
+    if (!isUnderRuler(ctx, rawY)) {
+        const hit = hitTestAt(ctx, hx, rawY - getPianoRollRowTop(0));
+        args.pointed.set(resolvePointed(ctx, rawY, hit));
         let cursor = 'crosshair';
         if (hit) {
             cursor = hit.edge === 'body' ? 'grab' : 'ew-resize';
@@ -353,6 +364,7 @@ function handleIdlePointerMove(ctx: PianoRollInteractionContext, event: MouseEve
         });
         return;
     }
+    args.pointed.set(null);
     ctx.setHoverCursor('crosshair');
     clearHoverAudition(refs);
 }
@@ -419,7 +431,11 @@ function handleMovePointerMove(
     const anchorOrigRow = visiblePitches.indexOf(drag.origPitch);
     let targetPitch = drag.origPitch;
     if (anchorOrigRow !== -1) {
-        const anchorNewRow = Math.max(0, Math.min(visiblePitches.length - 1, anchorOrigRow + deltaRow));
+        // Half-row rounding alone could still carry the note one row up, under the ruler. A note already
+        // there, grabbed by its bottom edge, keeps its own row.
+        const firstShownRow = Math.floor((args.scrollRef.current?.scrollTop ?? 0) / args.rowHeight);
+        const topRow = Math.min(firstShownRow, anchorOrigRow);
+        const anchorNewRow = Math.max(topRow, Math.min(visiblePitches.length - 1, anchorOrigRow + deltaRow));
         const nextPitch = visiblePitches[anchorNewRow];
         if (nextPitch !== undefined) {
             targetPitch = nextPitch;
@@ -515,9 +531,12 @@ function handleActiveDragPointerMove(
     }
     const rect = canvas.getBoundingClientRect();
     const x = toContentX(ctx.args.scrollRef, event.clientX, rect);
-    const noteY = event.clientY - rect.top - getPianoRollRowTop(0);
+    const firstShownY = ctx.args.scrollRef.current?.scrollTop ?? 0;
+    const noteY = Math.max(firstShownY, event.clientY - rect.top - getPianoRollRowTop(0));
+    pointDraggedRow(ctx, noteY + getPianoRollRowTop(0), drag.noteId);
 
     if (drag.mode === 'rubber-band') {
+        dropStampIfRulerHeldPointer(ctx, drag, event);
         ctx.args.rubberBandRef.current = {
             x: Math.min(drag.startX, x),
             y: Math.min(drag.startY, noteY),
@@ -563,7 +582,7 @@ export function handlePianoRollDoubleClick(
     const rect = canvas.getBoundingClientRect();
     const x = toContentX(args.scrollRef, event.clientX, rect);
     const rawY = event.clientY - rect.top;
-    if (rawY < RULER_HEIGHT) {
+    if (isUnderRuler(ctx, rawY)) {
         return;
     }
     const hit = hitTestAt(ctx, x, rawY - getPianoRollRowTop(0));
@@ -612,6 +631,7 @@ export function handlePianoRollMouseLeave(
     ctx: PianoRollInteractionContext,
     event: MouseEvent<HTMLCanvasElement>
 ): void {
+    ctx.args.pointed.set(null);
     if (!ctx.refs.cancelLasso()) {
         handlePianoRollMouseUp(ctx, event);
     }

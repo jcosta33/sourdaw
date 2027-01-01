@@ -4,8 +4,7 @@ import { parameterGuidance } from './DescriptorGuidance';
 import { NO_SOURCE_SPECIFIC_MODULATION } from './GuidanceProfiles';
 
 /**
- * Per-parameter guidance for Bacteria's modulation sources, taken from
- * `crates/daw-dsp/src/bacteria/engine.rs` and `modulation.rs`.
+ * Per-parameter guidance for Bacteria's modulation sources.
  *
  * The sources run continuously, but the audio engine only reads them through
  * modulation assignments and macro mappings, and the targets those can name

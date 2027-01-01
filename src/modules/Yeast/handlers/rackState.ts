@@ -6,8 +6,8 @@ import {
 } from '#/utils/handlerContract';
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 
-import { type YeastProcessorSnapshot } from '../events/yeastAppActions';
 import { namingYeastDevice } from '../models/YeastDeviceAddress';
+import { isSameYeastProcessorSnapshot } from '../models/YeastProcessorSnapshotComparison';
 import {
     getActiveYeastDeviceId,
     LEGACY_SHARED_RACK_DEVICE_ID,
@@ -89,8 +89,10 @@ export const RACK_WIDE_ACTION_TYPES: ReadonlySet<AppAction['type']> = new Set<Ap
     'addTrack',
     'removeTrack',
     'restoreTrack',
+    'restoreTrackGroupMemberships',
     'duplicateTrack',
     'discardCreatedTrack',
+    'discardCreatedTracks',
     'addDevice',
     'removeDevice',
     'restoreDevice',
@@ -351,6 +353,4 @@ export function isSameSnapshot(left: unknown, right: unknown): boolean {
 }
 
 /** Empty processor params are the same durable rack state as an omitted map. */
-export function isSameProcessorSnapshot(left: YeastProcessorSnapshot, right: YeastProcessorSnapshot): boolean {
-    return jsonValuesEqual({ ...left, params: left.params ?? {} }, { ...right, params: right.params ?? {} });
-}
+export const isSameProcessorSnapshot = isSameYeastProcessorSnapshot;

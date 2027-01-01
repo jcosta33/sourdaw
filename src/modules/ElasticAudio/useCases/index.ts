@@ -1,6 +1,4 @@
-// ElasticAudio/useCases — public contract surface for the elastic-audio editor
-// and time-stretch algorithm-selection orchestration (ADR 0011 W4).
-
+export { getElasticAudioHandlers } from './getElasticAudioHandlers';
 export { detectTransients } from './elasticAudio/detectTransients';
 export { readClipTransientOnsets } from './elasticAudio/readClipTransientOnsets';
 export { detectTransientsForClip } from './elasticAudio/detectTransientsForClip';
@@ -8,7 +6,6 @@ export { detectTransientsFromCommand } from './elasticAudio/detectTransientsFrom
 export { describeTransientDetectionFailure } from './elasticAudio/describeTransientDetectionFailure';
 export { readProductTransientSourceLimitSeconds } from './elasticAudio/readProductTransientSourceLimitSeconds';
 export { setElasticRootIdentityProvider } from './elasticAudio/setElasticRootIdentityProvider';
-export { markElasticDetectionComplete } from './elasticAudio/markElasticDetectionComplete';
 export { selectElasticMarkers } from './elasticAudio/selectElasticMarkers';
 export { openElasticEditor } from './elasticAudio/openElasticEditor';
 export { closeElasticEditor } from './elasticAudio/closeElasticEditor';

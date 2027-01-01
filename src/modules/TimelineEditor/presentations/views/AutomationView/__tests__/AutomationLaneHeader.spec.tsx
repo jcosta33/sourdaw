@@ -1,5 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+import { TooltipProvider } from '#/components/ui/tooltip';
 
 import { AutomationLaneHeader } from '../AutomationLaneHeader';
 
@@ -130,5 +132,25 @@ describe('AutomationLaneHeader', () => {
             container.querySelector('[style*="background-color: rgb(255, 0, 0)"]') ||
             container.querySelector('[style*="#ff0000"]');
         expect(colorIndicator).toBeTruthy();
+    });
+
+    it('should omit the collapse button when onCollapse is not provided', () => {
+        render(<AutomationLaneHeader {...defaultProps} />);
+        expect(screen.queryByRole('button', { name: /collapse/i })).not.toBeInTheDocument();
+    });
+
+    it('should render a collapse button and call onCollapse when clicked', () => {
+        const onCollapse = vi.fn();
+        render(
+            <TooltipProvider>
+                <AutomationLaneHeader {...defaultProps} onCollapse={onCollapse} />
+            </TooltipProvider>
+        );
+
+        const collapseButton = screen.getByRole('button', { name: 'Collapse Volume lane' });
+        expect(collapseButton).toHaveAttribute('aria-expanded', 'true');
+
+        fireEvent.click(collapseButton);
+        expect(onCollapse).toHaveBeenCalledTimes(1);
     });
 });

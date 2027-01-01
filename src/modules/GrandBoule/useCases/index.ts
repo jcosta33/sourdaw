@@ -3,6 +3,7 @@ export { getGrandBouleHandlers } from './getGrandBouleHandlers';
 export { initGrandBouleSubscribers } from './grandBouleSubscriber';
 export { prepareOfflineGrandBoule } from './prepareOfflineGrandBoule';
 export { projectGrandBouleCalibrationToNativePatch } from './projectGrandBouleCalibrationToNativePatch';
+export { projectGrandBouleMorphToNativePatch } from './projectGrandBouleMorphToNativePatch';
 export { setGrandBouleMorphBalance } from './setGrandBouleMorphBalance';
 export { setGrandBouleMorphEnabled } from './setGrandBouleMorphEnabled';
 export { setGrandBouleMorphModel } from './setGrandBouleMorphModel';

@@ -13,8 +13,6 @@ import { type ToolPlanningOutcome } from '../../transformers/strictToolPlanningP
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
 import { parsePromptToActions } from '../parsePromptToActions';
 
-import { literalMetricIntakeTurn, nonAcousticMetricIntakeTurn } from './metricGoalWorkflowFixture';
-
 registerDeviceEnginePorts();
 
 vi.mock('../llmOrchestration/inference', async (importOriginal) => {
@@ -113,20 +111,6 @@ async function planWith(
     context: ProjectContext = emptyProject
 ) {
     const mocked = vi.mocked(generateToolPlanningOutcome);
-    let intake = literalMetricIntakeTurn;
-    if (prompt === CREATIVE_PROMPT) {
-        intake = nonAcousticMetricIntakeTurn({
-            modeId: 'create',
-            dimensions: ['arrangement', 'midi-content'],
-            creationSlotObjectTypes: ['track'],
-            nestedCreationSlotObjectTypes: ['clip'],
-        });
-    }
-    mocked.mockImplementationOnce(async (_system, message, schemas) => ({
-        status: 'complete',
-        proposal: null,
-        toolCalls: intake(message, schemas).map((call) => ({ ...call, id: 'intake' })),
-    }));
     for (const turn of turns) {
         mocked.mockResolvedValueOnce(turn);
     }
@@ -266,7 +250,7 @@ describe('high-level intent adversarial planning', () => {
         );
     });
 
-    it('(e) refuses an unsupported decline from a provider that never searched the command index', async () => {
+    it('(e) admits an unsupported decline directly without requiring a command-index search first', async () => {
         const result = await planWith([
             {
                 status: 'complete',
@@ -278,10 +262,11 @@ describe('high-level intent adversarial planning', () => {
         ]);
 
         expect(result.actions).toEqual([]);
-        expect(result.rejectionReason).toBe('Provider declined as unsupported without searching the command index.');
+        expect(result.rejectionReason).toBeUndefined();
         expect(result.planningOutcome).toEqual({
-            kind: 'denied',
-            reason: 'Provider declined as unsupported without searching the command index.',
+            kind: 'unsupported',
+            reason: 'Sourdaw cannot master for vinyl.',
+            searchedIntents: [],
         });
     });
 

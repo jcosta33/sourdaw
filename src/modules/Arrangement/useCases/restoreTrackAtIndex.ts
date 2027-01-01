@@ -1,6 +1,7 @@
 import { getTrackState } from '../repositories/track/getTrackState';
 import { setTrackState } from '../repositories/track/setTrackState';
-import { sanitizeTrackSnapshot, type Track } from '../stores/trackStore';
+import { sanitizeTrackSnapshot } from '../stores/trackSnapshotDecode';
+import { type Track } from '../stores/trackStore';
 
 type RestoreTrackAtIndexInput = {
     trackJson: string;

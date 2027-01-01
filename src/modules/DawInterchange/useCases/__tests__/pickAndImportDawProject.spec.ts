@@ -5,7 +5,7 @@ import {
     pendingProjectReplacements,
     pickFiles,
     runProjectLoadTransaction,
-    saveProjectBeforeReplacement,
+    settleOutgoingProject,
 } from '#/modules/Project/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -36,7 +36,7 @@ vi.mock('#/modules/Project/useCases', () => ({
     },
     pickFiles: vi.fn(),
     runProjectLoadTransaction: vi.fn(),
-    saveProjectBeforeReplacement: vi.fn(),
+    settleOutgoingProject: vi.fn(),
 }));
 
 vi.mock('#/modules/Project/stores', () => ({
@@ -105,7 +105,7 @@ describe('pickAndImportDawProject', () => {
         mocks.projectStore.value = { loading: false };
         mocks.projectLoadFailureStore.value = null;
         vi.mocked(runProjectLoadTransaction).mockImplementation(createMockTransaction);
-        vi.mocked(saveProjectBeforeReplacement).mockResolvedValue('save-closed-takes');
+        vi.mocked(settleOutgoingProject).mockResolvedValue('save-closed-takes');
         vi.mocked(importDawProject).mockResolvedValue({ ok: true, warnings: [] });
     });
 
@@ -115,11 +115,11 @@ describe('pickAndImportDawProject', () => {
         await expect(pickAndImportDawProject()).resolves.toBe(false);
 
         expect(runProjectLoadTransaction).not.toHaveBeenCalled();
-        expect(saveProjectBeforeReplacement).not.toHaveBeenCalled();
+        expect(settleOutgoingProject).not.toHaveBeenCalled();
         expect(importDawProject).not.toHaveBeenCalled();
     });
 
-    it('pre-saves the open project, then imports the picked file with the allocated transaction', async () => {
+    it('settles the outgoing project, then imports the picked file with the allocated transaction', async () => {
         vi.mocked(pickFiles).mockResolvedValue([new File([new Uint8Array([1, 2, 3])], 'song.dawproject')]);
 
         await expect(pickAndImportDawProject()).resolves.toBe(true);
@@ -127,7 +127,7 @@ describe('pickAndImportDawProject', () => {
         const transaction = vi.mocked(runProjectLoadTransaction).mock.results[0]?.value;
         expect(transaction).toBeDefined();
         expect(runProjectLoadTransaction).toHaveBeenCalledWith({ trackPrePrepareIntent: true });
-        expect(saveProjectBeforeReplacement).toHaveBeenCalledWith({ shouldContinue: expect.any(Function) });
+        expect(settleOutgoingProject).toHaveBeenCalledWith({ shouldContinue: expect.any(Function) });
         expect(importDawProject).toHaveBeenCalledWith({
             buffer: expect.any(ArrayBuffer),
             fileName: 'song.dawproject',
@@ -142,10 +142,10 @@ describe('pickAndImportDawProject', () => {
     it('does not import once a pre-save that the open project choice outlasted finishes', async () => {
         vi.mocked(pickFiles).mockResolvedValue([new File([new Uint8Array([1])], 'song.dawproject')]);
         const save = Promise.withResolvers<'discard'>();
-        vi.mocked(saveProjectBeforeReplacement).mockReturnValueOnce(save.promise);
+        vi.mocked(settleOutgoingProject).mockReturnValueOnce(save.promise);
 
         const importOperation = pickAndImportDawProject();
-        await vi.waitFor(() => expect(saveProjectBeforeReplacement).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(settleOutgoingProject).toHaveBeenCalledOnce());
         pendingProjectReplacements.withdraw();
         save.resolve('discard');
 
@@ -169,7 +169,7 @@ describe('pickAndImportDawProject', () => {
         const secondFile = new File([new Uint8Array([2])], 'second.dawproject');
         vi.mocked(pickFiles).mockResolvedValueOnce([firstFile]).mockResolvedValueOnce([secondFile]);
         const secondSave = Promise.withResolvers<'save-closed-takes'>();
-        vi.mocked(saveProjectBeforeReplacement)
+        vi.mocked(settleOutgoingProject)
             .mockResolvedValueOnce('save-closed-takes')
             .mockReturnValueOnce(secondSave.promise);
 
@@ -178,7 +178,7 @@ describe('pickAndImportDawProject', () => {
         expect(shouldProceed?.()).toBe(true);
 
         const secondImport = pickAndImportDawProject();
-        await vi.waitFor(() => expect(saveProjectBeforeReplacement).toHaveBeenCalledTimes(2));
+        await vi.waitFor(() => expect(settleOutgoingProject).toHaveBeenCalledTimes(2));
 
         expect(shouldProceed?.()).toBe(false);
 
@@ -202,7 +202,7 @@ describe('pickAndImportDawProject', () => {
         await expect(pickAndImportDawProject()).resolves.toBe(false);
 
         expect(runProjectLoadTransaction).toHaveBeenCalledTimes(1);
-        expect(saveProjectBeforeReplacement).toHaveBeenCalledTimes(1);
+        expect(settleOutgoingProject).toHaveBeenCalledTimes(1);
         expect(shouldProceed?.()).toBe(true);
 
         deferredImport.resolve({ ok: true, warnings: [] });
@@ -221,7 +221,7 @@ describe('pickAndImportDawProject', () => {
     // capture rejected before commit), must refuse the replacement entirely.
     it('refuses the import when the user cancels after the pre-switch save', async () => {
         vi.mocked(pickFiles).mockResolvedValue([new File([new Uint8Array([1])], 'song.dawproject')]);
-        vi.mocked(saveProjectBeforeReplacement).mockResolvedValue('stay');
+        vi.mocked(settleOutgoingProject).mockResolvedValue('stay');
 
         await expect(pickAndImportDawProject()).resolves.toBe(false);
 
@@ -231,10 +231,10 @@ describe('pickAndImportDawProject', () => {
         expect(importDawProject).not.toHaveBeenCalled();
     });
 
-    it('abandons and notifies an error when saveProjectBeforeReplacement rejects while current', async () => {
+    it('abandons and notifies an error when settleOutgoingProject rejects while current', async () => {
         const failure = new Error('pre-save crashed');
         vi.mocked(pickFiles).mockResolvedValue([new File([new Uint8Array([1])], 'song.dawproject')]);
-        vi.mocked(saveProjectBeforeReplacement).mockRejectedValueOnce(failure);
+        vi.mocked(settleOutgoingProject).mockRejectedValueOnce(failure);
 
         await expect(pickAndImportDawProject()).resolves.toBe(false);
 
@@ -250,15 +250,15 @@ describe('pickAndImportDawProject', () => {
     });
 
     it.each(['superseded', 'withdrawn'] as const)(
-        'abandons quietly without notifying when saveProjectBeforeReplacement rejects after %s',
+        'abandons quietly without notifying when settleOutgoingProject rejects after %s',
         async (reason) => {
             const file = new File([new Uint8Array([1])], 'song.dawproject');
             const save = Promise.withResolvers<'save-closed-takes'>();
             vi.mocked(pickFiles).mockResolvedValue([file]);
-            vi.mocked(saveProjectBeforeReplacement).mockReturnValueOnce(save.promise);
+            vi.mocked(settleOutgoingProject).mockReturnValueOnce(save.promise);
 
             const importOperation = pickAndImportDawProject();
-            await vi.waitFor(() => expect(saveProjectBeforeReplacement).toHaveBeenCalledOnce());
+            await vi.waitFor(() => expect(settleOutgoingProject).toHaveBeenCalledOnce());
             const transaction = vi.mocked(runProjectLoadTransaction).mock.results[0]?.value;
             expect(transaction).toBeDefined();
 
@@ -281,7 +281,7 @@ describe('pickAndImportDawProject', () => {
 
     it("imports discarding the outgoing project when the user chose Don't Save", async () => {
         vi.mocked(pickFiles).mockResolvedValue([new File([new Uint8Array([1])], 'song.dawproject')]);
-        vi.mocked(saveProjectBeforeReplacement).mockResolvedValue('discard');
+        vi.mocked(settleOutgoingProject).mockResolvedValue('discard');
 
         await expect(pickAndImportDawProject()).resolves.toBe(true);
 
@@ -293,10 +293,10 @@ describe('pickAndImportDawProject', () => {
         const readBuffer = vi.spyOn(file, 'arrayBuffer');
         vi.mocked(pickFiles).mockResolvedValue([file]);
         const save = Promise.withResolvers<'save-closed-takes'>();
-        vi.mocked(saveProjectBeforeReplacement).mockReturnValueOnce(save.promise);
+        vi.mocked(settleOutgoingProject).mockReturnValueOnce(save.promise);
 
         const importOperation = pickAndImportDawProject();
-        await vi.waitFor(() => expect(saveProjectBeforeReplacement).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(settleOutgoingProject).toHaveBeenCalledOnce());
         const transaction = vi.mocked(runProjectLoadTransaction).mock.results[0]?.value;
         expect(transaction).toBeDefined();
 
@@ -406,17 +406,15 @@ describe('pickAndImportDawProject', () => {
         vi.mocked(pickFiles).mockResolvedValueOnce([firstFile]).mockResolvedValueOnce([secondFile]);
         const firstSave = Promise.withResolvers<'save-closed-takes'>();
         const secondSave = Promise.withResolvers<'save-closed-takes'>();
-        vi.mocked(saveProjectBeforeReplacement)
-            .mockReturnValueOnce(firstSave.promise)
-            .mockReturnValueOnce(secondSave.promise);
+        vi.mocked(settleOutgoingProject).mockReturnValueOnce(firstSave.promise).mockReturnValueOnce(secondSave.promise);
 
         const firstImport = pickAndImportDawProject();
-        await vi.waitFor(() => expect(saveProjectBeforeReplacement).toHaveBeenCalledTimes(1));
+        await vi.waitFor(() => expect(settleOutgoingProject).toHaveBeenCalledTimes(1));
         const firstTransaction = vi.mocked(runProjectLoadTransaction).mock.results[0]?.value;
         expect(firstTransaction).toBeDefined();
 
         const secondImport = pickAndImportDawProject();
-        await vi.waitFor(() => expect(saveProjectBeforeReplacement).toHaveBeenCalledTimes(2));
+        await vi.waitFor(() => expect(settleOutgoingProject).toHaveBeenCalledTimes(2));
         const secondTransaction = vi.mocked(runProjectLoadTransaction).mock.results[1]?.value;
         expect(secondTransaction).toBeDefined();
         expect(secondTransaction.prepare).not.toHaveBeenCalled();
@@ -444,7 +442,7 @@ describe('pickAndImportDawProject', () => {
         const secondFile = new File([new Uint8Array([2, 3])], 'second.dawproject');
         vi.mocked(pickFiles).mockResolvedValueOnce([firstFile]).mockResolvedValueOnce([secondFile]);
         const secondSave = Promise.withResolvers<'save-closed-takes'>();
-        vi.mocked(saveProjectBeforeReplacement)
+        vi.mocked(settleOutgoingProject)
             .mockResolvedValueOnce('save-closed-takes')
             .mockReturnValueOnce(secondSave.promise);
 
@@ -454,7 +452,7 @@ describe('pickAndImportDawProject', () => {
         expect(firstTransaction).toBeDefined();
 
         const secondImport = pickAndImportDawProject();
-        await vi.waitFor(() => expect(saveProjectBeforeReplacement).toHaveBeenCalledTimes(2));
+        await vi.waitFor(() => expect(settleOutgoingProject).toHaveBeenCalledTimes(2));
         const secondTransaction = vi.mocked(runProjectLoadTransaction).mock.results[1]?.value;
         expect(secondTransaction).toBeDefined();
         expect(secondTransaction.prepare).not.toHaveBeenCalled();

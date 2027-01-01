@@ -33,6 +33,7 @@ const GRID_GUTTER_PX = 26;
 const LABEL_LINE_PX = SCREEN_LABEL_SIZE_PX;
 /** The plot sits above the frequency-label strip (one label line plus the inset). */
 const PLOT_HEIGHT = HEIGHT - LABEL_LINE_PX - SCREEN_INSET_PX;
+const SPECTRUM_FLOOR_DB = -80;
 
 type Point = { x: number; y: number };
 type PathOp = { op: 'moveTo' | 'lineTo'; x: number; y: number };
@@ -310,6 +311,43 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
         expect(secondPeak.y).toBeCloseTo(second.y, 6);
         expect(secondPeak.x).toBeCloseTo(second.x, 6);
         unmount();
+    });
+
+    it('draws silent and sub-floor bins at one floor across the frequency axis', () => {
+        const lowBin = 10;
+        const highBin = 300;
+        const belowBin = 600;
+        const audibleBin = 700;
+        writeSpectrum = (target) => {
+            target.fill(Number.NEGATIVE_INFINITY);
+            target[lowBin] = SPECTRUM_FLOOR_DB;
+            target[highBin] = SPECTRUM_FLOOR_DB;
+            target[belowBin] = -100;
+            target[audibleBin] = -75;
+        };
+        mountFirstFrame();
+
+        const points = tracePoints();
+        const pointAtBin = (bin: number) => {
+            const x = freqToLogX(bin * HZ_PER_BIN, WIDTH, NYQUIST_CAP);
+            const point = points.find((vertex) => Math.abs(vertex.x - x) < 1e-6);
+            if (!point) {
+                throw new Error('Expected a spectrum trace vertex for the bin');
+            }
+            return point;
+        };
+        const floorY = dbToY(SPECTRUM_FLOOR_DB, PLOT_HEIGHT);
+        for (const bin of [2, lowBin, highBin, belowBin]) {
+            expect(pointAtBin(bin).y).toBeCloseTo(floorY, 6);
+        }
+
+        const audible = pointAtBin(audibleBin);
+        const audibleHz = audibleBin * HZ_PER_BIN;
+        const tiltedDb = -75 + 3 * Math.log2(Math.max(1, audibleHz / 1000));
+        expect(audible.y).toBeCloseTo(dbToY(tiltedDb, PLOT_HEIGHT), 6);
+        expect(audible.y).toBeGreaterThanOrEqual(0);
+        expect(audible.y).toBeLessThanOrEqual(PLOT_HEIGHT);
+        expect(audible.y).toBeLessThan(floorY);
     });
 
     it('should never set shadowBlur while drawing', () => {

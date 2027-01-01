@@ -1,18 +1,17 @@
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
-import { createTrack } from '#/modules/Arrangement/useCases';
+import { createTrack, getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
 import { parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
-import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
+import { captureProjectIdentity, captureProjectRevision } from '#/modules/CrdtDocument/useCases';
+import { digest } from '#/utils/canonicalDigest';
 
-import { admitMetricIntent } from '../admitMetricIntent';
+import { getCreativeSelectionSnapshot } from '../../models/CreativeInterpretation';
 import { bindMetricGoalsToBatch } from '../bindMetricGoalsToBatch';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { digestCommandBatchContent } from '../digestCommandBatchContent';
 import { evaluateMetricGoalAdmission } from '../evaluateMetricGoalAdmission';
 import { getProjectContext } from '../getProjectContext';
-import { type MetricGoalState } from '../metricGoalContractTypes';
+import { type MetricGoal, type MetricGoalState, type MetricRequestAuthority } from '../metricGoalContractTypes';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
-import { prepareAnswerInterpretationCatalog } from '../prepareAnswerInterpretationCatalog';
-import { prepareMetricIntentCatalog } from '../prepareMetricIntentCatalog';
 
 import { configureMetricGoalProject } from './metricGoalWorkflowFixture';
 
@@ -44,148 +43,120 @@ export function metricGuardFixture() {
     const prompt = 'Make Bass brighter than Drums';
     const revision = captureProjectRevision();
     const context = getProjectContext();
-    const answer = prepareAnswerInterpretationCatalog({ prompt, context, projectRevision: revision });
-    const catalog = prepareMetricIntentCatalog({ prompt, answer });
-    const scope = catalog.scopes.find((entry) => entry.objectIds.length === 1 && entry.objectIds[0] === 'bass');
-    const reference = catalog.scopes.find((entry) => entry.objectIds.length === 1 && entry.objectIds[0] === 'drums');
-    const range = catalog.ranges.find((entry) => entry.startBeat === 0 && entry.endBeat === 4);
-    if (!scope || !reference || !range) {
-        throw new Error('Expected published subjects and arrangement range');
+    const range = { startBeat: 0, endBeat: 4, sectionId: null };
+    const selection = getCreativeSelectionSnapshot(context);
+    const requestDigest = digest(prompt);
+    const projectId = captureProjectIdentity();
+
+    function makeAuthority(
+        authorityId: string,
+        kind: MetricRequestAuthority['kind'],
+        goals: readonly MetricGoal[]
+    ): MetricRequestAuthority {
+        return {
+            schemaVersion: 1,
+            authorityId,
+            origin: 'configured-joint-intake',
+            callId: authorityId,
+            turn: 1,
+            catalogId: 'fixture-metric-catalog',
+            requestDigest,
+            revision,
+            projectId,
+            selection,
+            kind,
+            goals,
+            creativeAuthority: null,
+        };
     }
-    const admitted = admitMetricIntent({
-        catalog,
-        creativeAuthority: null,
-        workflowTargetIds: ['bass'],
-        callId: 'intake',
-        turn: 1,
-        value: {
-            kind: 'comparative',
-            uncertainty: 'none',
-            objectives: [
-                {
-                    objectiveId: catalog.objectives.find((entry) =>
-                        entry.goals.some((goal) => goal.relation === 'greater-than-current')
-                    )!.id,
-                    scopeCandidateId: scope.candidateId,
-                    referenceScopeCandidateId: reference.candidateId,
-                    rangeCandidateId: range.candidateId,
-                },
-            ],
+
+    const admittedAuthority = makeAuthority('intake', 'comparative', [
+        {
+            goalId: 'goal-bass-brighter',
+            stepId: 'overall',
+            metricId: 'spectralCentroid',
+            band: null,
+            targetIds: ['bass'],
+            referenceTargetIds: ['drums'],
+            range,
+            relation: 'greater-than-current',
+            targetValue: null,
+            tolerance: 0,
+            source: { kind: 'policy', policyId: 'spectral-centroid-comparison-v1' },
         },
-    });
-    if (admitted.status !== 'admitted') {
-        throw new Error(admitted.reason);
-    }
-    const opposed = admitMetricIntent({
-        catalog,
-        creativeAuthority: null,
-        workflowTargetIds: ['bass'],
-        callId: 'opposed',
-        turn: 1,
-        value: {
-            kind: 'comparative',
-            uncertainty: 'none',
-            objectives: [
-                {
-                    objectiveId: catalog.objectives.find((entry) =>
-                        entry.goals.some((goal) => goal.relation === 'less-than-current')
-                    )!.id,
-                    scopeCandidateId: scope.candidateId,
-                    referenceScopeCandidateId: reference.candidateId,
-                    rangeCandidateId: range.candidateId,
-                },
-            ],
+    ]);
+    const opposedAuthority = makeAuthority('opposed', 'comparative', [
+        {
+            goalId: 'goal-bass-darker',
+            stepId: 'overall',
+            metricId: 'spectralCentroid',
+            band: null,
+            targetIds: ['bass'],
+            referenceTargetIds: ['drums'],
+            range,
+            relation: 'less-than-current',
+            targetValue: null,
+            tolerance: 0,
+            source: { kind: 'policy', policyId: 'spectral-centroid-comparison-v1' },
         },
-    });
-    if (opposed.status !== 'admitted') {
-        throw new Error(opposed.reason);
-    }
-    const opposedOtherAxis = admitMetricIntent({
-        catalog,
-        creativeAuthority: null,
-        workflowTargetIds: ['drums'],
-        callId: 'other-axis',
-        turn: 1,
-        value: {
-            kind: 'comparative',
-            uncertainty: 'none',
-            objectives: [
-                {
-                    objectiveId: catalog.objectives.find((entry) =>
-                        entry.goals.some((goal) => goal.relation === 'less-than-current')
-                    )!.id,
-                    scopeCandidateId: reference.candidateId,
-                    referenceScopeCandidateId: scope.candidateId,
-                    rangeCandidateId: range.candidateId,
-                },
-            ],
+    ]);
+    const opposedOtherAxisAuthority = makeAuthority('other-axis', 'comparative', [
+        {
+            goalId: 'goal-drums-darker',
+            stepId: 'overall',
+            metricId: 'spectralCentroid',
+            band: null,
+            targetIds: ['drums'],
+            referenceTargetIds: ['bass'],
+            range,
+            relation: 'less-than-current',
+            targetValue: null,
+            tolerance: 0,
+            source: { kind: 'policy', policyId: 'spectral-centroid-comparison-v1' },
         },
-    });
-    if (opposedOtherAxis.status !== 'admitted') {
-        throw new Error(opposedOtherAxis.reason);
-    }
-    const masterScope = catalog.scopes.find((entry) => entry.kind === 'master');
-    if (!masterScope) {
-        throw new Error('Expected master scope');
-    }
-    const master = admitMetricIntent({
-        catalog,
-        creativeAuthority: null,
-        workflowTargetIds: ['master'],
-        callId: 'master',
-        turn: 1,
-        value: {
-            kind: 'comparative',
-            uncertainty: 'none',
-            objectives: [
-                {
-                    objectiveId: catalog.objectives.find((entry) =>
-                        entry.goals.some((goal) => goal.relation === 'greater-than-current')
-                    )!.id,
-                    scopeCandidateId: masterScope.candidateId,
-                    referenceScopeCandidateId: scope.candidateId,
-                    rangeCandidateId: range.candidateId,
-                },
-            ],
+    ]);
+    const masterAuthority = makeAuthority('master', 'comparative', [
+        {
+            goalId: 'goal-master-brighter',
+            stepId: 'overall',
+            metricId: 'spectralCentroid',
+            band: null,
+            targetIds: ['master'],
+            referenceTargetIds: ['bass'],
+            range,
+            relation: 'greater-than-current',
+            targetValue: null,
+            tolerance: 0,
+            source: { kind: 'policy', policyId: 'spectral-centroid-comparison-v1' },
         },
-    });
-    if (master.status !== 'admitted') {
-        throw new Error(master.reason);
+    ]);
+    const recipeCatalog = getMixRecipeCatalog();
+    const bassWarm = recipeCatalog.recipes.find((entry) => entry.id === 'bass-warm');
+    if (bassWarm === undefined) {
+        throw new Error('Expected bass-warm recipe in catalog');
     }
-    const recipeObjective = catalog.objectives.find((entry) =>
-        entry.goals.some(
-            (goal) =>
-                goal.source.kind === 'recipe' &&
-                goal.source.recipeId === 'bass-warm' &&
-                goal.metricId === 'spectralCentroid' &&
-                goal.relation === 'decrease'
-        )
-    );
-    if (!recipeObjective) {
-        throw new Error('Expected published Bass warm criterion');
-    }
-    const recipe = admitMetricIntent({
-        catalog,
-        creativeAuthority: null,
-        workflowTargetIds: ['bass'],
-        callId: 'recipe',
-        turn: 1,
-        value: {
-            kind: 'perceptual',
-            uncertainty: 'none',
-            objectives: [
-                {
-                    objectiveId: recipeObjective.id,
-                    scopeCandidateId: scope.candidateId,
-                    referenceScopeCandidateId: null,
-                    rangeCandidateId: range.candidateId,
-                },
-            ],
+    const recipeAuthority = makeAuthority('recipe', 'perceptual', [
+        {
+            goalId: 'goal-bass-warm',
+            stepId: 'recipe:bass-warm:bass',
+            metricId: 'spectralCentroid',
+            band: null,
+            targetIds: ['bass'],
+            referenceTargetIds: [],
+            range,
+            relation: 'decrease',
+            targetValue: null,
+            tolerance: 0,
+            source: {
+                kind: 'recipe',
+                recipeId: bassWarm.id,
+                catalogVersion: recipeCatalog.version,
+                recipeDigest: digest(bassWarm),
+                expectationIndex: 1,
+            },
         },
-    });
-    if (recipe.status !== 'admitted') {
-        throw new Error(recipe.reason);
-    }
+    ]);
+
     const commandBatch = compilePlannedActionCommandBatch({
         actions: [
             { type: 'setTrackGain', payload: { trackId: 'bass', gain: 0.8, expectedGain: 1 } },
@@ -205,7 +176,7 @@ export function metricGuardFixture() {
     }
     const initial: MetricGoalState = {
         schemaVersion: 1,
-        authorities: [admitted.authority],
+        authorities: [admittedAuthority],
         steps: [
             {
                 stepId: 'overall',
@@ -280,10 +251,10 @@ export function metricGuardFixture() {
         state: bind(state),
         bind,
         evaluate,
-        opposed: opposed.authority,
-        opposedOtherAxis: opposedOtherAxis.authority,
-        master: master.authority,
-        recipe: recipe.authority,
+        opposed: opposedAuthority,
+        opposedOtherAxis: opposedOtherAxisAuthority,
+        master: masterAuthority,
+        recipe: recipeAuthority,
         firstHash,
         operations: parsed.envelope.commands.map((command) => command.operation),
     };

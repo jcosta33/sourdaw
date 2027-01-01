@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -11,10 +12,16 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import * as stores from '#/modules/Arrangement/stores';
 import * as arrangement from '#/modules/Arrangement/useCases';
+import {
+    getSharedAdjustmentLayerApplier,
+    readAudioEngine,
+    scheduleAdjustmentLayers,
+} from '#/modules/AudioEngine/useCases';
 import * as history from '#/modules/Command/stores';
 import * as command from '#/modules/Command/useCases';
 import * as crdt from '#/modules/CrdtDocument/useCases';
 
+import { MixerDockActions } from '../MixerDockActions';
 import { MixerPanel } from '../MixerPanel';
 
 const runtime = { arrangement, stores, crdt, command, history };
@@ -58,6 +65,7 @@ describe('mounted mixer snapshot project truth and history', () => {
         fillActionDispatchRegisteredPorts();
         registerProjectSlotProjections();
         registerDeviceEnginePorts();
+        fillAudioEngineToken();
         configureAutomergeStoragePort(null);
         runtime.crdt.resetCrdtProjectAuthority('Mixer snapshot integration');
         runtime.crdt.registerCrdtStorageRuntime();
@@ -66,9 +74,6 @@ describe('mounted mixer snapshot project truth and history', () => {
         runtime.command.clearUndoHistory();
         runtime.command.resetActionReplayAuthority();
         runtime.arrangement.setArrangementEventBus({ emit: () => Promise.resolve() });
-        for (const snapshot of runtime.arrangement.getMixerSnapshots()) {
-            runtime.arrangement.deleteMixerSnapshot(snapshot.id);
-        }
         const first = runtime.arrangement.createTrack({
             id: 'snapshot-a',
             name: 'First',
@@ -93,26 +98,29 @@ describe('mounted mixer snapshot project truth and history', () => {
 
     afterEach(() => {
         cleanup();
+        vi.restoreAllMocks();
         runtime.command.clearUndoHistory();
         runtime.command.resetActionReplayAuthority();
         runtime.history.clearHandlerRegistry();
-        for (const snapshot of runtime.arrangement.getMixerSnapshots()) {
-            runtime.arrangement.deleteMixerSnapshot(snapshot.id);
-        }
         runtime.arrangement.restoreTrackSnapshot({ tracks: [], selectedTrackId: null });
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         runtime.crdt.removeCrdtDoc('root');
     });
 
-    it('recalls saved mix through actual callback Undo and Redo while retaining unmatched tracks and later clip edits', async () => {
+    it('recalls saved mix through transactional Undo and Redo while retaining unmatched tracks and later clip edits', async () => {
         render(
             <TooltipProvider>
+                <MixerDockActions />
                 <MixerPanel />
             </TooltipProvider>
         );
+        const openMenu = (): void => {
+            fireEvent.pointerDown(screen.getByRole('button', { name: 'Mixer options' }), { pointerId: 1 });
+        };
         const saved = mix();
-        fireEvent.click(screen.getByRole('button', { name: 'Save mixer snapshot' }));
+        openMenu();
+        await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Save Snapshot' })));
         expect(runtime.arrangement.getMixerSnapshots()).toHaveLength(1);
 
         await act(async () => {
@@ -144,13 +152,22 @@ describe('mounted mixer snapshot project truth and history', () => {
             runtime.command.clearUndoHistory();
         });
         const beforeRecall = mix();
+        const liveGain = vi.spyOn(readAudioEngine(), 'setTrackGain');
+        const livePan = vi.spyOn(readAudioEngine(), 'setTrackPan');
+        const liveMute = vi.spyOn(readAudioEngine(), 'setTrackMute');
+        const liveSoloGate = vi.spyOn(readAudioEngine(), 'setTrackSoloGate');
         expectAuthority();
-        fireEvent.click(screen.getByRole('button', { name: 'Recall mixer snapshot' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Snapshot 1' }));
-        expect(screen.queryByRole('button', { name: 'Snapshot 1' })).not.toBeInTheDocument();
+        openMenu();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Recall Snapshot' }));
+        await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Snapshot 1' })));
+        expect(screen.queryByRole('menuitem', { name: 'Snapshot 1' })).not.toBeInTheDocument();
         expect(mix()).toEqual([...saved, beforeRecall[2]]);
+        expect(liveGain).toHaveBeenCalledWith('snapshot-a', 0.25);
+        expect(livePan).toHaveBeenCalledWith('snapshot-a', -30);
+        expect(liveMute).toHaveBeenCalledWith('snapshot-b', true);
+        expect(liveSoloGate).toHaveBeenCalledWith('unmatched', true);
         expect(runtime.history.undoHistoryStore.value?.past).toEqual([
-            expect.objectContaining({ kind: 'callback', label: 'Recall mixer snapshot' }),
+            expect.objectContaining({ kind: 'action', label: 'Recall mixer snapshot' }),
         ]);
         expectAuthority();
         expect(
@@ -169,6 +186,10 @@ describe('mounted mixer snapshot project truth and history', () => {
             expect((await runtime.command.undo()).headConsumed).toBe(true);
         });
         expect(mix()).toEqual(beforeRecall);
+        expect(liveGain).toHaveBeenLastCalledWith('snapshot-b', 0.1);
+        expect(livePan).toHaveBeenLastCalledWith('snapshot-b', -20);
+        expect(liveMute).toHaveBeenCalledWith('snapshot-b', false);
+        expect(liveSoloGate).toHaveBeenCalledWith('snapshot-b', false);
         expect(runtime.history.undoHistoryStore.value?.past).toHaveLength(0);
         expect(runtime.history.undoHistoryStore.value?.future).toHaveLength(1);
         expectOtherContent();
@@ -178,9 +199,20 @@ describe('mounted mixer snapshot project truth and history', () => {
         ).toHaveAttribute('aria-valuenow', '0.8');
 
         await act(async () => {
+            const [snapshot] = runtime.arrangement.getMixerSnapshots();
+            expect(snapshot).toBeDefined();
+            await runtime.command.executeAppAction({
+                type: 'editMixerSnapshot',
+                payload: { kind: 'delete', snapshotId: snapshot!.id },
+            });
+            expect(runtime.arrangement.getMixerSnapshots()).toEqual([]);
             await runtime.command.redo();
         });
         expect(mix()).toEqual([...saved, beforeRecall[2]]);
+        expect(liveGain).toHaveBeenLastCalledWith('snapshot-b', 0.75);
+        expect(livePan).toHaveBeenLastCalledWith('snapshot-b', 45);
+        expect(liveMute).toHaveBeenLastCalledWith('unmatched', true);
+        expect(liveSoloGate).toHaveBeenLastCalledWith('unmatched', true);
         expect(runtime.history.undoHistoryStore.value?.past).toHaveLength(1);
         expect(runtime.history.undoHistoryStore.value?.future).toHaveLength(0);
         expectOtherContent();
@@ -189,4 +221,132 @@ describe('mounted mixer snapshot project truth and history', () => {
             within(screen.getByRole('row', { name: 'First channel' })).getByRole('slider', { name: 'First gain' })
         ).toHaveAttribute('aria-valuenow', '0.25');
     });
+
+    it.each([
+        { soloMode: 'sip', beforeRecallSoloed: true, recalledGain: 0.125 },
+        { soloMode: 'pfl', beforeRecallSoloed: false, recalledGain: 1 },
+    ] as const)(
+        'projects active layers and solo gain after recall, undo, and redo ($soloMode)',
+        async ({ soloMode, beforeRecallSoloed, recalledGain }) => {
+            render(
+                <TooltipProvider>
+                    <MixerDockActions />
+                    <MixerPanel />
+                </TooltipProvider>
+            );
+            const openMenu = (): void => {
+                fireEvent.pointerDown(screen.getByRole('button', { name: 'Mixer options' }), { pointerId: 1 });
+            };
+            const rootIdentity = runtime.crdt.captureProjectRootIdentity();
+            expect(runtime.stores.soloModeStore.value?.soloMode).toBe('sip');
+
+            const savedMix = mix();
+            openMenu();
+            await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Save Snapshot' })));
+            const [snapshot] = runtime.arrangement.getMixerSnapshots();
+            if (!snapshot) {
+                throw new Error('Expected the mounted Mixer to save a snapshot');
+            }
+            expect(snapshot.channels).toEqual(savedMix.map(({ id, ...fields }) => ({ trackId: id, ...fields })));
+
+            await act(async () => {
+                runtime.arrangement.restoreTrackSnapshot({
+                    tracks: tracks().map((track) => {
+                        if (track.id !== 'snapshot-a') {
+                            return track;
+                        }
+                        return { ...track, gain: 0.75, pan: 10, soloed: beforeRecallSoloed };
+                    }),
+                    selectedTrackId: 'snapshot-a',
+                });
+                runtime.arrangement.restoreAdjustmentLayerSnapshot({
+                    layers: [
+                        {
+                            id: 'snapshot-volume',
+                            name: 'Half gain',
+                            effectType: 'volume',
+                            parameters: [{ name: 'Gain', value: 20 * Math.log10(0.5), min: -24, max: 24, unit: 'dB' }],
+                            affectedTrackIds: ['snapshot-a'],
+                            insertionIndex: 0,
+                            regions: [],
+                            enabled: true,
+                            mix: 1,
+                            color: '#8844cc',
+                        },
+                        {
+                            id: 'snapshot-pan',
+                            name: 'Pan right',
+                            effectType: 'pan',
+                            parameters: [{ name: 'Pan', value: 20, min: -100, max: 100, unit: '%' }],
+                            affectedTrackIds: ['snapshot-a'],
+                            insertionIndex: 1,
+                            regions: [],
+                            enabled: true,
+                            mix: 1,
+                            color: '#4488cc',
+                        },
+                    ],
+                });
+                flushAutomergeStorageWrites();
+            });
+            const beforeRecall = mix();
+
+            const engine = readAudioEngine();
+            const liveGain = vi.spyOn(engine, 'setTrackGain');
+            const livePan = vi.spyOn(engine, 'setTrackPan');
+            const applier = getSharedAdjustmentLayerApplier();
+
+            function observeLiveControls() {
+                const gain = liveGain.mock.calls.findLast(([trackId]) => trackId === 'snapshot-a')?.[1];
+                const pan = livePan.mock.calls.findLast(([trackId]) => trackId === 'snapshot-a')?.[1];
+                liveGain.mockClear();
+                livePan.mockClear();
+                return { gain, pan };
+            }
+
+            try {
+                const layers = scheduleAdjustmentLayers(1);
+                expect(layers.map(({ layerId }) => layerId)).toEqual(['snapshot-volume', 'snapshot-pan']);
+                expect(observeLiveControls()).toEqual({ gain: 0.375, pan: 20 });
+                runtime.arrangement.setSoloMode(soloMode);
+
+                openMenu();
+                fireEvent.click(screen.getByRole('menuitem', { name: 'Recall Snapshot' }));
+                await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Snapshot 1' })));
+                const recall = observeLiveControls();
+                expect(mix()).toEqual(savedMix);
+                expectAuthority();
+
+                await act(async () => {
+                    expect((await runtime.command.undo()).headConsumed).toBe(true);
+                });
+                const undo = observeLiveControls();
+                expect(mix()).toEqual(beforeRecall);
+                expectAuthority();
+
+                await act(async () => {
+                    await runtime.command.redo();
+                });
+                const redo = observeLiveControls();
+                expect(mix()).toEqual(savedMix);
+                expectAuthority();
+                expect(runtime.crdt.captureProjectRootIdentity()).toBe(rootIdentity);
+                expect(runtime.arrangement.getMixerSnapshots()).toEqual([snapshot]);
+                expect(runtime.crdt.getCrdtDoc('root')?.mixerSnapshots).toMatchObject({
+                    snapshots: { [JSON.stringify(snapshot.id)]: { value: snapshot } },
+                });
+
+                expect({ recall, undo, redo }).toEqual({
+                    recall: { gain: recalledGain, pan: -20 },
+                    undo: { gain: 0.375, pan: 20 },
+                    redo: { gain: recalledGain, pan: -20 },
+                });
+            } finally {
+                applier.reset();
+                runtime.arrangement.restoreAdjustmentLayerSnapshot(undefined);
+                runtime.arrangement.setSoloMode('sip');
+                runtime.arrangement.applySoloLogic({ applyActions: false, resetSavedGains: true });
+            }
+        }
+    );
 });

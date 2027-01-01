@@ -200,6 +200,9 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['addSection', 'project-timeline', 'Arrangement'],
     ['removeSection', 'project-timeline', 'Arrangement'],
     ['renameSection', 'project-timeline', 'Arrangement'],
+    // Arrangement — project-timeline (global time edits)
+    ['deleteTime', 'project-timeline', 'Arrangement'],
+    ['duplicateTimeRange', 'project-timeline', 'Arrangement'],
     // Arrangement — automation (adjustment regions and per-track automation mode)
     ['addAdjustmentRegion', 'automation', 'Arrangement'],
     ['setAutomationMode', 'automation', 'Arrangement'],
@@ -357,8 +360,8 @@ const VALUE_GROUNDING_PACKET = '#7980';
 /** The tracker packet in which the planner declares the span of the request it read for an edit that takes no range. */
 const DECLARED_SPAN_PACKET = '#8043';
 
-/** The tracker packet that pins the ids a time edit creates in its command arguments. */
-const ID_PINNING_PACKET = '#8054';
+/** The tracker packet that pins the ids insertTime creates in its command arguments. */
+const INSERT_TIME_ID_PINNING_PACKET = '#8080';
 
 /** Why an edit that takes no range stays unregistered until the planner declares the span it read. */
 const TIME_PHRASE_REASON =
@@ -387,9 +390,9 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
     {
         kind: 'interim-unsupported',
         category: 'project-timeline',
-        packet: ID_PINNING_PACKET,
-        reason: 'Global time edits that delete, insert or duplicate time, whose handlers refuse what they cannot apply and undo exactly, but each run draws fresh ids for what it creates (the clips a cut or copy creates, and the tempo and meter changes an insertion carries across its gap), so one serialized command run on two identical projects leaves different ids; they stay unregistered until those ids are pinned in the command arguments at admission (#8054).',
-        actionTypes: ['deleteTime', 'insertTime', 'duplicateTimeRange'],
+        packet: INSERT_TIME_ID_PINNING_PACKET,
+        reason: 'Inserting time, whose handler refuses what it cannot apply and undoes exactly, but each run draws fresh ids for the clips an insertion creates and for the tempo and meter changes it carries across its gap, so one serialized command run on two identical projects leaves different ids; it stays unregistered until those ids are pinned in the command arguments at admission (#8080).',
+        actionTypes: ['insertTime'],
     },
     {
         kind: 'interim-unsupported',

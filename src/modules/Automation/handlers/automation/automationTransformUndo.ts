@@ -9,12 +9,12 @@ import {
 import { type AutomationPointSnapshot } from '../../events/automationSnapshots';
 import { createAutomationLane, type AutomationLane, type AutomationPoint } from '../../models/Automation';
 import { insertAutomationPointAtBeat } from '../../services/insertAutomationPointAtBeat';
-import { automationParameterRangePort } from '../../useCases/automation/automationParameterRangeDependencies';
+import { findFollowerLaneRefusal } from '../../useCases/automation/findFollowerLaneRefusal';
+import { getNewAutomationLaneParameterRange } from '../../useCases/automation/getNewAutomationLaneParameterRange';
 import { transformAutomationPoints } from '../../useCases/automation/transformAutomationPoints';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
 import { automationPointSnapshotsMatch } from './automationPointSnapshotsMatch';
-import { findFollowerLaneRefusal } from './followerLaneRefusal';
 import { isRestorableAutomationPointSet } from './validateRangeWriteSessionEntries';
 
 type GuardedTransformAction = {
@@ -61,13 +61,10 @@ function cloneLane(lane: AutomationLane): AutomationLane {
 }
 
 function createProjectedLane(payload: Extract<AppAction, { type: 'addAutomationLane' }>['payload']): AutomationLane {
-    let parameterRange: { minValue: number; maxValue: number } | null = null;
-    if (payload.parameterId !== 'gain' && payload.parameterId !== 'pan') {
-        parameterRange = automationParameterRangePort.read()({
-            trackId: payload.trackId,
-            parameterTargetId: payload.parameterId,
-        });
-    }
+    const parameterRange = getNewAutomationLaneParameterRange({
+        trackId: payload.trackId,
+        parameterTargetId: payload.parameterId,
+    });
     let minValue = 0;
     if (parameterRange !== null) {
         minValue = parameterRange.minValue;

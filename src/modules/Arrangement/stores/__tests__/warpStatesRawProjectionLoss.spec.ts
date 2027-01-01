@@ -8,11 +8,11 @@ import {
 import { discard_warp_states_raw_keys, sanitizeWarpStateStoreState } from '../warpStates';
 
 /**
- * Documents written before the ADR 0024 stretch-mode retirement carry legacy
- * ids (`complex`, `beats`, `texture`) the slot sanitizer maps onto the
- * canonical set. Undeclared, the raw projection-loss detector reads every such
- * row as unrecoverable content loss and holds the project in repair-required —
- * every edit and every save refused, including the save that would rewrite the
+ * Documents written before the stretch-mode retirement carry legacy ids
+ * (`complex`, `beats`, `texture`) the slot sanitizer maps onto the canonical
+ * set. Undeclared, the raw projection-loss detector reads every such row as
+ * unrecoverable content loss and holds the project in repair-required — every
+ * edit and every save refused, including the save that would rewrite the
  * document with canonical ids.
  */
 

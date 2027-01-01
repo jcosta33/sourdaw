@@ -1,8 +1,3 @@
-/**
- * Generative AI store.
- * Extracted from generativeAiActions.ts.
- */
-
 import { createStore } from '#/infra/store/createStore';
 
 export type AiTaskType = 'midi-generation' | 'stem-separation' | 'denoise';
@@ -10,17 +5,19 @@ export type AiTaskStatus = 'idle' | 'processing' | 'success' | 'error';
 
 /**
  * Success payload of a `midi-generation` task. Generation auto-commits the clip
- * into the arrangement before the task is marked successful, so the payload
- * carries the committed clip's identity — that is the only handle the result
- * card needs to audition or re-select the material. `clipId`/`trackId` are
- * optional because tasks created before the identity existed record only the
- * counts, and their cards must not render actions they cannot honour.
+ * into the arrangement before marking the task successful, so `clipId`/`trackId`
+ * carry the committed clip's identity for the result card to audition or
+ * re-select. They are optional because earlier tasks recorded only counts and
+ * their cards must not render actions they cannot honour. Built-in fallback
+ * runs record the chosen pattern; model runs leave both fields unset.
  */
 export type AiMidiGenerationTaskData = {
     noteCount: number;
     warning?: string;
     clipId?: string;
     trackId?: string;
+    fallbackPatternId?: string;
+    fallbackPatternName?: string;
 };
 
 export type AiTaskResult = {

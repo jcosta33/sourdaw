@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { automationStore } from '#/modules/Automation/stores';
 import {
     addAutomationPoint,
     removeAutomationPoint,
@@ -14,6 +15,7 @@ import {
 import { executeUserAppAction, pushUndoEntry } from '#/modules/Command/useCases';
 import { playheadPositionRef } from '#/modules/Transport/stores';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
+import { evaluateAutomationCurve } from '#/utils/automationCurve';
 import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
 
 import { type AutomationLane, type AutomationPoint } from '../../../../models/AutomationViewTypes';
@@ -22,6 +24,7 @@ import {
     onDrawMouseDown,
     onPointMouseDown,
     onRubberBandStart,
+    onTensionMouseDown,
     applyCurveSelect,
 } from '../../../helpers/automationDrag';
 import { startMouseDrag } from '../../../helpers/mouseDrag';
@@ -35,7 +38,9 @@ const {
     mockTimelineEditingState,
     mockTransportState,
     mockCaptureGestureBeat,
+    mockGridProps,
 } = vi.hoisted(() => ({
+    mockGridProps: vi.fn(),
     mockWorkspaceStoreRef: {},
     mockTimelineEditingStoreRef: {},
     mockTransportStoreRef: {},
@@ -64,9 +69,14 @@ vi.mock('#/utils/Styles/cn', () => ({
 }));
 
 vi.mock('../AutomationLaneHeader', () => ({
-    AutomationLaneHeader: (props: { currentValue: number | null }) => (
+    AutomationLaneHeader: (props: { currentValue: number | null; onCollapse?: () => void }) => (
         <div data-testid="lane-header" data-current-value={String(props.currentValue)}>
             Header
+            {props.onCollapse ? (
+                <button type="button" onClick={props.onCollapse}>
+                    collapse-lane
+                </button>
+            ) : null}
         </div>
     ),
 }));
@@ -108,7 +118,14 @@ vi.mock('../../../helpers/automationViewHelpers', () => ({
 
 vi.mock('../../../helpers/automationLaneConstants', () => ({
     formatParameterValue: vi.fn((value: number) => `${value.toFixed(2)}`),
-    curveLabel: vi.fn((curve: string) => curve),
+    formatParameterRange: vi.fn((min: number, max: number) => `${min}–${max}`),
+}));
+
+vi.mock('#/modules/Arrangement/presentations/views', () => ({
+    TimelineLaneGrid: (props: Record<string, unknown>) => {
+        mockGridProps(props);
+        return null;
+    },
 }));
 
 vi.mock('../../../helpers/automationDrag', () => ({
@@ -206,6 +223,7 @@ describe('AutomationLaneRow', () => {
 
     afterEach(() => {
         playheadPositionRef.current = 0;
+        automationStore.set({ lanes: [] });
     });
 
     it('should render without crashing', () => {
@@ -213,9 +231,24 @@ describe('AutomationLaneRow', () => {
         expect(screen.getByTestId('lane-header')).toBeInTheDocument();
     });
 
+    it('keeps a press and drag on the lane from selecting its words', () => {
+        render(<AutomationLaneRow {...defaultProps} />);
+
+        expect(screen.getByRole('group', { name: /automation lane$/ })).toHaveClass('select-none');
+    });
+
     it('should render lane header', () => {
         render(<AutomationLaneRow {...defaultProps} />);
         expect(screen.getByTestId('lane-header')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'collapse-lane' })).not.toBeInTheDocument();
+    });
+
+    it('should forward onCollapse to the lane header when provided', () => {
+        const onCollapse = vi.fn();
+        render(<AutomationLaneRow {...defaultProps} onCollapse={onCollapse} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'collapse-lane' }));
+        expect(onCollapse).toHaveBeenCalledTimes(1);
     });
 
     it('should render lane controls', () => {
@@ -266,6 +299,7 @@ describe('AutomationLaneRow', () => {
                 { beat: 4, value: 0.6, curve: 'linear', tension: 0 },
             ],
         };
+        automationStore.set({ lanes: [lane] });
         render(<AutomationLaneRow {...defaultProps} lane={lane} />);
 
         fireEvent.click(screen.getByText('close-lane'));
@@ -280,7 +314,10 @@ describe('AutomationLaneRow', () => {
         const [, undoFn, redoFn] = vi.mocked(pushUndoEntry).mock.calls[0]!;
 
         undoFn();
-        expect(restoreAutomationLanes).toHaveBeenCalledWith([lane]);
+        expect(restoreAutomationLanes).toHaveBeenCalledWith(
+            [expect.objectContaining({ id: 'lane-1', points: lane.points })],
+            ['lane-1']
+        );
 
         redoFn();
         expect(removeAutomationLane).toHaveBeenCalledTimes(2);
@@ -304,7 +341,7 @@ describe('AutomationLaneRow', () => {
         expect(() => unmount()).not.toThrow();
     });
 
-    it('should render breakpoint nodes only for in-viewport points and show curve labels for non-linear curves', () => {
+    it('should render breakpoint nodes only for in-viewport points, without curve letters', () => {
         const lane: AutomationLane = {
             ...defaultProps.lane,
             points: [
@@ -316,8 +353,7 @@ describe('AutomationLaneRow', () => {
         const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
 
         expect(container.querySelectorAll('[data-auto-point]')).toHaveLength(2);
-        expect(screen.getByText('exponential')).toBeInTheDocument();
-        expect(screen.queryByText('linear')).not.toBeInTheDocument();
+        expect(screen.queryByText('E')).not.toBeInTheDocument();
     });
 
     /**
@@ -330,8 +366,8 @@ describe('AutomationLaneRow', () => {
      * would render off the axis.
      *
      * `LANE_HEIGHT` is mocked to 120 here, and `valueToY` is
-     * `120 - normalized * 112 - 4`. On the stored ceiling unity normalizes to
-     * `1` and lands at `y = 4`; on the derived one it normalizes to
+     * `120 - normalized * 102 - 9`. On the stored ceiling unity normalizes to
+     * `1` and lands at `y = 9`; on the derived one it normalizes to
      * `1 / FADER_MAX_GAIN` and lands near the middle of the lane.
      */
     it('scales a legacy gain lane on the derived ceiling, leaving room above unity', () => {
@@ -344,11 +380,11 @@ describe('AutomationLaneRow', () => {
         const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
 
         const node = container.querySelector('[data-auto-point] circle');
-        const expectedY = 120 - (1 / FADER_MAX_GAIN) * 112 - 4;
+        const expectedY = 120 - (1 / FADER_MAX_GAIN) * 102 - 9;
 
         expect(Number(node?.getAttribute('cy'))).toBeCloseTo(expectedY, 5);
         // The stored-ceiling scale would pin unity to the top of the lane.
-        expect(expectedY).toBeGreaterThan(4);
+        expect(expectedY).toBeGreaterThan(9);
     });
 
     it('should surface the interpolated current value at the playhead for before/between/after cases', () => {
@@ -390,23 +426,360 @@ describe('AutomationLaneRow', () => {
         };
         render(<AutomationLaneRow {...defaultProps} lane={lane} />);
 
-        expect(screen.getByText('🔗 ObjA')).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: 'Linked object' })).toBeInTheDocument();
         expect(screen.queryByText('ObjB')).not.toBeInTheDocument();
     });
 
-    it('should render a dashed zero baseline only when the value range crosses zero', () => {
+    it('should render a solid zero line only when the value range crosses zero', () => {
         const laneCrossingZero = { ...defaultProps.lane, minValue: -1, maxValue: 1 };
         const { container, rerender } = render(<AutomationLaneRow {...defaultProps} lane={laneCrossingZero} />);
-        expect(container.querySelector('line[stroke-dasharray="4 3"]')).toBeInTheDocument();
+        const zeroLine = container.querySelector('[data-zero-line]');
+        expect(zeroLine).toHaveAttribute('y', '60');
+        expect(zeroLine).toHaveAttribute('height', '1');
 
         const lanePositiveOnly = { ...defaultProps.lane, minValue: 0, maxValue: 1 };
         rerender(<AutomationLaneRow {...defaultProps} lane={lanePositiveOnly} />);
-        expect(container.querySelector('line[stroke-dasharray="4 3"]')).not.toBeInTheDocument();
+        expect(container.querySelector('[data-zero-line]')).not.toBeInTheDocument();
     });
 
-    it.each(['oklch(68% 0.2 35)', '#579aca', 'var(--color-palette-steel)'])(
+    it('ends the fill of a lane that crosses zero on the zero line, not on the lane edge', () => {
+        const lane: AutomationLane = {
+            ...defaultProps.lane,
+            parameterId: 'pan',
+            minValue: -1,
+            maxValue: 1,
+            points: [
+                { beat: 0, value: 0.5, curve: 'linear', tension: 0 },
+                { beat: 4, value: 1, curve: 'linear', tension: 0 },
+            ],
+        };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
+
+        expect(container.querySelector('[data-curve-fill]')?.getAttribute('d')).toContain('L 48 60 L 0 60 Z');
+    });
+
+    it('draws a segment that starts before the view and ends after it', () => {
+        const lane: AutomationLane = {
+            ...defaultProps.lane,
+            points: [
+                { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
+                { beat: 400, value: 0.8, curve: 'linear', tension: 0 },
+            ],
+        };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} scrollX={1200} />);
+
+        expect(container.querySelectorAll('[data-curve-segment]')).toHaveLength(1);
+        expect(container.querySelectorAll('[data-auto-point]')).toHaveLength(0);
+    });
+
+    it('keeps the path node of each later segment when a point is inserted before it', () => {
+        const points: AutomationPoint[] = [
+            { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
+            { beat: 4, value: 0.8, curve: 'linear', tension: 0 },
+            { beat: 8, value: 0.4, curve: 'linear', tension: 0 },
+            { beat: 12, value: 0.6, curve: 'linear', tension: 0 },
+        ];
+        const { container, rerender } = render(
+            <AutomationLaneRow {...defaultProps} lane={{ ...defaultProps.lane, points }} />
+        );
+        const before = Array.from(container.querySelectorAll('[data-curve-segment]'));
+
+        const inserted: AutomationPoint = { beat: 2, value: 0.5, curve: 'linear', tension: 0 };
+        const edited = [...points.slice(0, 1), inserted, ...points.slice(1)];
+        rerender(<AutomationLaneRow {...defaultProps} lane={{ ...defaultProps.lane, points: edited }} />);
+        const after = Array.from(container.querySelectorAll('[data-curve-segment]'));
+
+        expect(after).toHaveLength(4);
+        expect(after[2]).toBe(before[1]);
+        expect(after[3]).toBe(before[2]);
+    });
+
+    // Each shape's value halfway along the segment differs from the average of its two ends.
+    it.each([
+        { name: 'exponential', shape: { curve: 'exponential', tension: 0.6 } },
+        { name: 'negatively bent exponential', shape: { curve: 'exponential', tension: -0.6 } },
+        { name: 'smooth', shape: { curve: 'smooth', tension: 0 } },
+        { name: 'three-step stairs', shape: { curve: 'stairs', tension: 0, stairSteps: 3 } },
+        { name: 'off-centre bezier', shape: { curve: 'bezier', tension: 0, cp1: { x: 0.1, y: 0.9 } } },
+    ] as const)('sits the tension ring of a $name segment on the evaluated curve', ({ shape }) => {
+        const first: AutomationPoint = { beat: 0, value: 0.1, ...shape };
+        const second: AutomationPoint = { beat: 8, value: 0.9, curve: 'linear', tension: 0 };
+        const third: AutomationPoint = { beat: 12, value: 0.2, curve: 'linear', tension: 0 };
+        const { container } = render(
+            <AutomationLaneRow {...defaultProps} lane={{ ...defaultProps.lane, points: [first, second, third] }} />
+        );
+
+        const segment = { firstPoint: first, secondPoint: second, nextPoint: third };
+        const value = evaluateAutomationCurve({ ...segment, beat: 4 });
+        const ring = container.querySelector('[data-tension-handle] circle');
+        expect(Number(ring?.getAttribute('cy'))).toBeCloseTo(120 - value * 102 - 9, 5);
+        expect(ring).toHaveAttribute('cx', '48');
+    });
+
+    it('lifts a label over the graph for the point being dragged, in place of its resting label', () => {
+        vi.mocked(onPointMouseDown).mockImplementationOnce((beat, _event, _lane, setDragPointBeat) => {
+            setDragPointBeat(beat);
+            return () => undefined;
+        });
+        const lane: AutomationLane = {
+            ...defaultProps.lane,
+            points: [{ beat: 8, value: 0.5, curve: 'linear', tension: 0 }],
+        };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
+        expect(container.querySelector('[data-point-value-label="resting"]')).toHaveTextContent('0.50');
+
+        fireEvent.mouseDown(container.querySelector('[data-auto-point] circle')!, { button: 0 });
+
+        const lifted = container.querySelector('[data-point-value-label="lifted"]');
+        expect(lifted).toHaveTextContent('0.50');
+        expect(lifted).toHaveStyle({ left: '85px' });
+        expect(container.querySelector('[data-point-value-label="resting"]')).not.toBeInTheDocument();
+    });
+
+    it('lets the label beside a hovered point take the room its resting label held', () => {
+        const lane: AutomationLane = {
+            ...defaultProps.lane,
+            points: [
+                { beat: 8, value: 0.5, curve: 'linear', tension: 0 },
+                { beat: 10, value: 0.5, curve: 'linear', tension: 0 },
+            ],
+        };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
+        const readPlaces = (): (string | null)[][] =>
+            Array.from(container.querySelectorAll('[data-point-value-label="resting"]'), (label) => [
+                label.getAttribute('x'),
+                label.getAttribute('y'),
+            ]);
+        expect(readPlaces()).toEqual([
+            ['96', '77'],
+            ['120', '52'],
+        ]);
+
+        fireEvent.mouseEnter(container.querySelector('[data-auto-point] circle')!);
+
+        expect(readPlaces()).toEqual([['120', '77']]);
+    });
+
+    it('lifts the value of the last point on a beat, which is the one drawn on top', () => {
+        const lane: AutomationLane = {
+            ...defaultProps.lane,
+            points: [
+                { id: 'first', beat: 8, value: 0.2, curve: 'step', tension: 0 },
+                { id: 'second', beat: 8, value: 0.8, curve: 'linear', tension: 0 },
+            ],
+        };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
+
+        fireEvent.mouseEnter(container.querySelectorAll('[data-auto-point] circle:first-child')[1]!);
+
+        expect(container.querySelector('[data-point-value-label="lifted"]')).toHaveTextContent('0.80');
+        expect(container.querySelector('[data-point-value-label="resting"]')).toHaveTextContent('0.20');
+    });
+
+    it('labels neither at rest nor on hover a point zoomed out of the lane', () => {
+        const lane: AutomationLane = {
+            ...defaultProps.lane,
+            viewMinValue: 0,
+            viewMaxValue: 0.5,
+            points: [{ beat: 8, value: 0.6, curve: 'linear', tension: 0 }],
+        };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
+        expect(container.querySelector('[data-point-value-label]')).not.toBeInTheDocument();
+
+        fireEvent.mouseEnter(container.querySelector('[data-auto-point] circle')!);
+
+        expect(container.querySelector('[data-point-value-label]')).not.toBeInTheDocument();
+    });
+
+    it('puts no resting label under the lane controls', () => {
+        const lane: AutomationLane = {
+            ...defaultProps.lane,
+            points: [
+                { beat: 30, value: 1, curve: 'linear', tension: 0 },
+                { beat: 63, value: 1, curve: 'linear', tension: 0 },
+            ],
+        };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
+
+        const resting = Array.from(container.querySelectorAll('[data-point-value-label="resting"]'));
+        expect(resting.map((label) => label.getAttribute('x'))).toEqual(['360']);
+    });
+
+    it('puts no resting label under the lane heading', () => {
+        const lane: AutomationLane = {
+            ...defaultProps.lane,
+            points: [
+                { beat: 2, value: 1, curve: 'linear', tension: 0 },
+                { beat: 30, value: 1, curve: 'linear', tension: 0 },
+            ],
+        };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
+
+        const resting = Array.from(container.querySelectorAll('[data-point-value-label="resting"]'));
+        expect(resting.map((label) => label.getAttribute('x'))).toEqual(['360']);
+    });
+
+    it('moves a resting label out of the room the selection count takes', () => {
+        const lane: AutomationLane = {
+            ...defaultProps.lane,
+            points: [{ beat: 59, value: 1, curve: 'linear', tension: 0 }],
+        };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
+        const resting = () => container.querySelector('[data-point-value-label="resting"]');
+        expect(resting()).toHaveAttribute('x', '708');
+
+        fireEvent.keyDown(screen.getByRole('group', { name: 'Volume automation lane' }), { key: 'a', ctrlKey: true });
+
+        expect(resting()).toHaveAttribute('x', '699');
+    });
+
+    it('dims the whole row of a disabled lane, even one with a single point', () => {
+        const points: AutomationPoint[] = [{ beat: 8, value: 0.5, curve: 'linear', tension: 0 }];
+        const lane: AutomationLane = { ...defaultProps.lane, points };
+        const { rerender } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
+        const row = screen.getByRole('group', { name: 'Volume automation lane' });
+        expect(row).not.toHaveClass('opacity-50');
+
+        rerender(<AutomationLaneRow {...defaultProps} lane={{ ...lane, enabled: false }} />);
+
+        expect(row).toHaveClass('opacity-50');
+    });
+
+    it('draws the curve of a disabled lane as one dashed path across its stretches', () => {
+        const points: AutomationPoint[] = [
+            { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
+            { beat: 4, value: 0.5, curve: 'linear', tension: 0 },
+            { beat: 8, value: 0.8, curve: 'linear', tension: 0 },
+        ];
+        const lane: AutomationLane = { ...defaultProps.lane, points, enabled: false };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
+
+        expect(container.querySelectorAll('[data-curve-outline]')).toHaveLength(1);
+        expect(container.querySelector('[data-curve-outline]')).toHaveAttribute('stroke-dasharray', '4 4');
+        expect(container.querySelectorAll('[data-curve-segment]')).toHaveLength(0);
+    });
+
+    it.each([
+        { side: 'above', viewMinValue: 0, viewMaxValue: 0.3, ringY: '9' },
+        { side: 'below', viewMinValue: 0.95, viewMaxValue: 1, ringY: '111' },
+    ])('keeps a tension ring in reach when its curve is zoomed out $side the lane', (testCase) => {
+        const lane: AutomationLane = {
+            ...defaultProps.lane,
+            viewMinValue: testCase.viewMinValue,
+            viewMaxValue: testCase.viewMaxValue,
+            points: [
+                { beat: 0, value: 0.8, curve: 'exponential', tension: 0.5 },
+                { beat: 8, value: 0.9, curve: 'linear', tension: 0 },
+            ],
+        };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
+
+        expect(container.querySelector('[data-tension-handle] circle')).toHaveAttribute('cy', testCase.ringY);
+    });
+
+    it('keeps the lifted label inside the lane when a point is dragged past the right edge', () => {
+        vi.mocked(onPointMouseDown).mockImplementationOnce((beat, _event, _lane, setDragPointBeat) => {
+            setDragPointBeat(beat);
+            return () => undefined;
+        });
+        const lane: AutomationLane = {
+            ...defaultProps.lane,
+            points: [{ beat: 68, value: 0.5, curve: 'linear', tension: 0 }],
+        };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
+
+        fireEvent.mouseDown(container.querySelector('[data-auto-point] circle')!, { button: 0 });
+
+        expect(container.querySelector('[data-point-value-label="lifted"]')).toHaveStyle({ left: '789px' });
+    });
+
+    it('keeps the lifted label in view when a point is dragged past the left edge', () => {
+        vi.mocked(onPointMouseDown).mockImplementationOnce((beat, _event, _lane, setDragPointBeat) => {
+            setDragPointBeat(beat);
+            return () => undefined;
+        });
+        const lane: AutomationLane = {
+            ...defaultProps.lane,
+            points: [{ beat: 0, value: 0.5, curve: 'linear', tension: 0 }],
+        };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} scrollX={12} />);
+
+        fireEvent.mouseDown(container.querySelector('[data-auto-point] circle')!, { button: 0 });
+
+        expect(container.querySelector('[data-point-value-label="lifted"]')).toHaveStyle({ left: '11px' });
+    });
+
+    it('puts the lifted label on the right of a point near the left edge', () => {
+        const lane: AutomationLane = {
+            ...defaultProps.lane,
+            points: [{ beat: 1, value: 0.5, curve: 'linear', tension: 0 }],
+        };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
+
+        fireEvent.mouseEnter(container.querySelector('[data-auto-point] circle')!);
+
+        const lifted = container.querySelector('[data-point-value-label="lifted"]');
+        expect(lifted).toHaveAttribute('data-side', 'right');
+        expect(lifted).toHaveStyle({ left: '23px' });
+    });
+
+    it('rules the grid for the beats in view', () => {
+        render(<AutomationLaneRow {...defaultProps} scrollX={120} />);
+
+        expect(mockGridProps).toHaveBeenLastCalledWith(
+            expect.objectContaining({ viewportStartBeat: 10, pixelsPerBeat: 12, width: 800, height: 120 })
+        );
+    });
+
+    it('shows the tension beside the ring while it is dragged', () => {
+        vi.mocked(onTensionMouseDown).mockImplementationOnce((point, _event, _lane, setTensionDrag) => {
+            setTensionDrag({ beat: point.beat, initialTension: 0.5 });
+            return () => undefined;
+        });
+        const lane: AutomationLane = {
+            ...defaultProps.lane,
+            points: [
+                { beat: 0, value: 0.2, curve: 'exponential', tension: 0.5 },
+                { beat: 8, value: 0.8, curve: 'linear', tension: 0 },
+            ],
+        };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
+
+        fireEvent.mouseDown(container.querySelector('[data-tension-handle] circle')!, { button: 0 });
+
+        expect(container.querySelector('[data-point-value-label="lifted"]')).toHaveTextContent('+0.50');
+    });
+
+    it('shows a negative tension with its own sign', () => {
+        vi.mocked(onTensionMouseDown).mockImplementationOnce((point, _event, _lane, setTensionDrag) => {
+            setTensionDrag({ beat: point.beat, initialTension: -0.5 });
+            return () => undefined;
+        });
+        const lane: AutomationLane = {
+            ...defaultProps.lane,
+            points: [
+                { beat: 0, value: 0.2, curve: 'exponential', tension: -0.5 },
+                { beat: 8, value: 0.8, curve: 'linear', tension: 0 },
+            ],
+        };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
+
+        fireEvent.mouseDown(container.querySelector('[data-tension-handle] circle')!, { button: 0 });
+
+        expect(container.querySelector('[data-point-value-label="lifted"]')).toHaveTextContent(/^-0\.50$/);
+    });
+
+    const laneColors: [string, string][] = [
+        ['oklch(68% 0.2 35)', 'color(srgb 0.9820864704176763 0.36405267377489753 0.20998414195420012)'],
+        ['#579aca', 'color(srgb 0.3411764705882353 0.6039215686274509 0.792156862745098)'],
+        ['var(--color-palette-steel)', 'var(--color-palette-steel)'],
+    ];
+    const asDrawn = (drawn: string): string =>
+        `oklch(from color-mix(in oklab, ${drawn} 62%, var(--color-mixer-track-mark-mix)) clamp(var(--automation-line-min-lightness), l, var(--automation-line-max-lightness)) c h)`;
+
+    it.each(laneColors)(
         'paints a bounded automation object with its lane color %s at the original opacity',
-        (trackColor) => {
+        (trackColor, drawn) => {
             const lane = {
                 ...defaultProps.lane,
                 objects: [
@@ -424,31 +797,29 @@ describe('AutomationLaneRow', () => {
             render(<AutomationLaneRow {...defaultProps} lane={lane} trackColor={trackColor} />);
 
             const region = screen.getByText('Bounded gain').closest('g')?.querySelector('rect');
-            expect(region).toHaveAttribute('fill', trackColor);
+            const lineColor = asDrawn(drawn);
+            expect(region).toHaveAttribute('fill', lineColor);
             expect(Number(region?.getAttribute('fill-opacity'))).toBeCloseTo(8 / 255, 10);
-            expect(region).toHaveAttribute('stroke', trackColor);
-            expect(region).toHaveAttribute('stroke-opacity', '0.4');
+            expect(region).toHaveAttribute('stroke', lineColor);
+            expect(region).not.toHaveAttribute('stroke-opacity');
             expect(region).toHaveAttribute('stroke-dasharray', '6 3');
             expect(region).toHaveAttribute('x', '24');
             expect(region).toHaveAttribute('width', '48');
         }
     );
 
-    it.each(['oklch(68% 0.2 35)', '#579aca', 'var(--color-palette-steel)'])(
-        'paints the marquee with its lane color %s and a translucent interior',
-        (trackColor) => {
-            vi.mocked(onRubberBandStart).mockImplementationOnce((_event, _lane, changeBand) => {
-                changeBand({ x1: 40, y1: 45, x2: 15, y2: 10 });
-                return () => undefined;
-            });
-            const { container } = render(<AutomationLaneRow {...defaultProps} trackColor={trackColor} />);
-            fireEvent.mouseDown(container.querySelector('svg')!, { button: 0 });
-            const band = container.querySelector('rect[stroke-dasharray="3 2"]');
-            expect(band).toHaveAttribute('fill', trackColor);
-            expect(Number(band?.getAttribute('fill-opacity'))).toBeGreaterThan(0);
-            expect(Number(band?.getAttribute('fill-opacity'))).toBeLessThan(0.25);
-        }
-    );
+    it.each(laneColors)('paints the marquee with its lane color %s and a translucent interior', (trackColor, drawn) => {
+        vi.mocked(onRubberBandStart).mockImplementationOnce((_event, _lane, changeBand) => {
+            changeBand({ x1: 40, y1: 45, x2: 15, y2: 10 });
+            return () => undefined;
+        });
+        const { container } = render(<AutomationLaneRow {...defaultProps} trackColor={trackColor} />);
+        fireEvent.mouseDown(container.querySelector('svg')!, { button: 0 });
+        const band = container.querySelector('[data-rubber-band]');
+        expect(band).toHaveAttribute('fill', asDrawn(drawn));
+        expect(band).toHaveAttribute('fill-opacity', '0.1');
+        expect(band).not.toHaveAttribute('stroke-dasharray');
+    });
 
     it('should dispatch draw or rubber-band handlers based on the active tool and ignore secondary buttons', () => {
         const { container, rerender } = render(<AutomationLaneRow {...defaultProps} />);
@@ -587,7 +958,8 @@ describe('AutomationLaneRow', () => {
             expect.any(Function),
             expect.any(Function),
             expect.anything(),
-            'first'
+            'first',
+            []
         );
         fireEvent.mouseDown(second, { button: 0 });
         expect(onPointMouseDown).toHaveBeenLastCalledWith(
@@ -597,7 +969,8 @@ describe('AutomationLaneRow', () => {
             expect.any(Function),
             expect.any(Function),
             expect.anything(),
-            'second'
+            'second',
+            []
         );
     });
 
@@ -771,13 +1144,8 @@ describe('AutomationLaneRow', () => {
         const { container } = render(<AutomationLaneRow {...defaultProps} lane={{ ...defaultProps.lane, points }} />);
         const plainPaths = [...container.querySelectorAll('path')].map((node) => node.getAttribute('d'));
 
-        expect(plainPaths.length).toBeGreaterThan(0);
-        expect(plainPaths).toMatchInlineSnapshot(`
-          [
-            "M 0 93.6  L 48 120 L 0 120 Z",
-            "M 0 93.6 ",
-          ]
-        `);
+        const startY = 120 - 0.2 * 102 - 9;
+        expect(plainPaths).toEqual([`M 0 ${startY}  L 48 111 L 0 111 Z`, `M 0 ${startY} `]);
     });
 
     describe('keyboard cursor at the playhead', () => {

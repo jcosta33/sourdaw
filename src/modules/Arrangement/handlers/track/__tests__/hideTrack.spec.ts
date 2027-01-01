@@ -120,6 +120,10 @@ describe('handleHideTrack', () => {
             return { type: 'hideTrack', payload: { trackId: 'master', hidden, expectedHidden } };
         }
 
+        function vcaHideAction(hidden: boolean, expectedHidden?: boolean): Extract<AppAction, { type: 'hideTrack' }> {
+            return { type: 'hideTrack', payload: { trackId: 'vca-1', hidden, expectedHidden } };
+        }
+
         it('refuses to hide the master track, writing nothing', () => {
             mocks.getTrackStoreState.mockReturnValue({
                 tracks: [{ id: 'master', kind: 'master', hidden: false }],
@@ -132,6 +136,18 @@ describe('handleHideTrack', () => {
             expect(mocks.hideTrack).not.toHaveBeenCalled();
         });
 
+        it('refuses to hide a VCA track, writing nothing', () => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 'vca-1', kind: 'vca', hidden: false }],
+            });
+            const action = vcaHideAction(true);
+            const batch = { actions: [action], actionIndex: 0 };
+
+            expect(handleHideTrack.validate?.(action, batch)).toBe(false);
+            expect(handleHideTrack.validationRefusalReason?.(action, batch)).toBe('A VCA cannot be hidden');
+            expect(mocks.hideTrack).not.toHaveBeenCalled();
+        });
+
         it('shows a master track a saved project holds hidden', () => {
             mocks.getTrackStoreState.mockReturnValue({
                 tracks: [{ id: 'master', kind: 'master', hidden: true }],
@@ -141,6 +157,17 @@ describe('handleHideTrack', () => {
             expect(handleHideTrack.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(true);
             expect(handleHideTrack.execute(action)).toEqual({ status: 'written' });
             expect(mocks.hideTrack).toHaveBeenCalledWith('master', false);
+        });
+
+        it('shows a VCA track a saved project holds hidden', () => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 'vca-1', kind: 'vca', hidden: true }],
+            });
+            const action = vcaHideAction(false);
+
+            expect(handleHideTrack.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(true);
+            expect(handleHideTrack.execute(action)).toEqual({ status: 'written' });
+            expect(mocks.hideTrack).toHaveBeenCalledWith('vca-1', false);
         });
 
         it("undoes and redoes the show of a master saved hidden through describe's own actions", () => {
@@ -180,6 +207,43 @@ describe('handleHideTrack', () => {
             expect(mocks.hideTrack).toHaveBeenLastCalledWith('master', false);
         });
 
+        it("undoes and redoes the show of a VCA saved hidden through describe's own actions", () => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 'vca-1', kind: 'vca', hidden: true }],
+            });
+            const forward = vcaHideAction(false);
+            const description = handleHideTrack.describe(forward, { actions: [forward], actionIndex: 0 });
+            const { inverseAction, redoAction } = description;
+            if (inverseAction?.type !== 'hideTrack' || redoAction?.type !== 'hideTrack') {
+                throw new Error('Expected a guarded inverse and redo');
+            }
+
+            expect(handleHideTrack.execute(forward)).toEqual({ status: 'written' });
+            expect(mocks.hideTrack).toHaveBeenLastCalledWith('vca-1', false);
+
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 'vca-1', kind: 'vca', hidden: false }] });
+            expect(
+                handleHideTrack.validate?.(inverseAction, {
+                    actions: [inverseAction],
+                    actionIndex: 0,
+                    replaysRecordedHistory: true,
+                })
+            ).toBe(true);
+            expect(handleHideTrack.execute(inverseAction)).toEqual({ status: 'written' });
+            expect(mocks.hideTrack).toHaveBeenLastCalledWith('vca-1', true);
+
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 'vca-1', kind: 'vca', hidden: true }] });
+            expect(
+                handleHideTrack.validate?.(redoAction, {
+                    actions: [redoAction],
+                    actionIndex: 0,
+                    replaysRecordedHistory: true,
+                })
+            ).toBe(true);
+            expect(handleHideTrack.execute(redoAction)).toEqual({ status: 'written' });
+            expect(mocks.hideTrack).toHaveBeenLastCalledWith('vca-1', false);
+        });
+
         it('refuses a guarded master hide outside recorded history replay and admits it only during replay', () => {
             mocks.getTrackStoreState.mockReturnValue({
                 tracks: [{ id: 'master', kind: 'master', hidden: false }],
@@ -192,6 +256,27 @@ describe('handleHideTrack', () => {
                 expect(handleHideTrack.validationRefusalReason?.(action, batch)).toBe(
                     'The master track cannot be hidden'
                 );
+            }
+            expect(
+                handleHideTrack.validate?.(action, {
+                    actions: [action],
+                    actionIndex: 0,
+                    replaysRecordedHistory: true,
+                })
+            ).toBe(true);
+            expect(mocks.hideTrack).not.toHaveBeenCalled();
+        });
+
+        it('refuses a guarded VCA hide outside recorded history replay and admits it only during replay', () => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 'vca-1', kind: 'vca', hidden: false }],
+            });
+            const action = vcaHideAction(true, false);
+
+            for (const replaysRecordedHistory of [undefined, false] as const) {
+                const batch = { actions: [action], actionIndex: 0, replaysRecordedHistory };
+                expect(handleHideTrack.validate?.(action, batch)).toBe(false);
+                expect(handleHideTrack.validationRefusalReason?.(action, batch)).toBe('A VCA cannot be hidden');
             }
             expect(
                 handleHideTrack.validate?.(action, {

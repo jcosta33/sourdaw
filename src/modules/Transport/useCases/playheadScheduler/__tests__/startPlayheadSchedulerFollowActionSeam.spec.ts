@@ -50,6 +50,7 @@ const audioContextStub = {
 
 const controllerEvents = vi.hoisted(() => [] as string[]);
 const grandBouleControls = vi.hoisted(() => ({
+    ready: true,
     noteOn: vi.fn<(note: number, vel: number, channel?: number, frame?: number) => void>(),
     noteOff: vi.fn<(note: number, channel?: number, frame?: number) => void>(),
     noteExpression: vi.fn(),
@@ -224,7 +225,11 @@ vi.mock('#/modules/Yeast/useCases', () => ({
 }));
 
 const settleGeneratedNotes = async () => {};
-liveMidiProcessor.configure({ processBlock: processYeastMidi, readRackProcessors: () => [] });
+liveMidiProcessor.configure({
+    processBlock: processYeastMidi,
+    readRackProcessors: () => [],
+    acceptPreparedOutputNotes: () => {},
+});
 
 type SchedulerWorkerHarness = { onmessage: ((event: { data: unknown }) => void) | null };
 let workerHarness: SchedulerWorkerHarness | null = null;

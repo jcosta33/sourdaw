@@ -10,6 +10,7 @@ import {
     settlePendingActionResourceLeaseBestEffort,
     updatePendingActionConfirmationStatus,
     proposePendingActionConfirmation,
+    replacePreparedStemConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
 import { normalizeAgentFailure } from '../agentErrorAndSaga';
 import { agentRunLifecycle } from '../agentRunLifecycle';
@@ -69,6 +70,13 @@ type PersistPromptActionConfirmationInput = {
     content: string;
     supersedes?: string | null;
     onResourceOwnershipAcquired?: () => void;
+    preparedStemReplacement?: {
+        expectedOriginal: NonNullable<ReturnType<typeof getPendingActionConfirmation>>;
+        reason: string;
+        stillAuthorized: () => boolean;
+        commitRun: (plan: Parameters<typeof agentRunLifecycle.recordPlan>[0] | undefined) => void;
+        onStored: (confirmationId: string) => void;
+    };
 };
 
 function describeBatchPosition(batchPosition: PersistPromptActionConfirmationInput['batchPosition']): string {
@@ -153,13 +161,13 @@ function deriveCardClaim(
  * claim from this batch's own evidence, so a re-preview with no goals, which writes no plan before it
  * persists, never keeps the earlier batch's claim, and the plan's revision stays current.
  */
-function recordConfirmationMetricGoalPlan(
+function buildConfirmationMetricGoalPlan(
     input: PersistPromptActionConfirmationInput,
     confirmation: NonNullable<ReturnType<typeof proposePendingActionConfirmation>>
-): void {
+): Parameters<typeof agentRunLifecycle.recordPlan>[0] | undefined {
     const run = agentRunLifecycle.get(input.runId);
     if (run?.plan === null || run?.plan === undefined) {
-        return;
+        return undefined;
     }
     const { metricGoalState, measuredPreview } = confirmation.approvalSnapshot;
     const priorReceipts = run.plan.applicationToolReceipts ?? [];
@@ -173,23 +181,30 @@ function recordConfirmationMetricGoalPlan(
         proofPreviews: state?.proofs.map((proof) => proof.preview) ?? [],
     };
     const claim = deriveCardClaim(evidence, input.measuredPreview !== undefined && measuredPreview === undefined);
-    agentRunLifecycle.recordPlan({
+    const commandIds = input.parsedCommandBatch.envelope.commands.map((command) => command.commandId);
+    const serializedBatchIdentity = input.parsedCommandBatch.envelope.idempotencyKey;
+    const plan = {
+        ...run.plan,
+        metricGoalState,
+        revision: input.projectRevision,
+        applicationToolReceipts: [...priorReceipts, ...previewReceipts],
+    };
+    if (input.preparedStemReplacement) {
+        plan.commandIds = commandIds;
+        plan.serializedBatchIdentity = serializedBatchIdentity;
+    }
+    return {
         runId: input.runId,
         summary: run.plan.summary,
-        commandIds: input.parsedCommandBatch.envelope.commands.map((command) => command.commandId),
-        serializedBatchIdentity: input.parsedCommandBatch.envelope.idempotencyKey,
+        commandIds,
+        serializedBatchIdentity,
         revision: input.projectRevision,
         scope: run.scope,
         grants: run.grants,
         budgets: run.budgets,
-        plan: {
-            ...run.plan,
-            metricGoalState,
-            revision: input.projectRevision,
-            applicationToolReceipts: [...priorReceipts, ...previewReceipts],
-        },
+        plan,
         audibleClaim: claim ?? undefined,
-    });
+    };
 }
 
 function describeProposedPromptContent(
@@ -204,6 +219,121 @@ function describeProposedPromptContent(
     return `${describeBatchPosition(input.batchPosition)}${input.content}${publicReading}\n\n${describeAgentRiskApproval(input.agentApproval)}`;
 }
 
+function buildConfirmationProposal(
+    input: PersistPromptActionConfirmationInput,
+    confirmationId: string,
+    semanticDiff: NonNullable<ConfirmationProposal['semanticDiff']>,
+    resourceLease: ConfirmationProposal['resourceLease']
+): ConfirmationProposal {
+    return {
+        id: confirmationId,
+        runId: input.runId,
+        prompt: input.prompt,
+        assistantMessageId: input.assistantMessageId,
+        actions: input.actions,
+        actionLabels: input.actionLabels,
+        commandEnvelopes: input.commandEnvelopes,
+        commandBatch: input.commandBatch,
+        agentApproval: input.agentApproval,
+        semanticDiff,
+        affectedIds: input.affectedIds,
+        protectedUnchanged: input.protectedUnchanged,
+        matchSelectorPredicates: input.matchSelectorPredicates,
+        adoptedRecipes: input.adoptedRecipes,
+        metricGoalState: input.metricGoalState ?? input.agentApproval.metricGoalState ?? undefined,
+        measuredPreview: bindMeasuredPreviewToBatch(input.measuredPreview, input.parsedCommandBatch.envelope),
+        batchPosition: input.batchPosition,
+        protectionFacts: input.protectionFacts,
+        briefReadings: input.briefReadings,
+        vibeValueChoice: input.vibeValueChoice,
+        plannedRunLines: input.plannedRunLines,
+        keptDirectionActionIndexes: input.keptDirectionActionIndexes,
+        workflowCapabilityId: input.workflowCapabilityId,
+        risk: {
+            level: input.agentApproval.policy.risk,
+            reason: input.agentApproval.policy.reasons.join(' ') || null,
+        },
+        executionMode: input.executionMode,
+        groupId: input.group.groupId,
+        groupLabel: input.group.groupLabel,
+        projectRevision: input.projectRevision,
+        supersedes: input.supersedes ?? null,
+        resourceLease,
+    };
+}
+
+function retainPromptConfirmation(
+    input: PersistPromptActionConfirmationInput,
+    proposal: ConfirmationProposal
+): ReturnType<typeof proposePendingActionConfirmation> {
+    const replacement = input.preparedStemReplacement;
+    if (!replacement) {
+        return proposePendingActionConfirmation(proposal);
+    }
+    if (!replacement.stillAuthorized()) {
+        return null;
+    }
+    return replacePreparedStemConfirmation({
+        ...proposal,
+        expectedOriginal: replacement.expectedOriginal,
+        reason: replacement.reason,
+        commitRun: (card) => replacement.commitRun(buildConfirmationMetricGoalPlan(input, card)),
+    });
+}
+
+function publishRetainedConfirmation(
+    input: PersistPromptActionConfirmationInput,
+    confirmation: NonNullable<ReturnType<typeof proposePendingActionConfirmation>>,
+    confirmationId: string,
+    proposedContent: string
+): void {
+    if (input.preparedStemReplacement) {
+        updateChatMessage(input.assistantMessageId, {
+            isStreaming: false,
+            pendingActionConfirmationId: confirmationId,
+            pendingActionConfirmationStatus: 'proposed',
+            content: proposedContent,
+        });
+        input.preparedStemReplacement.onStored(confirmationId);
+    } else {
+        const plan = buildConfirmationMetricGoalPlan(input, confirmation);
+        if (plan) {
+            agentRunLifecycle.recordPlan(plan);
+        }
+    }
+    updateChatMessage(input.assistantMessageId, {
+        isStreaming: false,
+        pendingActionConfirmationId: confirmationId,
+        pendingActionConfirmationStatus: 'proposed',
+        content: describeProposedPromptContent(input, confirmation.approvalSnapshot.metricGoalState),
+    });
+    if (!input.preparedStemReplacement) {
+        agentRunLifecycle.transitionPhase({
+            runId: input.runId,
+            phase: 'waiting-for-approval',
+            revision: input.projectRevision,
+        });
+    }
+}
+
+function reportRetainedReplacementFailure(
+    input: PersistPromptActionConfirmationInput,
+    confirmationId: string,
+    proposedContent: string,
+    error: unknown
+): boolean {
+    if (!input.preparedStemReplacement || !getPendingActionConfirmation(confirmationId)) {
+        return false;
+    }
+    const reason = 'The replacement was created, but its run details could not be saved.';
+    logger.error(new Error(reason, { cause: error }));
+    updateChatMessage(input.assistantMessageId, {
+        error: reason,
+        content: `${proposedContent}\n\n${reason}`,
+    });
+    return true;
+}
+
 export function persistPromptActionConfirmation(input: PersistPromptActionConfirmationInput): string | null {
     const confirmationId = input.confirmationId ?? createPromptConfirmationId();
     // A batch whose handlers cannot describe themselves still deserves a semantic view, so
@@ -216,69 +346,38 @@ export function persistPromptActionConfirmation(input: PersistPromptActionConfir
         envelope: input.parsedCommandBatch.envelope,
         recoveryByCommandId: described.status === 'described' ? described.recoveryByCommandId : {},
     });
-    const resourceLease = createStemImportConfirmationResourceLease(
-        input.actions,
-        `stem-promotion:${confirmationId}`,
-        input.runId
-    );
+    let proposedContent = '';
+    let resourceLease: ConfirmationProposal['resourceLease'];
+    if (input.preparedStemReplacement) {
+        proposedContent = describeProposedPromptContent(
+            input,
+            input.metricGoalState ?? input.agentApproval.metricGoalState
+        );
+    } else {
+        resourceLease = createStemImportConfirmationResourceLease(
+            input.actions,
+            `stem-promotion:${confirmationId}`,
+            input.runId
+        );
+    }
     // Lease construction transfers prepared resources away from run ownership.
     let confirmation: ReturnType<typeof proposePendingActionConfirmation> | undefined;
     try {
         input.onResourceOwnershipAcquired?.();
-        confirmation = proposePendingActionConfirmation({
-            id: confirmationId,
-            runId: input.runId,
-            prompt: input.prompt,
-            assistantMessageId: input.assistantMessageId,
-            actions: input.actions,
-            actionLabels: input.actionLabels,
-            commandEnvelopes: input.commandEnvelopes,
-            commandBatch: input.commandBatch,
-            agentApproval: input.agentApproval,
-            semanticDiff,
-            affectedIds: input.affectedIds,
-            protectedUnchanged: input.protectedUnchanged,
-            matchSelectorPredicates: input.matchSelectorPredicates,
-            adoptedRecipes: input.adoptedRecipes,
-            metricGoalState: input.metricGoalState ?? input.agentApproval.metricGoalState ?? undefined,
-            measuredPreview: bindMeasuredPreviewToBatch(input.measuredPreview, input.parsedCommandBatch.envelope),
-            batchPosition: input.batchPosition,
-            protectionFacts: input.protectionFacts,
-            briefReadings: input.briefReadings,
-            vibeValueChoice: input.vibeValueChoice,
-            plannedRunLines: input.plannedRunLines,
-            keptDirectionActionIndexes: input.keptDirectionActionIndexes,
-            workflowCapabilityId: input.workflowCapabilityId,
-            risk: {
-                level: input.agentApproval.policy.risk,
-                reason: input.agentApproval.policy.reasons.join(' ') || null,
-            },
-            executionMode: input.executionMode,
-            groupId: input.group.groupId,
-            groupLabel: input.group.groupLabel,
-            projectRevision: input.projectRevision,
-            supersedes: input.supersedes ?? null,
-            resourceLease,
-        });
+        const proposal = buildConfirmationProposal(input, confirmationId, semanticDiff, resourceLease);
+        confirmation = retainPromptConfirmation(input, proposal);
         if (!confirmation) {
-            failUnretainedProposal(input);
+            if (!input.preparedStemReplacement) {
+                failUnretainedProposal(input);
+            }
             return null;
         }
-
-        recordConfirmationMetricGoalPlan(input, confirmation);
-        updateChatMessage(input.assistantMessageId, {
-            isStreaming: false,
-            pendingActionConfirmationId: confirmationId,
-            pendingActionConfirmationStatus: 'proposed',
-            content: describeProposedPromptContent(input, confirmation.approvalSnapshot.metricGoalState),
-        });
-        agentRunLifecycle.transitionPhase({
-            runId: input.runId,
-            phase: 'waiting-for-approval',
-            revision: input.projectRevision,
-        });
+        publishRetainedConfirmation(input, confirmation, confirmationId, proposedContent);
         return confirmationId;
     } catch (error) {
+        if (reportRetainedReplacementFailure(input, confirmationId, proposedContent, error)) {
+            return confirmationId;
+        }
         if (getPendingActionConfirmation(confirmationId)) {
             updatePendingActionConfirmationStatus({ confirmationId, status: 'failed' });
             void settlePendingActionResourceLeaseBestEffort({ confirmationId, disposition: 'discard' });

@@ -1,13 +1,9 @@
 /**
- * Push controller store — manages Ableton Push 2/3 hardware state.
- *
- * Extracted from pushIntegrationUseCases.ts.
- *
- * PERFORMANCE NOTE: Pads are stored as an array of 64 items. Every pad
- * mutation via .map() allocates 64 new objects. For high-frequency real-time
- * events (pad press/release, aftertouch), this should be refactored to use
- * indexed access or a Map<number, PushPad> for O(1) single-pad updates
- * instead of O(n) full-array mapping.
+ * Pads are stored as an array of 64 items. Every pad mutation via .map()
+ * allocates 64 new objects. For high-frequency real-time events (pad
+ * press/release, aftertouch), this should be refactored to use indexed access
+ * or a Map<number, PushPad> for O(1) single-pad updates instead of O(n)
+ * full-array mapping.
  */
 
 import { createStore } from '#/infra/store/createStore';
@@ -22,7 +18,6 @@ export type PushPadColor = {
 
 export type PushPad = {
     index: number;
-    /** MIDI note for this pad */
     midiNote: number;
     velocity: number;
     color: PushPadColor;
@@ -32,7 +27,6 @@ export type PushPad = {
 export type PushEncoder = {
     index: number;
     value: number;
-    /** Parameter this encoder controls */
     parameterPath: string | null;
     label: string;
 };
@@ -50,19 +44,14 @@ export type PushState = {
     pads: PushPad[];
     /** 8 touch encoders */
     encoders: PushEncoder[];
-    /** Display state */
     display: PushDisplay;
-    /** Current scale for note/scale modes */
     rootNote: number;
-    /** Scale name */
     scaleName: string;
-    /** Tempo encoder value */
     tempo: number;
     /** Touch strip position (0-1) */
     touchStripPosition: number;
 };
 
-/** Color presets for each pad mode */
 export const PAD_MODE_COLORS: Record<PushPadMode, PushPadColor> = {
     session: { r: 0, g: 127, b: 0 },
     note: { r: 0, g: 0, b: 127 },

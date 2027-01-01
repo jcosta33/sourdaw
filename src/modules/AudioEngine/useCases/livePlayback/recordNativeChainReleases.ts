@@ -1,17 +1,16 @@
 /**
  * Narrow the session's record of what the engine's chains hold onto the
- * strips an unload's own release touched (#3793).
+ * strips an unload's own release touched.
  *
  * An unload changes native strip state with no batch of its own for
  * `recordNativeChains` to read, so its released strips arrive here instead,
- * through the sink `registerReleasedStripReportSink` wires up in
- * `src/app/bootstrap.ts`. Unlike `recordNativeChains`, which may add a strip
- * the session never built, this only ever narrows one it already holds: an
- * unload never creates a strip, and a report naming one this session did not
- * build has nothing here to narrow.
+ * through the sink the composition root wires up. Unlike `recordNativeChains`,
+ * which may add a strip the session never built, this only ever narrows one it
+ * already holds: an unload never creates a strip, and a report naming one this
+ * session did not build has nothing here to narrow.
  *
  * The write runs through `queueOnNativeLiveGraphSession`, taking its place in
- * the session order behind any mirror batch already in flight (#3888): the
+ * the session order behind any mirror batch already in flight: the
  * reply carrying a report returns only after third-party plugin teardown of
  * unbounded length, so a report captured before a concurrent mirror batch
  * commits could otherwise be applied after that batch's own report and

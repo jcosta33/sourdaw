@@ -34,6 +34,17 @@ describe('isSameProcessorSnapshot', () => {
         ).toBe(true);
     });
 
+    it('compares Humanizer preset precedence but ignores unrelated ordering', () => {
+        const snapshot = { id: 'one', type: 'humanizer', name: 'Humanizer', bypassed: false } as const;
+        const compare = (left: Record<string, number>, right: Record<string, number>) =>
+            isSameProcessorSnapshot({ ...snapshot, params: left }, { ...snapshot, params: right });
+        expect(compare({ preset: 1, timing_sigma_ms: 3 }, { timing_sigma_ms: 3, preset: 1 })).toBe(false);
+        expect(
+            compare({ preset: 1, timing_sigma_ms: 3, vel_sigma: 4 }, { preset: 1, vel_sigma: 4, timing_sigma_ms: 3 })
+        ).toBe(true);
+        expect(compare({ preset: 99, timing_sigma_ms: 3 }, { timing_sigma_ms: 3, preset: 99 })).toBe(true);
+    });
+
     it('refuses changed nonempty processor parameters', () => {
         expect(
             isSameProcessorSnapshot(

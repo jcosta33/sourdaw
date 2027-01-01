@@ -19,15 +19,15 @@ When a CLAP plugin is loaded while the native engine is running, the wrapper is 
 Inspect the CLAP load branch and follow-up command lookups:
 
 ```text
-/Users/josecosta/dev/sourdaw/src-tauri/src/commands/plugins.rs:164:            let engine_plugin_id = {
-/Users/josecosta/dev/sourdaw/src-tauri/src/commands/plugins.rs:169:                if let Some(ref mut engine) = *engine_guard {
-/Users/josecosta/dev/sourdaw/src-tauri/src/commands/plugins.rs:170:                    let slot = ClapPluginSlot::new(wrapper);
-/Users/josecosta/dev/sourdaw/src-tauri/src/commands/plugins.rs:171:                    let id = engine.add_plugin(Box::new(slot))?;
-/Users/josecosta/dev/sourdaw/src-tauri/src/commands/plugins.rs:186:                    let mut plugins = state
-/Users/josecosta/dev/sourdaw/src-tauri/src/commands/plugins.rs:190:                    plugins.insert(
-/Users/josecosta/dev/sourdaw/src-tauri/src/commands/plugins.rs:256:    if plugins.remove(&instance_id.0).is_none() {
-/Users/josecosta/dev/sourdaw/src-tauri/src/commands/plugins.rs:281:    let instance = plugins
-/Users/josecosta/dev/sourdaw/src-tauri/src/commands/plugin_gui.rs:61:        let instance = plugins
+src-tauri/src/commands/plugins.rs:164:            let engine_plugin_id = {
+src-tauri/src/commands/plugins.rs:169:                if let Some(ref mut engine) = *engine_guard {
+src-tauri/src/commands/plugins.rs:170:                    let slot = ClapPluginSlot::new(wrapper);
+src-tauri/src/commands/plugins.rs:171:                    let id = engine.add_plugin(Box::new(slot))?;
+src-tauri/src/commands/plugins.rs:186:                    let mut plugins = state
+src-tauri/src/commands/plugins.rs:190:                    plugins.insert(
+src-tauri/src/commands/plugins.rs:256:    if plugins.remove(&instance_id.0).is_none() {
+src-tauri/src/commands/plugins.rs:281:    let instance = plugins
+src-tauri/src/commands/plugin_gui.rs:61:        let instance = plugins
 ```
 
 **Expected:** every returned native plugin `instance_id` resolves for parameter, unload, state, and GUI commands regardless of whether the native engine was already running.

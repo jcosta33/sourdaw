@@ -83,6 +83,7 @@ export const handleQuantizeNotes = createHandler<'quantizeNotes'>({
     },
     validate: (action, context) => findQuantizeNotesRefusal(action, context) === null,
     validationRefusalReason: findQuantizeNotesRefusal,
+    compensationRefusalReason: findQuantizeNotesRefusal,
     describe: (action, context) => prepareQuantizeNotes(action, context).description,
     isNoop: (action, context) => prepareQuantizeNotes(action, context).isNoop,
     validateSessionEntry: (entry) => {

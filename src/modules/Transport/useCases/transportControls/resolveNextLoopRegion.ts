@@ -1,6 +1,6 @@
 import { getLastClipEndBeat } from '#/modules/Arrangement/useCases';
 
-import { getTimeSignatureSegmentAtBeat } from '../../models/TimeSignatureMap';
+import { getTimeSignatureSegmentAtBeat, type TimeSignatureChange } from '../../models/TimeSignatureMap';
 import { type TransportState } from '../../models/TransportState';
 import { timeSignatureMapStore } from '../../stores/timeSignatureMapStore';
 
@@ -15,7 +15,10 @@ function hasValidEnabledLoop(region: LoopRegion): boolean {
     );
 }
 
-export function resolveNextLoopRegion(state: TransportState | null): LoopRegion | null {
+export function resolveNextLoopRegion(
+    state: TransportState | null,
+    changes?: readonly TimeSignatureChange[]
+): LoopRegion | null {
     if (!state) {
         return null;
     }
@@ -34,8 +37,9 @@ export function resolveNextLoopRegion(state: TransportState | null): LoopRegion 
         return { loopStart: 0, loopEnd: lastClipEndBeat, isLooping: true };
     }
 
+    const signatureChanges = changes ?? timeSignatureMapStore.value?.changes ?? [];
     const segment = getTimeSignatureSegmentAtBeat(
-        timeSignatureMapStore.value?.changes ?? [],
+        signatureChanges,
         0,
         state.timeSignatureNumerator,
         state.timeSignatureDenominator

@@ -1,111 +1,187 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+import { type AppAction } from '#/utils/handlerContract';
 
-import { moveGrinderPedalInChain } from '../../../stores/grinderStore';
+import { grinderStore } from '../../../stores/grinderStore';
 import { moveGrinderPedalInChainWithAudio } from '../moveGrinderPedalInChainWithAudio';
 
-vi.mock('../../../stores/grinderStore', () => ({
-    moveGrinderPedalInChain: vi.fn(),
-}));
+const batch = vi.hoisted(() =>
+    vi.fn(async (actions: readonly AppAction[], options?: Record<string, unknown>) => ({
+        status: 'written',
+        actions,
+        options,
+    }))
+);
 
-vi.mock('#/modules/Arrangement/useCases', () => ({
-    getAllTracks: vi.fn(),
-    persistDeviceParam: vi.fn(),
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeAppActionBatch: batch,
 }));
-
-vi.mock('#/modules/AudioEngine/useCases', () => ({
-    updateDeviceParam: vi.fn(),
-    updateDevicePatch: vi.fn(),
-}));
-
-const move_pedal_mock = vi.mocked(moveGrinderPedalInChain);
 
 describe('moveGrinderPedalInChainWithAudio', () => {
+    const device_id = 'device-1';
     const deps = {
         getAllTracks: vi.fn(),
         updateDeviceParam: vi.fn(),
         updateDevicePatch: vi.fn(),
         persistDeviceParam: vi.fn(),
-        resolveEligibleDeviceWriteTarget: vi.fn((deviceId: string) => {
-            const track = deps
-                .getAllTracks()
-                .find((candidate: { id: string; devices: Array<{ id: string }> }) =>
-                    candidate.devices.some((device: { id: string }) => device.id === deviceId)
-                );
-            if (!track) {
-                return { status: 'missing' as const };
-            }
-            return { status: 'eligible' as const, trackId: track.id, deviceId };
-        }),
+        resolveEligibleDeviceWriteTarget: vi.fn(),
     };
+
+    function parameterPayloads(actions: readonly AppAction[]) {
+        return actions.flatMap((action) => (action.type === 'setDeviceParameter' ? [action.payload] : []));
+    }
+
+    function setChain(parameterValues: Record<string, number>, options?: { frozen?: boolean; type?: string }) {
+        deps.getAllTracks.mockReturnValue([
+            {
+                id: 'track-1',
+                frozen: options?.frozen ?? false,
+                devices: [{ id: device_id, type: options?.type ?? 'grinder', parameterValues }],
+            },
+        ]);
+    }
 
     beforeEach(() => {
         vi.clearAllMocks();
+        grinderStore.set({});
+        batch.mockImplementation(async (actions: readonly AppAction[], options?: Record<string, unknown>) => ({
+            status: 'written',
+            actions,
+            options,
+        }));
+        deps.resolveEligibleDeviceWriteTarget.mockReturnValue({
+            status: 'eligible',
+            trackId: 'track-1',
+            deviceId: device_id,
+        });
+        setChain({
+            preCompressorOrder: 0,
+            preCompressorEnabled: 1,
+            preOverdriveOrder: 1,
+            preOverdriveEnabled: 1,
+        });
         injectDependencies(moveGrinderPedalInChainWithAudio, deps);
     });
 
-    it('should push the reordered pre-chain order params to the audio engine and persist them', () => {
-        const device_id = 'device-1';
-        deps.getAllTracks.mockReturnValue([{ id: 'track-1', devices: [{ id: device_id, type: 'grinder' }] }]);
-        move_pedal_mock.mockReturnValue({
-            prePedals: [
-                { id: 'dist-1', type: 'distortion', enabled: true, params: {} },
-                { id: 'od-1', type: 'overdrive', enabled: true, params: {} },
-            ],
-            postPedals: [],
-        } as any);
+    it('commits a left pre-chain move as one guarded setDeviceParameter batch', async () => {
+        await moveGrinderPedalInChainWithAudio(device_id, false, 'overdrive', 'left');
 
-        const action = moveGrinderPedalInChainWithAudio;
-        action(device_id, false, 'distortion', 'left');
-
-        expect(moveGrinderPedalInChain).toHaveBeenCalledWith(device_id, false, 'distortion', 'left');
-        expect(deps.updateDeviceParam).toHaveBeenCalledWith('track-1', device_id, 'preDistortionOrder', 0);
-        expect(deps.updateDeviceParam).toHaveBeenCalledWith('track-1', device_id, 'preOverdriveOrder', 1);
-        expect(deps.persistDeviceParam).toHaveBeenCalledWith(device_id, 'preDistortionOrder', 0);
-    });
-
-    it('should read post-chain pedals (not pre) when isPost is true', () => {
-        const device_id = 'device-2';
-        deps.getAllTracks.mockReturnValue([{ id: 'track-2', devices: [{ id: device_id, type: 'grinder' }] }]);
-        move_pedal_mock.mockReturnValue({
-            prePedals: [],
-            postPedals: [{ id: 'fuzz-1', type: 'fuzz', enabled: true, params: {} }],
-        } as any);
-
-        const action = moveGrinderPedalInChainWithAudio;
-        action(device_id, true, 'fuzz', 'right');
-
-        expect(deps.updateDeviceParam).toHaveBeenCalledWith('track-2', device_id, 'postFuzzOrder', 0);
-        // Only post-prefixed keys are sent for a post-chain move.
-        expect(deps.updateDeviceParam).not.toHaveBeenCalledWith(
-            expect.anything(),
-            expect.anything(),
+        expect(batch).toHaveBeenCalledTimes(1);
+        const [actions, options] = batch.mock.calls[0]!;
+        expect(options).toMatchObject({
+            source: 'manual',
+            groupLabel: 'Move Grinder Overdrive left',
+        });
+        expect(options?.groupId).toEqual(expect.any(String));
+        const payloads = parameterPayloads(actions);
+        expect(payloads.map((payload) => payload.paramId)).toEqual([
+            'preCompressorOrder',
+            'preOverdriveOrder',
+            'preDistortionOrder',
             'preFuzzOrder',
-            expect.anything()
-        );
-    });
-
-    it('should no-op without touching the audio engine when the store reports no swap partner', () => {
-        deps.getAllTracks.mockReturnValue([{ id: 'track-3', devices: [{ id: 'device-3', type: 'grinder' }] }]);
-        move_pedal_mock.mockReturnValue(null);
-
-        const action = moveGrinderPedalInChainWithAudio;
-        action('device-3', false, 'overdrive', 'left');
-
-        expect(deps.getAllTracks).toHaveBeenCalled();
+        ]);
+        expect(payloads[0]).toMatchObject({
+            deviceId: device_id,
+            value: 1,
+            expectedTrackId: 'track-1',
+            expectedDeviceType: 'grinder',
+            expectedDeviceIds: [device_id],
+            expectedTrackFrozen: false,
+            expectedValuePresent: true,
+            expectedValue: 0,
+        });
+        expect(payloads[1]).toMatchObject({ value: 0, expectedValuePresent: true, expectedValue: 1 });
+        expect(payloads[2]).toMatchObject({ value: 2, expectedValuePresent: false });
+        expect(payloads[3]).toMatchObject({ value: 3, expectedValuePresent: false });
         expect(deps.updateDeviceParam).not.toHaveBeenCalled();
         expect(deps.persistDeviceParam).not.toHaveBeenCalled();
     });
 
-    it('should no-op without touching the audio engine when the device has no live track ref', () => {
+    it('commits a right post-chain move with post-prefixed order keys only', async () => {
+        setChain({
+            postFuzzOrder: 0,
+            postFuzzEnabled: 1,
+            postCompressorOrder: 1,
+            postCompressorEnabled: 1,
+        });
+
+        await moveGrinderPedalInChainWithAudio(device_id, true, 'fuzz', 'right');
+
+        expect(batch).toHaveBeenCalledTimes(1);
+        const [actions, options] = batch.mock.calls[0]!;
+        expect(options?.groupLabel).toBe('Move Grinder Fuzz right');
+        const payloads = parameterPayloads(actions);
+        expect(payloads.every((payload) => payload.paramId.startsWith('post'))).toBe(true);
+        expect(payloads.find((payload) => payload.paramId === 'postCompressorOrder')).toMatchObject({
+            value: 0,
+            expectedValue: 1,
+            expectedValuePresent: true,
+        });
+        expect(payloads.find((payload) => payload.paramId === 'postFuzzOrder')).toMatchObject({
+            value: 1,
+            expectedValue: 0,
+            expectedValuePresent: true,
+        });
+    });
+
+    it('does nothing when the pedal has no supported swap partner in that direction', async () => {
+        setChain({
+            preOverdriveOrder: 0,
+            preOverdriveEnabled: 1,
+            preCompressorOrder: 1,
+            preCompressorEnabled: 1,
+        });
+
+        await moveGrinderPedalInChainWithAudio(device_id, false, 'overdrive', 'left');
+
+        expect(batch).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['frozen track', false],
+        ['replaced device type', true],
+    ])('does nothing for a %s', async (_label, replaceType) => {
+        if (replaceType) {
+            setChain(
+                {
+                    preCompressorOrder: 0,
+                    preCompressorEnabled: 1,
+                    preOverdriveOrder: 1,
+                    preOverdriveEnabled: 1,
+                },
+                { type: 'bacteria' }
+            );
+        } else {
+            setChain(
+                {
+                    preCompressorOrder: 0,
+                    preCompressorEnabled: 1,
+                    preOverdriveOrder: 1,
+                    preOverdriveEnabled: 1,
+                },
+                { frozen: true }
+            );
+        }
+
+        await moveGrinderPedalInChainWithAudio(device_id, false, 'overdrive', 'left');
+
+        expect(batch).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when the device is missing or the store has no eligible write target', async () => {
+        deps.resolveEligibleDeviceWriteTarget.mockReturnValue({ status: 'missing' });
+        await moveGrinderPedalInChainWithAudio(device_id, false, 'overdrive', 'left');
+        expect(batch).not.toHaveBeenCalled();
+
+        deps.resolveEligibleDeviceWriteTarget.mockReturnValue({
+            status: 'eligible',
+            trackId: 'track-1',
+            deviceId: device_id,
+        });
         deps.getAllTracks.mockReturnValue([]);
-        move_pedal_mock.mockReturnValue({ prePedals: [], postPedals: [] } as any);
-
-        const action = moveGrinderPedalInChainWithAudio;
-        action('missing-device', false, 'overdrive', 'left');
-
-        expect(deps.updateDeviceParam).not.toHaveBeenCalled();
-        expect(deps.persistDeviceParam).not.toHaveBeenCalled();
+        await moveGrinderPedalInChainWithAudio(device_id, false, 'overdrive', 'left');
+        expect(batch).not.toHaveBeenCalled();
     });
 });

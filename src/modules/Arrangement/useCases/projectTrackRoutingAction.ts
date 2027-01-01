@@ -5,7 +5,9 @@ import { type Track } from '../stores/trackStore';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
-export type TrackRoutingAction = ActionOf<'setTrackOutput' | 'addSend' | 'removeSend' | 'setSend'>;
+export type TrackRoutingAction = ActionOf<
+    'setTrackOutput' | 'addSend' | 'removeSend' | 'setSend' | 'setMidiOutput' | 'clearMidiOutput' | 'restoreMidiOutput'
+>;
 
 function projectAddedSend(action: ActionOf<'addSend'>, projected: Track): void {
     // The send does not exist yet, so a relative request measures from
@@ -53,7 +55,7 @@ function projectSendLevel(action: ActionOf<'setSend'>, projected: Track): void {
     }
 }
 
-/** Projects a track's output or send mutation onto the cloned `Track` record. */
+/** Projects a track's audio or MIDI routing mutation onto the cloned `Track` record. */
 export function projectTrackRoutingAction(action: TrackRoutingAction, projected: Track): void {
     switch (action.type) {
         case 'setTrackOutput':
@@ -67,6 +69,15 @@ export function projectTrackRoutingAction(action: TrackRoutingAction, projected:
             break;
         case 'setSend':
             projectSendLevel(action, projected);
+            break;
+        case 'setMidiOutput':
+            projected.midiOutputTrackId = action.payload.destinationTrackId;
+            break;
+        case 'clearMidiOutput':
+            projected.midiOutputTrackId = null;
+            break;
+        case 'restoreMidiOutput':
+            projected.midiOutputTrackId = action.payload.replacement;
             break;
     }
 }

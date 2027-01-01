@@ -13,6 +13,7 @@ import {
     wait_for_launch_first_paint,
     wait_for_workspace_ready,
 } from './e2eUtils';
+import { grantProjectFolder } from './projectFolderAccess';
 import { installPunchRecordingClockWitness, type DiagnosticWindow } from './punchRecordingClockObserver';
 
 const MAX_BYTES = 262_144;
@@ -115,59 +116,6 @@ async function observe(page: Page): Promise<void> {
             }
         };
     }, MAX_BYTES);
-}
-
-async function grantFolder(page: Page, folder: string): Promise<void> {
-    await page.evaluate(() => {
-        const target = document.createElement('div');
-        target.id = 'folder-drop';
-        target.dataset.status = 'waiting';
-        target.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:white';
-        target.ondragover = (event) => event.preventDefault();
-        target.ondrop = (event) => {
-            event.preventDefault();
-            void (async () => {
-                const canGetFileSystemHandle = (
-                    candidate: DataTransferItem
-                ): candidate is DataTransferItem & { getAsFileSystemHandle(): Promise<FileSystemHandle | null> } =>
-                    'getAsFileSystemHandle' in candidate && typeof candidate.getAsFileSystemHandle === 'function';
-                const item = Array.from(event.dataTransfer?.items ?? []).find((candidate) => candidate.kind === 'file');
-                if (!item || !canGetFileSystemHandle(item)) {
-                    throw new Error('Dropped folder handle is unavailable');
-                }
-                const handle = await item.getAsFileSystemHandle();
-                if (!handle || handle.kind !== 'directory') {
-                    throw new Error('Missing folder handle');
-                }
-                Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: async () => handle });
-                target.dataset.status = 'captured';
-            })().catch(() => {
-                target.dataset.status = 'failed';
-            });
-        };
-        document.body.append(target);
-    });
-    const session = await page.context().newCDPSession(page);
-    try {
-        const data = { items: [], files: [folder], dragOperationsMask: 1 };
-        for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
-            await session.send('Input.dispatchDragEvent', { type, x: 80, y: 80, data });
-        }
-        await expect(page.locator('#folder-drop')).toHaveAttribute('data-status', 'captured');
-    } finally {
-        await session.detach();
-    }
-    const permission = await page.evaluate(async () => {
-        const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
-        const read = await handle.queryPermission({ mode: 'read' });
-        let write = await handle.queryPermission({ mode: 'readwrite' });
-        if (write !== 'granted') {
-            write = await handle.requestPermission({ mode: 'readwrite' });
-        }
-        return { read, write };
-    });
-    expect(permission).toEqual({ read: 'granted', write: 'granted' });
-    await page.locator('#folder-drop').evaluate((element) => element.remove());
 }
 
 async function capture(page: Page, trackId: string, install = false) {
@@ -328,7 +276,8 @@ test('records through external folder reopen and plays the located source frames
             localStorage: [{ name: 'sourdaw-preferences', value: stringify({ autoSave: false }) }],
         });
         await launch_new_project(page);
-        await page.getByRole('button', { name: 'Untitled Project', exact: true }).click();
+        await page.getByRole('button', { name: 'Project menu: Untitled Project', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
         await page.locator('input:focus').fill(PROJECT);
         await page.locator('input:focus').press('Enter');
         await page.keyboard.press(`${MODIFIER}+k`);
@@ -397,8 +346,8 @@ test('records through external folder reopen and plays the located source frames
         expect(stopped.channels).toBe(1);
         expect(stopped.frames).toBeGreaterThan(8 * rate);
         await page.getByTestId(`track-arm-${trackId}`).click();
-        await grantFolder(page, folder);
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await grantProjectFolder(page, folder);
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Save(?: |$)/ }).click();
         const committed = join(folder, 'projects', stopped.projectId);
         const manifestPath = join(committed, 'manifest.json');

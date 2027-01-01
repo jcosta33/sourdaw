@@ -2,20 +2,17 @@
  * The project-facing id for every Crust parameter this module authors.
  *
  * A panel control, a preset loader and a hydration field all spell the
- * camelCase id the Arrangement descriptor declares; the engine answers to the
- * snake_case name `CRUST_DSP_PARAM_NAMES`
- * (`src/modules/AudioEngine/models/CrustDspParamNames.ts`) maps that id to.
- * Models constants never cross module boundaries, so this file restates the
- * camelCase half of that weld for Crust's own authoring sites — the panel, the
- * control zone, the patch loader and the project hydration bridge — and
- * `crustParamIds.spec.ts` pins the relationship: every id the engine
- * translation table knows is spelled here exactly once, and the only extras are
- * the store-only keys named in that spec. An id drifting between the two reds
- * there instead of surfacing later as a control that writes a parameter the
- * engine silently ignores (`set_param` answers a name it does not know by
- * doing nothing).
+ * camelCase id the Arrangement descriptor declares; the engine answers to a
+ * snake_case name that a translation table maps each id to. Models constants
+ * never cross module boundaries, so this table restates the camelCase half of
+ * that weld for Crust's own authoring sites. Every id the engine translation
+ * table knows is spelled here exactly once, and the only extras are store-only
+ * keys; a parity test pins the two sets. A drifting id would red that test
+ * instead of surfacing later as a control that writes a parameter the engine
+ * silently ignores (`set_param` answers a name it does not know by doing
+ * nothing).
  *
- * Order mirrors `CRUST_DSP_PARAM_NAMES` so the parity spec's diff reads
+ * Order mirrors the engine's parameter-name table so a parity diff reads
  * line-for-line; the store-only ids follow at the end.
  */
 export const CRUST_PARAM_IDS = {
@@ -48,6 +45,7 @@ export const CRUST_PARAM_IDS = {
     outputBitDepth: 'outputBitDepth',
     bypass: 'bypass',
     resetTruePeak: 'resetTruePeak',
+    resetLoudness: 'resetLoudness',
     /** Store-only: persists the loudness-target menu choice; no engine encoding exists. */
     streamingPreset: 'streamingPreset',
 } as const;

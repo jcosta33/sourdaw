@@ -10,6 +10,8 @@ import { createLlmActionStrategyRegistry } from './createLlmActionStrategyRegist
 export const timelineEditActionNames = [
     'addTimeSignatureChange',
     'removeTimeSignatureChange',
+    'deleteTime',
+    'duplicateTimeRange',
 ] as const satisfies readonly Extract<RuntimeActionType, string>[];
 
 export type TimelineEditCallName = (typeof timelineEditActionNames)[number];
@@ -121,9 +123,42 @@ function transformRemoveTimeSignatureChange({
     return { type: 'removeTimeSignatureChange', payload: { beat: beats.startBeat } };
 }
 
+function transformSpannedTimeEdit(
+    { call, context, index, timelineEditPorts }: TimelineEditStrategyInput,
+    actionType: 'deleteTime' | 'duplicateTimeRange'
+): TimelineEditResult {
+    if (!hasExactKeys(call.arguments, ['range'])) {
+        return rejection(index, call.name, 'Expected exactly one range');
+    }
+    const beats = resolveRange(call.arguments.range, context, timelineEditPorts);
+    if (typeof beats === 'string') {
+        return rejection(index, call.name, beats);
+    }
+    if (beats.endBeat <= beats.startBeat) {
+        return rejection(index, call.name, 'Expected a range that ends after it starts');
+    }
+    if (actionType === 'deleteTime') {
+        return { type: 'deleteTime', payload: { startBeat: beats.startBeat, endBeat: beats.endBeat } };
+    }
+    return {
+        type: 'duplicateTimeRange',
+        payload: { startBeat: beats.startBeat, endBeat: beats.endBeat },
+    };
+}
+
+function transformDeleteTime(input: TimelineEditStrategyInput): TimelineEditResult {
+    return transformSpannedTimeEdit(input, 'deleteTime');
+}
+
+function transformDuplicateTimeRange(input: TimelineEditStrategyInput): TimelineEditResult {
+    return transformSpannedTimeEdit(input, 'duplicateTimeRange');
+}
+
 const timelineEditStrategyDefinitions = [
     { name: 'addTimeSignatureChange', transform: transformAddTimeSignatureChange },
     { name: 'removeTimeSignatureChange', transform: transformRemoveTimeSignatureChange },
+    { name: 'deleteTime', transform: transformDeleteTime },
+    { name: 'duplicateTimeRange', transform: transformDuplicateTimeRange },
 ] as const;
 
 export const timelineEditStrategyRegistry = createLlmActionStrategyRegistry<
@@ -133,7 +168,7 @@ export const timelineEditStrategyRegistry = createLlmActionStrategyRegistry<
 >(timelineEditStrategyDefinitions, timelineEditActionNames);
 
 function isTimelineEditCallName(value: string): value is TimelineEditCallName {
-    return timelineEditActionNames.some((actionName) => actionName === value);
+    return (timelineEditActionNames as readonly string[]).includes(value);
 }
 
 export function bridgeTimelineEditToolCall(input: TimelineEditStrategyInput): TimelineEditResult | null {

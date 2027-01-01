@@ -17,22 +17,16 @@ import { type OfflineAutomationSegment } from '../../deviceStrategy/AudioDeviceS
 import { scheduleTrackAutomationFixture } from './scheduleTrackAutomationFixture';
 
 /**
- * #2539 lane-bound conformance gate — OFFLINE side. Do not delete without
- * replacing.
+ * Lane-bound conformance gate — offline side. Do not delete without replacing.
  *
  * The offline scheduler must bound every lane family's interpolated values by
  * the lane's declared range — gain, pan, sends AND device parameters — at the
  * same point live applies it (inside the value lookup, per segment, before the
- * link scale and before any parameter-family transform). Until #2538 only the
- * gain branch carried a bound; pan scheduled the raw curve, sends hardcode-
- * clamped [0, 1] regardless of the declared range, and device lanes met only
- * the device parameter's own law — so a smooth curve's overshoot printed into
- * bounces at levels the monitor had clamped away. The law now lives in one
- * kernel (`#/utils/automationLaneBound`); this spec pins the OFFLINE routing —
- * pan, send and both device bindings — against the shared case table, its
- * sibling in Automation `useCases` pins the live lookup, and
- * `src/utils/__tests__/automationLaneBound.spec.ts` pins the law itself. If any
- * branch re-forks its bound, one of these trips.
+ * link scale and before any parameter-family transform). The law lives in one
+ * kernel (`boundAutomationLaneValue`); this spec pins the offline routing —
+ * pan, send and both device bindings — against the shared case table, the
+ * live-side spec pins the live lookup, and the kernel's own spec pins the law
+ * itself. If any branch re-forks its bound, one of these trips.
  *
  * A neutral identity beat→seconds projector is injected so an emitted event's
  * time is exactly its beat. Each case maps to the curve-table lane geometry
@@ -190,11 +184,11 @@ describe('automation lane-bound conformance — offline scheduler applies the sh
         });
 
         it(`"${boundCase.name}" — device segments binding: nothing emitted outside the raised range`, () => {
-            // The segments (worklet) device binding, under its real AU-2 slew.
+            // The segments (worklet) device binding, under its real slew.
             // A device lane always slews offline, so the exact per-beat equality
             // the pan/send rows assert would be a statement about the IIR
             // recurrence rather than about the bound (that recurrence's parity
-            // is pinned by `automationSlewGrainParity.spec.ts`). What the bound
+            // is pinned elsewhere). What the bound
             // guarantees here — and what losing it violates on the crest rows,
             // whose raw kernel value exceeds the ceiling — is the output
             // domain: nothing seeded into, fed by, or emitted from the
@@ -266,8 +260,8 @@ describe('automation lane-bound conformance — offline scheduler applies the sh
 
     it('bounds the device AudioParam binding too, before the binding affine and device law', () => {
         // One row (the canonical crest) on the AudioParam device sub-branch —
-        // its full-branch regression, including the raw chase, lives in
-        // `laneOvershootBoundParity.spec.ts`; this pins that the binding's
+        // its full-branch regression, including the raw chase, is covered
+        // elsewhere; this pins that the binding's
         // affine post-transform does not smuggle the bound away. Same domain
         // argument as the segments rows: under the real slew, the observable
         // is that no emitted value leaves the raised range.

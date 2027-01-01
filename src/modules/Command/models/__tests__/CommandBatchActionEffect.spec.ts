@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { commandBatchEffectByActionType } from '../CommandBatchActionEffect';
 
-// The sets the classification replaced, copied verbatim so the record cannot drift from them.
+// The sets the classification records, kept explicit so a changed grant or an unlisted new grant fails here.
 const expectedByFlag = {
     create: [
         'importStemSet',
@@ -36,6 +36,8 @@ const expectedByFlag = {
         'renderProjectSections',
         'addMarker',
         'addSection',
+        'deleteTime',
+        'duplicateTimeRange',
     ],
     delete: [
         'removeTrack',
@@ -52,6 +54,7 @@ const expectedByFlag = {
         'thinAutomation',
         'quantizeAutomation',
         'automateParameterRange',
+        'deleteTime',
     ],
     routing: [
         'createBus',
@@ -71,7 +74,7 @@ const expectedByFlag = {
 
 describe('commandBatchEffectByActionType', () => {
     for (const [flag, expected] of Object.entries(expectedByFlag)) {
-        it(`classifies exactly the original ${flag} action types`, () => {
+        it(`classifies exactly the declared ${flag} action types`, () => {
             const actual = Object.entries(commandBatchEffectByActionType)
                 .filter(([, classification]) => (classification as Record<string, true | undefined>)[flag] === true)
                 .map(([actionType]) => actionType);

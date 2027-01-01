@@ -79,4 +79,74 @@ describe('handleRestoreDevice', () => {
         expect(handleRestoreDevice.requiresAbortCompensation).toBe(false);
         expect(handleRestoreDevice.undoable).toBe(false);
     });
+
+    describe('expectedFrozen guard', () => {
+        const frozenGuardedAction = {
+            ...restoreAction,
+            payload: {
+                ...restoreAction.payload,
+                expectedFrozen: false,
+            },
+        } as const;
+
+        it('restores normally when expectedFrozen matches live track.frozen', () => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 'track-vocal', frozen: false, devices: [{ id: 'eq' }] }],
+            });
+            mocks.restoreDevice.mockReturnValue({
+                outcome: 'written',
+                afterCommit: vi.fn(),
+                afterAmbiguousCommit: vi.fn(),
+            });
+
+            expect(
+                handleRestoreDevice.validate?.(frozenGuardedAction, { actions: [frozenGuardedAction], actionIndex: 0 })
+            ).toBe(true);
+            expect(handleRestoreDevice.execute(frozenGuardedAction)).toMatchObject({ status: 'written' });
+            expect(mocks.restoreDevice).toHaveBeenCalledOnce();
+        });
+
+        it('conflicts without restoring when collaborator froze or unfroze the track or removed the track', () => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 'track-vocal', frozen: true, devices: [{ id: 'eq' }] }],
+            });
+            expect(
+                handleRestoreDevice.validate?.(frozenGuardedAction, { actions: [frozenGuardedAction], actionIndex: 0 })
+            ).toBe(false);
+            expect(handleRestoreDevice.execute(frozenGuardedAction)).toEqual({ status: 'conflict' });
+
+            const expectsFrozenAction = {
+                ...restoreAction,
+                payload: { ...restoreAction.payload, expectedFrozen: true },
+            } as const;
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 'track-vocal', frozen: false, devices: [{ id: 'eq' }] }],
+            });
+            expect(
+                handleRestoreDevice.validate?.(expectsFrozenAction, { actions: [expectsFrozenAction], actionIndex: 0 })
+            ).toBe(false);
+            expect(handleRestoreDevice.execute(expectsFrozenAction)).toEqual({ status: 'conflict' });
+
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+            expect(
+                handleRestoreDevice.validate?.(frozenGuardedAction, { actions: [frozenGuardedAction], actionIndex: 0 })
+            ).toBe(false);
+            expect(handleRestoreDevice.execute(frozenGuardedAction)).toEqual({ status: 'conflict' });
+            expect(mocks.restoreDevice).not.toHaveBeenCalled();
+        });
+
+        it('validates against planned batch track freeze state', () => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 'track-vocal', frozen: false, devices: [{ id: 'eq' }] }],
+            });
+            const freezes = { type: 'freezeTrack', payload: { trackId: 'track-vocal' } } as const;
+
+            expect(
+                handleRestoreDevice.validate?.(frozenGuardedAction, {
+                    actions: [freezes, frozenGuardedAction],
+                    actionIndex: 1,
+                })
+            ).toBe(false);
+        });
+    });
 });

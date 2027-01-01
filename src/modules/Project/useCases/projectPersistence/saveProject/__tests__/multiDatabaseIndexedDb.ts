@@ -7,17 +7,24 @@ type FakeRequest<Result> = {
     result: Result;
 };
 
+type FakeIndexDefinition = {
+    keyPath: string | string[];
+    multiEntry: boolean;
+};
+
 type DatabaseState = {
     activeTransaction: FakeTransaction | null;
     pendingTransactions: FakeTransaction[];
+    keyPathsByStore: Map<string, string | string[] | null>;
     stores: Map<string, Map<IDBValidKey, unknown>>;
-    indexesByStore: Map<string, Set<string>>;
+    indexesByStore: Map<string, Map<string, FakeIndexDefinition>>;
     version: number;
 };
 
 type FakeUpgradeObjectStore = {
     createIndex: (indexName: string, keyPath: string | string[], options?: IDBIndexParameters) => unknown;
     indexNames: { contains: (indexName: string) => boolean };
+    openCursor: () => FakeRequest<null>;
 };
 
 type InstallMultiDatabaseIndexedDbResult = {
@@ -45,7 +52,63 @@ type InstallMultiDatabaseIndexedDbResult = {
 };
 
 function cloneValue<Value>(value: Value): Value {
-    return value === undefined ? value : structuredClone(value);
+    if (value === undefined) {
+        return value;
+    }
+    const cloned = structuredClone(value);
+    if (
+        typeof value === 'object' &&
+        value !== null &&
+        'blob' in value &&
+        value.blob instanceof Blob &&
+        typeof cloned === 'object' &&
+        cloned !== null
+    ) {
+        Reflect.set(cloned, 'blob', value.blob.slice(0, value.blob.size, value.blob.type));
+    }
+    return cloned;
+}
+
+function readKeyPath(value: unknown, keyPath: string | string[]): unknown {
+    if (typeof value !== 'object' || value === null) {
+        return undefined;
+    }
+    if (Array.isArray(keyPath)) {
+        return keyPath.map((path) => readKeyPath(value, path));
+    }
+    let current: unknown = value;
+    for (const part of keyPath.split('.')) {
+        if (typeof current !== 'object' || current === null) {
+            return undefined;
+        }
+        current = Reflect.get(current, part);
+    }
+    return current;
+}
+
+function storeKey(value: unknown, keyPath: string | string[] | null): IDBValidKey | undefined {
+    if (keyPath === null) {
+        return undefined;
+    }
+    const key = readKeyPath(value, keyPath);
+    if (typeof key === 'string' || typeof key === 'number') {
+        return key;
+    }
+    if (Array.isArray(key) && key.every((part) => typeof part === 'string' || typeof part === 'number')) {
+        return key;
+    }
+    return undefined;
+}
+
+function indexMatches(definition: FakeIndexDefinition, value: unknown, key: IDBValidKey | undefined): boolean {
+    const indexedKey = readKeyPath(value, definition.keyPath);
+    if (key === undefined) {
+        return indexedKey !== undefined;
+    }
+    if (definition.multiEntry && Array.isArray(indexedKey)) {
+        return indexedKey.includes(key);
+    }
+    return indexedKey === key;
 }
 
 class FakeTransaction {
@@ -99,7 +162,14 @@ class FakeTransaction {
         if (!committed || !staged) {
             throw new DOMException(`Object store ${storeName} does not exist`, 'NotFoundError');
         }
-        return new FakeObjectStore(this, committed, staged, this.mode);
+        return new FakeObjectStore(
+            this,
+            committed,
+            staged,
+            this.mode,
+            this.database.keyPathsByStore.get(storeName) ?? null,
+            this.database.indexesByStore.get(storeName) ?? new Map()
+        );
     }
 
     start(): void {
@@ -173,17 +243,23 @@ class FakeObjectStore {
         private readonly transaction: FakeTransaction,
         private readonly committed: Map<IDBValidKey, unknown>,
         private readonly staged: Map<IDBValidKey, unknown>,
-        private readonly mode: IDBTransactionMode
+        private readonly mode: IDBTransactionMode,
+        private readonly keyPath: string | string[] | null,
+        private readonly indexes: Map<string, FakeIndexDefinition>
     ) {}
 
-    add(value: unknown, key: IDBValidKey): FakeRequest<IDBValidKey> {
+    add(value: unknown, key?: IDBValidKey): FakeRequest<IDBValidKey> {
         return this.request(() => {
-            if (this.currentValue(key) !== undefined) {
+            const recordKey = key ?? storeKey(value, this.keyPath);
+            if (recordKey === undefined) {
+                throw new DOMException('No key could be extracted for the in-line key path', 'DataError');
+            }
+            if (this.currentValue(recordKey) !== undefined) {
                 throw new DOMException('Key already exists', 'ConstraintError');
             }
             this.assertWritable();
-            this.staged.set(key, cloneValue(value));
-            return key;
+            this.staged.set(recordKey, cloneValue(value));
+            return recordKey;
         });
     }
 
@@ -210,18 +286,37 @@ class FakeObjectStore {
     }
 
     getAll(): FakeRequest<unknown[]> {
-        return this.request(() => [...this.currentEntries().values()].map(cloneValue));
+        return this.request(() => Array.from(this.currentEntries().values(), cloneValue));
     }
 
     getAllKeys(): FakeRequest<IDBValidKey[]> {
         return this.request(() => [...this.currentEntries().keys()]);
     }
 
-    put(value: unknown, key: IDBValidKey): FakeRequest<IDBValidKey> {
+    index(indexName: string): { getAll: (key?: IDBValidKey) => FakeRequest<unknown[]> } {
+        const definition = this.indexes.get(indexName);
+        if (!definition) {
+            throw new DOMException(`Index ${indexName} does not exist`, 'NotFoundError');
+        }
+        return {
+            getAll: (key?: IDBValidKey) =>
+                this.request(() =>
+                    Array.from(this.currentEntries().values())
+                        .filter((value) => indexMatches(definition, value, key))
+                        .map((value) => cloneValue(value))
+                ),
+        };
+    }
+
+    put(value: unknown, key?: IDBValidKey): FakeRequest<IDBValidKey> {
         return this.request(() => {
             this.assertWritable();
-            this.staged.set(key, cloneValue(value));
-            return key;
+            const recordKey = key ?? storeKey(value, this.keyPath);
+            if (recordKey === undefined) {
+                throw new DOMException('No key could be extracted for the in-line key path', 'DataError');
+            }
+            this.staged.set(recordKey, cloneValue(value));
+            return recordKey;
         });
     }
 
@@ -330,6 +425,7 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
         }
         const created: DatabaseState = {
             activeTransaction: null,
+            keyPathsByStore: new Map(),
             indexesByStore: new Map(),
             pendingTransactions: [],
             stores: new Map(),
@@ -345,14 +441,19 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
             throw new DOMException(`Object store ${storeName} does not exist`, 'NotFoundError');
         }
         return {
-            createIndex: (indexName) => {
+            createIndex: (indexName, keyPath, options) => {
                 if (indexes.has(indexName)) {
                     throw new DOMException(`Index ${indexName} already exists`, 'ConstraintError');
                 }
-                indexes.add(indexName);
+                indexes.set(indexName, { keyPath, multiEntry: options?.multiEntry ?? false });
                 return {};
             },
             indexNames: { contains: (indexName) => indexes.has(indexName) },
+            openCursor: () => {
+                const request: FakeRequest<null> = { error: null, onerror: null, onsuccess: null, result: null };
+                queueMicrotask(() => request.onsuccess?.());
+                return request;
+            },
         };
     }
 
@@ -373,12 +474,13 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
             const database = databaseState(name);
             const connection = {
                 close: (): void => undefined,
-                createObjectStore: (storeName: string): FakeUpgradeObjectStore => {
+                createObjectStore: (storeName: string, options?: IDBObjectStoreParameters): FakeUpgradeObjectStore => {
                     if (database.stores.has(storeName)) {
                         throw new DOMException(`Object store ${storeName} already exists`, 'ConstraintError');
                     }
                     database.stores.set(storeName, new Map());
-                    database.indexesByStore.set(storeName, new Set());
+                    database.keyPathsByStore.set(storeName, options?.keyPath ?? null);
+                    database.indexesByStore.set(storeName, new Map());
                     return upgradeObjectStore(database, storeName);
                 },
                 objectStoreNames: { contains: (storeName: string): boolean => database.stores.has(storeName) },
@@ -433,10 +535,12 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
                 }
                 if (version > database.version) {
                     const previousVersion = database.version;
+                    const previousKeyPaths = new Map(database.keyPathsByStore);
                     const previousStores = new Map(database.stores);
                     const previousIndexes = new Map(
-                        [...database.indexesByStore].map(
-                            ([storeName, indexes]) => [storeName, new Set(indexes)] as const
+                        Array.from(
+                            database.indexesByStore,
+                            ([storeName, indexes]) => [storeName, new Map(indexes)] as const
                         )
                     );
                     try {
@@ -445,6 +549,7 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
                             newVersion: version,
                         } as IDBVersionChangeEvent);
                     } catch (error) {
+                        database.keyPathsByStore = previousKeyPaths;
                         database.stores = previousStores;
                         database.indexesByStore = previousIndexes;
                         database.version = previousVersion;

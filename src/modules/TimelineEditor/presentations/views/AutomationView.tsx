@@ -78,7 +78,7 @@ export const AutomationView = (): ReactElement => {
                             trackName={track.name}
                             trackColor={track.color ?? 'var(--color-palette-steel)'}
                             automationMode={track.automationMode}
-                            devices={track.devices.map((data) => ({ type: data.type, name: data.name }))}
+                            devices={track.devices}
                             pixelsPerBeat={pixelsPerBeat}
                             scrollX={scrollX}
                             containerWidth={containerWidth}

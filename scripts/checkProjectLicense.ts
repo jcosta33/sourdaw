@@ -9,20 +9,19 @@ import { cargoMetadata } from './cargoMetadata.ts';
 import {
     buildDependencyLicenseArtifacts,
     DEPENDENCY_LICENSE_REPORT_PATH,
-    SERVER_THIRD_PARTY_NOTICES_PATH,
     type DependencyLicenseArtifacts,
 } from './dependencyLicenseReport.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
 export const PROJECT_LICENSE_ID = 'Apache-2.0';
 export const PROJECT_AUTHOR = 'Jose Costa';
-export const PROJECT_COPYRIGHT_HOLDERS = 'Sourdaw Ltd. and Sourdaw contributors';
+export const PROJECT_COPYRIGHT_HOLDERS = 'the Sourdaw contributors';
 const RIGHTS_SCOPE_NOTICE =
-    'The Apache-2.0 grant covers only rights licensable by Sourdaw Ltd. and contributors.\n' +
+    'The Apache-2.0 grant covers only rights licensable by the Sourdaw contributors.\n' +
     'Third-party components remain under their own terms.\n';
 export const PROJECT_NOTICE = `Sourdaw\nCopyright ${PROJECT_COPYRIGHT_HOLDERS}\n\n${RIGHTS_SCOPE_NOTICE}\nThis product includes third-party software. See public/legal/THIRD-PARTY-NOTICES.md.\n`;
 export const DISTRIBUTION_PROJECT_NOTICE = `Sourdaw\nCopyright ${PROJECT_COPYRIGHT_HOLDERS}\n\n${RIGHTS_SCOPE_NOTICE}\nThis product includes third-party software. See THIRD-PARTY-NOTICES.md.\n`;
-export const SPDX_OWNERSHIP_HEADER = `/* SPDX-FileCopyrightText: Copyright Sourdaw Ltd. */\n/* SPDX-License-Identifier: ${PROJECT_LICENSE_ID} */\n`;
+export const SPDX_OWNERSHIP_HEADER = `/* SPDX-FileCopyrightText: Copyright the Sourdaw contributors */\n/* SPDX-License-Identifier: ${PROJECT_LICENSE_ID} */\n`;
 
 const PROJECT_APACHE_LICENSE_SHA256 = 'c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4';
 const DISTRIBUTED_APACHE_LICENSE_SHA256 = '84a271fd53a9c884c0bf6672ab87add1b06adb9302f898ba23b966d2ce6971a1';
@@ -67,10 +66,8 @@ function readJson<TResult>(path: string): TResult {
 
 export function validateProjectLicense(root: string, cargo: CargoMetadata, inventoryContents?: string): string[] {
     const errors: string[] = [];
-    for (const path of ['LICENSE', 'server/LICENSE']) {
-        if (sha256(resolve(root, path)) !== PROJECT_APACHE_LICENSE_SHA256) {
-            errors.push(`${path}: Apache-2.0 text drifted`);
-        }
+    if (sha256(resolve(root, 'LICENSE')) !== PROJECT_APACHE_LICENSE_SHA256) {
+        errors.push('LICENSE: Apache-2.0 text drifted');
     }
     if (sha256(resolve(root, 'public/legal/Apache-2.0.txt')) !== DISTRIBUTED_APACHE_LICENSE_SHA256) {
         errors.push('public/legal/Apache-2.0.txt: Apache-2.0 text drifted');
@@ -78,10 +75,8 @@ export function validateProjectLicense(root: string, cargo: CargoMetadata, inven
     if (readFileSync(resolve(root, 'NOTICE'), 'utf8') !== PROJECT_NOTICE) {
         errors.push('NOTICE: project attribution drifted');
     }
-    for (const path of ['public/legal/SOURDAW-NOTICE.txt', 'server/NOTICE']) {
-        if (readFileSync(resolve(root, path), 'utf8') !== DISTRIBUTION_PROJECT_NOTICE) {
-            errors.push(`${path}: project attribution drifted`);
-        }
+    if (readFileSync(resolve(root, 'public/legal/SOURDAW-NOTICE.txt'), 'utf8') !== DISTRIBUTION_PROJECT_NOTICE) {
+        errors.push('public/legal/SOURDAW-NOTICE.txt: project attribution drifted');
     }
     if (sha256(resolve(root, 'public/legal/MI-PLAITS-DSP-RS-MIT.txt')) !== MI_PLAITS_DSP_RS_LICENSE_SHA256) {
         errors.push('public/legal/MI-PLAITS-DSP-RS-MIT.txt: upstream MIT license drifted');
@@ -93,15 +88,9 @@ export function validateProjectLicense(root: string, cargo: CargoMetadata, inven
         errors.push('public/legal/MUTABLE-INSTRUMENTS-PLAITS-MIT.txt: original upstream MIT license drifted');
     }
 
-    const packageFiles = ['package.json', 'server/package.json', 'server/package-lock.json'];
-    for (const path of packageFiles) {
-        const metadata = readJson<{ license?: string; packages?: Record<string, { license?: string }> }>(
-            resolve(root, path)
-        );
-        const license = path.endsWith('package-lock.json') ? metadata.packages?.['']?.license : metadata.license;
-        if (license !== PROJECT_LICENSE_ID) {
-            errors.push(`${path}: license must be ${PROJECT_LICENSE_ID}`);
-        }
+    const packageMetadata = readJson<{ license?: string }>(resolve(root, 'package.json'));
+    if (packageMetadata.license !== PROJECT_LICENSE_ID) {
+        errors.push(`package.json: license must be ${PROJECT_LICENSE_ID}`);
     }
     for (const crate of cargo.packages) {
         if (crate.license !== PROJECT_LICENSE_ID) {
@@ -127,6 +116,20 @@ export function validateProjectLicense(root: string, cargo: CargoMetadata, inven
         'public/legal/THIRD-PARTY-NOTICES.md',
         'scripts/checkLevainProvenance.ts',
         'scripts/checkReleaseInventory.ts',
+        'scripts/release-inventory/contracts.ts',
+        'scripts/release-inventory/ddsp.ts',
+        'scripts/release-inventory/distribution-contracts.ts',
+        'scripts/release-inventory/grand-boule-measurement.ts',
+        'scripts/release-inventory/grand-boule-release.ts',
+        'scripts/release-inventory/grand-boule.ts',
+        'scripts/release-inventory/inventory.ts',
+        'scripts/release-inventory/owner-icon-decoding.ts',
+        'scripts/release-inventory/owner-visual-assets.ts',
+        'scripts/release-inventory/repository-read.ts',
+        'scripts/release-inventory/repository-snapshot.ts',
+        'scripts/release-inventory/source-analysis.ts',
+        'scripts/release-inventory/surfaces.ts',
+        'scripts/release-inventory/wasm.ts',
     ]) {
         const contents =
             path === 'release/open-source-inventory.json' && inventoryContents !== undefined
@@ -152,17 +155,6 @@ export function validateDependencyLicenseReport(root: string, expected: string):
     return [];
 }
 
-export function validateServerThirdPartyNotices(root: string, expected: string): string[] {
-    try {
-        if (readFileSync(resolve(root, SERVER_THIRD_PARTY_NOTICES_PATH), 'utf8') !== expected) {
-            return [`${SERVER_THIRD_PARTY_NOTICES_PATH}: third-party notices drifted`];
-        }
-    } catch {
-        return [`${SERVER_THIRD_PARTY_NOTICES_PATH}: third-party notices missing`];
-    }
-    return [];
-}
-
 export function checkProjectLicense(
     root: string,
     artifactBuilder: (root: string) => DependencyLicenseArtifacts = buildDependencyLicenseArtifacts,
@@ -176,7 +168,6 @@ export function checkProjectLicense(
     const errors = [
         ...validateProjectLicense(root, cargo, inventoryContents),
         ...validateDependencyLicenseReport(root, artifacts.report),
-        ...validateServerThirdPartyNotices(root, artifacts.serverNotices),
     ];
     if (errors.length > 0) {
         throw new Error(errors.join('\n'));

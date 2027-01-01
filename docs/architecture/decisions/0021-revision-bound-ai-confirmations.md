@@ -1,6 +1,8 @@
-# ADR 0021: Revision-bound AI confirmations
+# Architecture ADR 0021: Revision-bound AI confirmations
 
-**Status:** Accepted
+**Status:** Partially superseded by Architecture ADR 0031
+
+> Historical scope: Architecture ADR 0031 (2026-08-03) supersedes the legacy DSO confirmation exception in this record; legacy DSO command execution is retired and pending AI confirmations contain only validated AppActions. The revision-bound AppAction confirmation contract remains accepted.
 
 ## Context
 

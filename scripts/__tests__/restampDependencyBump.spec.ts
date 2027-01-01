@@ -18,7 +18,6 @@ import {
     DEPENDENCY_LICENSE_REPORT_PATH,
     readLegalFile,
     selectCanonicalSpdxLicenses,
-    SERVER_THIRD_PARTY_NOTICES_PATH,
     type DependencyLicenseProof,
     type DependencyLicenseRecord,
 } from '../dependencyLicenseReport';
@@ -116,11 +115,9 @@ function currentInventory(root: string): ReleaseInventory {
         surfaces: [
             fixtureSurface('javascript-dependencies', [
                 `sha256:${digestOf(root, 'pnpm-lock.yaml')}`,
-                `sha256:${digestOf(root, 'server/package-lock.json')}`,
-                `sha256:${digestOf(root, SERVER_THIRD_PARTY_NOTICES_PATH)}:${SERVER_THIRD_PARTY_NOTICES_PATH}`,
+                `sha256:${digestOf(root, DEPENDENCY_LICENSE_REPORT_PATH)}:${DEPENDENCY_LICENSE_REPORT_PATH}`,
                 `sha256:${digestOf(root, 'Cargo.toml')}:Cargo.toml`,
             ]),
-            fixtureSurface('collaboration-server', [`sha256:${digestOf(root, 'server/package-lock.json')}`]),
             fixtureSurface('rust-dependencies', [`sha256:${digestOf(root, 'Cargo.lock')}`]),
             { ...fixtureSurface('project-license-distribution', []), ...contract },
             fixtureSurface('grand-boule', [
@@ -180,7 +177,6 @@ function createFixture(packages: Record<string, DependencyLicenseProof> = {}): s
     write(root, 'LICENSE', 'fixture license\n');
     write(root, 'NOTICE', 'fixture notice\n');
     write(root, DEPENDENCY_LICENSE_REPORT_PATH, 'fixture dependency licenses\n');
-    write(root, SERVER_THIRD_PARTY_NOTICES_PATH, 'fixture server notices\n');
     write(root, GRAND_BOULE_DIGEST_PATH, 'fixture grand boule source\n');
     // The canonical SPDX texts are what an assembled proof's elected licenses are read back from.
     for (const path of SPDX_TEXT_PATHS) {
@@ -259,10 +255,14 @@ describe('restamp dependency bump', () => {
 
     it('rewrites a path-addressed digest it owns and leaves every other one alone', () => {
         const root = createFixture();
-        write(root, SERVER_THIRD_PARTY_NOTICES_PATH, 'regenerated server notices\n');
+        write(root, DEPENDENCY_LICENSE_REPORT_PATH, 'regenerated dependency licenses\n');
         write(root, 'Cargo.toml', '[workspace]\nmembers = ["crates/demo", "crates/bumped"]\nresolver = "2"\n');
-        const staleCargoToml = readInventory(root).surfaces.find((surface) => surface.id === 'javascript-dependencies')
-            ?.digests[3];
+        const staleReport = readInventory(root)
+            .surfaces.find((surface) => surface.id === 'javascript-dependencies')
+            ?.digests.find((value) => value.endsWith(`:${DEPENDENCY_LICENSE_REPORT_PATH}`));
+        const staleCargoToml = readInventory(root)
+            .surfaces.find((surface) => surface.id === 'javascript-dependencies')
+            ?.digests.find((value) => value.endsWith(':Cargo.toml'));
 
         expect(restamp(root).ok).toBe(true);
 
@@ -270,9 +270,10 @@ describe('restamp dependency bump', () => {
             (surface) => surface.id === 'javascript-dependencies'
         )?.digests;
         expect(digests).toContain(
-            `sha256:${digestOf(root, SERVER_THIRD_PARTY_NOTICES_PATH)}:${SERVER_THIRD_PARTY_NOTICES_PATH}`
+            `sha256:${digestOf(root, DEPENDENCY_LICENSE_REPORT_PATH)}:${DEPENDENCY_LICENSE_REPORT_PATH}`
         );
         expect(digests).toContain(staleCargoToml);
+        expect(digests).not.toContain(staleReport);
         expect(digests).not.toContain(`sha256:${digestOf(root, 'Cargo.toml')}:Cargo.toml`);
         expect(readInventory(root).snapshots.find((entry) => entry.path === 'Cargo.toml')).toEqual({
             path: 'Cargo.toml',
@@ -312,7 +313,7 @@ describe('restamp dependency bump', () => {
             surfaces: [...inventory.surfaces.filter((surface) => !sharedIds.includes(surface.id)), ...sharedSurfaces],
         });
         const generatedSnapshots = inventory.snapshots.filter((snapshot) =>
-            GENERATED_ARTIFACT_SNAPSHOT_PATHS.some((path) => path === snapshot.path)
+            (GENERATED_ARTIFACT_SNAPSHOT_PATHS as readonly string[]).includes(snapshot.path)
         );
         write(root, noticePath, 'updated Electron dependency notice\n');
         for (const path of protectedPaths) {
@@ -330,7 +331,7 @@ describe('restamp dependency bump', () => {
         }
         expect(
             updated.snapshots.filter((snapshot) =>
-                GENERATED_ARTIFACT_SNAPSHOT_PATHS.some((path) => path === snapshot.path)
+                (GENERATED_ARTIFACT_SNAPSHOT_PATHS as readonly string[]).includes(snapshot.path)
             )
         ).toEqual(generatedSnapshots);
     });
@@ -571,7 +572,6 @@ describe('restamp dependency bump', () => {
         const artifacts = {
             proofManifest: '{ "schemaVersion": 4, "packages": {} }\n',
             report: 'regenerated dependency licenses\n',
-            serverNotices: 'regenerated server notices\n',
         };
 
         const result = restamp(root, {
@@ -583,18 +583,17 @@ describe('restamp dependency bump', () => {
         expect(result.ok).toBe(true);
         expect(readFileSync(join(root, DEPENDENCY_LICENSE_PROOFS_PATH), 'utf8')).toBe(artifacts.proofManifest);
         expect(readFileSync(join(root, DEPENDENCY_LICENSE_REPORT_PATH), 'utf8')).toBe(artifacts.report);
-        expect(readFileSync(join(root, SERVER_THIRD_PARTY_NOTICES_PATH), 'utf8')).toBe(artifacts.serverNotices);
     });
 
     it('restores every file it wrote when verification refuses', () => {
         const root = createFixture();
         write(root, 'pnpm-lock.yaml', 'bumped pnpm lock\n');
         const inventory = readFileSync(join(root, RELEASE_INVENTORY_PATH), 'utf8');
-        const notices = readFileSync(join(root, SERVER_THIRD_PARTY_NOTICES_PATH), 'utf8');
+        const report = readFileSync(join(root, DEPENDENCY_LICENSE_REPORT_PATH), 'utf8');
 
         const result = restamp(root, {
             writeArtifacts: (target) => {
-                writeFileSync(join(target, SERVER_THIRD_PARTY_NOTICES_PATH), 'regenerated server notices\n');
+                writeFileSync(join(target, DEPENDENCY_LICENSE_REPORT_PATH), 'regenerated dependency licenses\n');
             },
             verify: () => ['project-wasm: release inventory digests does not match provenance'],
         });
@@ -602,7 +601,7 @@ describe('restamp dependency bump', () => {
         expect(result.ok).toBe(false);
         expect(result.output).toContain('project-wasm: release inventory digests does not match provenance');
         expect(readFileSync(join(root, RELEASE_INVENTORY_PATH), 'utf8')).toBe(inventory);
-        expect(readFileSync(join(root, SERVER_THIRD_PARTY_NOTICES_PATH), 'utf8')).toBe(notices);
+        expect(readFileSync(join(root, DEPENDENCY_LICENSE_REPORT_PATH), 'utf8')).toBe(report);
     });
 
     it('refuses with what both checks report, in the order they run', () => {

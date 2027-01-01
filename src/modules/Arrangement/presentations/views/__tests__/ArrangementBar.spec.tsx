@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { render, screen, fireEvent, act, within, createEvent } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 
 import { useStore } from '#/infra/store/useStore';
@@ -174,7 +174,7 @@ describe('ArrangementBar', () => {
         const bar = container.querySelector('[role="region"]')!;
         fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
         // Section menu exposes Rename / Move Left / Move Right / Delete.
-        expect(screen.getByText('Rename')).toBeInTheDocument();
+        expect(screen.getByText('Rename…')).toBeInTheDocument();
         expect(screen.getByText('Delete')).toBeInTheDocument();
     });
 
@@ -205,7 +205,7 @@ describe('ArrangementBar', () => {
         const bar = container.querySelector('[role="region"]')!;
         fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
 
-        expect(screen.getByText('Rename').closest('[role="menu"]')).not.toBeNull();
+        expect(screen.getByText('Rename…').closest('[role="menu"]')).not.toBeNull();
     });
 
     it('starts rename, commits the trimmed name on blur, and clears editing', () => {
@@ -213,9 +213,9 @@ describe('ArrangementBar', () => {
         const { container } = render(<ArrangementBar pixelsPerBeat={12} scrollX={0} />);
         const bar = container.querySelector('[role="region"]')!;
         fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
-        fireEvent.click(screen.getByText('Rename'));
+        fireEvent.click(screen.getByText('Rename…'));
 
-        const input = screen.getByDisplayValue('Intro') as HTMLInputElement;
+        const input = screen.getByDisplayValue<HTMLInputElement>('Intro');
         fireEvent.change(input, { target: { value: '  Chorus  ' } });
         fireEvent.blur(input);
         expect(executeUserAppAction).toHaveBeenCalledWith({
@@ -229,8 +229,8 @@ describe('ArrangementBar', () => {
         const { container } = render(<ArrangementBar pixelsPerBeat={12} scrollX={0} />);
         const bar = container.querySelector('[role="region"]')!;
         fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
-        fireEvent.click(screen.getByText('Rename'));
-        const input = screen.getByDisplayValue('Intro') as HTMLInputElement;
+        fireEvent.click(screen.getByText('Rename…'));
+        const input = screen.getByDisplayValue<HTMLInputElement>('Intro');
         fireEvent.change(input, { target: { value: '   ' } });
         fireEvent.blur(input);
         expect(executeUserAppAction).not.toHaveBeenCalled();
@@ -241,9 +241,9 @@ describe('ArrangementBar', () => {
         const { container } = render(<ArrangementBar pixelsPerBeat={12} scrollX={0} />);
         const bar = container.querySelector('[role="region"]')!;
         fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
-        fireEvent.click(screen.getByText('Rename'));
+        fireEvent.click(screen.getByText('Rename…'));
 
-        const input = screen.getByDisplayValue('Intro') as HTMLInputElement;
+        const input = screen.getByDisplayValue<HTMLInputElement>('Intro');
         fireEvent.change(input, { target: { value: 'Verse' } });
         fireEvent.keyDown(input, { key: 'Enter' });
         expect(executeUserAppAction).toHaveBeenCalledWith({
@@ -253,8 +253,8 @@ describe('ArrangementBar', () => {
 
         // Re-open rename then Escape must not commit a change.
         fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
-        fireEvent.click(screen.getByText('Rename'));
-        const input2 = screen.getByDisplayValue('Intro') as HTMLInputElement;
+        fireEvent.click(screen.getByText('Rename…'));
+        const input2 = screen.getByDisplayValue<HTMLInputElement>('Intro');
         fireEvent.change(input2, { target: { value: 'Ignore' } });
         fireEvent.keyDown(input2, { key: 'Escape' });
         // Still only the single Enter-driven rename dispatch.
@@ -275,7 +275,7 @@ describe('ArrangementBar', () => {
                 clientX: 50,
                 clientY: 10,
             });
-            const rename = screen.getByRole('button', { name: 'Rename' });
+            const rename = screen.getByRole('button', { name: 'Rename…' });
             act(() => rename.focus());
             fireEvent.click(rename);
         } else {
@@ -388,6 +388,14 @@ describe('ArrangementBar', () => {
         render(<ArrangementBar pixelsPerBeat={12} scrollX={0} />);
         fireEvent.contextMenu(screen.getByTitle('Intro'), { clientX: 50, clientY: 10 });
     };
+
+    it('fills a colour chip from its colour', () => {
+        openIntroMenu(SECTION_COLORS[0]);
+
+        const chip = screen.getByRole('button', { name: 'Set color sage' });
+
+        expect(chip.style.getPropertyValue('--signal')).toBe(liftSignalColor(SECTION_COLORS[1]));
+    });
 
     it('sets the section colour from a swatch called by its name and closes the menu', () => {
         openIntroMenu(SECTION_COLORS[0]);
@@ -620,6 +628,213 @@ describe('ArrangementBar', () => {
             expect(executeUserAppAction).not.toHaveBeenCalled();
         });
 
+        describe('short sections and off-screen edges', () => {
+            afterEach(() => {
+                vi.restoreAllMocks();
+            });
+
+            const dragIntroWithPreview = (
+                bounds: Pick<ArrangementSection, 'startBeat' | 'endBeat'>,
+                fromX: number,
+                toX: number,
+                expectedPreviewLeft: string
+            ) => {
+                setSections([section({ id: 's1', name: 'Intro', ...bounds })]);
+                const listeners = captureWindowListeners();
+                try {
+                    render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
+                    const intro = screen.getByTitle('Intro');
+                    act(() => {
+                        fireEvent.mouseDown(intro, { button: 0, clientX: fromX });
+                    });
+                    act(() => {
+                        listeners.move(toX);
+                    });
+                    expect(intro).toHaveStyle({ left: expectedPreviewLeft });
+                    act(() => {
+                        listeners.up();
+                    });
+                } finally {
+                    listeners.restore();
+                }
+            };
+
+            it('clamps a short [0, 2] left-edge inward drag without moving the preview before beat 0 or lengthening', () => {
+                dragIntroWithPreview({ startBeat: 0, endBeat: 2 }, 0, 10, '0px');
+
+                expect(executeUserAppAction).not.toHaveBeenCalled();
+            });
+
+            it('clamps a short [10, 12] left-edge inward drag without lengthening the section', () => {
+                dragIntroWithPreview({ startBeat: 10, endBeat: 12 }, 100, 110, '100px');
+
+                expect(executeUserAppAction).not.toHaveBeenCalled();
+            });
+
+            it('clamps a short [0, 2] right-edge inward drag without lengthening the section', () => {
+                dragIntro({ startBeat: 0, endBeat: 2 }, 20, 10);
+
+                expect(executeUserAppAction).not.toHaveBeenCalled();
+            });
+
+            it('clamps a short [10, 12] right-edge inward drag without lengthening the section', () => {
+                dragIntro({ startBeat: 10, endBeat: 12 }, 120, 110);
+
+                expect(executeUserAppAction).not.toHaveBeenCalled();
+            });
+
+            it('allows growing a short [0, 2] section outward from its right edge', () => {
+                dragIntro({ startBeat: 0, endBeat: 2 }, 20, 30);
+
+                expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                    type: 'resizeSection',
+                    payload: { sectionId: 's1', startBeat: 0, endBeat: 3 },
+                });
+            });
+
+            it('allows growing a short [10, 12] section outward from its left edge', () => {
+                dragIntro({ startBeat: 10, endBeat: 12 }, 100, 90);
+
+                expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                    type: 'resizeSection',
+                    payload: { sectionId: 's1', startBeat: 9, endBeat: 12 },
+                });
+            });
+
+            it('clamps a pre-existing negative-start section preview to beat 0 during a right-edge drag', () => {
+                dragIntroWithPreview({ startBeat: -1, endBeat: 2 }, 20, 30, '0px');
+
+                expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                    type: 'resizeSection',
+                    payload: { sectionId: 's1', startBeat: 0, endBeat: 3 },
+                });
+            });
+
+            it('renders no resize handles for a kept section scrolled completely off either side', () => {
+                vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 21));
+                setSections([section({ id: 's1', name: 'Intro', startBeat: 8, endBeat: 16 })]);
+                const view = (scrollX: number) => <ArrangementBar pixelsPerBeat={10} scrollX={scrollX} />;
+                const { rerender } = render(view(0));
+                fireEvent.doubleClick(screen.getByTitle('Intro'));
+
+                rerender(view(1000));
+                expect(screen.queryByTestId(/^section-resize-/)).not.toBeInTheDocument();
+
+                rerender(view(-1000));
+                expect(screen.queryByTestId(/^section-resize-/)).not.toBeInTheDocument();
+            });
+
+            it('treats a scrolled-off left edge as body move while keeping the visible right edge resizable', () => {
+                vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 21));
+                setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
+                render(<ArrangementBar pixelsPerBeat={10} scrollX={4} />);
+                const intro = screen.getByTitle('Intro');
+
+                fireEvent.mouseMove(intro, { clientX: 0 });
+                expect(intro.style.cursor).toBe('grab');
+
+                fireEvent.mouseMove(intro, { clientX: 156 });
+                expect(intro.style.cursor).toBe('col-resize');
+
+                const moveListeners = captureWindowListeners();
+                try {
+                    act(() => {
+                        fireEvent.mouseDown(intro, { button: 0, clientX: 0 });
+                    });
+                    act(() => {
+                        moveListeners.move(40);
+                    });
+                    act(() => {
+                        moveListeners.up();
+                    });
+                } finally {
+                    moveListeners.restore();
+                }
+
+                expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                    type: 'moveSection',
+                    payload: { sectionId: 's1', startBeat: 4 },
+                });
+
+                vi.clearAllMocks();
+
+                const resizeListeners = captureWindowListeners();
+                try {
+                    act(() => {
+                        fireEvent.mouseDown(intro, { button: 0, clientX: 156 });
+                    });
+                    act(() => {
+                        resizeListeners.move(176);
+                    });
+                    act(() => {
+                        resizeListeners.up();
+                    });
+                } finally {
+                    resizeListeners.restore();
+                }
+
+                expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                    type: 'resizeSection',
+                    payload: { sectionId: 's1', startBeat: 0, endBeat: 18 },
+                });
+            });
+
+            it('treats a scrolled-off right edge as body move while keeping the visible left edge resizable', () => {
+                vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 21));
+                setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 30.4 })]);
+                render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
+                const intro = screen.getByTitle('Intro');
+
+                fireEvent.mouseMove(intro, { clientX: 299 });
+                expect(intro.style.cursor).toBe('grab');
+
+                fireEvent.mouseMove(intro, { clientX: 0 });
+                expect(intro.style.cursor).toBe('col-resize');
+
+                const moveListeners = captureWindowListeners();
+                try {
+                    act(() => {
+                        fireEvent.mouseDown(intro, { button: 0, clientX: 299 });
+                    });
+                    act(() => {
+                        moveListeners.move(339);
+                    });
+                    act(() => {
+                        moveListeners.up();
+                    });
+                } finally {
+                    moveListeners.restore();
+                }
+
+                expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                    type: 'moveSection',
+                    payload: { sectionId: 's1', startBeat: 4 },
+                });
+
+                vi.clearAllMocks();
+
+                const resizeListeners = captureWindowListeners();
+                try {
+                    act(() => {
+                        fireEvent.mouseDown(intro, { button: 0, clientX: 0 });
+                    });
+                    act(() => {
+                        resizeListeners.move(20);
+                    });
+                    act(() => {
+                        resizeListeners.up();
+                    });
+                } finally {
+                    resizeListeners.restore();
+                }
+
+                expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                    type: 'resizeSection',
+                    payload: { sectionId: 's1', startBeat: 2, endBeat: 30.4 },
+                });
+            });
+        });
+
         it('opens the menu for a Ctrl-press on macOS without starting a drag', () => {
             vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
             setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
@@ -631,7 +846,7 @@ describe('ArrangementBar', () => {
             fireEvent.mouseMove(window, { clientX: 90 });
             fireEvent.mouseUp(window);
 
-            expect(screen.getByRole('menu')).toHaveTextContent('Rename');
+            expect(screen.getByRole('menu')).toHaveTextContent('Rename…');
             expect(executeUserAppAction).not.toHaveBeenCalled();
         });
 
@@ -691,7 +906,7 @@ describe('ArrangementBar', () => {
             fireEvent.mouseMove(window, { clientX: 28 });
             holdFor(500);
 
-            expect(screen.getByRole('menu')).toHaveTextContent('Rename');
+            expect(screen.getByRole('menu')).toHaveTextContent('Rename…');
             fireEvent.mouseMove(window, { clientX: 60 });
             fireEvent.mouseUp(window);
             expect(executeUserAppAction).not.toHaveBeenCalled();
@@ -773,7 +988,7 @@ describe('ArrangementBar', () => {
             fireEvent.contextMenu(intro, { clientX: 25, clientY: 12 });
             const menu = screen.getByRole('menu');
 
-            fireEvent.pointerDown(screen.getByRole('button', { name: 'Rename' }), {
+            fireEvent.pointerDown(screen.getByRole('button', { name: 'Rename…' }), {
                 ...touch,
                 clientX: 100,
                 clientY: 60,
@@ -968,6 +1183,35 @@ describe('ArrangementBar', () => {
 
             expect(field.style.width).toBe('');
             expect(field.style.left).toBe('');
+        });
+
+        it('leaves right-click in the field to the browser text menu without opening the section menu', () => {
+            const field = rename({ startBeat: 0, endBeat: 16 });
+            fireEvent.change(field, { target: { value: 'Chorus' } });
+
+            const event = createEvent.contextMenu(field);
+            fireEvent(field, event);
+
+            expect(event.defaultPrevented).toBe(false);
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(field).toBeInTheDocument();
+            expect(field).toHaveFocus();
+            expect(field).toHaveValue('Chorus');
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+        });
+
+        it('still opens the section menu when right-clicking another section while renaming', () => {
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 21));
+            setSections([
+                section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 12 }),
+                section({ id: 's2', name: 'Verse', startBeat: 12, endBeat: 24 }),
+            ]);
+            render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
+            fireEvent.doubleClick(screen.getByTitle('Intro'));
+
+            fireEvent.contextMenu(screen.getByTitle('Verse'), { clientX: 160, clientY: 10 });
+
+            expect(screen.getByRole('menu')).toHaveTextContent('Rename…');
         });
     });
 });

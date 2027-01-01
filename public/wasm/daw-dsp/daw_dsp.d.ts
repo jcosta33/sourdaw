@@ -1,4 +1,3 @@
-// @wasm-bindgen-dts crate-source: sha256:b8d7a6d92a63a7036d5f1bfa109dad6b03f957afa8ee20096deb1562b9218d54
 /* tslint:disable */
 /* eslint-disable */
 
@@ -87,6 +86,7 @@ export class BacteriaInstance {
      * Set a parameter by name.
      */
     set_param(name: string, value: number): void;
+    static with_corrected_linear_crossover(sample_rate: number): BacteriaInstance;
 }
 
 /**
@@ -156,9 +156,25 @@ export class CrumbsInstance {
      */
     note_off(note: number): void;
     /**
+     * Release only the held voices at `note` belonging to `channel`.
+     */
+    note_off_with_channel(note: number, channel: number): void;
+    /**
+     * Release only the held voices at `note` belonging to `voice_id`.
+     */
+    note_off_with_voice(note: number, voice_id: number): void;
+    /**
      * Trigger a note. Pitch is derived from the active sample's root note.
      */
     note_on(note: number, velocity: number): void;
+    /**
+     * Trigger a note owned by one MIDI channel.
+     */
+    note_on_with_channel(note: number, velocity: number, channel: number): void;
+    /**
+     * Trigger a note owned by one source voice identity.
+     */
+    note_on_with_voice(note: number, velocity: number, channel: number, voice_id: number): void;
     /**
      * Release voices created by this pad audition.
      */
@@ -230,6 +246,10 @@ export class CrustInstance {
      */
     get_right_ptr(): number;
     /**
+     * Preallocated per-frame saturation mix input, expressed in percent.
+     */
+    get_sat_mix_automation_ptr(): number;
+    /**
      * 1.0 when the held true-peak maximum is above the configured ceiling.
      */
     get_true_peak_exceeded(): number;
@@ -243,6 +263,10 @@ export class CrustInstance {
      * Returns a pointer to the output left buffer.
      */
     process(block_size: number): number;
+    /**
+     * Process one whole block while applying mix values from first_active onward.
+     */
+    process_with_sat_mix_automation(block_size: number, first_active: number): number;
     /**
      * Clear the held true-peak maximum behind the panel's TP reset.
      */
@@ -739,7 +763,7 @@ export class LevainInstance {
      * these up by (interval, dynamic, transition type) when a note-on
      * overlaps a held note closely enough to classify as legato.
      */
-    add_legato_transition(interval: number, transition_type: number, dynamic: number, sample_id: number, crossfade_out_ms: number): void;
+    add_legato_transition(interval: number, transition_type: number, dynamic: number, sample_id: number, crossfade_out_ms: number, mic?: number | null): void;
     /**
      * Add a zone to the zone map. Call build_zone_map() after all zones are added.
      *
@@ -1066,6 +1090,10 @@ export class ProofInstance {
      * Unknown or malformed targets leave the current DSP state untouched.
      */
     set_param(name: string, value: number): void;
+    /**
+     * Set a known parameter by its stable id without crossing the WASM string bridge.
+     */
+    set_param_by_id(param_id: number, value: number): void;
 }
 
 /**
@@ -1098,9 +1126,25 @@ export class ToasterInstance {
      */
     note_off(pad: number): void;
     /**
+     * Release only the voices at `pad` belonging to `channel`.
+     */
+    note_off_with_channel(pad: number, channel: number): void;
+    /**
+     * Release only the voices at `pad` belonging to `voice_id`.
+     */
+    note_off_with_voice(pad: number, voice_id: number): void;
+    /**
      * Trigger a drum pad. `midi_note` controls pitch (60 = default/center pitch).
      */
     note_on(pad: number, velocity: number, midi_note: number): void;
+    /**
+     * Trigger a pad hit owned by one MIDI channel.
+     */
+    note_on_with_channel(pad: number, velocity: number, midi_note: number, channel: number): void;
+    /**
+     * Trigger a pad hit owned by one MIDI channel and source voice identity.
+     */
+    note_on_with_voice(pad: number, velocity: number, midi_note: number, channel: number, voice_id: number): void;
     /**
      * Process a block of audio. Returns pointer to left channel buffer.
      * Caller reads left + right from WASM memory.
@@ -1203,6 +1247,7 @@ export interface InitOutput {
     readonly bacteriainstance_process: (a: number, b: number) => number;
     readonly bacteriainstance_reset: (a: number) => void;
     readonly bacteriainstance_set_param: (a: number, b: number, c: number, d: number) => void;
+    readonly bacteriainstance_with_corrected_linear_crossover: (a: number) => number;
     readonly commit_pitch_edit_wasm: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
     readonly crumbsinstance_active_voices: (a: number) => number;
     readonly crumbsinstance_add_sample: (a: number, b: number, c: number, d: number, e: number) => number;
@@ -1213,7 +1258,11 @@ export interface InitOutput {
     readonly crumbsinstance_get_right_ptr: (a: number) => number;
     readonly crumbsinstance_new: (a: number) => number;
     readonly crumbsinstance_note_off: (a: number, b: number) => void;
+    readonly crumbsinstance_note_off_with_channel: (a: number, b: number, c: number) => void;
+    readonly crumbsinstance_note_off_with_voice: (a: number, b: number, c: number) => void;
     readonly crumbsinstance_note_on: (a: number, b: number, c: number) => void;
+    readonly crumbsinstance_note_on_with_channel: (a: number, b: number, c: number, d: number) => void;
+    readonly crumbsinstance_note_on_with_voice: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly crumbsinstance_pad_audition_off: (a: number, b: number) => void;
     readonly crumbsinstance_pad_audition_on: (a: number, b: number, c: number, d: number) => void;
     readonly crumbsinstance_process: (a: number, b: number) => number;
@@ -1232,10 +1281,12 @@ export interface InitOutput {
     readonly crustinstance_get_nan_flush_count: (a: number) => number;
     readonly crustinstance_get_output_db: (a: number) => number;
     readonly crustinstance_get_right_ptr: (a: number) => number;
+    readonly crustinstance_get_sat_mix_automation_ptr: (a: number) => number;
     readonly crustinstance_get_true_peak_exceeded: (a: number) => number;
     readonly crustinstance_get_true_peak_max: (a: number) => number;
     readonly crustinstance_new: (a: number) => number;
     readonly crustinstance_process: (a: number, b: number) => number;
+    readonly crustinstance_process_with_sat_mix_automation: (a: number, b: number, c: number) => number;
     readonly crustinstance_reset_true_peak: (a: number) => void;
     readonly crustinstance_set_param: (a: number, b: number, c: number, d: number) => void;
     readonly fermenterinstance_active_voices: (a: number) => number;
@@ -1337,7 +1388,7 @@ export interface InitOutput {
     readonly levaininstance_abort_sample_bank: (a: number) => number;
     readonly levaininstance_active_voices: (a: number) => number;
     readonly levaininstance_add_articulation_switch: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly levaininstance_add_legato_transition: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly levaininstance_add_legato_transition: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly levaininstance_add_zone: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number) => void;
     readonly levaininstance_all_notes_off: (a: number) => void;
     readonly levaininstance_attach_sample_bank: (a: number, b: number, c: number) => number;
@@ -1406,13 +1457,18 @@ export interface InitOutput {
     readonly proofinstance_reorder: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly proofinstance_reset_integrated: (a: number) => void;
     readonly proofinstance_set_param: (a: number, b: number, c: number, d: number) => void;
+    readonly proofinstance_set_param_by_id: (a: number, b: number, c: number) => void;
     readonly toasterinstance_advance_silence: (a: number, b: number) => void;
     readonly toasterinstance_get_nan_flush_count: (a: number) => number;
     readonly toasterinstance_get_right_ptr: (a: number) => number;
     readonly toasterinstance_lifecycle_state: (a: number) => number;
     readonly toasterinstance_new: (a: number, b: number) => number;
     readonly toasterinstance_note_off: (a: number, b: number) => void;
+    readonly toasterinstance_note_off_with_channel: (a: number, b: number, c: number) => void;
+    readonly toasterinstance_note_off_with_voice: (a: number, b: number, c: number) => void;
     readonly toasterinstance_note_on: (a: number, b: number, c: number, d: number) => void;
+    readonly toasterinstance_note_on_with_channel: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly toasterinstance_note_on_with_voice: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly toasterinstance_process: (a: number, b: number) => number;
     readonly toasterinstance_reset_pad_dry_routing: (a: number) => void;
     readonly toasterinstance_set_pad_dry_routed: (a: number, b: number, c: number) => void;

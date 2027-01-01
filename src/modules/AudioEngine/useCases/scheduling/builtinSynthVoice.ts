@@ -4,6 +4,7 @@ let registeredVoice: BuiltinSynthVoice | null = null;
 
 function voiceDiffers(current: BuiltinSynthVoice, next: BuiltinSynthVoice): boolean {
     return (
+        current.scheduleAutomatedNote !== next.scheduleAutomatedNote ||
         current.scheduleNote !== next.scheduleNote ||
         current.scheduleNoteOffline !== next.scheduleNoteOffline ||
         current.scheduleKitNote !== next.scheduleKitNote ||
@@ -17,9 +18,8 @@ function voiceDiffers(current: BuiltinSynthVoice, next: BuiltinSynthVoice): bool
  * AudioEngine, Transport, MIDI and Arrangement may not import the Synth
  * device, so the built-in synth and drum synth voices that audition, live
  * playback, live MIDI input and offline render sound notes through reach them
- * through this port, which the composition root
- * (`#/app/registerDeviceEnginePorts`) fills once at boot, before anything can
- * schedule a note.
+ * through this port, which the composition root fills once at boot, before
+ * anything can schedule a note.
  */
 export const builtinSynthVoice = {
     /**

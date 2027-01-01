@@ -17,17 +17,12 @@ use std::f32::consts::PI;
 
 use crate::primitives::{flush_denormal, q_from_normalized_resonance};
 
-// ── Resonance units ────────────────────────────────────────────────────
-
 // The Q ↔ normalised contract is product-wide, not Crumbs-specific — Toaster's
 // pads carry the identical "0.5-20" field. Both directions live in
-// `primitives::resonance`; re-exported here because this module was their
-// address for long enough that callers point at it.
+// `primitives::resonance`; re-exported here for existing callers.
 pub use crate::primitives::resonance::{
     normalized_resonance_from_q, RESONANCE_Q_MAX, RESONANCE_Q_MIN,
 };
-
-// ── Filter Output ──────────────────────────────────────────────────────
 
 /// Simultaneous multi-mode filter output from a single processing step.
 #[derive(Debug, Clone, Copy, Default)]
@@ -38,22 +33,17 @@ pub struct SvfOutput {
     pub notch: f32,
 }
 
-// ── TPT SVF Filter ────────────────────────────────────────────────────
-
 #[derive(Debug, Clone)]
 pub struct TptSvf {
-    // State variables (integrator memories).
     ic1eq: f32,
     ic2eq: f32,
 
-    // Cached coefficients.
     g: f32,
     k: f32,
     a1: f32,
     a2: f32,
     a3: f32,
 
-    // Current parameters.
     cutoff: f32,
     resonance: f32,
     sample_rate: f32,
@@ -130,18 +120,15 @@ impl TptSvf {
         self.ic2eq = 0.0;
     }
 
-    // ── Internal ───────────────────────────────────────────────────────
-
-    /// Core TPT SVF tick — processes one sample through the filter.
     fn tick(&self, input: f32, s1: &mut f32, s2: &mut f32) -> SvfOutput {
         let v0 = input;
         let v3 = v0 - *s2;
         let v1 = self.a1 * *s1 + self.a2 * v3;
         let v2 = *s2 + self.a2 * *s1 + self.a3 * v3;
 
-        // DSP-9: was an add-then-subtract `DENORMAL_DC` offset, which biased the
-        // integrator state to keep it out of the subnormal range. The shared
-        // guard flushes instead, leaving normal-range state bit-exact.
+        // The shared denormal guard flushes instead of biasing the integrator
+        // state with an add-then-subtract offset; normal-range state stays
+        // bit-exact.
         *s1 = flush_denormal(2.0 * v1 - *s1);
         *s2 = flush_denormal(2.0 * v2 - *s2);
 
@@ -160,10 +147,10 @@ impl TptSvf {
     /// the way down. The average is the decimator: taking only the second tick
     /// would keep an image the 2x-rate filter has not removed.
     ///
-    /// This used to halve the input before both ticks, which is the amplitude
-    /// correction a *zero-stuffed* upsampler needs and is wrong for a held one:
-    /// it cost 6 dB of passband level, so crossing Q = 10 on the resonance knob
-    /// dropped the filter's output by half.
+    /// Do not halve the input before both ticks: that is the amplitude
+    /// correction a *zero-stuffed* upsampler needs and is wrong for a held one.
+    /// It costs 6 dB of passband level, so crossing Q = 10 on the resonance knob
+    /// would drop the filter's output by half.
     fn process_oversampled(&mut self, input: f32) -> SvfOutput {
         let mut s1 = self.ic1eq;
         let mut s2 = self.ic2eq;
@@ -203,13 +190,3 @@ impl TptSvf {
         self.a3 = self.g * self.a2;
     }
 }
-
-// The two tests that lived here asserted `normalized_resonance_from_q`'s ends,
-// midpoint and saturation. That function is now re-exported from
-// `primitives::resonance`, so `super::normalized_resonance_from_q` resolved to
-// the identical function the primitive's own tests already cover with the
-// identical assertions — the same expression evaluated twice, not a second
-// callsite guarded. They are deleted rather than kept for the appearance of
-// coverage (ADR 0015). The Crumbs-specific detail they carried, that
-// `CrumbsControls` is one of the two panels drawing this exact span, moved into
-// the primitive's test comment so the citation is not lost.

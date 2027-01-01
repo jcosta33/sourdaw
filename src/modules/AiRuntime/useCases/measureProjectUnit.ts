@@ -1,5 +1,5 @@
 import { measureAgentScopeRender } from '#/modules/AudioAnalysis/useCases';
-import { renderAgentMeasurementWindows, retainAgentMeasurementRenders } from '#/modules/AudioRendering/useCases';
+import { renderAgentMeasurementWindows } from '#/modules/AudioRendering/useCases';
 
 import { describeMeasurementStop, type MeasurementFailure } from '../models/MeasurementBudget';
 
@@ -12,9 +12,6 @@ import { projectRefusalFailure } from './projectRefusalFailure';
 import { readMeasurementUnitCall, type MeasurementUnitCall } from './readMeasurementUnitCall';
 import { reduceMeasuredTargets } from './reduceMeasuredTargets';
 import { resolveMeasuredRange, type MeasuredRange } from './resolveMeasuredRange';
-
-type WindowsRender = Awaited<ReturnType<typeof renderAgentMeasurementWindows>>;
-type RenderedWindows = Extract<WindowsRender, { status: 'rendered' }>;
 
 /** Which target of a unit is rendering now, and over which range group. */
 export type MeasurementUnitProgress = {
@@ -47,14 +44,6 @@ function windowIndex(group: MeasurementUnit['groups'][number], range: MeasuredRa
     return group.ranges.findIndex((window) => windowKey(window) === windowKey(range));
 }
 
-function windowRenders(rendered: readonly RenderedWindows[]) {
-    return rendered.flatMap((render) =>
-        render.targets.flatMap((target) =>
-            target.windows.map((window) => ({ contentAddress: window.artifact.contentAddress, buffer: window.buffer }))
-        )
-    );
-}
-
 type UnitRead = { call: MeasurementUnitCall; range: MeasuredRange };
 
 /** Every read of the unit as its tool call states it, over the beats its range resolves to. */
@@ -80,8 +69,7 @@ function readUnitReads(
 /**
  * Measure one project unit: admit its planned renders and reductions against the run, render each
  * target once per range group over the group's span, and reduce every range from its own window.
- * The renders are retained only once every reduction succeeded, so a unit that stops, times out,
- * is refused or throws leaves the artifact store as it found it, and the budget settles to what ran.
+ * Nothing plays a project measurement, so no render is retained; the budget settles to what ran.
  */
 export async function measureProjectUnit(
     input: ProjectMeasurementInput & { onProgress?: (progress: MeasurementUnitProgress) => void },
@@ -103,7 +91,7 @@ export async function measureProjectUnit(
     }
     const { run } = started;
     try {
-        const rendered: RenderedWindows[] = [];
+        const renderWarnings: string[] = [];
         const reduced = new Map<number, ReducedTarget[]>();
         for (const [groupIndex, group] of unit.groups.entries()) {
             const render = await renderAgentMeasurementWindows({
@@ -128,7 +116,7 @@ export async function measureProjectUnit(
             if (render.status === 'refused') {
                 return { status: 'failed', failure: projectRefusalFailure(render, reads[0]!.call.scope) };
             }
-            rendered.push(render);
+            renderWarnings.push(...render.warnings);
             const items = reads.flatMap((read, readIndex) => {
                 const index = windowIndex(group, read.range);
                 if (index < 0) {
@@ -157,15 +145,7 @@ export async function measureProjectUnit(
                 return { status: 'failed', failure: describeMeasurementStop(reduction.reason) };
             }
         }
-        // Retained only now every reduction succeeded, so a unit that stops or throws first leaves the store as it was.
-        const retentionWarnings = retainAgentMeasurementRenders({
-            renders: windowRenders(rendered),
-            sourceRevision: input.projectRevision,
-        });
-        const warnings = boundedMeasurementWarnings([
-            ...retentionWarnings,
-            ...rendered.flatMap((render) => render.warnings),
-        ]);
+        const warnings = boundedMeasurementWarnings(renderWarnings);
         return {
             status: 'measured',
             reads: reads.map((read, readIndex) => ({

@@ -2,8 +2,8 @@ import { type ReactElement, useId, useState } from 'react';
 
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
-import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type AnswerEvidenceEntry } from '../../models/PlanningOutcome';
 
@@ -21,7 +21,7 @@ export const AnswerEvidenceDisclosure = ({ evidence }: AnswerEvidenceDisclosureP
     }
 
     return (
-        <div className="mt-2 w-full border-t border-border/30 pt-1.5">
+        <div className="flex w-full flex-col items-start">
             <Button
                 variant="bare"
                 size="bare"
@@ -29,23 +29,21 @@ export const AnswerEvidenceDisclosure = ({ evidence }: AnswerEvidenceDisclosureP
                 onClick={() => setExpanded(!expanded)}
                 aria-expanded={expanded}
                 aria-controls={regionId}
-                className="text-left"
+                className={`-ml-1.5 h-6 gap-[5px] px-[3px] text-[11px] leading-[14px] text-text-tertiary hover:text-text-secondary ${FORCED_EDGE_CLASS_NAME} forced-colors:focus-visible:outline-solid`}
             >
-                <Row gap={1} className="text-[10px] text-muted-foreground hover:text-foreground transition-colors">
-                    {expanded ? <ChevronDown className="size-2.5" /> : <ChevronRight className="size-2.5" />}
-                    <span className="font-medium">Evidence</span>
-                    <span className="opacity-60">{`(${String(evidence.length)})`}</span>
-                </Row>
+                {expanded ? <ChevronDown className="size-2.5" /> : <ChevronRight className="size-2.5" />}
+                <span>Evidence</span>
+                <span>{`(${String(evidence.length)})`}</span>
             </Button>
             {expanded ? (
                 <ul
                     id={regionId}
                     aria-label="Evidence"
-                    className="mt-1 space-y-1 rounded border border-border/20 bg-surface-inset/50 px-2 py-1.5 text-[10px] text-muted-foreground"
+                    className="w-full pl-3 text-xs leading-normal text-text-tertiary"
                 >
                     {evidence.map((entry) => (
                         <li key={entry.callId}>
-                            <span className="font-medium text-foreground">{entry.toolName}</span>
+                            <span>{entry.toolName}</span>
                             {`: ${entry.summary}`}
                         </li>
                     ))}

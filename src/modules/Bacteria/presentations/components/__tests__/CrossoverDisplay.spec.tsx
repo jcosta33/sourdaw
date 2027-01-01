@@ -63,6 +63,8 @@ describe('CrossoverDisplay', () => {
                 activeBand={0}
                 onBandSelect={vi.fn()}
                 onCrossoverChange={vi.fn()}
+                onCrossoverCommit={vi.fn()}
+                onCrossoverCancel={vi.fn()}
             />
         );
         expect(screen.getByText('lr4')).toBeTruthy();
@@ -77,6 +79,8 @@ describe('CrossoverDisplay', () => {
                 activeBand={0}
                 onBandSelect={vi.fn()}
                 onCrossoverChange={vi.fn()}
+                onCrossoverCommit={vi.fn()}
+                onCrossoverCancel={vi.fn()}
             />
         );
         const handle = (): HTMLElement => container.querySelector('.cursor-ew-resize') as HTMLElement;
@@ -97,6 +101,8 @@ describe('CrossoverDisplay', () => {
                 activeBand={0}
                 onBandSelect={vi.fn()}
                 onCrossoverChange={onCrossoverChange}
+                onCrossoverCommit={vi.fn()}
+                onCrossoverCancel={vi.fn()}
             />
         );
         const root = container.firstChild as HTMLElement;
@@ -120,6 +126,8 @@ describe('CrossoverDisplay — band labels and mode', () => {
                 activeBand={1}
                 onBandSelect={vi.fn()}
                 onCrossoverChange={vi.fn()}
+                onCrossoverCommit={vi.fn()}
+                onCrossoverCancel={vi.fn()}
             />
         );
         expect(screen.getByText('1')).toBeTruthy();
@@ -136,6 +144,8 @@ describe('CrossoverDisplay — band labels and mode', () => {
                 activeBand={0}
                 onBandSelect={vi.fn()}
                 onCrossoverChange={vi.fn()}
+                onCrossoverCommit={vi.fn()}
+                onCrossoverCancel={vi.fn()}
             />
         );
         expect(screen.getByText('linear-phase')).toBeTruthy();
@@ -153,6 +163,8 @@ describe('CrossoverDisplay — drag and band click', () => {
                 activeBand={0}
                 onBandSelect={vi.fn()}
                 onCrossoverChange={onCrossoverChange}
+                onCrossoverCommit={vi.fn()}
+                onCrossoverCancel={vi.fn()}
             />
         );
         const root = container.firstChild as HTMLElement;
@@ -177,6 +189,8 @@ describe('CrossoverDisplay — drag and band click', () => {
                 activeBand={0}
                 onBandSelect={onBandSelect}
                 onCrossoverChange={vi.fn()}
+                onCrossoverCommit={vi.fn()}
+                onCrossoverCancel={vi.fn()}
             />
         );
         const root = container.firstChild as HTMLElement;

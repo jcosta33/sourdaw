@@ -21,6 +21,7 @@ type Props = {
     gestureOwner: number;
     gestureAuthority?: GestureAuthority;
     onPatchChange: (edit: ProofPatchEdit) => void;
+    onLookaheadCancel?: () => void;
 };
 
 export const ProofLimiterSection = ({
@@ -30,6 +31,7 @@ export const ProofLimiterSection = ({
     gestureOwner,
     gestureAuthority,
     onPatchChange,
+    onLookaheadCancel,
 }: Props): ReactElement => {
     return (
         <Stack gap={1.5} className="px-2">
@@ -116,6 +118,7 @@ export const ProofLimiterSection = ({
                         <RotaryKnob
                             value={patch.limLookahead}
                             aria-label="Limiter lookahead"
+                            onGestureCancel={onLookaheadCancel}
                             onChange={(value, isTransient) => {
                                 onPatchChange({
                                     key: 'limLookahead',

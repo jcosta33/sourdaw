@@ -108,6 +108,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     sendNativeLiveMidiNote: () => Promise.resolve(true),
 }));
 vi.mock('#/modules/Collaboration/useCases', () => ({
+    SharedAssetSizeError: class SharedAssetSizeError extends Error {},
+    exceedsAssetSizeLimit: () => false,
+    isCurrentAssetTransfer: () => true,
     getAssetTransfer: () => ({
         cancelDurablePromotionRecovery: mocks.cancelDurablePromotionRecovery,
         commitDurablePromotionRecovery: mocks.commitDurablePromotionRecovery,

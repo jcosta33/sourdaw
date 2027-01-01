@@ -17,8 +17,7 @@ import { createFaustDeviceNode } from '../deviceResolvers/createFaustDeviceNode'
 import { readAudioEngine } from '../engineAccess/readAudioEngine';
 import { engineDeviceCollaborators } from '../engineDeviceCollaborators';
 import { initEngineDeviceCollaborators } from '../initEngineDeviceCollaborators';
-import { clearReportedLatency } from '../latencyCompensation/compensation/clearReportedLatency';
-import { reportLatency } from '../latencyCompensation/compensation/reportLatency';
+import { externalLatencyRegistry } from '../latencyCompensation/compensation/externalLatencyRegistry';
 
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/PluginHost/useCases')>()),
@@ -51,10 +50,11 @@ describe('engine device collaborators', () => {
     });
 
     afterEach(() => {
+        externalLatencyRegistry.clear();
         vi.restoreAllMocks();
     });
 
-    it('hands the engine the AudioEngine use cases themselves', () => {
+    it('hands the engine a collaborator for every AudioEngine operation', () => {
         expect(engineDeviceCollaborators).toEqual({
             createBuiltinDeviceNode,
             applyParams,
@@ -63,8 +63,8 @@ describe('engine device collaborators', () => {
             getFaustModuleLatencyMs: expect.any(Function),
             setHostedPluginParameter: expect.any(Function),
             setHostedPluginBypass: expect.any(Function),
-            reportLatency,
-            clearReportedLatency,
+            reportLatency: expect.any(Function),
+            clearReportedLatency: expect.any(Function),
         });
     });
 
@@ -77,6 +77,17 @@ describe('engine device collaborators', () => {
         await engineDeviceCollaborators.setHostedPluginBypass(bypass);
         expect(setPluginParameter).toHaveBeenCalledWith(parameter);
         expect(setPluginBypass).toHaveBeenCalledWith(bypass);
+    });
+
+    it('reports and clears latency through the registry and refreshes route delays', () => {
+        const refresh = vi.spyOn(readAudioEngine(), 'refreshRouteDelays');
+        engineDeviceCollaborators.reportLatency('device-1', 12);
+        expect(externalLatencyRegistry.get('device-1')).toBe(12);
+        expect(refresh).toHaveBeenCalledTimes(1);
+
+        engineDeviceCollaborators.clearReportedLatency('device-1');
+        expect(externalLatencyRegistry.has('device-1')).toBe(false);
+        expect(refresh).toHaveBeenCalledTimes(2);
     });
 
     it('wires the registered engine with that bundle', () => {

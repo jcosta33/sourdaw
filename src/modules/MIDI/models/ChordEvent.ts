@@ -1,5 +1,5 @@
 import { MIN_CHORD_DURATION_BEATS } from '#/utils/chordVocabulary';
-import { NOTE_NAMES } from '#/utils/noteNames';
+import { getNoteNames, NOTE_NAMES } from '#/utils/noteNames';
 
 import { type ChordType } from './ChordTypes';
 
@@ -15,8 +15,9 @@ export { MIN_CHORD_DURATION_BEATS };
 
 export const ROOT_NAMES = NOTE_NAMES;
 
-export function formatChordName(event: ChordEvent): string {
-    const rootName = ROOT_NAMES[((event.root % 12) + 12) % 12] ?? 'C';
+export function formatChordName(event: ChordEvent, useFlats = false): string {
+    const noteNames = getNoteNames(useFlats);
+    const rootName = noteNames[((event.root % 12) + 12) % 12] ?? 'C';
     const qualitySuffix = event.quality === 'major' ? '' : event.quality;
     return `${rootName}${qualitySuffix}`;
 }

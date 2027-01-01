@@ -1,32 +1,33 @@
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
 
-import { TooltipProvider } from '#/components/ui/tooltip';
+import { PlaybackSegmentedChoice } from '../PlaybackSegmentedChoice';
 
-import { SoloModeSelector } from '../SoloModeSelector';
+const CHOICES = [
+    { value: 'sip', label: 'SIP' },
+    { value: 'pfl', label: 'PFL' },
+];
 
-const renderWithTooltip = (ui: React.ReactElement) => {
-    return render(<TooltipProvider>{ui}</TooltipProvider>);
-};
+const renderChoice = (value: string, onChoose: (next: string) => void = () => undefined) =>
+    render(<PlaybackSegmentedChoice label="Solo mode" choices={CHOICES} value={value} onChoose={onChoose} />);
 
-describe('SoloModeSelector', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
+describe('PlaybackSegmentedChoice', () => {
+    it('puts only the checked choice in the Tab order', () => {
+        renderChoice('pfl');
+        expect(screen.getByRole('radio', { name: 'PFL' })).toHaveAttribute('tabindex', '0');
+        expect(screen.getByRole('radio', { name: 'SIP' })).toHaveAttribute('tabindex', '-1');
     });
 
-    it('should render without crashing', () => {
-        renderWithTooltip(<SoloModeSelector soloMode="sip" />);
-        expect(document.body).toBeTruthy();
+    it('keeps the first choice reachable when the value names none', () => {
+        renderChoice('afl');
+        expect(screen.getByRole('radio', { name: 'SIP' })).toHaveAttribute('tabindex', '0');
+        expect(screen.queryByRole('radio', { checked: true })).not.toBeInTheDocument();
     });
 
-    it('should render with useCase bindings', () => {
-        renderWithTooltip(<SoloModeSelector soloMode="sip" />);
-        expect(document.body).toBeTruthy();
-    });
-
-    it('should have interactive elements', () => {
-        renderWithTooltip(<SoloModeSelector soloMode="sip" />);
-        const buttons = screen.queryAllByRole('button');
-        expect(buttons.length).toBeGreaterThanOrEqual(0);
+    it('leaves other keys alone', () => {
+        const onChoose = vi.fn();
+        renderChoice('sip', onChoose);
+        expect(fireEvent.keyDown(screen.getByRole('radio', { name: 'SIP' }), { key: 'Tab' })).toBe(true);
+        expect(onChoose).not.toHaveBeenCalled();
     });
 });

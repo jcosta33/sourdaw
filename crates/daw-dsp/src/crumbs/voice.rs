@@ -45,6 +45,12 @@ pub struct CrumbsVoice {
     // Voice state
     pub active: bool,
     pub note: u8,
+    /// MIDI channel of the note that triggered this voice; channel-scoped
+    /// releases leave same-pitch voices on other channels sounding.
+    pub channel: u8,
+    /// Source-owned voice identity for releases that must survive same-channel
+    /// overlaps between distinct sources.
+    pub voice_id: Option<u32>,
     pub(super) pad_audition_id: Option<u32>,
     pub velocity: f32,
     pub age: u32,
@@ -122,6 +128,8 @@ impl CrumbsVoice {
         Self {
             active: false,
             note: 0,
+            channel: 0,
+            voice_id: None,
             pad_audition_id: None,
             velocity: 1.0,
             age: 0,
@@ -165,16 +173,20 @@ impl CrumbsVoice {
     // ── Trigger / Release ──────────────────────────────────────────────
 
     pub fn trigger(&mut self, params: &VoiceTriggerParams) {
-        self.trigger_owned(params, None);
+        self.trigger_owned(params, None, 0, None);
     }
 
     pub(super) fn trigger_owned(
         &mut self,
         params: &VoiceTriggerParams,
         pad_audition_id: Option<u32>,
+        channel: u8,
+        voice_id: Option<u32>,
     ) {
         self.active = true;
         self.note = params.note;
+        self.channel = channel;
+        self.voice_id = voice_id;
         self.pad_audition_id = pad_audition_id;
         self.velocity = params.velocity as f32 / 127.0;
         self.age = 0;

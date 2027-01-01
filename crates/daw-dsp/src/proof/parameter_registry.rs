@@ -2529,6 +2529,11 @@ pub const PARAMETERS: &[Parameter] = &[
 pub fn by_name(name: &str) -> Option<&'static Parameter> {
     PARAMETERS.iter().find(|parameter| parameter.name == name)
 }
+
+pub fn by_id(id: u16) -> Option<&'static Parameter> {
+    PARAMETERS.iter().find(|parameter| parameter.id == id)
+}
+
 pub fn is_project_metadata(name: &str) -> bool {
     matches!(name, "target_mode" | "target_lufs")
 }

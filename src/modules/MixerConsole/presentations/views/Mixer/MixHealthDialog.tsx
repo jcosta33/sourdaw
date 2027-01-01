@@ -17,6 +17,14 @@ function describeFailure(error: unknown, fallback: string): string {
     return error instanceof Error && error.message.length > 0 ? error.message : fallback;
 }
 
+type MixHealthOutcome = { kind: 'analyzing' } | { kind: 'error'; message: string } | { kind: 'report'; text: string };
+
+const ANALYSIS_DETAIL_BY_OUTCOME: Record<MixHealthOutcome['kind'], string> = {
+    analyzing: 'Generating a fresh read on the current mix',
+    error: 'Analysis failed',
+    report: 'Mentor report',
+};
+
 type MixHealthDialogProps = {
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -36,12 +44,12 @@ type MixHealthDialogContentProps = {
 
 const MixHealthDialogContent = ({ onOpenChange }: MixHealthDialogContentProps): ReactElement => {
     const [isAnalyzing, setIsAnalyzing] = useState(true);
-    const [report, setReport] = useState('');
-    const reportRef = useRef('');
+    const [outcome, setOutcome] = useState<MixHealthOutcome>({ kind: 'analyzing' });
     const eli5ControllerRef = useRef<AbortController | null>(null);
 
     useEffect(() => {
         const controller = new AbortController();
+        let streamedReport = '';
 
         const runAnalysis = async () => {
             try {
@@ -51,14 +59,17 @@ const MixHealthDialogContent = ({ onOpenChange }: MixHealthDialogContentProps): 
                         if (controller.signal.aborted) {
                             return;
                         }
-                        reportRef.current += token;
-                        setReport(reportRef.current);
+                        streamedReport += token;
+                        setOutcome({ kind: 'report', text: streamedReport });
                     },
                 });
             } catch (error) {
                 if (!controller.signal.aborted) {
                     logger.warn('Mix health analysis failed:', error);
-                    setReport(describeFailure(error, 'Error generating mix health report.'));
+                    setOutcome({
+                        kind: 'error',
+                        message: describeFailure(error, 'Error generating mix health report.'),
+                    });
                 }
             } finally {
                 if (!controller.signal.aborted) {
@@ -75,16 +86,16 @@ const MixHealthDialogContent = ({ onOpenChange }: MixHealthDialogContentProps): 
     }, []);
 
     const handleELI5 = async () => {
-        if (isAnalyzing || !report) {
+        if (isAnalyzing || outcome.kind !== 'report') {
             return;
         }
 
         setIsAnalyzing(true);
         const controller = new AbortController();
         eli5ControllerRef.current = controller;
-        const originalReport = report;
-        reportRef.current = `${report}\n\n---\n\n### ELI5 Translation\n\n`;
-        setReport(reportRef.current);
+        const originalReport = outcome.text;
+        let nextReport = `${originalReport}\n\n---\n\n### ELI5 Translation\n\n`;
+        setOutcome({ kind: 'report', text: nextReport });
 
         try {
             await explainMixHealthReport({
@@ -93,16 +104,16 @@ const MixHealthDialogContent = ({ onOpenChange }: MixHealthDialogContentProps): 
                     if (controller.signal.aborted) {
                         return;
                     }
-                    reportRef.current += token;
-                    setReport(reportRef.current);
+                    nextReport += token;
+                    setOutcome({ kind: 'report', text: nextReport });
                 },
                 signal: controller.signal,
             });
         } catch (error) {
             if (!controller.signal.aborted) {
                 logger.warn('ELI5 generation failed:', error);
-                reportRef.current += `\n[${describeFailure(error, 'Error generating ELI5 explanation')}]`;
-                setReport(reportRef.current);
+                nextReport += `\n[${describeFailure(error, 'Error generating ELI5 explanation')}]`;
+                setOutcome({ kind: 'report', text: nextReport });
             }
         } finally {
             if (eli5ControllerRef.current === controller) {
@@ -121,18 +132,21 @@ const MixHealthDialogContent = ({ onOpenChange }: MixHealthDialogContentProps): 
                 className="px-4 py-3"
                 startSlot={<Sparkles className="size-3.5 text-[var(--color-accent-lavender)]" />}
                 title="AI Music Mentor: Mix Health"
-                titleClassName="text-[11px] text-foreground normal-case tracking-normal"
+                titleClassName="text-[11px] text-text-name normal-case tracking-normal"
             />
 
             <DawDialogBody scrollable className="min-h-[200px] max-h-[500px] px-4 py-4 text-sm leading-relaxed">
-                <DawDialogSection
-                    title="Analysis"
-                    detail={report ? 'Mentor report' : 'Generating a fresh read on the current mix'}
-                >
-                    {report ? (
+                <DawDialogSection title="Analysis" detail={ANALYSIS_DETAIL_BY_OUTCOME[outcome.kind]}>
+                    {outcome.kind === 'report' ? (
                         <div className="prose prose-invert prose-sm max-w-none">
-                            <SafeMarkdown>{report}</SafeMarkdown>
+                            <SafeMarkdown>{outcome.text}</SafeMarkdown>
                         </div>
+                    ) : null}
+
+                    {outcome.kind === 'error' ? (
+                        <p role="alert" className="whitespace-pre-wrap text-destructive">
+                            {outcome.message}
+                        </p>
                     ) : null}
 
                     {isAnalyzing ? (
@@ -149,7 +163,7 @@ const MixHealthDialogContent = ({ onOpenChange }: MixHealthDialogContentProps): 
                     variant="default"
                     size="sm"
                     onClick={handleELI5}
-                    disabled={isAnalyzing || !report}
+                    disabled={isAnalyzing || outcome.kind !== 'report'}
                     className="bg-[var(--color-accent-lavender)]/10 text-[var(--color-accent-lavender)] hover:bg-[var(--color-accent-lavender)]/20"
                 >
                     <GraduationCap className="size-4 mr-2" />

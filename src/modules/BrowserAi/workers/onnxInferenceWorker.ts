@@ -1,8 +1,8 @@
 /**
  * ONNX Inference Worker — handles DiffSinger and Kokoro TTS via onnxruntime-web.
  *
- * Bundled as a separate chunk by Vite via the `?worker` import in inferenceWorkerBridge.ts.
- * Always initialized when browser AI features are active.
+ * Bundled as a separate chunk by Vite, and always initialized when browser AI
+ * features are active.
  *
  * Design:
  * - ONNX sessions are created per model and cached by modelId

@@ -58,6 +58,7 @@ import {
     DDSP_MODEL_PATHS,
     DDSP_TFJS_APPLICATION_RUNTIME_PATHS,
     DDSP_TFJS_RUNTIME_PATHS,
+    DDSP_WITHHOLD_DECISION_PATH,
     ddspModelsReleaseInventoryContract,
     ddspTfjsRuntimeReleaseInventoryContract,
     distributedWasmArtifactCensus,
@@ -84,6 +85,7 @@ import { licenceInputDigest, licenceInputProjectionKind } from '../dependencyLic
 import { DEPENDENCY_LICENSE_PROOFS_PATH, DEPENDENCY_LICENSE_REPORT_PATH } from '../dependencyLicenseReport';
 import { LICENCE_PROJECTED_SNAPSHOT_PATHS } from '../releaseInventoryLicenceSnapshots';
 import { wasmArtifacts, type WasmManifest } from '../wasm-artifacts';
+import { assessWholeEngineQuantumCapability } from '../wholeEngineQuantumCapability';
 
 const fixtureDigest = 'a'.repeat(64);
 const repositoryRoot = join(import.meta.dirname, '..', '..');
@@ -124,7 +126,7 @@ const WEBLLM_LEGAL_PATH_PREFIX = 'public/legal/';
 // The v0_2_87 libraries introduce the publisher-named TVM → TIRx → FFI chain.
 // Pin the independently reviewed paths, separate source buckets, source mapping
 // and exact legal bytes, including the shared notice's updated attribution.
-const WEBLLM_LEGAL_CLOSURE_DIGEST = '6296dba50cd0e4d6dac46813305deedabf39f96bf6e0c2b5b30c8b0cbddb056c';
+const WEBLLM_LEGAL_CLOSURE_DIGEST = 'e2d1f27f3012f0e56dd0ac7f2f607fb4d50ce1e5b1fdbac3400f709502de5179';
 const APACHE_TVM_COMMIT = 'e345029cedf0be76a087fcad9c89a97bed4f7204';
 const TVM_TIRX_COMMIT = '198a04573ea44e060c1087c8223cf082c64a6c03';
 const TVM_FFI_COMMIT = '6628c464e3b824d09c9cf65ac0c6c24f973f6d56';
@@ -794,9 +796,27 @@ function writeDdspModelContractFixture(root: string, manifest: string): void {
     for (const [path, value] of [
         [manifestPath, manifest],
         ['electron/protocol.ts', 'protocol'],
-        ['public/legal/THIRD-PARTY-NOTICES.md', 'notice'],
-        [DDSP_ADMISSION_DECISION_PATH, `Admitted \`DdspArtifactManifest\` SHA-256: \`${sha256(manifest)}\``],
-        ...ddspModelEnforcementPaths.map((path) => [path, `baseline:${path}`] as const),
+        [
+            'public/legal/THIRD-PARTY-NOTICES.md',
+            'checkpoint license remains unverified; does not bundle or redistribute; DDSP checkpoint downloads are withheld from release',
+        ],
+        [
+            'vercel.json',
+            JSON.stringify({
+                headers: [{ key: 'Content-Security-Policy', value: "default-src 'self'; connect-src 'self'" }],
+            }),
+        ],
+        [DDSP_ADMISSION_DECISION_PATH, 'superseded DDSP admission ADR'],
+        [DDSP_WITHHOLD_DECISION_PATH, `Withheld \`DdspArtifactManifest\` SHA-256: \`${sha256(manifest)}\``],
+        ...ddspModelEnforcementPaths.map(
+            (path) =>
+                [
+                    path,
+                    path === 'src/infra/release/modelReleaseAdmission.ts'
+                        ? 'export const MODEL_RELEASE_ADMISSION = Object.freeze({ ddsp: false });'
+                        : `baseline:${path}`,
+                ] as const
+        ),
     ] as const) {
         mkdirSync(dirname(join(root, path)), { recursive: true });
         writeFileSync(join(root, path), value);
@@ -859,12 +879,11 @@ function grandBouleTextConstructorFixture(path: string): string {
 function writeDistributedWasmFixture(root: string, binaryExport = 'allowed_instance_new'): void {
     for (const path of repositoryDistributedArtifacts.textArtifacts) {
         mkdirSync(dirname(join(root, path)), { recursive: true });
-        writeFileSync(
-            join(root, path),
-            repositoryDawDspArtifacts.has(path) && !path.endsWith('/package.json')
-                ? grandBouleTextConstructorFixture(path)
-                : 'export class AllowedInstance {}'
-        );
+        let contents = 'export class AllowedInstance {}';
+        if (repositoryDawDspArtifacts.has(path) && !path.endsWith('/package.json')) {
+            contents = grandBouleTextConstructorFixture(path);
+        }
+        writeFileSync(join(root, path), contents);
     }
     for (const path of repositoryDistributedArtifacts.wasmArtifacts) {
         mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -884,7 +903,6 @@ function writeDistributedWasmFixture(root: string, binaryExport = 'allowed_insta
                     entry.id,
                     {
                         crate: entry.crateDir,
-                        crateSourceHash: 'sha256:fixture',
                         schemaHash: 'fixture',
                         artifacts: Object.fromEntries(entry.artifacts.map((path) => [path, 'sha256:fixture'])),
                     },
@@ -1026,6 +1044,20 @@ fn polarization_decay_hz(note_frequency_hz: f32) -> PolarizationDecay {
         ['crates/daw-dsp/benches/quantum-cost-table.md', '# retained measurement'],
         ['crates/daw-dsp/tests/quantum_bench_census.rs', 'fn census() {}'],
         ['scripts/checkReleaseInventory.ts', 'export const check = 1;'],
+        ['scripts/release-inventory/contracts.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/ddsp.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/distribution-contracts.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/grand-boule-measurement.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/grand-boule-release.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/grand-boule.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/inventory.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/owner-icon-decoding.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/owner-visual-assets.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/repository-read.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/repository-snapshot.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/source-analysis.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/surfaces.ts', 'fixture release inventory source'],
+        ['scripts/release-inventory/wasm.ts', 'fixture release inventory source'],
     ] as const) {
         mkdirSync(dirname(join(root, path)), { recursive: true });
         writeFileSync(join(root, path), contents);
@@ -1108,11 +1140,12 @@ const CONTENT_PINNED_GRAND_BOULE_LABELS = ['grand-boule-native-rust', 'grand-bou
 
 /** The entry a boundary must record: independent content hash when it pins admitted bytes, else its label. */
 function independentGrandBouleEntries(root: string): string[] {
-    return GRAND_BOULE_RELEASE_REGISTRY.boundaries.map(({ digestLabel, gitPathspecs, pinsAdmittedBytes }) =>
-        pinsAdmittedBytes === true
-            ? independentTrackedSetSha256(root, gitPathspecs, digestLabel)
-            : `tracked-set:${digestLabel}`
-    );
+    return GRAND_BOULE_RELEASE_REGISTRY.boundaries.map(({ digestLabel, gitPathspecs, pinsAdmittedBytes }) => {
+        if (pinsAdmittedBytes === true) {
+            return independentTrackedSetSha256(root, gitPathspecs, digestLabel);
+        }
+        return `tracked-set:${digestLabel}`;
+    });
 }
 
 function registryTrackedFilesByLabel(root: string, digestLabel: string): string[] {
@@ -1340,11 +1373,12 @@ function inventory(): ReleaseInventory {
                 obligations: ['Preserve attribution.'],
             },
         ],
-        snapshots: REQUIRED_SNAPSHOT_PATHS.map((path) =>
-            LICENCE_PROJECTED_SNAPSHOT_PATHS.includes(path)
-                ? { path, projection: licenceInputProjectionKind(path), sha256: fixtureDigest }
-                : { path, sha256: fixtureDigest }
-        ),
+        snapshots: REQUIRED_SNAPSHOT_PATHS.map((path) => {
+            if (LICENCE_PROJECTED_SNAPSHOT_PATHS.includes(path)) {
+                return { path, projection: licenceInputProjectionKind(path), sha256: fixtureDigest };
+            }
+            return { path, sha256: fixtureDigest };
+        }),
         externalReferences: [{ surface: 'runtime', file: 'src/provider.ts', value: 'https://provider.example/v1' }],
         marks: [],
     };
@@ -1634,7 +1668,6 @@ describe('release inventory', () => {
             const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as WasmManifest;
             manifest.packages.hostile = {
                 crate: 'crates/hostile',
-                crateSourceHash: 'sha256:fixture',
                 schemaHash: 'fixture',
                 artifacts: {},
             };
@@ -2542,7 +2575,7 @@ describe('release inventory', () => {
         expect(validateReleaseInventory(value, snapshot())).toEqual([]);
     });
 
-    it('composes the admitted DDSP model contract into live release inventory validation', () => {
+    it('composes the withheld DDSP model contract into live release inventory validation', () => {
         const validatedSurfaceIds: string[] = [];
         validateDdspReleaseInventorySurfaces(
             repositoryRoot,
@@ -2556,11 +2589,13 @@ describe('release inventory', () => {
         expect(validatedSurfaceIds).toContain('ddsp-models');
     });
 
-    it('binds admitted DDSP writes, rendering, exact artifacts, and reversal obligations', () => {
+    it('binds withheld DDSP enforcement, manifest anchor, and weight-license obligations', () => {
         const contract = ddspModelsReleaseInventoryContract(repositoryRoot);
 
-        expect(contract.retention).toBe('keep-with-obligations');
+        expect(contract.retention).toBe('defer-behind-admission');
         expect(contract.paths).toEqual(DDSP_MODEL_PATHS);
+        expect(contract.paths).toContain('vercel.json');
+        expect(contract.digests?.some((digest) => digest.endsWith(':vercel.json'))).toBe(true);
         expect(contract.paths).not.toContain('scripts/checkReleaseInventory.ts');
         expect(contract.paths).toEqual(
             expect.arrayContaining([
@@ -2583,41 +2618,51 @@ describe('release inventory', () => {
         for (const path of ddspModelEnforcementPaths) {
             expect(contract.digests?.some((digest) => digest.endsWith(`:${path}`))).toBe(true);
         }
-        expect(contract.digests?.filter((digest) => digest.includes(':bytes:'))).toHaveLength(12);
+        expect(contract.digests?.filter((digest) => digest.includes(':bytes:'))).toHaveLength(0);
+        for (const decisionPath of [DDSP_ADMISSION_DECISION_PATH, DDSP_WITHHOLD_DECISION_PATH]) {
+            expect(contract.digests?.some((digest) => digest.endsWith(`:${decisionPath}`))).toBe(true);
+        }
         expect(contract.licenses).toEqual(['unverified:exact-GCS-checkpoint-artifacts']);
         expect(contract.obligations).toEqual(
             expect.arrayContaining([
-                expect.stringContaining('checkpoint license explicitly unverified'),
-                expect.stringContaining('MODEL_RELEASE_ADMISSION.ddsp to false'),
-                expect.stringContaining('exact Magenta DDSP source from electron/protocol.ts connect-src'),
-                expect.stringContaining('remove its release inventory egress assignment'),
+                expect.stringContaining('Keep MODEL_RELEASE_ADMISSION.ddsp false'),
+                expect.stringContaining('connect-src'),
+                expect.stringContaining('self-host'),
             ])
         );
     });
 
-    it.each([DDSP_ADMISSION_DECISION_PATH, 'electron/protocol.ts', 'public/legal/THIRD-PARTY-NOTICES.md'])(
-        'rejects admitted DDSP provenance drift in %s',
-        (changedPath) => {
-            const root = mkdtempSync(join(tmpdir(), 'sourdaw-ddsp-model-admission-'));
-            const manifestPath = 'src/modules/BrowserAi/models/DdspArtifactManifest.ts';
-            const manifest = `baseline:${manifestPath}`;
-            writeDdspModelContractFixture(root, manifest);
+    it.each([
+        DDSP_WITHHOLD_DECISION_PATH,
+        DDSP_ADMISSION_DECISION_PATH,
+        'electron/protocol.ts',
+        'vercel.json',
+        'public/legal/THIRD-PARTY-NOTICES.md',
+    ])('rejects DDSP release-inventory provenance drift in %s', (changedPath) => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-ddsp-model-admission-'));
+        const manifestPath = 'src/modules/BrowserAi/models/DdspArtifactManifest.ts';
+        const manifest = `baseline:${manifestPath}`;
+        writeDdspModelContractFixture(root, manifest);
 
-            try {
-                const admitted = ddspModelsReleaseInventoryContract(root);
-                expect(() => assertDdspModelsReleaseInventory(root, admitted)).not.toThrow();
+        try {
+            const admitted = ddspModelsReleaseInventoryContract(root);
+            expect(() => assertDdspModelsReleaseInventory(root, admitted)).not.toThrow();
 
-                writeFileSync(join(root, changedPath), `changed:${changedPath}`);
-                expect(() => assertDdspModelsReleaseInventory(root, admitted)).toThrow(
-                    changedPath === DDSP_ADMISSION_DECISION_PATH
-                        ? 'ADR 0035 does not admit the current DDSP artifact manifest'
-                        : 'DDSP models release inventory digests does not match provenance'
-                );
-            } finally {
-                removeTemporaryDirectory(root);
-            }
+            writeFileSync(
+                join(root, changedPath),
+                changedPath === 'public/legal/THIRD-PARTY-NOTICES.md'
+                    ? `${readFileSync(join(root, changedPath), 'utf8')}\nchanged:${changedPath}`
+                    : `changed:${changedPath}`
+            );
+            expect(() => assertDdspModelsReleaseInventory(root, admitted)).toThrow(
+                changedPath === DDSP_WITHHOLD_DECISION_PATH
+                    ? 'ADR 0077 does not withhold the current DDSP artifact manifest'
+                    : 'DDSP models release inventory digests does not match provenance'
+            );
+        } finally {
+            removeTemporaryDirectory(root);
         }
-    );
+    });
 
     it.each([...DDSP_TFJS_APPLICATION_RUNTIME_PATHS])(
         'rejects drift in admitted DDSP TF.js runtime source %s',
@@ -2651,13 +2696,18 @@ describe('release inventory', () => {
         'src/modules/BrowserAi/useCases/removeDdspInstrument.ts',
         'src/modules/BrowserAi/useCases/downloadModel.ts',
         'src/modules/BrowserAi/useCases/removeModel.ts',
-    ])('rejects drift in admitted DDSP enforcement %s', (changedPath) => {
+    ])('rejects drift in DDSP enforcement %s', (changedPath) => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-ddsp-enforcement-'));
         writeDdspModelContractFixture(root, 'admitted manifest');
 
         try {
             const admitted = ddspModelsReleaseInventoryContract(root);
-            writeFileSync(join(root, changedPath), `changed enforcement:${changedPath}`);
+            writeFileSync(
+                join(root, changedPath),
+                changedPath === 'src/infra/release/modelReleaseAdmission.ts'
+                    ? `export const MODEL_RELEASE_ADMISSION = Object.freeze({ ddsp: false }); // changed enforcement:${changedPath}`
+                    : `changed enforcement:${changedPath}`
+            );
 
             expect(() => assertDdspModelsReleaseInventory(root, admitted)).toThrow(
                 'DDSP models release inventory digests does not match provenance'
@@ -2667,10 +2717,10 @@ describe('release inventory', () => {
         }
     });
 
-    it('rejects a regenerated DDSP inventory when the manifest changes without a new admission decision', () => {
+    it('rejects a regenerated DDSP inventory when the manifest changes without a new withhold/admission decision', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-ddsp-manifest-anchor-'));
         const manifestPath = 'src/modules/BrowserAi/models/DdspArtifactManifest.ts';
-        const manifest = 'admitted manifest';
+        const manifest = 'withheld manifest';
         writeDdspModelContractFixture(root, manifest);
 
         try {
@@ -2685,20 +2735,59 @@ describe('release inventory', () => {
             };
 
             expect(() => assertDdspModelsReleaseInventory(root, regenerated)).toThrow(
-                'ADR 0035 does not admit the current DDSP artifact manifest'
+                'ADR 0077 does not withhold the current DDSP artifact manifest'
             );
         } finally {
             removeTemporaryDirectory(root);
         }
     });
 
-    it('keeps the public DDSP notice truthful about active downloads and the unverified checkpoint license', () => {
+    it.each([
+        [
+            'src/infra/release/modelReleaseAdmission.ts',
+            'export const MODEL_RELEASE_ADMISSION = Object.freeze({ ddsp: true });',
+            /admission must remain false/u,
+        ],
+        [
+            'electron/protocol.ts',
+            'const csp = "connect-src \'self\' https://storage.googleapis.com/magentadata/js/checkpoints/ddsp/";',
+            /electron\/protocol\.ts/u,
+        ],
+        [
+            'vercel.json',
+            JSON.stringify({
+                csp: "connect-src 'self' https://storage.googleapis.com/magentadata/js/checkpoints/ddsp/",
+            }),
+            /vercel\.json/u,
+        ],
+        [
+            'public/legal/THIRD-PARTY-NOTICES.md',
+            "checkpoint license remains unverified; the user's browser downloads the exact pinned bytes directly from Magenta",
+            /THIRD-PARTY-NOTICES\.md/u,
+        ],
+    ])(
+        'rejects a regenerated DDSP contract when the live withheld state breaks in %s',
+        (changedPath, replacement, expectedError) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-ddsp-live-withhold-'));
+            writeDdspModelContractFixture(root, 'withheld manifest');
+
+            try {
+                writeFileSync(join(root, changedPath), replacement);
+                expect(() => ddspModelsReleaseInventoryContract(root)).toThrow(expectedError);
+                expect(() => assertDdspModelsReleaseInventory(root, undefined)).toThrow(expectedError);
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        }
+    );
+
+    it('keeps the public DDSP notice truthful about withheld downloads and the unverified checkpoint license', () => {
         const notice = readFileSync(join(repositoryRoot, 'public/legal/THIRD-PARTY-NOTICES.md'), 'utf8');
 
-        expect(notice).not.toContain('release-withheld DDSP worker');
-        expect(notice).not.toContain('product admission gate remains closed');
         expect(notice).toContain('checkpoint license remains unverified');
         expect(notice).toContain('does not bundle or redistribute');
+        expect(notice).toContain('DDSP checkpoint downloads are withheld from release');
+        expect(notice).not.toContain("the user's browser downloads the exact pinned bytes directly from Magenta");
     });
 
     it('binds the exact DDSP TF.js dependency and legal closure', () => {
@@ -2817,6 +2906,20 @@ describe('release inventory', () => {
                     'crates/daw-dsp/benches/quantum-cost-table.md',
                     'crates/daw-dsp/tests/quantum_bench_census.rs',
                     'scripts/checkReleaseInventory.ts',
+                    'scripts/release-inventory/contracts.ts',
+                    'scripts/release-inventory/ddsp.ts',
+                    'scripts/release-inventory/distribution-contracts.ts',
+                    'scripts/release-inventory/grand-boule-measurement.ts',
+                    'scripts/release-inventory/grand-boule-release.ts',
+                    'scripts/release-inventory/grand-boule.ts',
+                    'scripts/release-inventory/inventory.ts',
+                    'scripts/release-inventory/owner-icon-decoding.ts',
+                    'scripts/release-inventory/owner-visual-assets.ts',
+                    'scripts/release-inventory/repository-read.ts',
+                    'scripts/release-inventory/repository-snapshot.ts',
+                    'scripts/release-inventory/source-analysis.ts',
+                    'scripts/release-inventory/surfaces.ts',
+                    'scripts/release-inventory/wasm.ts',
                 ];
                 writeGrandBouleReleaseFixture(root);
                 for (const path of representatives) {
@@ -2840,8 +2943,8 @@ describe('release inventory', () => {
     // edits; it used to sit inside this boundary's tracked set, so an
     // unrelated bootstrap.ts edit moved the Grand Boule digest. Deleting the
     // `src/app/composeGrandBoule.ts` entries from GRAND_BOULE_RELEASE_REGISTRY's
-    // `grand-boule-project-state` boundary (checkReleaseInventory.ts) turns
-    // this red: bootstrap.ts would move the digest again, and composeGrandBoule.ts would not.
+    // `grand-boule-project-state` boundary turns this red: bootstrap.ts would
+    // move the digest again, and composeGrandBoule.ts would not.
     it('tracks composeGrandBoule.ts in project-state and leaves bootstrap.ts untracked (#3089)', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-compose-boundary-'));
         writeGrandBouleReleaseFixture(root);
@@ -2858,7 +2961,7 @@ describe('release inventory', () => {
     // distributes, so editing one must leave the released provenance alone.
     // Deleting the `:(exclude,glob)src/modules/GrandBoule/**/__tests__/**`
     // pathspec from GRAND_BOULE_RELEASE_REGISTRY's `grand-boule-project-state`
-    // boundary (checkReleaseInventory.ts) turns this red.
+    // boundary turns this red.
     it('keeps a Grand Boule module spec out of the project-state tracked set (#2931)', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-spec-exclusion-'));
         writeGrandBouleReleaseFixture(root);
@@ -2874,8 +2977,8 @@ describe('release inventory', () => {
 
     // #2931: the module AGENTS.md is agent guidance, not a distributed artifact.
     // Deleting the `:(exclude)src/modules/GrandBoule/AGENTS.md` pathspec from
-    // GRAND_BOULE_RELEASE_REGISTRY's `grand-boule-project-state` boundary
-    // (checkReleaseInventory.ts) turns this red.
+    // GRAND_BOULE_RELEASE_REGISTRY's `grand-boule-project-state` boundary turns
+    // this red.
     it('keeps the Grand Boule module AGENTS.md out of the project-state tracked set (#2931)', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-agents-exclusion-'));
         writeGrandBouleReleaseFixture(root);
@@ -2892,7 +2995,7 @@ describe('release inventory', () => {
     // #2931: narrowing the boundary must not stop it binding the sources the
     // surface does distribute. Widening the exclusions past specs and the module
     // AGENTS.md in GRAND_BOULE_RELEASE_REGISTRY's `grand-boule-project-state`
-    // boundary (checkReleaseInventory.ts) turns this red.
+    // boundary turns this red.
     it('tracks a distributed Grand Boule source in project-state only (#2931)', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-distributed-source-'));
         writeGrandBouleReleaseFixture(root);
@@ -3385,91 +3488,413 @@ describe('release inventory', () => {
         }
     });
 
-    it('gates the whole-engine reference project budget apart from the Grand Boule admission', () => {
+    it('qualifies only sound, budgeted reference measurements', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-whole-engine-budget-'));
         try {
-            const { jsonPath } = writeGrandBouleMeasurementFixture(root);
-            expect(() => assertWholeEngineQuantumCapability(root)).not.toThrow();
-
-            const original = readFileSync(jsonPath, 'utf8');
-            const markdownPath = join(root, 'crates/daw-dsp/benches/quantum-cost-table.md');
-            const wholeEngineBudgetMs = (128 / 48_000) * 1000;
-            const writeMeasurement = (measurement: {
+            const jsonPath = join(root, 'crates/daw-dsp/benches/quantum-cost-table.json');
+            mkdirSync(dirname(jsonPath), { recursive: true });
+            type Measurement = {
                 budgetMs: number;
                 referenceProject: {
+                    audioThread: [string, number][];
+                    worker: [string, number][];
                     audioWorstQuantumUpperMs: number;
                     workerMedianMs: number;
+                    audioFloorMs: number;
                 };
-            }) => {
-                writeFileSync(jsonPath, JSON.stringify(measurement));
-                writeFileSync(markdownPath, renderGeneratedRegion(measurement));
-            };
-            const measurementWith = (
-                changes: Partial<{
-                    budgetMs: number;
-                    audioWorstQuantumUpperMs: number;
-                    workerMedianMs: number;
-                }>
-            ) => {
-                const measurement = JSON.parse(original) as {
-                    budgetMs: number;
-                    referenceProject: {
-                        audioWorstQuantumUpperMs: number;
-                        workerMedianMs: number;
+                rows: {
+                    id: string;
+                    costSite: string;
+                    stats: { median: number; floor: number; n: number };
+                    dutyCycle: {
+                        periodQuanta: number;
+                        amortisedFloorMs: number;
+                        tickFloorMs: number;
+                        idleFloorMs: number;
+                        amortisedMeanMs: number;
+                        tickCostMs: number;
+                        idleCostMs: number;
+                    } | null;
+                    medianTrustworthy: boolean;
+                    calibration: {
+                        segments: number;
+                        minTicksPerMs: number;
+                        medianTicksPerMs: number;
+                        maxTicksPerMs: number;
+                        spreadPct: number;
                     };
+                }[];
+            };
+            const original = JSON.parse(
+                readFileSync('crates/daw-dsp/benches/quantum-cost-table.json', 'utf8')
+            ) as Measurement;
+            const member = (data: Measurement, id: string) => {
+                const row = data.rows.find((entry) => entry.id === id);
+                if (!row) {
+                    throw new Error(`Missing fixture row ${id}`);
+                }
+                return row;
+            };
+            const write = (data: typeof original) => writeFileSync(jsonPath, JSON.stringify(data));
+            const valid = () => {
+                const data = structuredClone(original);
+                const row = member(data, 'grand_boule');
+                row.medianTrustworthy = true;
+                row.calibration = {
+                    ...row.calibration,
+                    segments: 1,
+                    minTicksPerMs: 100,
+                    medianTicksPerMs: 100,
+                    maxTicksPerMs: 100,
+                    spreadPct: 0,
                 };
-                measurement.budgetMs = changes.budgetMs ?? measurement.budgetMs;
-                measurement.referenceProject.audioWorstQuantumUpperMs =
-                    changes.audioWorstQuantumUpperMs ?? measurement.referenceProject.audioWorstQuantumUpperMs;
-                measurement.referenceProject.workerMedianMs =
-                    changes.workerMedianMs ?? measurement.referenceProject.workerMedianMs;
-                return measurement;
+                return data;
             };
-            const expectRefusal = (changes: Parameters<typeof measurementWith>[0]) => {
-                writeMeasurement(measurementWith(changes));
-                expect(() => assertWholeEngineQuantumCapability(root)).toThrow(
-                    'Whole-engine measured reference project exceeds its render budget'
-                );
+            const runner = readFileSync('crates/daw-dsp/benches/wasm/run.mjs', 'utf8');
+            for (const [name, members] of [
+                ['REFERENCE_PROJECT_AUDIO_THREAD', original.referenceProject.audioThread],
+                ['REFERENCE_PROJECT_WORKER', original.referenceProject.worker],
+            ] as const) {
+                const declaration = runner.match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\];`));
+                expect(declaration).not.toBeNull();
+                const recipe = Array.from(declaration![1]!.matchAll(/\['([^']+)', (\d+)\]/gu), (match) => [
+                    match[1],
+                    Number(match[2]),
+                ]);
+                expect(recipe).toEqual(members);
+            }
+            expect(runner).toContain('const MEDIAN_TRUSTWORTHY_SPREAD_PCT = 25;');
+            const qualified = valid();
+            const qualifiedWorker = member(qualified, 'grand_boule');
+            qualifiedWorker.calibration = {
+                segments: 2,
+                minTicksPerMs: 80,
+                medianTicksPerMs: 100,
+                maxTicksPerMs: 120,
+                spreadPct: 40,
             };
-
-            expectRefusal({ budgetMs: 100 });
-            expectRefusal({ budgetMs: 100, audioWorstQuantumUpperMs: 10 });
-            expectRefusal({ budgetMs: 100, workerMedianMs: 10 });
-            expectRefusal({ audioWorstQuantumUpperMs: wholeEngineBudgetMs });
-            expectRefusal({ workerMedianMs: wholeEngineBudgetMs });
-            expectRefusal({ audioWorstQuantumUpperMs: -1 });
-            expectRefusal({ workerMedianMs: -1 });
-            writeFileSync(jsonPath, original.replace(/"budgetMs":[^,]+/u, '"budgetMs":1e309'));
-            expect(() => assertWholeEngineQuantumCapability(root)).toThrow(
-                'Whole-engine measured reference project exceeds its render budget'
+            qualifiedWorker.medianTrustworthy = false;
+            write(qualified);
+            expect(assessWholeEngineQuantumCapability(root)).toMatchObject({
+                status: 'unestablished',
+                worker: 'grand_boule',
+            });
+            expect(() => assertWholeEngineQuantumCapability(root)).toThrow('unestablished');
+            write(valid());
+            expect(assessWholeEngineQuantumCapability(root)).toEqual({ status: 'established' });
+            expect(() => assertWholeEngineQuantumCapability(root)).not.toThrow();
+            for (const mutate of [
+                (data: typeof original) => {
+                    data.budgetMs = 100;
+                },
+                (data: typeof original) => {
+                    const first = data.referenceProject.audioThread[0];
+                    if (first === undefined) {
+                        throw new Error('Missing first audio member');
+                    }
+                    first[1] = 0;
+                },
+                (data: typeof original) => {
+                    data.rows = data.rows.filter((row: { id: string }) => row.id !== 'crumbs');
+                },
+                (data: typeof original) => {
+                    data.rows.push(structuredClone(member(data, 'crumbs')));
+                },
+                (data: typeof original) => {
+                    member(data, 'crumbs').costSite = 'worker';
+                },
+                (data: typeof original) => {
+                    member(data, 'crumbs').medianTrustworthy = false;
+                },
+                (data: typeof original) => {
+                    member(data, 'grand_boule').calibration.spreadPct = 10;
+                },
+            ]) {
+                const data = valid();
+                mutate(data);
+                write(data);
+                expect(() => assessWholeEngineQuantumCapability(root)).toThrow();
+            }
+            for (const key of ['audioWorstQuantumUpperMs', 'workerMedianMs'] as const) {
+                for (const value of [original.budgetMs, -1]) {
+                    const data = valid();
+                    data.referenceProject[key] = value;
+                    write(data);
+                    expect(() => assessWholeEngineQuantumCapability(root)).toThrow();
+                }
+            }
+            const qualifiedOverBudget = structuredClone(qualified);
+            qualifiedOverBudget.referenceProject.workerMedianMs = qualifiedOverBudget.budgetMs;
+            write(qualifiedOverBudget);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('exceeds its render budget');
+            const missingProject = valid();
+            const missingJson = JSON.stringify(missingProject).replace(
+                /"referenceProject":\{.*?\},"rows":/u,
+                '"rows":'
             );
+            writeFileSync(jsonPath, missingJson);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('reference project');
+            for (const key of ['audioWorstQuantumUpperMs', 'workerMedianMs'] as const) {
+                const json = JSON.stringify(valid()).replace(new RegExp(`"${key}":[^,}]+`, 'u'), `"${key}":1e309`);
+                writeFileSync(jsonPath, json);
+                expect(() => assessWholeEngineQuantumCapability(root)).toThrow('must be finite');
+            }
+            for (const id of ['crumbs', 'grand_boule']) {
+                const forged = valid();
+                const row = member(forged, id);
+                Object.assign(row, { stats: { ...row.stats, median: 10 } });
+                write(forged);
+                expect(() => assessWholeEngineQuantumCapability(root)).toThrow('totals disagree');
+            }
+            const zero = valid();
+            for (const row of zero.rows) {
+                let dutyCycle = null;
+                if (row.id === 'knead') {
+                    dutyCycle = {
+                        periodQuanta: 16,
+                        amortisedFloorMs: 0,
+                        tickFloorMs: 0,
+                        idleFloorMs: 0,
+                        amortisedMeanMs: 0,
+                        tickCostMs: 0,
+                        idleCostMs: 0,
+                    };
+                }
+                Object.assign(row, {
+                    stats: { median: 0, floor: 0, n: 20000 },
+                    sampleCount: 20000,
+                    zeroTickSamples: 0,
+                    dutyCycle,
+                    floorMeasurable: false,
+                    zeroFraction: 0,
+                });
+            }
+            Object.assign(zero.referenceProject, {
+                audioUpperBoundMs: 0,
+                audioFloorMs: 0,
+                workerFloorMs: 0,
+                audioFloorPartialFrom: zero.referenceProject.audioThread.map(([id]) => id),
+            });
+            zero.referenceProject.audioWorstQuantumUpperMs = 0;
+            zero.referenceProject.workerMedianMs = 0;
+            write(zero);
+            expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
+            for (const mutate of [
+                (data: Measurement) => {
+                    Object.assign(member(data, 'knead'), { dutyCycle: null });
+                },
+                (data: Measurement) => {
+                    Object.assign(member(data, 'crumbs'), { dutyCycle: { periodQuanta: 16 } });
+                },
+                (data: Measurement) => {
+                    Object.assign(member(data, 'knead'), { dutyCycle: { periodQuanta: 15 } });
+                },
+                (data: Measurement) => {
+                    Object.assign(data.referenceProject, { audioUpperBoundMs: 0 });
+                },
+                (data: Measurement) => {
+                    data.referenceProject.audioFloorMs = 2;
+                },
+                (data: Measurement) => {
+                    Object.assign(data.referenceProject, { audioFloorPartialFrom: [] });
+                },
+                (data: Measurement) => {
+                    Object.assign(data.referenceProject, { workerFloorMs: 2 });
+                },
+            ]) {
+                const data = valid();
+                mutate(data);
+                write(data);
+                expect(() => assessWholeEngineQuantumCapability(root)).toThrow();
+            }
+            const stripped = valid();
+            Object.assign(member(stripped, 'knead'), { dutyCycle: null });
+            const repriced = stripped.referenceProject.audioThread.reduce(
+                (total, [id, count]) => total + member(stripped, id).stats.median * count,
+                0
+            );
+            Object.assign(stripped.referenceProject, {
+                audioUpperBoundMs: repriced,
+                audioWorstQuantumUpperMs: repriced,
+            });
+            write(stripped);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty cycle');
+            const alteredDutyFloor = valid();
+            const knead = member(alteredDutyFloor, 'knead');
+            if (knead.dutyCycle === null) {
+                throw new Error('Missing Knead duty fixture');
+            }
+            knead.dutyCycle.amortisedFloorMs = 0.02;
+            write(alteredDutyFloor);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty floor');
+            const forgedDutyMean = valid();
+            const forgedKnead = member(forgedDutyMean, 'knead');
+            if (forgedKnead.dutyCycle === null) {
+                throw new Error('Missing Knead duty fixture');
+            }
+            Object.assign(forgedKnead.dutyCycle, {
+                tickCostMs: 1,
+                idleCostMs: 1,
+                amortisedMeanMs: 0,
+                tickFloorMs: 0,
+                idleFloorMs: 0,
+                amortisedFloorMs: 0,
+            });
+            const forgedUpper = forgedDutyMean.referenceProject.audioThread.reduce((total, [id, count]) => {
+                const row = member(forgedDutyMean, id);
+                return total + (row.dutyCycle === null ? row.stats.median : row.dutyCycle.amortisedMeanMs) * count;
+            }, 0);
+            Object.assign(forgedDutyMean.referenceProject, {
+                audioUpperBoundMs: forgedUpper,
+                audioWorstQuantumUpperMs: forgedUpper,
+            });
+            write(forgedDutyMean);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty mean');
+            const invalidModeFloor = valid();
+            const floorKnead = member(invalidModeFloor, 'knead');
+            if (floorKnead.dutyCycle === null) {
+                throw new Error('Missing Knead duty fixture');
+            }
+            floorKnead.dutyCycle.tickFloorMs = floorKnead.dutyCycle.tickCostMs + 1;
+            write(invalidModeFloor);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty floor');
+            for (const [count, idle] of [
+                [1, 0],
+                [17, 0.01],
+            ] as const) {
+                const control = structuredClone(zero);
+                const row = member(control, 'knead');
+                if (row.dutyCycle === null) {
+                    throw new Error('Missing Knead duty fixture');
+                }
+                const tick = 0.8;
+                const mean = (tick + idle * (count - 1)) / count;
+                Object.assign(row, { sampleCount: count });
+                row.stats.n = count;
+                Object.assign(row.dutyCycle, {
+                    tickFloorMs: tick,
+                    amortisedFloorMs: tick / 16,
+                    tickCostMs: tick,
+                    idleCostMs: idle,
+                    amortisedMeanMs: mean,
+                });
+                Object.assign(control.referenceProject, {
+                    audioUpperBoundMs: mean,
+                    audioWorstQuantumUpperMs: mean + (tick - idle),
+                });
+                write(control);
+                expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
+            }
+            const oversized = structuredClone(zero);
+            Object.assign(member(oversized, 'knead'), { sampleCount: 2 ** 32 });
+            write(oversized);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid population');
+            const inverted = structuredClone(zero);
+            const invertedKnead = member(inverted, 'knead');
+            if (invertedKnead.dutyCycle === null) {
+                throw new Error('Missing Knead duty fixture');
+            }
+            Object.assign(invertedKnead.dutyCycle, {
+                tickFloorMs: 0.1,
+                tickCostMs: 0.2,
+                idleFloorMs: 0.1,
+                idleCostMs: 0.3,
+                amortisedFloorMs: 0.1,
+                amortisedMeanMs: 0.29375,
+            });
+            Object.assign(inverted.referenceProject, { audioUpperBoundMs: 0.29375, audioWorstQuantumUpperMs: 0.29375 });
+            write(inverted);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty floor');
+            const rounded = structuredClone(zero);
+            const roundedKnead = member(rounded, 'knead');
+            if (roundedKnead.dutyCycle === null) {
+                throw new Error('Missing Knead duty fixture');
+            }
+            const samples = Array.from({ length: 20000 }, () => 0.1);
+            const average = samples.reduce((total, sample) => total + sample, 0) / samples.length;
+            Object.assign(roundedKnead.dutyCycle, {
+                tickFloorMs: 0.1,
+                tickCostMs: average,
+                idleFloorMs: 0.1,
+                idleCostMs: average,
+                amortisedFloorMs: 0.1,
+                amortisedMeanMs: average,
+            });
+            Object.assign(rounded.referenceProject, { audioUpperBoundMs: average, audioWorstQuantumUpperMs: average });
+            write(rounded);
+            expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
+            for (const mutate of [
+                (data: Measurement) => Object.assign(member(data, 'knead'), { zeroTickSamples: 20000 }),
+                (data: Measurement) => Object.assign(member(data, 'knead'), { sampleCount: 1 }),
+                (data: Measurement) => Object.assign(member(data, 'knead').stats, { n: 1 }),
+                (data: Measurement) => Object.assign(member(data, 'knead'), { dutyCycleSource: 'incorrect' }),
+                (data: Measurement) => Object.assign(member(data, 'crumbs'), { dutyCycleSource: 'incorrect' }),
+            ]) {
+                const data = valid();
+                mutate(data);
+                write(data);
+                expect(() => assessWholeEngineQuantumCapability(root)).toThrow();
+            }
+            const unreliableAudio = valid();
+            const audioRow = member(unreliableAudio, 'crumbs');
+            audioRow.calibration = {
+                ...audioRow.calibration,
+                segments: 2,
+                minTicksPerMs: 80,
+                medianTicksPerMs: 100,
+                maxTicksPerMs: 120,
+                spreadPct: 40,
+            };
+            audioRow.medianTrustworthy = false;
+            write(unreliableAudio);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('audio median is unreliable');
+            const boundary = valid();
+            const workerRow = member(boundary, 'grand_boule');
+            workerRow.calibration = {
+                ...workerRow.calibration,
+                segments: 2,
+                minTicksPerMs: 90,
+                medianTicksPerMs: 100,
+                maxTicksPerMs: 115,
+                spreadPct: 25,
+            };
+            write(boundary);
+            expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
+            const forgedBoundary = valid();
+            const forgedRow = member(forgedBoundary, 'grand_boule');
+            forgedRow.calibration = {
+                ...forgedRow.calibration,
+                segments: 2,
+                minTicksPerMs: 90,
+                medianTicksPerMs: 100,
+                maxTicksPerMs: 115.0000000001,
+                spreadPct: 25,
+            };
+            write(forgedBoundary);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('contradictory calibration');
+            const floor = valid();
+            floor.referenceProject.audioFloorMs = original.referenceProject.audioFloorMs;
+            write(floor);
+            expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it('keeps the whole-engine budget separate from Grand Boule admission', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-budget-'));
+        try {
+            const { jsonPath } = writeGrandBouleMeasurementFixture(root);
+            const measurement = JSON.parse(readFileSync(jsonPath, 'utf8'));
+            measurement.budgetMs = 100;
+            measurement.referenceProject.audioWorstQuantumUpperMs = 10;
+            writeFileSync(jsonPath, JSON.stringify(measurement));
             writeFileSync(
-                jsonPath,
-                original.replace('"audioWorstQuantumUpperMs":2.1', '"audioWorstQuantumUpperMs":1e309')
+                join(root, 'crates/daw-dsp/benches/quantum-cost-table.md'),
+                renderGeneratedRegion(measurement)
             );
-            expect(() => assertWholeEngineQuantumCapability(root)).toThrow(
-                'Whole-engine measured reference project exceeds its render budget'
-            );
-            writeFileSync(jsonPath, original.replace('"workerMedianMs":2.2', '"workerMedianMs":1e309'));
-            expect(() => assertWholeEngineQuantumCapability(root)).toThrow(
-                'Whole-engine measured reference project exceeds its render budget'
-            );
-
-            writeMeasurement(measurementWith({ audioWorstQuantumUpperMs: 0, workerMedianMs: 2.5 }));
-            expect(() => assertWholeEngineQuantumCapability(root)).not.toThrow();
-            writeMeasurement(measurementWith({ audioWorstQuantumUpperMs: 2.5, workerMedianMs: 0 }));
-            expect(() => assertWholeEngineQuantumCapability(root)).not.toThrow();
-
-            // The descope (ADR 0038): the same over-budget table no longer fails the Grand Boule admission.
-            writeMeasurement(measurementWith({ budgetMs: 100, audioWorstQuantumUpperMs: 10 }));
             expect(() => assertGrandBouleMeasurementAdmission(root)).not.toThrow();
-
-            const missing = JSON.parse(original) as { referenceProject?: unknown };
-            delete missing.referenceProject;
-            writeFileSync(jsonPath, JSON.stringify(missing));
-            expect(() => assertWholeEngineQuantumCapability(root)).toThrow(
-                'Whole-engine measured reference project exceeds its render budget'
-            );
+            expect(() => assertWholeEngineQuantumCapability(root)).toThrow();
         } finally {
             removeTemporaryDirectory(root);
         }
@@ -3827,8 +4252,7 @@ describe('release inventory', () => {
             // A single stale label names exactly that boundary, its recorded and
             // current entries, its tracked-set pathspecs, and the remedy — not a
             // bare "digests does not match" with no boundary to fix. Deleting the
-            // per-label formatting in `formatDigestsMismatch` (checkReleaseInventory.ts)
-            // turns this red.
+            // per-label formatting in `formatDigestsMismatch` turns this red.
             const realProjectStateEntry = findDigestByLabel(current.digests, 'grand-boule-project-state');
             const staleProjectStateEntry = `tracked-set-sha256:${'0'.repeat(64)}:grand-boule-project-state`;
             const projectStateBoundary = GRAND_BOULE_RELEASE_REGISTRY.boundaries.find(
@@ -4556,7 +4980,7 @@ describe('release inventory', () => {
         }
     });
 
-    it('binds the WASM manifest to its toolchain and crate closures', () => {
+    it('binds the WASM manifest to its toolchain and artifact digests', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-wasm-provenance-'));
         mkdirSync(join(root, 'public/wasm'), { recursive: true });
         writeFileSync(join(root, 'public/wasm/manifest.json'), '{}');
@@ -4569,22 +4993,15 @@ describe('release inventory', () => {
                 wasmOpt: '4',
             },
             packages: {
-                beta: { crate: 'crates/beta', crateSourceHash: 'sha256:beta', schemaHash: 'beta', artifacts: {} },
-                alpha: { crate: 'crates/alpha', crateSourceHash: 'sha256:alpha', schemaHash: 'alpha', artifacts: {} },
+                beta: { crate: 'crates/beta', schemaHash: 'beta', artifacts: {} },
+                alpha: { crate: 'crates/alpha', schemaHash: 'alpha', artifacts: {} },
             },
         };
 
         try {
             const contract = wasmReleaseInventoryContract(root, manifest);
             expect(contract.sources).toEqual(['crates/alpha/', 'crates/beta/']);
-            expect(contract.revisions).toEqual([
-                'rust 3',
-                'wasm-pack 1',
-                'wasm-bindgen 2',
-                'wasm-opt 4',
-                'alpha sha256:alpha',
-                'beta sha256:beta',
-            ]);
+            expect(contract.revisions).toEqual(['rust 3', 'wasm-pack 1', 'wasm-bindgen 2', 'wasm-opt 4']);
             expect(contract.digests).toEqual([
                 expect.stringMatching(/^sha256:[0-9a-f]{64}:public\/wasm\/manifest\.json$/),
             ]);
@@ -4672,9 +5089,10 @@ describe('release inventory', () => {
                 const value = inventory();
                 value.snapshots = projectedFixturePaths.map((path) => {
                     const { projection, sha256: digest } = licenceInputDigest(path, readFileSync(join(root, path)));
-                    return projection === 'whole-file'
-                        ? { path, sha256: digest }
-                        : { path, projection, sha256: digest };
+                    if (projection === 'whole-file') {
+                        return { path, sha256: digest };
+                    }
+                    return { path, projection, sha256: digest };
                 });
                 edit(root);
                 return validateReleaseInventory(
@@ -4761,13 +5179,21 @@ describe('release inventory', () => {
             }
         }
 
-        type ProofPackages = Record<string, { assembled?: { licenses: string[] }; files?: Array<{ sha256: string }> }>;
+        type ProofPackages = Record<
+            string,
+            {
+                assembled?: {
+                    metadata: Array<{ sourcePath: string; sha256: string }>;
+                    licenses: string[];
+                };
+            }
+        >;
 
-        function firstProof(manifest: Record<string, unknown>, kind: 'assembled' | 'files') {
+        function firstProof(manifest: Record<string, unknown>) {
             const packages = manifest.packages as ProofPackages;
-            const entry = Object.values(packages).find((proof) => proof[kind] !== undefined);
+            const entry = Object.values(packages).find((proof) => proof.assembled !== undefined);
             if (entry === undefined) {
-                throw new Error(`the live proof manifest has no ${kind} proof`);
+                throw new Error('the live proof manifest has no assembled proof');
             }
             return entry;
         }
@@ -4776,13 +5202,13 @@ describe('release inventory', () => {
             [
                 'a curated licence election',
                 (manifest: Record<string, unknown>) => {
-                    firstProof(manifest, 'assembled').assembled!.licenses = ['Zlib'];
+                    firstProof(manifest).assembled!.licenses = ['Zlib'];
                 },
             ],
             [
                 'a curated legal file entry',
                 (manifest: Record<string, unknown>) => {
-                    firstProof(manifest, 'files').files![0]!.sha256 = '0'.repeat(64);
+                    firstProof(manifest).assembled!.metadata[0]!.sha256 = '0'.repeat(64);
                 },
             ],
         ])('moves the curated proof digest on %s', (_change, edit) => {
@@ -4865,15 +5291,13 @@ describe('release inventory', () => {
 
     it('binds every dependency lock digest to its owning surface snapshot', () => {
         const value = inventory();
-        for (const id of ['javascript-dependencies', 'collaboration-server', 'rust-dependencies']) {
+        for (const id of ['javascript-dependencies', 'rust-dependencies']) {
             value.surfaces.push({ ...value.surfaces[0]!, id, digests: ['sha256:stale'] });
         }
 
         expect(validateReleaseInventory(value, snapshot())).toEqual(
             expect.arrayContaining([
                 `javascript-dependencies: digest must match pnpm-lock.yaml snapshot (sha256:${fixtureDigest})`,
-                `javascript-dependencies: digest must match server/package-lock.json snapshot (sha256:${fixtureDigest})`,
-                `collaboration-server: digest must match server/package-lock.json snapshot (sha256:${fixtureDigest})`,
                 `rust-dependencies: digest must match Cargo.lock snapshot (sha256:${fixtureDigest})`,
             ])
         );
@@ -5062,7 +5486,7 @@ describe('release inventory', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-release-inventory-'));
         mkdirSync(join(root, 'crates/plugin-host/src'), { recursive: true });
         mkdirSync(join(root, 'public'), { recursive: true });
-        mkdirSync(join(root, 'server'), { recursive: true });
+        mkdirSync(join(root, 'scripts'), { recursive: true });
         writeFileSync(
             join(root, 'crates/plugin-host/src/descriptor.rs'),
             'static URL: &[u8] = b"https://app.example.net\\0";\n'
@@ -5073,7 +5497,7 @@ describe('release inventory', () => {
             "export const api = 'https://public.example.net/v1'; // ROLAND\n"
         );
         writeFileSync(
-            join(root, 'server/index.js'),
+            join(root, 'scripts/runtime-probe.js'),
             "export const api = 'wss://server.example.net/socket';\nnew WebSocket(api);\n"
         );
 
@@ -5082,13 +5506,13 @@ describe('release inventory', () => {
                 'crates/plugin-host/src/descriptor.rs',
                 'index.html',
                 'public/runtime.js',
-                'server/index.js',
+                'scripts/runtime-probe.js',
             ]);
             expect(result.externalReferences).toEqual([
                 { file: 'crates/plugin-host/src/descriptor.rs', value: 'https://app.example.net' },
                 { file: 'public/runtime.js', value: 'https://public.example.net/v1' },
-                { file: 'server/index.js', value: 'runtime:WebSocket' },
-                { file: 'server/index.js', value: 'wss://server.example.net/socket' },
+                { file: 'scripts/runtime-probe.js', value: 'runtime:WebSocket' },
+                { file: 'scripts/runtime-probe.js', value: 'wss://server.example.net/socket' },
             ]);
             expect(result.markPaths).toEqual({ Roland: ['index.html', 'public/runtime.js'] });
         } finally {

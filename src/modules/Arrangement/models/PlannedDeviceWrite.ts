@@ -1,7 +1,7 @@
 import { type AppAction } from '#/utils/handlerContract';
 import { type DevicePatchTransitionMetadata } from '#/utils/resolveDevicePatchTransition';
 
-import { type DevicePatchState } from './DevicePatchState';
+import { type DevicePatchState, type DevicePatchStateFieldScope } from './DevicePatchState';
 import { type DeviceSnapshot } from './DeviceSnapshot';
 import { type DeviceStateChunk } from './Track';
 
@@ -22,6 +22,8 @@ export type CapturedDevicePatchStep = {
     expected: DevicePatchState;
     after: DevicePatchState;
     preservedMetadata?: DevicePatchTransitionMetadata<DeviceStateChunk>;
+    /** Only these `deviceState.data` fields are owned; siblings validate and carry independently. */
+    deviceStateDataKeys?: DevicePatchStateFieldScope;
 };
 
 export type PlannedDeviceWriteStep =

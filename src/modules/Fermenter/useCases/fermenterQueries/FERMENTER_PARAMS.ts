@@ -1,1 +1,1 @@
-export { FERMENTER_PARAMS } from '../../models/FermenterPatch';
+export { FERMENTER_PARAMS } from '../../models/FermenterParams';

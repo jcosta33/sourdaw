@@ -21,7 +21,7 @@ export function initGrandBouleSubscribers(input: {
         }
         try {
             input.logger.info('Hydrating newly loaded Grand Boule engine with project state');
-            reconcileGrandBouleDeviceStateFromProject(payload.deviceId);
+            reconcileGrandBouleDeviceStateFromProject(payload.deviceId, 'restore');
         } finally {
             notifyGrandBouleRuntimeReady(payload.deviceId);
         }

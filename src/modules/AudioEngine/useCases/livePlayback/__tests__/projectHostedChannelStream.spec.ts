@@ -208,10 +208,13 @@ describe('projectLiveMidiProgramme — a hosted instrument’s stored controller
         ]);
     });
 
-    it('addresses no channel message to a built-in instrument, whose engine body voices keys alone', () => {
+    it('sends stored controllers, and no bend, to a built-in instrument that hosts them', () => {
         expect(project(track(builtinInstrument, [clip()]))).toEqual([
+            control(2.25, 2, 1, 64),
+            control(2.5, 0, 64, 127),
             { time: 2.5, note: 60, velocity: 100, channel: 0, isNoteOn: true },
             { time: 3, note: 60, velocity: 0, channel: 0, isNoteOn: false },
+            control(3.5, 0, 64, 0),
         ]);
     });
 

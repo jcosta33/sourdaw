@@ -8,6 +8,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 import { type AutomationPointSnapshot } from '../../events/automationSnapshots';
 import { findRawAutomationLane } from '../../services/findRawAutomationLane';
 import { automationParameterUnavailableReasonPort } from '../../useCases/automation/automationParameterRangeDependencies';
+import { findFollowerLaneRefusal } from '../../useCases/automation/findFollowerLaneRefusal';
 import { restoreAutomationLanePoints } from '../../useCases/automation/restoreAutomationLanePoints';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
@@ -22,7 +23,6 @@ import {
     planLaneInsertion,
 } from './automationLaneInsertionCapture';
 import { automationPointSnapshotsMatch as pointsMatch } from './automationPointSnapshotsMatch';
-import { findFollowerLaneRefusal } from './followerLaneRefusal';
 import { isRestorableAutomationPointSet } from './validateRangeWriteSessionEntries';
 
 const ROOT_DOCUMENT = 'root';

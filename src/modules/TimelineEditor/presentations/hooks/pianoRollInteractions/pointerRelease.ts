@@ -29,9 +29,11 @@ import {
     type PianoRollInteractionArgs,
     type PianoRollInteractionContext,
     type PianoRollPendingStamp,
+    CLICK_TOLERANCE_PX,
     appendNotesToClip,
     buildNoteOwnershipMaps,
     cloneMidiNote,
+    dropStampIfRulerHeldPointer,
     editFrozenNote,
     findBaseGapOwnerForViewId,
     findProjectionForViewId,
@@ -119,7 +121,9 @@ function releaseRubberBandClick(
 function releaseRubberBand(ctx: PianoRollInteractionContext, event: MouseEvent<HTMLCanvasElement>): void {
     const { args, refs } = ctx;
     const rb = args.rubberBandRef.current;
-    const meaningfulDrag = rb !== null && (rb.w > 2 || rb.h > 2);
+    const meaningfulDrag = rb !== null && (rb.w > CLICK_TOLERANCE_PX || rb.h > CLICK_TOLERANCE_PX);
+    // A release on the ruler may arrive with no move in between.
+    dropStampIfRulerHeldPointer(ctx, refs.dragRef.current, event);
     const pendingStamp = refs.pendingStampRef.current;
     if (meaningfulDrag) {
         const visiblePitches = getVisiblePitches(args.scaleType, args.scaleRoot, args.isFolded);

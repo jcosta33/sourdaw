@@ -12,18 +12,19 @@ import { describe, expect, it, beforeAll } from 'vitest';
 import { loadFaustCompilerForSpec } from '../../../testing/loadFaustCompilerForSpec';
 
 /**
- * Behavior proof for the three built-ins that #2300's cross-check found
- * drifting once it compared EVERY declared address against the compiled node,
- * not just the two devices the report named:
+ * Behavior proof for the three built-ins that a cross-check found drifting
+ * once it compared EVERY declared address against the compiled node, not just
+ * two devices:
  *
  *  - `/tape_delay/tone` was declared with no `hslider` behind it at all;
  *  - `/Gain_Utility/invert_phase` had a checkbox that Faust folded away,
  *    because it was bound to `ba.if`'s last argument rather than its
  *    condition, so the compiled node carried no such parameter;
- *  - lufs-meter.dsp metered each channel separately, giving two parameters
- *    named `momentary` and two named `short_term`; faustDeviceFactory keys by
- *    the last path segment and keeps the first, so the reachable reading was
- *    the left channel's, not the BS.1770 programme loudness it claims.
+ *  - the LUFS meter metered each channel separately, giving two parameters
+ *    named `momentary` and two named `short_term`; the Faust device factory
+ *    keys by the last path segment and keeps the first, so the reachable
+ *    reading was the left channel's, not the BS.1770 programme loudness it
+ *    claims.
  */
 
 const COMPILE_TIMEOUT_MS = 120_000;
@@ -137,6 +138,44 @@ describe('gain-utility.dsp invert_phase', () => {
         for (let n = 1000; n < 1100; n++) {
             expect(straight.left[n]).toBeCloseTo(input(n), 5);
             expect(inverted.left[n]).toBeCloseTo(-input(n), 5);
+        }
+    });
+
+    it('preserves legacy Faust selector behavior for fractional polarity values', async () => {
+        const input = sine(440, 0.4);
+        const source = [input, input];
+        const off = await render(generator, '/Gain_Utility', source, 0.2, { invert_phase: 0 });
+        const on = await render(generator, '/Gain_Utility', source, 0.2, { invert_phase: 1 });
+
+        for (const value of [0, 0.49, 0.5, 0.99, 1]) {
+            const actual = await render(generator, '/Gain_Utility', source, 0.2, { invert_phase: value });
+            // select2 promotes its selector to int, truncating fractions toward zero.
+            const expected = value === 1 ? on : off;
+            expect(actual.left).toEqual(expected.left);
+            expect(actual.right).toEqual(expected.right);
+        }
+    });
+});
+
+describe('de-esser.dsp listen', () => {
+    let generator: FaustMonoDspGeneratorType;
+
+    beforeAll(async () => {
+        generator = await compile('de-esser.dsp', 'De-esser');
+    }, COMPILE_TIMEOUT_MS);
+
+    it('preserves legacy Faust selector behavior for fractional listen values', async () => {
+        const input = sine(6000, 0.4);
+        const source = [input, input];
+        const off = await render(generator, '/De-esser', source, 0.2, { listen: 0 });
+        const on = await render(generator, '/De-esser', source, 0.2, { listen: 1 });
+        expect(on.left).not.toEqual(off.left);
+
+        for (const value of [0, 0.49, 0.5, 0.99, 1]) {
+            const actual = await render(generator, '/De-esser', source, 0.2, { listen: value });
+            const expected = value === 1 ? on : off;
+            expect(actual.left).toEqual(expected.left);
+            expect(actual.right).toEqual(expected.right);
         }
     });
 });

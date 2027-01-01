@@ -18,18 +18,18 @@ const FAUST_ASSETS_DIR = './public/faust';
 let copyCounter = 0;
 
 /**
- * Instantiate the libfaust compiler for a spec, race-free.
+ * Instantiate the libfaust compiler for a test, race-free.
  *
  * `instantiateFaustModuleFromFile` writes a temp ES module next to its
  * `jsFile` argument (`<jsFile>` with the extension swapped to `.mjs`) and
- * unlinks it after import — so two spec workers loading the compiler from the
- * same `./public/faust/libfaust-wasm.js` collide on that shared temp path
+ * unlinks it after import — so two test workers loading the compiler from the
+ * same JS asset collide on that shared temp path
  * (ENOENT on unlink). The loader derives the temp name from `jsFile` and takes
  * the heavy `.data`/`.wasm` artifacts as separate arguments, so giving each
  * process its own small `.js` copy is sufficient: the temp module name is
  * unique per process and call, while the read-only artifacts stay shared.
  *
- * Use this from every Faust-compiling spec.
+ * Use this helper whenever a test compiles Faust DSP.
  */
 export async function loadFaustCompilerForSpec(): Promise<IFaustCompiler> {
     copyCounter += 1;

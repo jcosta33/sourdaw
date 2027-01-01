@@ -277,10 +277,8 @@ vi.mock('../Timeline/ScratchPadView', () => ({
 }));
 
 vi.mock('../ArrangeEmptyStateShell', () => ({
-    ArrangeEmptyStateShell: ({ active, children }: { active?: boolean; children: React.ReactNode }) => (
-        <div data-testid="empty-state-shell" data-active={active}>
-            {children}
-        </div>
+    ArrangeEmptyStateShell: ({ children }: { children: React.ReactNode }) => (
+        <div data-testid="empty-state-shell">{children}</div>
     ),
 }));
 
@@ -485,6 +483,17 @@ describe('ArrangeView', () => {
 
     it('should show empty state when no user tracks exist', () => {
         render(<ArrangeView />);
+        expect(screen.getByText('Add your first track')).toBeInTheDocument();
+    });
+
+    it('shows the empty arrangement when the only track is a VCA, which has no row', () => {
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [{ ...makeTrack({ clipEndBeat: 0 }), id: 'vca-1', name: 'VCA 1', kind: 'vca', clips: [] }],
+            selectedTrackId: null,
+        });
+
+        render(<ArrangeView />);
+
         expect(screen.getByText('Add your first track')).toBeInTheDocument();
     });
 

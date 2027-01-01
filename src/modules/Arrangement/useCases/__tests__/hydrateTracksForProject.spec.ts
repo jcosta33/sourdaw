@@ -101,4 +101,29 @@ describe('hydrateTracksForProject', () => {
             expect(track.activeAlternativeId).toBe(track.alternatives[0]?.id);
         }
     });
+
+    it('deterministically deduplicates duplicate held clip ids across hydrated tracks', () => {
+        const clipBase = {
+            name: 'Shared Clip',
+            startBeat: 0,
+            endBeat: 4,
+            type: 'audio' as const,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#ff0000',
+            locked: false,
+            muted: false,
+        };
+        hydrateTracksForProject({
+            tracks: [
+                { id: 'perc', name: 'Perc', kind: 'audio', clips: [{ ...clipBase, id: 'clip-1', trackId: 'perc' }] },
+                { id: 'loops', name: 'Loops', kind: 'audio', clips: [{ ...clipBase, id: 'clip-1', trackId: 'loops' }] },
+            ],
+        });
+
+        const tracks = trackStore.value?.tracks ?? [];
+        expect(tracks.find((track) => track.id === 'perc')?.clips).toEqual([]);
+        expect(tracks.find((track) => track.id === 'loops')?.clips.map((clip) => clip.id)).toEqual(['clip-1']);
+    });
 });

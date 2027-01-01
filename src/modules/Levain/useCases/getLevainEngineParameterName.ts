@@ -28,11 +28,10 @@ const PATCH_ENGINE_PARAMETER_NAMES: ReadonlyMap<string, string> = new Map(
  *
  * `LEVAIN_DESCRIPTOR` declares an automation surface wider than the patch —
  * ensemble and divisi behaviour a lane can spell and `LevainEngine::set_param`
- * (`crates/daw-dsp/src/levain/engine.rs`) answers — and those values reach
- * project truth as `parameterValues` entries. The web twin of this table is
- * `PARAM_MAP` in `worklets/levainProcessor.ts`, which is not importable here
- * (the processor ends in a top-level `registerProcessor`), so the two are
- * hand-welded: every pair below is `PARAM_MAP`'s own, and an id added there
+ * answers — and those values reach project truth as `parameterValues` entries.
+ * The web worklet has the matching table, which is not importable here (the
+ * processor ends in a top-level `registerProcessor`), so the two are
+ * hand-welded: every pair below mirrors the worklet's own, and an id added there
  * must be added here or a natively carried strip will ignore it while the web
  * strip applies it.
  */
@@ -48,13 +47,13 @@ const DESCRIPTOR_ENGINE_PARAMETER_NAMES: Readonly<Record<string, string>> = {
 
 /**
  * The engine's name for one project-side Levain parameter id, or `null` for an
- * id no Levain body addresses (#3124).
+ * id no Levain body addresses.
  *
- * The inverse of [getLevainProjectParameterId], and the shape
- * `nativeBuiltinBodies`' table mappers take. `null` rather than the id itself
- * for an unknown name: a `write-device-parameter` batch is refused whole over a
- * single key the engine cannot resolve, so a caller deciding whether to admit
- * an automation lane needs the "not addressed" answer rather than a guess.
+ * The inverse of [getLevainProjectParameterId], and the shape the native
+ * built-in body table mappers take. `null` rather than the id itself for an
+ * unknown name: a `write-device-parameter` batch is refused whole over a single
+ * key the engine cannot resolve, so a caller deciding whether to admit an
+ * automation lane needs the "not addressed" answer rather than a guess.
  */
 export function getLevainEngineParameterName({ paramId }: { paramId: string }): string | null {
     return PATCH_ENGINE_PARAMETER_NAMES.get(paramId) ?? DESCRIPTOR_ENGINE_PARAMETER_NAMES[paramId] ?? null;

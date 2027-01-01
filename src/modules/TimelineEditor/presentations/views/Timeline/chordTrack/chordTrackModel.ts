@@ -1,6 +1,4 @@
-import { NOTE_NAMES } from '#/utils/noteNames';
-
-export const ROOT_NAMES = NOTE_NAMES;
+import { type KeyboardEvent, type RefObject } from 'react';
 
 export type ChordQuality =
     | 'major'
@@ -57,9 +55,9 @@ export const ADD_MENU_QUALITIES: ChordQuality[] = ['major', 'minor', '7', 'maj7'
 export const PICKER_ATTRIBUTE = { 'data-chord-picker': true } as const;
 export const PICKER_SELECTOR = '[data-chord-picker]';
 
-/** The picker's `w-48`, and its `max-h-56`. */
-const PICKER_WIDTH = 192;
-const PICKER_HEIGHT = 224;
+/** The picker's `w-80`, and the height of its twelve 20px rows with their gaps, padding and line. */
+const PICKER_WIDTH = 320;
+const PICKER_HEIGHT = 272;
 const PICKER_GAP = 4;
 const PICKER_MARGIN = 8;
 
@@ -96,10 +94,10 @@ export type DragState = {
 };
 
 export type ActionEffects = {
-    /** Runs for a change that was written, even when the lane has left the screen meanwhile. */
-    onCommitted?: () => void;
+    /** Runs on success or a committed error even after unmount; the argument witnesses whether a change was committed. */
+    onCommitted?: (didCommit: boolean) => void;
     onSettled?: () => void;
-    onApplied?: () => void;
+    onApplied?: (didCommit: boolean) => void;
 };
 
 export const beatToX = (beat: number, pixelsPerBeat: number, scrollX: number): number => beat * pixelsPerBeat - scrollX;
@@ -192,3 +190,33 @@ export const findChordEventAtLocalX = (
         // Half-open, so the pointer takes a chord only on the pixels its chip is drawn on.
         return localX >= ex && localX < ex + ew;
     });
+
+/** The quarter beat a chord dragged this far would land on; before the drag starts, its own. */
+export const getDraggedBeat = (beat: number, deltaPx: number | null, pixelsPerBeat: number): number => {
+    if (deltaPx === null) {
+        return beat;
+    }
+    return Math.max(0, Math.round((beat + deltaPx / pixelsPerBeat) * 4) / 4);
+};
+
+export const opensChordMenuFromKey = (keyboardEvent: KeyboardEvent<HTMLButtonElement>): boolean => {
+    if (keyboardEvent.key === 'ContextMenu') {
+        return true;
+    }
+    if (keyboardEvent.shiftKey && keyboardEvent.key === 'F10') {
+        return true;
+    }
+    return keyboardEvent.key === 'Enter' || keyboardEvent.key === ' ';
+};
+
+export const resolveChordMenuAnchor = (addRef: RefObject<HTMLDivElement | null>): HTMLElement | null => {
+    const activeElement = document.activeElement;
+    if (
+        activeElement instanceof HTMLElement &&
+        activeElement.matches(PAGE_CONTROL_SELECTOR) &&
+        activeElement.tabIndex >= 0
+    ) {
+        return activeElement;
+    }
+    return addRef.current?.querySelector<HTMLButtonElement>('button') ?? null;
+};

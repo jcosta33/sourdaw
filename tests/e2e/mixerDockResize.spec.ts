@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, PREFERENCES_STORAGE_KEY } from './e2eUtils';
+import { choose_view_entry, LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, PREFERENCES_STORAGE_KEY } from './e2eUtils';
 
 import type { Locator, Page } from '@playwright/test';
 
@@ -26,7 +26,7 @@ async function openMixer(page: Page, width: number, height: number, uiScale: num
     const addAudio = app.getByRole('button').filter({ hasText: 'Audio' }).filter({ hasText: 'Record' });
     await addAudio.click();
     await expect(addAudio).toBeHidden();
-    await app.getByRole('button', { name: 'Toggle bottom dock', exact: true }).click();
+    await app.getByRole('button', { name: 'Mixer: toggle bottom dock', exact: true }).click();
     await expect(app.getByRole('region', { name: 'Mixer panel' })).toBeVisible();
     const separator = app.getByRole('separator', { name: 'Resize mixer panel', exact: true });
     await expect(separator).toBeVisible();
@@ -118,8 +118,8 @@ test('Mixer separator reverses immediately from both bounds in the short scaled 
 test('Mixer separator grows and shrinks with real keyboard and pointer input in a roomy window', async ({ page }) => {
     const separator = await openMixer(page, 1440, 900, 1);
     const { available } = await readSplit(separator);
-    expect(available).toBeGreaterThan(248);
-    await expectDock(separator, 208);
+    expect(available).toBeGreaterThan(337);
+    await expectDock(separator, 297);
     await expect(separator).toHaveAttribute('aria-valuemax', String(Math.floor(available)));
 
     await page.setViewportSize({ width: 1440, height: 412 });
@@ -131,22 +131,47 @@ test('Mixer separator grows and shrinks with real keyboard and pointer input in 
     await separator.press('ArrowUp');
     await expectDock(separator, constrainedMax);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await expectDock(separator, 208);
+    await expectDock(separator, 297);
 
     await separator.press('ArrowUp');
-    await expectDock(separator, 218);
+    await expectDock(separator, 307);
     await separator.press('ArrowDown');
-    await expectDock(separator, 208);
+    await expectDock(separator, 297);
 
     const { x, y } = await beginDrag(separator);
     try {
         await page.mouse.move(x, y - 40, { steps: 4 });
-        await expectDock(separator, 248);
+        await expectDock(separator, 337);
         await page.mouse.move(x, y + 20, { steps: 4 });
-        await expectDock(separator, 188);
+        await expectDock(separator, 277);
     } finally {
         await page.mouse.up();
     }
+});
+
+test('Mixer fader travel and meter height follow the dock height', async ({ page }) => {
+    const separator = await openMixer(page, 1440, 900, 1);
+    const app = page.frameLocator('iframe[title="Sourdaw"]');
+    const grid = app.getByRole('grid', { name: /^Mixer channels, \d+ channels$/ });
+    const faderTrack = grid
+        .getByRole('slider', { name: 'Audio 1 gain', exact: true })
+        .locator('[data-role="fader-track"]');
+    const meter = grid.getByRole('meter', { name: 'Level meter', exact: true }).first();
+    const heightOf = (locator: Locator) => locator.evaluate((element) => element.getBoundingClientRect().height);
+
+    await expectDock(separator, 297);
+    const defaultFaderHeight = await heightOf(faderTrack);
+    const defaultMeterHeight = await heightOf(meter);
+    const { available } = await readSplit(separator);
+    const maxDock = Math.floor(available);
+    expect(maxDock).toBeGreaterThan(297);
+
+    await separator.press('End');
+    await expectDock(separator, maxDock);
+
+    const growth = maxDock - 297;
+    await expect.poll(async () => (await heightOf(faderTrack)) - defaultFaderHeight).toBeGreaterThan(growth * 0.75);
+    await expect.poll(async () => (await heightOf(meter)) - defaultMeterHeight).toBeGreaterThan(growth * 0.75);
 });
 
 test('Mixer preserves both panel floors when the virtual keyboard is open', async ({ page }) => {
@@ -154,9 +179,9 @@ test('Mixer preserves both panel floors when the virtual keyboard is open', asyn
     const app = page.frameLocator('iframe[title="Sourdaw"]');
     const keyboard = app.getByTestId('virtual-keyboard-dock');
     const keyboardSeparator = app.getByRole('separator', { name: 'Resize virtual keyboard', exact: true });
-    await app.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
+    await choose_view_entry(app, 'toggle-virtual-keyboard');
     await expect(keyboard).toBeVisible();
-    await expectDock(separator, 208);
+    await expectDock(separator, 297);
     const keyboardHeight = await keyboard.evaluate((element) => element.getBoundingClientRect().height);
     expect(keyboardHeight).toBe(128);
 

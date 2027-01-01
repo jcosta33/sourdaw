@@ -2,15 +2,25 @@ import { type ReactElement, type ReactNode } from 'react';
 
 import { DawSectionDivider } from '#/components/daw/DawSectionDivider';
 import { Stack } from '#/components/layout';
+import { cn } from '#/utils/Styles/cn';
 
 /**
- * The only place a browser route (Instruments and Effects tabs, their
- * drill-downs and search results) chooses its inset and vertical rhythm.
- * Route content and its cards add no outer margin or horizontal padding, so
- * every route reads the same and a new route cannot pick its own spacing.
+ * The only place a browser route chooses its inset and vertical rhythm. New
+ * roots rely on the compact panel inset; search restores the prior padded
+ * layout for its classic cards.
  */
-export const BrowserRouteBody = ({ children }: { children: ReactNode }): ReactElement => (
-    <Stack gap={1.5} className="px-1.5 pt-1.5 pb-4" data-testid="browser-route-body">
+export const BrowserRouteBody = ({
+    children,
+    variant = 'default',
+}: {
+    children: ReactNode;
+    variant?: 'default' | 'search';
+}): ReactElement => (
+    <Stack
+        gap={1.5}
+        className={variant === 'search' ? 'px-1.5 pt-1.5 pb-4' : undefined}
+        data-testid="browser-route-body"
+    >
         {children}
     </Stack>
 );
@@ -42,7 +52,16 @@ export const BrowserRouteSection = ({
     </Stack>
 );
 
-/** Trailing, ruled-off content such as the plugin browser or a shortcut row. */
-export const BrowserRouteFooter = ({ children }: { children: ReactNode }): ReactElement => (
-    <div className="mt-1.5 border-t border-border/20 pt-2">{children}</div>
+/** Trailing content such as the plugin browser, set off by the space a titled group has. No rule. */
+export const BrowserRouteFooter = ({
+    children,
+    bleedRight = false,
+}: {
+    children: ReactNode;
+    /** Let the footer reach 2px into the right inset so its content matches the prior 203px box. */
+    bleedRight?: boolean;
+}): ReactElement => (
+    <div className={cn('pt-[11px]', bleedRight && '-mr-0.5')} data-testid="browser-route-footer">
+        {children}
+    </div>
 );

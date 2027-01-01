@@ -1,12 +1,12 @@
-# ADR 0013: Client-side hosted LLM adapters
+# Architecture ADR 0013: Client-side hosted LLM adapters
 
-- Status: Partially superseded by ADR 0037
+- Status: Partially superseded by Architecture ADR 0037 and ADR 0028
 
-> Historical scope: references to the retired native-local language-model route are superseded by ADR 0037, which also keeps automatic mode local; clause 9 states that rule. The hosted-provider decisions below remain accepted.
+> Historical scope: references to the retired native-local language-model route are superseded by Architecture ADR 0037, which also keeps automatic mode local; clause 9 states that rule. ADR 0028 supersedes the browser-held credential and browser-hosted transport parts of this decision. The body below is retained as the record of the original decision; the 2026-12-28 amendment records what remains current.
 
 - Date: 2026-07-27
-- Amended by: ADR 0035 for remote HTTPS OpenAI-compatible transport; loopback development remains browser-side.
-- Amended by: ADR 0036 for the provider-neutral ordered and bounded stream envelope.
+- Amended by: Architecture ADR 0035 for remote HTTPS OpenAI-compatible transport; loopback development remains browser-side.
+- Amended by: Architecture ADR 0036 for the provider-neutral ordered and bounded stream envelope.
 
 ## Context
 
@@ -58,3 +58,9 @@ The OpenAI-compatible adapter uses the widely implemented `/chat/completions` to
 - No server, credential persistence, or provider-specific project mutation path is introduced.
 - Some providers or gateways will not be browser-callable until they explicitly allow the app origin.
 - A future server can replace credential transport without changing action validation or DAW execution.
+
+## Amendment 2026-12-28
+
+[ADR 0028](../../../.agents/decisions/0028-native-provider-credential-sessions.md) (2026-08-29) supersedes the browser-held credential and browser-hosted transport parts of this decision. Hosted providers are desktop-only behind opaque native sessions, except that unauthenticated loopback OpenAI-compatible endpoints may remain renderer-local; the renderer sends a credential only in the one session-opening call and then sends only the session ID, model input, and a compiled operation. Browser builds expose no hosted-provider credential surface. The official Anthropic SDK named in the `anthropic` clause is no longer a dependency, and that clause's browser-held SDK transport is historical.
+
+First-party OpenAI profiles use the OpenAI Responses protocol. Architecture ADR 0035's 2026-09-10 amendment admits `builtin.openai.responses.v1` for `openai`, and the current provider configuration selects that adapter for first-party OpenAI; other OpenAI-compatible endpoints keep the Chat Completions adapter. The `openai` clause above and the sentence stating that OpenAI Responses may be admitted later describe the original decision, not the current first-party protocol.

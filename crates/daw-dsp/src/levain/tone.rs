@@ -6,13 +6,12 @@
 //! spectrum for the other.
 //!
 //! It is the standard first-order tilt section, not a complementary one-pole
-//! split. The split (`low + high == x`, scale each band) is the cheaper thing
-//! and it is what `voice.rs` uses for the MPE timbre tilt, but its magnitude
-//! response is +3.3 dB at the hinge at ±6 dB of tilt rather than 0 dB, so its
-//! "hinge" is not where the shelves cross. Placing the zero at `w0/G` and the
-//! pole at `w0·G` gives `1/G` at DC, `G` at Nyquist and exactly `1` at `w0` —
-//! a see-saw about a fixed, stated pivot, which is what the control claims to
-//! be.
+//! split. The split (`low + high == x`, scale each band) is cheaper, but its
+//! magnitude response is +3.3 dB at the hinge at ±6 dB of tilt rather than
+//! 0 dB, so its "hinge" is not where the shelves cross. Placing the zero at
+//! `w0/G` and the pole at `w0·G` gives `1/G` at DC, `G` at Nyquist and exactly
+//! `1` at `w0` — a see-saw about a fixed, stated pivot, which is what the
+//! control claims to be.
 
 /// Hinge frequency, in Hz. 1 kHz is the standard tilt-EQ pivot (Tonelux Tilt,
 /// the Niveau filter), and for an orchestral instrument it sits above the
@@ -66,8 +65,8 @@ impl ToneTilt {
             self.a1 = 0.0;
             // Deliberately NOT zeroing x1/y1. `tick` keeps them tracking the
             // input while bypassed, so re-engaging continues from the real
-            // signal. Zeroing here was a click: the section would resume from a
-            // silent history under live audio and discard the `b1·x1 − a1·y1`
+            // signal. Zeroing would be a click: the section resumes from a
+            // silent history under live audio and discards the `b1·x1 − a1·y1`
             // term, which is not small near the flat point — `b1` and `a1`
             // converge to a shared non-zero value rather than to zero.
             return;
@@ -97,8 +96,8 @@ impl ToneTilt {
         if !self.engaged {
             // Bypass is unity, so the section's one-sample history is exactly
             // the input. Keeping it current means re-engaging picks up the
-            // signal where it actually is; freezing it at zero made the first
-            // engaged sample discard the history term and jump — 0.7 in came
+            // signal where it actually is; freezing it at zero makes the first
+            // engaged sample discard the history term and jump — 0.7 in comes
             // out at 1.0056 for a +1.2 dB nudge, worse at higher rates and
             // worse still at the ±6 dB extremes.
             //
@@ -204,10 +203,10 @@ mod tests {
     ///
     /// The section carries one sample of history. While bypassed it must keep
     /// that history tracking the input — bypass is unity, so the correct value
-    /// is the input itself. An earlier revision froze it at zero, so the first
-    /// engaged sample computed `b0·input` alone and discarded `b1·x1 − a1·y1`,
-    /// which is not small near the flat point: a steady 0.7 came out at 1.0056
-    /// for a +1.2 dB nudge, overshooting the input's own amplitude.
+    /// is the input itself. If it is zeroed, the first engaged sample computes
+    /// `b0·input` alone and discards `b1·x1 − a1·y1`, which is not small near
+    /// the flat point: a steady 0.7 comes out at 1.0056 for a +1.2 dB nudge,
+    /// overshooting the input's own amplitude.
     ///
     /// This is the first thing a player does with the knob — 0.5 is where the
     /// macro strip defaults and resets — so it is not an edge case.
@@ -233,9 +232,8 @@ mod tests {
             // zeroed history throws it outside that span.
             //
             // Deriving the bound from the filter's own settled output rather
-            // than from a fixed dB ceiling: an earlier version of this test
-            // bounded at the +6 dB gain and passed with the bug present, because
-            // the erroneous 1.276 sits under that 1.397 ceiling.
+            // than from a fixed dB ceiling: a fixed +6 dB ceiling would admit
+            // the erroneous 1.276, which sits under 1.397.
             let mut settled = first;
             for _ in 0..4_096 {
                 settled = tilt.tick(steady);

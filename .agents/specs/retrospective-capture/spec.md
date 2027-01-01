@@ -2,7 +2,7 @@
 type: spec
 id: SPEC-retrospective-capture
 title: Retrospective capture
-status: draft
+status: in-progress
 owner: The Sourdaw team
 sources:
   - research.md

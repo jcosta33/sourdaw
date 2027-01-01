@@ -1,0 +1,18 @@
+/* The Session grid: the colour its column heads show, and the lines between its slots. */
+@layer components {
+    .session-track-head {
+        /* With no `--track-color` this is invalid too, so the strip takes its fallback. */
+        --track-color-shown: oklch(from var(--track-color) l min(c, var(--track-color-max-chroma)) h);
+    }
+
+    /* A line on the leading edge of every column and row but the first, at the slots' pitch. */
+    .session-lines {
+        background-image:
+            repeating-linear-gradient(90deg, var(--color-timeline-row-line) 0 1px, transparent 1px 105px),
+            repeating-linear-gradient(180deg, var(--color-timeline-row-line) 0 1px, transparent 1px 44px);
+        background-position:
+            105px 0,
+            0 44px;
+        background-repeat: no-repeat;
+    }
+}

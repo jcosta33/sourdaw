@@ -6,6 +6,7 @@ import { projectTrackRoutingAction, type TrackRoutingAction } from '../projectTr
 import { hasUnprojectedAudioSourceWrite } from './hasUnprojectedAudioSourceWrite';
 import { movesLiveCapturedClipState } from './movesLiveCapturedClipState';
 import { projectClipFieldEdit } from './projectClipFieldEdit';
+import { type ClipFieldReplayContext } from './projectClipFields';
 import { projectClipRestore } from './projectClipRestore';
 import { projectDuplicate } from './projectDuplicate';
 import { projectPreparedSplit } from './projectPreparedSplit';
@@ -118,7 +119,8 @@ const projectClipActionByActionType: {
     readonly [Type in AppActionType]: (
         action: ActionOf<Type>,
         state: ShiftedOwnerState,
-        trackIds: readonly string[]
+        trackIds: readonly string[],
+        replayContext?: ClipFieldReplayContext
     ) => ShiftedOwnerState | null;
 } = {
     importStemSet: keepState,
@@ -267,6 +269,7 @@ const projectClipActionByActionType: {
     removeShortMidiOverlaps: keepState,
     createDrumPreviewBranches: keepState,
     deleteDrumPreviewBranches: keepState,
+    pruneUnreachableYeastRacks: keepState,
     copyMidiArticulations: keepState,
     restoreMidiClipNotes: keepState,
     quantizeNoteLengths: keepState,
@@ -288,6 +291,7 @@ const projectClipActionByActionType: {
     normalizeClip: keepState,
     relinkClipAudioSources: projectRelink,
     reverseClip: keepState,
+    setClipDenoiseAudio: keepState,
     restoreReversedClip: keepState,
     glueClips: keepState,
     restoreClipGlueState: keepState,
@@ -342,6 +346,7 @@ const projectClipActionByActionType: {
     thinAutomation: keepState,
     quantizeAutomation: keepState,
     restoreAutomationLanePoints: keepState,
+    recordHostedParameterTouch: keepState,
     restoreAutomationPointPresence: keepState,
     loadPreset: keepState,
     restorePresetDeviceChain: keepState,
@@ -355,6 +360,8 @@ const projectClipActionByActionType: {
     restoreClipLoopLength: keepState,
     createGrooveTemplate: keepState,
     renameGrooveTemplate: keepState,
+    editMixerSnapshot: keepState,
+    applyMixerSnapshot: keepState,
     restoreGrooveTemplateName: keepState,
     deleteGrooveTemplate: keepState,
     restoreDeletedGrooveTemplate: keepState,
@@ -411,10 +418,10 @@ const projectClipActionByActionType: {
     setProductionBrief: keepState,
     repairProjectData: keepState,
     setProjectTuning: keepState,
-    setMidiOutput: keepState,
     setTrackVca: keepState,
-    clearMidiOutput: keepState,
-    restoreMidiOutput: keepState,
+    setMidiOutput: projectTrackRouting,
+    clearMidiOutput: projectTrackRouting,
+    restoreMidiOutput: projectTrackRouting,
     addNotes: keepState,
     completeMidi: keepState,
     variationMidi: keepState,
@@ -467,6 +474,7 @@ const projectClipActionByActionType: {
     searchSamples: keepState,
     createCompGroup: keepState,
     togglePunchRecording: keepState,
+    editLoopStationSlot: keepState,
     toggleLoopRecord: keepState,
     triggerScene: keepState,
     nextSetlistItem: keepState,
@@ -517,24 +525,30 @@ const projectClipActionByActionType: {
     discardRecording: keepState,
     restoreRecording: keepState,
     appendOverdubControllers: keepState,
+    addMidiFx: keepState,
+    removeMidiFx: keepState,
+    bypassMidiFx: keepState,
+    updateMidiFxParam: keepState,
     removeOverdubControllers: keepState,
 };
 
 function lookup<Type extends AppActionType>(
     action: ActionOf<Type>,
     state: ShiftedOwnerState,
-    trackIds: readonly string[]
+    trackIds: readonly string[],
+    replayContext?: ClipFieldReplayContext
 ): ShiftedOwnerState | null {
     if (!Object.hasOwn(projectClipActionByActionType, action.type)) {
         return keepState(action, state);
     }
-    return projectClipActionByActionType[action.type](action, state, trackIds);
+    return projectClipActionByActionType[action.type](action, state, trackIds, replayContext);
 }
 
 export function projectClipAction(
     state: ShiftedOwnerState,
     action: AppAction,
-    trackIds: readonly string[]
+    trackIds: readonly string[],
+    replayContext?: ClipFieldReplayContext
 ): ShiftedOwnerState | null {
     if (hasUnprojectedAudioSourceWrite(action, state)) {
         // Geometry-only guards cannot claim a complete source model.
@@ -545,5 +559,5 @@ export function projectClipAction(
         // The prefix carries no stored rows or clip lanes, so no later action may plan from the clip this leaves.
         state = { ...state, tracks: null };
     }
-    return lookup(action, state, trackIds);
+    return lookup(action, state, trackIds, replayContext);
 }

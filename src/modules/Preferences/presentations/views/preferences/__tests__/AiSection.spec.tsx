@@ -7,11 +7,11 @@ import type { hostedLlmProviderStatusStore } from '#/modules/AiRuntime/stores';
 
 type HostedProviderStatus = typeof hostedLlmProviderStatusStore.value;
 
-// These catalog values are sentinels that cannot appear anywhere in AiSection.tsx's own
-// source (unlike a real Claude model id, which the component used to hardcode before it
-// was rewired to call these use cases). That is what makes the parity test below load-
-// bearing: if the component ever reverts to a hardcoded model list, these sentinels catch
-// it because they could not have come from anywhere but this mock.
+// These catalog values are sentinels that cannot appear anywhere in the component's
+// own source (unlike a real Claude model id). That is what makes the parity test
+// below load-bearing: if the component ever reverts to a hardcoded model list,
+// these sentinels catch it because they could not have come from anywhere but this
+// mock.
 const mocks = vi.hoisted(() => ({
     admission: { webLlm: true },
     backendPreference: { value: 'auto' },
@@ -51,8 +51,7 @@ vi.mock('#/modules/AiRuntime/stores', () => ({
 }));
 
 // This tuple literal mirrors HOSTED_REASONING_EFFORTS, and the thinking minimum mirrors
-// HOSTED_ANTHROPIC_THINKING_MIN_BUDGET_TOKENS, both in
-// src/modules/AiRuntime/models/HostedLlmProvider.ts; keep them equal.
+// HOSTED_ANTHROPIC_THINKING_MIN_BUDGET_TOKENS; keep them equal.
 vi.mock('#/modules/AiRuntime/useCases', () => ({
     configureCloudProvider: mocks.configureCloudProvider,
     getDefaultHostedAnthropicModel: () => mocks.catalogModelA.value,
@@ -112,6 +111,7 @@ describe('AiSection', () => {
         expect(apiKey).toHaveAttribute('type', 'password');
         expect(apiKey).toHaveAttribute('autocomplete', 'new-password');
         expect(screen.getByText(/never saved in Preferences or included in later AI requests/u)).toBeInTheDocument();
+        expect(screen.getByText(/Provider settings apply when you press Connect\./u)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
         fireEvent.change(apiKey, { target: { value: 'sk-test-key' } });
         fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
@@ -127,6 +127,16 @@ describe('AiSection', () => {
         });
         expect(apiKey).toHaveValue('');
         expect(screen.queryByRole('option', { name: /native/i })).not.toBeInTheDocument();
+    });
+
+    it('keeps the progress word readable while the provider is connecting', () => {
+        mocks.configureCloudProvider.mockReturnValueOnce(new Promise<never>(() => undefined));
+        render(<AiSection />);
+
+        fireEvent.change(screen.getByLabelText('Hosted AI API key'), { target: { value: 'sk-test-key' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+
+        expect(screen.getByText('Connecting…')).toHaveClass('text-text-secondary!');
     });
 
     it('preserves an API-key draft when connecting fails', async () => {

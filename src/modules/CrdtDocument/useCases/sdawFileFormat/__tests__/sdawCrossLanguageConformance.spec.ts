@@ -11,24 +11,24 @@ import type { DocumentBundle } from '../../../models/CrdtDocumentTypes';
 
 /**
  * Golden-fixture conformance between the two independent `.sdaw` codecs:
- * `encodeSdawFile` / `decodeSdawFile` here, and `encode_sdaw` / `decode_sdaw` in
- * `crates/daw-collab/src/persistence.rs`. The fixtures under `tests/fixtures/sdaw/`
- * are the artifact — each language decodes bytes the *other* language produced, so
- * neither side can drift without the other going red.
+ * `encodeSdawFile` / `decodeSdawFile` here, and the Rust `encode_sdaw` /
+ * `decode_sdaw`. Each codec decodes bytes the *other* produced, so neither can
+ * drift without the other going red.
  *
- * The canonical bundles below are mirrored exactly in the Rust conformance module.
- * Change one and you must change both.
+ * The shared fixture manifest owns the canonical bundles and which codec writes
+ * each fixture.
  */
 
 /**
- * Anchored on `process.cwd()`, matching `reverbDecayLawRustParity.spec.ts`.
+ * Anchored on `process.cwd()`.
  *
  * That is safe here rather than merely conventional: this repo's vitest cannot be
- * invoked from a subdirectory at all — it resolves `./package.json` against the
- * working directory and exits with `ENOENT` before collecting any test — so
- * `process.cwd()` is always the repo root when this file runs. Resolving from
- * `import.meta.url` instead is *not* an available alternative: under the Vite
- * transform it is not a `file:` URL, and `fileURLToPath` throws on it.
+ * invoked from a subdirectory at all — the runner resolves its package manifest
+ * against the working directory and exits with `ENOENT` before collecting any
+ * test — so `process.cwd()` is always the repo root when this file runs.
+ * Resolving from `import.meta.url` instead is *not* an available alternative:
+ * under the Vite transform it is not a `file:` URL, and `fileURLToPath` throws
+ * on it.
  */
 const FIXTURE_DIR = 'tests/fixtures/sdaw';
 
@@ -40,32 +40,115 @@ function readFixture(name: string): Uint8Array {
     return new Uint8Array(readFileSync(fixturePath(name)));
 }
 
-function canonicalEmpty(): DocumentBundle {
-    return new Map();
+type FixtureCodec = 'rust' | 'typescript';
+
+type CanonicalAutomerge = {
+    actors: Record<FixtureCodec, string>;
+    fields: [string, string][];
+};
+
+type CanonicalDocument = {
+    id: string;
+    bytes?: number[];
+    automerge?: CanonicalAutomerge;
+};
+
+type CanonicalBundle = {
+    name: string;
+    documents: CanonicalDocument[];
+};
+
+type FixtureEntry = {
+    name: string;
+    bundle: string;
+    writtenBy: FixtureCodec;
+};
+
+type FixtureManifest = {
+    bundles: CanonicalBundle[];
+    fixtures: FixtureEntry[];
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function canonicalSingle(): DocumentBundle {
-    return new Map([['root', Uint8Array.from([1, 2, 3, 4])]]);
+function isFixtureCodec(value: unknown): value is FixtureCodec {
+    return value === 'rust' || value === 'typescript';
 }
 
-/**
- * Four documents inserted in arrangement order, which is deliberately *not*
- * alphabetical order, and whose framed record sizes are all distinct (16, 20, 22
- * and 19 bytes).
- *
- * Both properties matter. The Rust generator emits records sorted by DocId, so the
- * non-alphabetical insertion order here keeps `ts-written-multi.sdaw` and
- * `rust-written-multi.sdaw` genuinely different files — each side is reading bytes
- * it could not have produced itself. The distinct record sizes mean a total-length
- * comparison cannot be fooled by a duplicated record standing in for a dropped one.
- */
-function canonicalMulti(): DocumentBundle {
-    return new Map([
-        ['root', Uint8Array.from([1, 2, 3, 4])],
-        ['track_kick', Uint8Array.from([5, 6])],
-        ['track_snare', Uint8Array.from([7, 8, 9])],
-        ['track_bass', Uint8Array.from([10])],
-    ]);
+function isByte(value: unknown): value is number {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 255;
+}
+
+function isStringTuple(value: unknown): value is [string, string] {
+    return Array.isArray(value) && value.length === 2 && value.every((item) => typeof item === 'string');
+}
+
+function isCanonicalAutomerge(value: unknown): value is CanonicalAutomerge {
+    if (!isRecord(value)) {
+        return false;
+    }
+    const { actors, fields } = value;
+    return (
+        isRecord(actors) &&
+        typeof actors.rust === 'string' &&
+        typeof actors.typescript === 'string' &&
+        Array.isArray(fields) &&
+        fields.every(isStringTuple)
+    );
+}
+
+function isCanonicalDocument(value: unknown): value is CanonicalDocument {
+    if (!isRecord(value)) {
+        return false;
+    }
+    if (typeof value.id !== 'string') {
+        return false;
+    }
+    if (value.bytes !== undefined && !(Array.isArray(value.bytes) && value.bytes.every(isByte))) {
+        return false;
+    }
+    if (value.automerge !== undefined && !isCanonicalAutomerge(value.automerge)) {
+        return false;
+    }
+    return true;
+}
+
+function isCanonicalBundle(value: unknown): value is CanonicalBundle {
+    return (
+        isRecord(value) &&
+        typeof value.name === 'string' &&
+        Array.isArray(value.documents) &&
+        value.documents.every(isCanonicalDocument)
+    );
+}
+
+function isFixtureEntry(value: unknown): value is FixtureEntry {
+    return (
+        isRecord(value) &&
+        typeof value.name === 'string' &&
+        typeof value.bundle === 'string' &&
+        isFixtureCodec(value.writtenBy)
+    );
+}
+
+function isFixtureManifest(value: unknown): value is FixtureManifest {
+    return (
+        isRecord(value) &&
+        Array.isArray(value.bundles) &&
+        value.bundles.every(isCanonicalBundle) &&
+        Array.isArray(value.fixtures) &&
+        value.fixtures.every(isFixtureEntry)
+    );
+}
+
+function readFixtureManifest(): FixtureManifest {
+    const parsed: unknown = JSON.parse(readFileSync(fixturePath('manifest.json'), 'utf8'));
+    if (!isFixtureManifest(parsed)) {
+        throw new TypeError(`Invalid .sdaw fixture manifest: ${fixturePath('manifest.json')}`);
+    }
+    return parsed;
 }
 
 /**
@@ -76,20 +159,38 @@ function canonicalMulti(): DocumentBundle {
  * different file and leaves a reviewer unable to verify a checked-in artifact by
  * regenerating it.
  */
-function automergeDoc(actor: string, fields: Record<string, string>): Uint8Array {
+function automergeDoc(actor: string, fields: readonly (readonly [string, string])[]): Uint8Array {
     const doc = change(init<Record<string, string>>(actor), { time: 0 }, (draft) => {
-        for (const [key, value] of Object.entries(fields)) {
+        for (const [key, value] of fields) {
             draft[key] = value;
         }
     });
     return save(doc);
 }
 
-function canonicalAutomerge(): DocumentBundle {
-    return new Map([
-        ['root', automergeDoc('00000000000000000000000000000011', { name: 'conformance', kind: 'root' })],
-        ['track_a', automergeDoc('00000000000000000000000000000012', { label: 'alpha' })],
-    ]);
+function canonicalBundle(name: string, writtenBy: FixtureCodec): DocumentBundle {
+    const bundle = readFixtureManifest().bundles.find((candidate) => candidate.name === name);
+    if (bundle === undefined) {
+        throw new Error(`fixture manifest has no canonical bundle "${name}"`);
+    }
+
+    const documents: DocumentBundle = new Map();
+    for (const document of bundle.documents) {
+        if (document.automerge) {
+            documents.set(document.id, automergeDoc(document.automerge.actors[writtenBy], document.automerge.fields));
+        } else {
+            documents.set(document.id, Uint8Array.from(document.bytes ?? []));
+        }
+    }
+    return documents;
+}
+
+function canonicalEmpty(): DocumentBundle {
+    return canonicalBundle('empty', 'typescript');
+}
+
+function canonicalSingle(): DocumentBundle {
+    return canonicalBundle('single', 'typescript');
 }
 
 /**
@@ -104,7 +205,7 @@ function canonicalAutomerge(): DocumentBundle {
  * `'undefined'`, neutralising the very divergence being documented.
  *
  * That asymmetry lives in Automerge's bindings, not in the `.sdaw` container these
- * tests conform — but it does reach production. See the commit body.
+ * tests conform — but it does reach production.
  */
 function readString(doc: Record<string, unknown>, key: string): string {
     const value = doc[key];
@@ -159,17 +260,16 @@ describe('.sdaw conformance: fixtures written by the Rust codec, decoded by Type
         // reproduces Rust's file exactly. `encode_sdaw` cannot mirror it — it iterates
         // a `HashMap`, so its record order is a per-process random permutation. The
         // Rust side asserts the order-independent equivalent (the multiset of raw
-        // record bytes) in `encodes_the_canonical_multi_document_bundle_to_the_same_
-        // records_typescript_wrote`.
+        // record bytes).
         const bytes = readFixture('rust-written-multi.sdaw');
         expect(encodeSdawFile(decodeSdawFile(bytes))).toEqual(bytes);
     });
 
     it('orders the Rust-written multi-document fixture differently from the TypeScript one', () => {
-        // Guards the non-circularity of this whole file. The Rust generator sorts by
-        // DocId; this encoder emits Map insertion order. If these two ever became the
-        // same bytes, every assertion above could be satisfied by a fixture this
-        // language produced itself.
+        // Guards the non-circularity of this whole suite. The Rust generator sorts
+        // raw record bytes; this encoder emits Map insertion order. If these two ever
+        // became the same bytes, every assertion above could be satisfied by a
+        // fixture this language produced itself.
         const rustBytes = readFixture('rust-written-multi.sdaw');
         const tsBytes = readFixture('ts-written-multi.sdaw');
         const rustKeys = [...decodeSdawFile(rustBytes).keys()];
@@ -193,7 +293,7 @@ describe('.sdaw conformance: fixtures written by the Rust codec, decoded by Type
     it('reads a Rust-authored string back as an ImmutableString, not a primitive', () => {
         // Pins the divergence `readString` normalises, so it cannot be silently
         // "fixed" by a coercion. A Rust `Str` scalar is not `===` its own text on this
-        // side; see the commit body for where this reaches production.
+        // side; the divergence reaches production.
         const decoded = decodeSdawFile(readFixture('rust-written-automerge.sdaw'));
         const track = load<Record<string, unknown>>(payloadOf(decoded, 'track_a'));
 
@@ -219,19 +319,37 @@ describe('.sdaw conformance: fixtures written by the Rust codec, decoded by Type
     });
 });
 
+describe('.sdaw conformance: TypeScript-authored fixtures', () => {
+    it('encodes every TypeScript-authored fixture to its manifest bytes', () => {
+        for (const fixture of readFixtureManifest().fixtures) {
+            if (fixture.writtenBy !== 'typescript') {
+                continue;
+            }
+            expect(encodeSdawFile(canonicalBundle(fixture.bundle, fixture.writtenBy))).toEqual(
+                readFixture(fixture.name)
+            );
+        }
+    });
+});
+
 /**
  * Regenerates the TypeScript-authored half of the fixture set. Skipped by default;
  * run it after deliberately changing this encoder, then re-run the Rust conformance
  * tests — they are what proves the change is still readable from the other side:
  *
- *   SDAW_WRITE_FIXTURES=1 pnpm test:run src/modules/CrdtDocument/useCases/sdawFileFormat
+ *   Set `SDAW_WRITE_FIXTURES=1` to regenerate the TypeScript-authored fixtures.
  */
 describe('.sdaw conformance: TypeScript-authored fixture generation', () => {
     it.runIf(process.env.SDAW_WRITE_FIXTURES === '1')('writes the TypeScript-authored fixtures', () => {
-        writeFileSync(fixturePath('ts-written-empty.sdaw'), encodeSdawFile(canonicalEmpty()));
-        writeFileSync(fixturePath('ts-written-single.sdaw'), encodeSdawFile(canonicalSingle()));
-        writeFileSync(fixturePath('ts-written-multi.sdaw'), encodeSdawFile(canonicalMulti()));
-        writeFileSync(fixturePath('ts-written-automerge.sdaw'), encodeSdawFile(canonicalAutomerge()));
+        for (const fixture of readFixtureManifest().fixtures) {
+            if (fixture.writtenBy !== 'typescript') {
+                continue;
+            }
+            writeFileSync(
+                fixturePath(fixture.name),
+                encodeSdawFile(canonicalBundle(fixture.bundle, fixture.writtenBy))
+            );
+        }
 
         expect(decodeSdawFile(readFixture('ts-written-multi.sdaw')).size).toBe(4);
     });
