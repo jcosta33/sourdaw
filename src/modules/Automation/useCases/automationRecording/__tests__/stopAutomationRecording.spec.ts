@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handleRestoreAutomationLanePoints } from '../../../handlers/automation/handleRestoreAutomationLanePoints';
 import { type AutomationPoint } from '../../../models/Automation';
+import { type OrdinaryGainRecordingSegment } from '../../../models/AutomationRecordingHistory';
 import { commitRecordedPass } from '../commitRecordedPass';
 import { stopAutomationRecording } from '../stopAutomationRecording';
 
@@ -40,14 +41,8 @@ const {
     const pendingOwners = new Map<string, Array<symbol | undefined>>();
     const touchActive = new Set<string>();
     const laneBaselines = new Map<string, import('../../../models/Automation').AutomationPoint[]>();
-    const ordinaryGainHistory = new Map<
-        string,
-        import('../../../models/AutomationRecordingHistory').OrdinaryGainRecordingSegment
-    >();
-    const pendingOrdinaryGainHistory = new Map<
-        string,
-        readonly import('../../../models/AutomationRecordingHistory').OrdinaryGainRecordingSegment[]
-    >();
+    const ordinaryGainHistory = new Map<string, OrdinaryGainRecordingSegment>();
+    const pendingOrdinaryGainHistory = new Map<string, readonly OrdinaryGainRecordingSegment[]>();
     const trackSnapshot: { value: { tracks: TestTrack[] } | null } = { value: null };
     const automationSnapshot: { value: { lanes: TestLane[] } | null } = { value: null };
     const undoEntries: UndoEntry[] = [];

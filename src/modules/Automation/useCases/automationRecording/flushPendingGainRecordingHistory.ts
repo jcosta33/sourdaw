@@ -16,10 +16,7 @@ function captureCurrentOrdinaryPrefix(laneId: string): (() => void) | undefined 
     });
 }
 
-export function flushPendingGainRecordingHistory(
-    laneId: string,
-    completeOrdinaryPrefix?: (() => void) | null
-): void {
+export function flushPendingGainRecordingHistory(laneId: string, completeOrdinaryPrefix?: (() => void) | null): void {
     const segment = writePassCompBaselines.get(laneId);
     if (segment === undefined) {
         const finishOrdinary = completeOrdinaryPrefix ?? captureCurrentOrdinaryPrefix(laneId);
