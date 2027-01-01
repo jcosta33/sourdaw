@@ -15,5 +15,9 @@ export const describeSetlistItemEnd = (input: Parameters<typeof decideSetlistIte
             return 'Stops at the end';
         case 'advance':
             return outcome.gapSeconds <= 0 ? 'Goes on at once' : `Goes on after ${outcome.gapSeconds} s`;
+        default: {
+            const exhaustive: never = outcome;
+            throw new Error(`Unsupported setlist item end outcome: ${JSON.stringify(exhaustive)}`);
+        }
     }
 };
