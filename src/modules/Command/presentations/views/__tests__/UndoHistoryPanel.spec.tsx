@@ -240,19 +240,21 @@ describe('UndoHistoryPanel', () => {
         undoStore.set({ past: [entry('Set track gain')], future: [] });
         openPanelOverHistory();
 
-        const { rerender } = render(<UndoHistoryPanel />);
+        const first = render(<UndoHistoryPanel />);
         expect(screen.getByRole('status')).toHaveTextContent('You are here');
         expect(screen.queryByText(/Your next edit removes/i)).not.toBeInTheDocument();
+        first.unmount();
 
         undoStore.set({ past: [entry('Set track gain')], future: [entry('Add marker')] });
-        rerender(<UndoHistoryPanel />);
+        const second = render(<UndoHistoryPanel />);
         expect(screen.getByText('Your next edit removes the undone step.')).toBeInTheDocument();
+        second.unmount();
 
         undoStore.set({
             past: [entry('Set track gain')],
             future: [entry('Add marker'), entry('Set track pan'), entry('Trim clip end')],
         });
-        rerender(<UndoHistoryPanel />);
+        render(<UndoHistoryPanel />);
         expect(screen.getByText('Your next edit removes the 3 undone steps.')).toBeInTheDocument();
     });
 
@@ -290,6 +292,12 @@ describe('UndoHistoryPanel', () => {
 
         render(<UndoHistoryPanel />);
 
+        const newestApplied = screen.getByRole('button', { name: /^Set track gain/ });
+        fireEvent.mouseEnter(newestApplied);
+        expect(newestApplied).toHaveTextContent('⌘Z');
+        expect(newestApplied).not.toHaveTextContent(/Undo/i);
+        fireEvent.mouseLeave(newestApplied);
+
         const olderApplied = screen.getByRole('button', { name: /^Paste clip/ });
         fireEvent.mouseEnter(olderApplied);
         expect(olderApplied).toHaveTextContent('Undo 2 steps');
@@ -317,7 +325,7 @@ describe('UndoHistoryPanel', () => {
         undoStore.set({ past: [entry('first')], future: [] });
         openPanelOverHistory();
 
-        const { rerender } = render(<UndoHistoryPanel />);
+        render(<UndoHistoryPanel />);
         const footerButton = screen.getByRole('button', { name: /Take back a single change in Action history/i });
 
         fireEvent.click(footerButton);
@@ -326,7 +334,6 @@ describe('UndoHistoryPanel', () => {
 
         vi.clearAllMocks();
         aiHistoryState.panelOpen = true;
-        rerender(<UndoHistoryPanel />);
 
         fireEvent.click(footerButton);
         expect(toggleAiHistoryPanel).not.toHaveBeenCalled();
