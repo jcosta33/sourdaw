@@ -236,7 +236,7 @@ describe('lane:cleanup --retry-queued', () => {
             const record = queuedRecord(f.root, f.identity(replaced), 0);
             record.removal = { guardFailure: null };
             const recordPath = f.seed(record);
-            const persistedBefore = JSON.parse(readFileSync(recordPath, 'utf8')) as CleanupRecord;
+            const persistedBefore = JSON.parse(readFileSync(recordPath, 'utf8'));
             const before = f.records();
             writeFileSync(join(replaced, 'replacement'), 'new head');
             f.git(['-C', replaced, 'add', 'replacement']);
@@ -247,7 +247,7 @@ describe('lane:cleanup --retry-queued', () => {
             expect(result.error).toBeUndefined();
             expect(result.status, result.stderr).toBe(0);
             expect(result.stdout).toContain('queued worktree identity was replaced');
-            const updated = JSON.parse(readFileSync(recordPath, 'utf8')) as CleanupRecord;
+            const updated = JSON.parse(readFileSync(recordPath, 'utf8'));
             expect(updated).toMatchObject({
                 identity: persistedBefore.identity,
                 status: 'protected',
