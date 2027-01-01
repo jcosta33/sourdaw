@@ -337,29 +337,39 @@ describe('clip metadata handler replay', () => {
             })
         ).toBe(true);
 
-        const validInverse = setDesc.inverseAction;
         const validRedo = setDesc.redoAction;
-        if (!validInverse || !validRedo) {
-            throw new Error('Expected setClipFollowAction inverse and redo');
+        if (!validRedo) {
+            throw new Error('Expected setClipFollowAction redo');
         }
         // Persisted session entries are untrusted data: JSON.parse yields an untyped value, so no cast is needed.
-        const invalidFollowActionEntry: HandlerSessionActionEntry = JSON.parse(
-            JSON.stringify({
-                action: { type: 'setClipFollowAction', payload: { clipId: clip.id, followAction: 'explode' } },
-                inverseAction: validInverse,
-                redoAction: validRedo,
-            })
-        );
-        const invalidExpectedFollowActionEntry: HandlerSessionActionEntry = JSON.parse(
-            JSON.stringify({
-                action: setAction,
-                inverseAction: {
-                    type: 'setClipFollowAction',
-                    payload: { clipId: clip.id, followAction: null, expectedFollowAction: 'explode' },
-                },
-                redoAction: validRedo,
-            })
-        );
+        const invalidFollowActionEntry: HandlerSessionActionEntry = JSON.parse(`{
+            "action": {
+                "type": "setClipFollowAction",
+                "payload": { "clipId": "${clip.id}", "followAction": "explode" }
+            },
+            "inverseAction": {
+                "type": "setClipFollowAction",
+                "payload": { "clipId": "${clip.id}", "followAction": null, "expectedFollowAction": "stop" }
+            },
+            "redoAction": {
+                "type": "setClipFollowAction",
+                "payload": { "clipId": "${clip.id}", "followAction": "stop", "expectedFollowAction": null }
+            }
+        }`);
+        const invalidExpectedFollowActionEntry: HandlerSessionActionEntry = JSON.parse(`{
+            "action": {
+                "type": "setClipFollowAction",
+                "payload": { "clipId": "${clip.id}", "followAction": "stop" }
+            },
+            "inverseAction": {
+                "type": "setClipFollowAction",
+                "payload": { "clipId": "${clip.id}", "followAction": null, "expectedFollowAction": "explode" }
+            },
+            "redoAction": {
+                "type": "setClipFollowAction",
+                "payload": { "clipId": "${clip.id}", "followAction": "stop", "expectedFollowAction": null }
+            }
+        }`);
         const invalidEntries: readonly HandlerSessionActionEntry[] = [
             // Missing guard on inverse
             {
@@ -383,7 +393,10 @@ describe('clip metadata handler replay', () => {
             // Wrong action type
             {
                 action: setAction,
-                inverseAction: { type: 'setClipColor', payload: { clipId: clip.id, color: '#000', expectedColor: '#111' } },
+                inverseAction: {
+                    type: 'setClipColor',
+                    payload: { clipId: clip.id, color: '#000', expectedColor: '#111' },
+                },
                 redoAction: validRedo,
             },
             // Mismatched inverse/redo expectations
