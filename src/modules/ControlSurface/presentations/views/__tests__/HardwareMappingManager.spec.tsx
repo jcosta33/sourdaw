@@ -252,4 +252,9 @@ describe('HardwareMappingManager', () => {
         expect(screen.getByRole('button', { name: 'Export mappings' })).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Import mappings' })).toBeDisabled();
     });
+
+    it('puts an info tip after Hardware Mappings', () => {
+        render(<HardwareMappingManager />);
+        expect(screen.getByRole('button', { name: 'About Hardware Mappings' })).toBeInTheDocument();
+    });
 });

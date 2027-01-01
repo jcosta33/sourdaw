@@ -6267,14 +6267,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioEngine/presentations/views/MidiDevicePicker.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/presentations/views/PluginBrowser.tsx": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
@@ -9587,11 +9579,6 @@
     "src/modules/ControlSurface/handlers/midiLearn/handleRestoreMidiLearnMappings.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 2
-        }
-    },
-    "src/modules/ControlSurface/presentations/views/HardwareMappingManager.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/ControlSurface/presentations/views/__tests__/MidiLearnRotaryKnob.spec.tsx": {

@@ -267,6 +267,23 @@ describe('DawCompactSelect', () => {
 
         expect(screen.getAllByRole('combobox')).toHaveLength(2);
     });
+
+    it('accepts an inline status on the slot size only', () => {
+        render(
+            <>
+                {/* @ts-expect-error the other sizes have no inline status */}
+                <DawCompactSelect size="sidebar" inlineStatus={{ text: 'Connected' }}>
+                    <option value="a">A</option>
+                </DawCompactSelect>
+                {/* @ts-expect-error the default size has no inline status */}
+                <DawCompactSelect inlineStatus={{ text: 'Connected' }}>
+                    <option value="a">A</option>
+                </DawCompactSelect>
+            </>
+        );
+
+        expect(screen.getAllByRole('combobox')).toHaveLength(2);
+    });
 });
 
 const renderLabelled = (props: { disabled?: boolean } = {}) => {
@@ -409,5 +426,105 @@ describe('DawCompactSelect with an inline label', () => {
         expect(label).toHaveClass('forced-colors:group-has-[select:disabled]/recess:text-[GrayText]');
         expect(select.parentElement).toHaveClass('has-[select:disabled]:pointer-events-none');
         expect(select.parentElement?.outerHTML).not.toMatch(/opacity-/u);
+    });
+});
+
+describe('DawCompactSelect with an inline status', () => {
+    it('renders the status word with its tone class and places the chevron on the outer recess', () => {
+        render(
+            <DawCompactSelect
+                size="slot"
+                aria-label="MIDI input device"
+                inlineStatus={{ text: 'Connected', tone: 'success' }}
+                defaultValue="a"
+            >
+                <option value="a">Lark 49</option>
+            </DawCompactSelect>
+        );
+        const select = screen.getByRole('combobox', { name: 'MIDI input device' });
+        const status = screen.getByText('Connected');
+        const recess = select.parentElement;
+
+        expect(status).toHaveClass('text-state-success', 'text-[11px]', 'leading-[15px]', 'pr-2');
+        expect(recess).toHaveClass('daw-recess', 'daw-select-chevron', '[--select-chevron-inset:8px]', 'pr-[24px]');
+        expect(select).toHaveClass('appearance-none', 'forced-colors:appearance-auto', 'pl-[9px]', 'pr-1.5');
+        expect(select.nextElementSibling).toBe(status);
+    });
+
+    it('defaults the status tone to neutral', () => {
+        render(
+            <DawCompactSelect size="slot" aria-label="Device" inlineStatus={{ text: 'Idle' }} defaultValue="a">
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+
+        expect(screen.getByText('Idle')).toHaveClass('text-text-tertiary');
+    });
+
+    it('opens the list and takes focus on a press on the status or outer recess', () => {
+        render(
+            <DawCompactSelect
+                size="slot"
+                aria-label="Device"
+                inlineStatus={{ text: 'Connected', tone: 'success' }}
+                defaultValue="a"
+            >
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+        const select = screen.getByRole('combobox', { name: 'Device' });
+        const status = screen.getByText('Connected');
+        const recess = select.parentElement;
+        if (!recess) {
+            throw new TypeError('Expected recess wrapper');
+        }
+        const showPicker = spyOnShowPicker(select);
+
+        const statusUnclaimed = fireEvent.mouseDown(status);
+        expect(statusUnclaimed).toBe(false);
+        expect(showPicker).toHaveBeenCalledTimes(1);
+        expect(select).toHaveFocus();
+
+        select.blur();
+        const recessUnclaimed = fireEvent.mouseDown(recess);
+        expect(recessUnclaimed).toBe(false);
+        expect(showPicker).toHaveBeenCalledTimes(2);
+        expect(select).toHaveFocus();
+    });
+
+    it('ignores a press on the status when disabled or on a secondary button', () => {
+        const { unmount } = render(
+            <DawCompactSelect
+                size="slot"
+                aria-label="Device"
+                inlineStatus={{ text: 'Unavailable', tone: 'danger' }}
+                disabled
+                defaultValue="a"
+            >
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+        const disabledSelect = screen.getByRole('combobox', { name: 'Device' });
+        const disabledShowPicker = spyOnShowPicker(disabledSelect);
+        fireEvent.mouseDown(screen.getByText('Unavailable'));
+        expect(disabledShowPicker).not.toHaveBeenCalled();
+        expect(disabledSelect).not.toHaveFocus();
+        unmount();
+
+        render(
+            <DawCompactSelect
+                size="slot"
+                aria-label="Device"
+                inlineStatus={{ text: 'Check', tone: 'warning' }}
+                defaultValue="a"
+            >
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+        const select = screen.getByRole('combobox', { name: 'Device' });
+        const showPicker = spyOnShowPicker(select);
+        fireEvent.mouseDown(screen.getByText('Check'), { button: 2 });
+        expect(showPicker).not.toHaveBeenCalled();
+        expect(screen.getByText('Check')).toHaveClass('text-state-warning');
     });
 });

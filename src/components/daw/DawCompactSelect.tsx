@@ -8,6 +8,11 @@ import { SLOT_BOX_CLASS_NAME, SLOT_LABEL_CLASS_NAME, SLOT_LEAD_CLASS_NAME } from
 
 type SelectSize = 'micro' | 'sm' | 'md' | 'panel' | 'sidebar' | 'slot';
 
+type InlineStatus = {
+    text: string;
+    tone?: 'success' | 'warning' | 'danger' | 'neutral';
+};
+
 type SharedSelectProps = Omit<ComponentProps<'select'>, 'size'> & {
     tone?: 'overlay' | 'inset';
     align?: 'left' | 'center' | 'right';
@@ -17,10 +22,14 @@ type SharedSelectProps = Omit<ComponentProps<'select'>, 'size'> & {
  * `md` is the size of a dropdown in a dialog, `panel` in a device panel, `sidebar` in a side panel, `slot` in a
  * row of 26px controls. `inlineLabel` is a short quiet word inside the recess, before the value; it names the
  * control unless the caller does. A `<label>` element doesn't replace that name: pass `aria-label` or
- * `aria-labelledby`. With it, `className` goes to the recess and every other prop to the select.
+ * `aria-labelledby`. `inlineStatus` puts a short status word before the chevron. With either, `className`
+ * goes to the recess and every other prop to the select.
  */
 type DawCompactSelectProps = SharedSelectProps &
-    ({ size?: Exclude<SelectSize, 'slot'>; inlineLabel?: never } | { size: 'slot'; inlineLabel?: string });
+    (
+        | { size?: Exclude<SelectSize, 'slot'>; inlineLabel?: never; inlineStatus?: never }
+        | { size: 'slot'; inlineLabel?: string; inlineStatus?: InlineStatus }
+    );
 
 // No border: an inset shadow is painted inside the border, so a border would leave a light strip above the
 // shadow. Its pixel is padding instead, so each size keeps its box. The height is fixed and a select centres
@@ -70,10 +79,21 @@ const LABELLED_RECESS_CLASS_NAME = cn(
     'forced-colors:has-[:focus-visible]:outline-2 forced-colors:has-[:focus-visible]:-outline-offset-2 forced-colors:has-[:focus-visible]:outline-[CanvasText]'
 );
 
+const STATUS_TONE_CLASS_NAMES: Record<NonNullable<InlineStatus['tone']>, string> = {
+    success: 'text-state-success',
+    warning: 'text-state-warning',
+    danger: 'text-state-danger',
+    neutral: 'text-text-tertiary',
+};
+
+const STATUS_RECESS_CHEVRON_CLASS_NAME = cn(
+    'daw-select-chevron [--select-chevron-inset:8px] pr-[24px] items-center',
+    'group-has-[select:disabled]/recess:[--select-chevron-ink:var(--color-label-unavailable)]'
+);
+
 // The mouse-down event, not the pointer-down one: a finger's pointer-down is no user activation, which the
 // picker requires.
-const openFromLabel = (event: MouseEvent<HTMLSpanElement>): void => {
-    const select = event.currentTarget.nextElementSibling;
+const focusAndOpenSelect = (event: MouseEvent<HTMLElement>, select: Element | null): void => {
     if (event.button !== 0 || !(select instanceof HTMLSelectElement) || select.matches(':disabled')) {
         return;
     }
@@ -84,47 +104,113 @@ const openFromLabel = (event: MouseEvent<HTMLSpanElement>): void => {
     }
 };
 
-const LabelledSelect = ({
-    label,
+const openFromLabel = (event: MouseEvent<HTMLSpanElement>): void => {
+    focusAndOpenSelect(event, event.currentTarget.nextElementSibling);
+};
+
+const openFromStatus = (event: MouseEvent<HTMLSpanElement>): void => {
+    focusAndOpenSelect(event, event.currentTarget.previousElementSibling);
+};
+
+const openFromRecess = (event: MouseEvent<HTMLSpanElement>): void => {
+    if (event.target === event.currentTarget) {
+        focusAndOpenSelect(event, event.currentTarget.querySelector('select'));
+    }
+};
+
+function selectSlotClassName({
+    inlineLabel,
+    inlineStatus,
+}: {
+    inlineLabel?: string;
+    inlineStatus?: InlineStatus;
+}): string {
+    if (inlineStatus === undefined) {
+        return CHEVRON_CLASS_NAMES.slot;
+    }
+    if (inlineLabel === undefined) {
+        return cn('appearance-none forced-colors:appearance-auto pr-1.5', SLOT_LEAD_CLASS_NAME);
+    }
+    return 'appearance-none forced-colors:appearance-auto pr-1.5';
+}
+
+function resolveSlotLabelledBy(
+    inlineLabel: string | undefined,
+    labelId: string,
+    props: Pick<SharedSelectProps, 'aria-label' | 'aria-labelledby'>
+): string | undefined {
+    if (inlineLabel !== undefined && props['aria-labelledby'] === undefined && props['aria-label'] === undefined) {
+        return labelId;
+    }
+    return props['aria-labelledby'];
+}
+
+const SlotSelect = ({
+    inlineLabel,
+    inlineStatus,
     tone,
     align,
     className,
     children,
     ...props
 }: SharedSelectProps & {
-    label: string;
+    inlineLabel?: string;
+    inlineStatus?: InlineStatus;
     tone: NonNullable<SharedSelectProps['tone']>;
     align: NonNullable<SharedSelectProps['align']>;
 }): ReactElement => {
     const labelId = useId();
-    const isNamedByCaller = props['aria-label'] !== undefined || props['aria-labelledby'] !== undefined;
+    const ariaLabelledBy = resolveSlotLabelledBy(inlineLabel, labelId, props);
+    const recessChevronClassName = inlineStatus !== undefined ? STATUS_RECESS_CHEVRON_CLASS_NAME : undefined;
 
     return (
-        <span className={cn(LABELLED_RECESS_CLASS_NAME, SLOT_BOX_CLASS_NAME, TONE_CLASS_NAMES[tone], className)}>
-            <span
-                id={labelId}
-                aria-hidden="true"
-                className={cn(
-                    SLOT_LABEL_CLASS_NAME,
-                    SLOT_LEAD_CLASS_NAME,
-                    'group-has-[select:disabled]/recess:text-label-unavailable forced-colors:group-has-[select:disabled]/recess:text-[GrayText]'
-                )}
-                onMouseDown={openFromLabel}
-            >
-                {label}
-            </span>
+        <span
+            className={cn(
+                LABELLED_RECESS_CLASS_NAME,
+                SLOT_BOX_CLASS_NAME,
+                TONE_CLASS_NAMES[tone],
+                recessChevronClassName,
+                className
+            )}
+            onMouseDown={inlineStatus !== undefined ? openFromRecess : undefined}
+        >
+            {inlineLabel !== undefined ? (
+                <span
+                    id={labelId}
+                    aria-hidden="true"
+                    className={cn(
+                        SLOT_LABEL_CLASS_NAME,
+                        SLOT_LEAD_CLASS_NAME,
+                        'group-has-[select:disabled]/recess:text-label-unavailable forced-colors:group-has-[select:disabled]/recess:text-[GrayText]'
+                    )}
+                    onMouseDown={openFromLabel}
+                >
+                    {inlineLabel}
+                </span>
+            ) : null}
             <select
                 {...props}
-                aria-labelledby={isNamedByCaller ? props['aria-labelledby'] : labelId}
+                aria-labelledby={ariaLabelledBy}
                 className={cn(
                     'min-w-0 flex-1 cursor-pointer bg-transparent text-foreground outline-none',
                     UNAVAILABLE_SELECT_CLASS_NAME,
                     ALIGN_CLASS_NAMES[align],
-                    CHEVRON_CLASS_NAMES.slot
+                    selectSlotClassName({ inlineLabel, inlineStatus })
                 )}
             >
                 {children}
             </select>
+            {inlineStatus !== undefined ? (
+                <span
+                    className={cn(
+                        'flex shrink-0 items-center pr-2 text-[11px] leading-[15px] select-none',
+                        STATUS_TONE_CLASS_NAMES[inlineStatus.tone ?? 'neutral']
+                    )}
+                    onMouseDown={openFromStatus}
+                >
+                    {inlineStatus.text}
+                </span>
+            ) : null}
         </span>
     );
 };
@@ -134,15 +220,23 @@ export const DawCompactSelect = ({
     tone = 'overlay',
     align = 'left',
     inlineLabel,
+    inlineStatus,
     className,
     children,
     ...props
 }: DawCompactSelectProps): ReactElement => {
-    if (inlineLabel !== undefined) {
+    if (inlineLabel !== undefined || inlineStatus !== undefined) {
         return (
-            <LabelledSelect {...props} label={inlineLabel} tone={tone} align={align} className={className}>
+            <SlotSelect
+                {...props}
+                inlineLabel={inlineLabel}
+                inlineStatus={inlineStatus}
+                tone={tone}
+                align={align}
+                className={className}
+            >
                 {children}
-            </LabelledSelect>
+            </SlotSelect>
         );
     }
 
