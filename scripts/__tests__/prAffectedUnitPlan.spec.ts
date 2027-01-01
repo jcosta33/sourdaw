@@ -537,7 +537,7 @@ describe('affected unit plan classification', () => {
         expect(annotations[0]).toContain('existing-runner-excluded');
     });
 
-    it('keeps a covered v1 source in a partial plan and filters out the excluded spec even if combined returns it', async () => {
+    it('keeps a covered v1 source in a partial plan and filters out an excluded spec from combined', async () => {
         const { content, calls } = await planFor([change(EXCLUDED_SPEC), change(SOURCE)], {
             unitSpecs: [SPEC_A],
             selectedByPath: { [SOURCE]: [SPEC_A] },
@@ -580,7 +580,9 @@ describe('affected unit plan classification', () => {
         ['pnpm-lock.yaml', 'global-config-input'],
         ['src/setupTests.ts', 'test-runner-input'],
         ['scripts/prAffectedUnitRules.ts', 'selector-self-change'],
-    ])('falls back to full when an excluded spec is paired with genuine full-forcing input %s and a v1 spec', async (path, code) => {
+    ])(
+        'falls back to full when an excluded spec is paired with full-forcing input %s and a v1 spec',
+        async (path, code) => {
         const { content, calls } = await planFor([change(EXCLUDED_SPEC), change(path), change(SPEC_A)], {
             unitSpecs: [SPEC_A],
         });
@@ -2129,8 +2131,8 @@ describe('affected unit plan content', () => {
         const content = makePlanContent(
             'partial',
             [
-                { code: 'existing-runner-excluded', path: EXCLUDED_SPEC },
                 { code: 'changed-spec-selected', path: SPEC_A },
+                { code: 'existing-runner-excluded', path: EXCLUDED_SPEC },
             ],
             [SPEC_A],
             IDENTITY,
@@ -2144,8 +2146,8 @@ describe('affected unit plan content', () => {
         expect(sealed.affectedCount).toBe(1);
         expect(sealed.digest).toBe(manifestDigest(content));
         expect(sealed.reasons).toEqual([
-            { code: 'changed-spec-selected', path: SPEC_A },
             { code: 'existing-runner-excluded', path: EXCLUDED_SPEC },
+            { code: 'changed-spec-selected', path: SPEC_A },
         ]);
     });
 });

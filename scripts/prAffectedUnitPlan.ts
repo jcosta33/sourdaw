@@ -146,9 +146,7 @@ function selectBoundedAffectedUnits(
             .map((path): AffectedUnitReason => ({ code: 'changed-spec-selected', path })),
     ];
     const outcome =
-        bounded.reasons.length > 0 ||
-        coverageGaps.length > 0 ||
-        classification.excludedSpecReasons.length > 0
+        bounded.reasons.length > 0 || coverageGaps.length > 0 || classification.excludedSpecReasons.length > 0
             ? 'partial'
             : 'affected';
     return { outcome, reasons, selectedSpecs: bounded.selectedSpecs, affectedCount: bounded.affectedCount };
