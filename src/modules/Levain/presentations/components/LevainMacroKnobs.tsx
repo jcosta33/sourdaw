@@ -2,6 +2,7 @@ import { type ReactElement } from 'react';
 
 import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { DeviceKnob } from '#/components/daw/DeviceKnob';
+import { type GestureAuthority } from '#/components/daw/RotaryKnob';
 import { cn } from '#/utils/Styles/cn';
 
 import { LEVAIN_PART_CLASS_NAMES } from '../helpers/levainPartColours';
@@ -12,7 +13,9 @@ import { LevainStripGroup } from './LevainStripGroup';
 type LevainMacros = {
     macros: readonly number[];
     labels: readonly string[];
-    onMacroChange: (index: number, value: number) => void;
+    onMacroChange: (index: number, value: number, transient?: boolean) => void;
+    gestureAuthority?: (index: number) => GestureAuthority;
+    onGestureCancel?: (index: number) => void;
 };
 
 /** Where each macro stands in the patch, which is the order the engine knows them by. */
@@ -27,16 +30,24 @@ const MACRO = {
     release: 7,
 } as const;
 
+const MACRO_DEFAULTS = [0.5, 1.0, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5] as const;
+
 /** What one macro knob shares with the others: its name, its value and the travel every macro has. */
-function macroKnobProps({ macros, labels, onMacroChange }: LevainMacros, index: number) {
+function macroKnobProps(
+    { macros, labels, onMacroChange, gestureAuthority, onGestureCancel }: LevainMacros,
+    index: number
+) {
+    const defaultValue = MACRO_DEFAULTS[index] ?? 0.5;
     return {
         name: labels[index] ?? '',
-        value: macros[index] ?? 0.5,
-        onChange: (value: number) => onMacroChange(index, value),
+        value: macros[index] ?? defaultValue,
+        onChange: (value: number, transient?: boolean) => onMacroChange(index, value, transient),
         min: 0,
         max: 1,
         step: 0.01,
-        defaultValue: 0.5,
+        defaultValue,
+        ...(gestureAuthority ? { gestureAuthority: gestureAuthority(index) } : {}),
+        ...(onGestureCancel ? { onGestureCancel: () => onGestureCancel(index) } : {}),
     };
 }
 

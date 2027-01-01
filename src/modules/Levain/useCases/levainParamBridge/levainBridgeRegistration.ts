@@ -1,8 +1,10 @@
 import { type resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { type sendNativeLiveMidiControl, type writeNativeBuiltinParameters } from '#/modules/AudioEngine/useCases';
 
+import { type LevainPatch } from '../../models/LevainPatch';
 import { defaultLevainState, levainStore, type setLoadedMicPositions } from '../../stores/levainStore';
 import { type autoLoadLevainSamples } from '../autoLoadSamples';
+import { findProjectLevainDevice } from '../findProjectLevainDevice';
 import { hydrateLevainStateFromProject } from '../hydrateLevainStateFromProject';
 import { type levainParameterPersistencePort } from '../levainParameterPersistencePort';
 import { projectLevainPatchToEngineParameters } from '../projectLevainPatchToEngineParameters';
@@ -57,6 +59,11 @@ export type RegistrationProgressObserver = {
 
 type LevainRegistrationOperations = {
     setRuntimeParam: (target: LevainWriteTarget, rustKey: string, value: number) => void;
+    applySavedMacrosToEngine: (
+        target: LevainWriteTarget,
+        patch: LevainPatch,
+        savedParameters: Readonly<Record<string, number>>
+    ) => void;
     startSampleLoad: (deviceId: string, instrumentId: string) => Promise<LevainSampleLoadOutcome>;
     cancelPendingParameters: (deviceId: string) => void;
     clearSampleLoad: (deviceId: string) => void;
@@ -131,6 +138,8 @@ function registerLevainDevice(
         for (const parameter of projectLevainPatchToEngineParameters(storeState.patch)) {
             bridgeOperations.setRuntimeParam(target, parameter.name, parameter.value);
         }
+        const savedParameters = findProjectLevainDevice(deviceId)?.parameterValues ?? {};
+        bridgeOperations.applySavedMacrosToEngine(target, storeState.patch, savedParameters);
         contentSettlement = bridgeOperations.startSampleLoad(deviceId, storeState.patch.instrumentId);
     }
     return contentSettlement.finally(() => {

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { initDeviceStateReconciliation } from '#/app/initDeviceStateReconciliation';
 import { nativeSampleBankKey } from '#/app/nativeSampleBanks';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
@@ -17,6 +18,7 @@ import {
     sanitizeTrackSnapshot,
     trackStore,
 } from '#/modules/Arrangement/stores';
+import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, redo, undo } from '#/modules/Command/useCases';
@@ -32,9 +34,13 @@ import { setNotificationEventBus } from '#/utils/Notification/notificationEventB
 import { type InstrumentId, type MicPositionType } from '../../models/LevainPatch';
 import { levainStore, setLoadedMicPositions } from '../../stores/levainStore';
 import { getLevainHandlers } from '../getLevainHandlers';
+import { LEVAIN_MACRO_PARAM_IDS } from '../levainMacros';
+import { createLevainMacroControl } from '../levainParamBridge/createLevainMacroControl';
 import { type LevainDevice } from '../levainParamBridge/helpers';
 import { levainBridge } from '../levainParamBridge/levainBridge';
 import { registerLevainDevice } from '../levainParamBridge/registerLevainDevice';
+import { sendMicParamToEngine } from '../levainParamBridge/sendMicParamToEngine';
+import { setLevainParamWithAudio } from '../levainParamBridge/setLevainParamWithAudio';
 import { setMacroWithAudio } from '../levainParamBridge/setMacroWithAudio';
 import { unregisterLevainDevice } from '../levainParamBridge/unregisterLevainDevice';
 import { loadInstrument } from '../loadPreset';
@@ -101,6 +107,7 @@ function port(): MessagePort {
 let worklet: Carrier;
 let native: Carrier;
 let workletPort: MessagePort;
+let stopReconciliation: () => void = () => undefined;
 
 function clearReceived(): void {
     worklet.received = [];
@@ -147,8 +154,10 @@ function turnEveryKnob(): void {
 async function exportedEngine(): Promise<Engine> {
     const carrier = freshCarrier();
     const offlinePort = {
-        postMessage: ({ name, value }: { name?: string; value?: number }) => {
-            if (name !== undefined && value !== undefined) {
+        postMessage: ({ type, cc, name, value }: { type?: string; cc?: number; name?: string; value?: number }) => {
+            if (type === 'cc' && cc !== undefined && value !== undefined) {
+                receive(carrier, `cc${cc}`, value);
+            } else if (name !== undefined && value !== undefined) {
                 receive(carrier, name, value);
             }
         },
@@ -240,7 +249,9 @@ describe('Levain knobs across an instrument change', () => {
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
         registerProjectSlotProjections();
+        stopReconciliation = initDeviceStateReconciliation();
         clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
         registerHandlerMap(getLevainHandlers());
         clearUndoHistory();
         setNotificationEventBus({ emit: vi.fn(() => Promise.resolve()), on: vi.fn() });
@@ -257,6 +268,7 @@ describe('Levain knobs across an instrument change', () => {
     });
 
     afterEach(() => {
+        stopReconciliation();
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         clearHandlerRegistry();
         clearUndoHistory();
@@ -404,5 +416,157 @@ describe('Levain knobs across an instrument change', () => {
         expect(readState().patch.macros).toEqual(MOVED_KNOBS);
         expect(worklet.received).toEqual([]);
         expect(native.received).toEqual([]);
+    });
+
+    describe('persisted performance knobs', () => {
+        async function commitMacro(index: number, value: number): Promise<void> {
+            const control = createLevainMacroControl(DEVICE_ID, index, () => undefined);
+            const disconnect = control.connect();
+            try {
+                control.gestureAuthority.acquire();
+                control.change(value, true);
+                control.change(value, false);
+                const paramId = LEVAIN_MACRO_PARAM_IDS[index]!;
+                await vi.waitFor(() => {
+                    expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues[paramId]).toBe(value);
+                });
+                await vi.waitFor(() => {
+                    expect(readState().patch.macros[index]).toBe(value);
+                });
+            } finally {
+                disconnect();
+            }
+        }
+
+        function expectMovedKnobsToSound(targetEngine: Engine): void {
+            expect(targetEngine.cc1).toBe(Math.round(MOVED_KNOBS[0]! * 127));
+            expect(targetEngine.cc11).toBe(Math.round(MOVED_KNOBS[1]! * 127));
+            expect(targetEngine.cc2).toBe(Math.round(MOVED_KNOBS[2]! * 127));
+            expect(targetEngine.humanize).toBeCloseTo(1 - MOVED_KNOBS[3]!);
+            expect(targetEngine.mic_0_volume).toBeCloseTo(1 - MOVED_KNOBS[4]! * 0.5);
+            expect(targetEngine.mic_2_volume).toBeCloseTo(MOVED_KNOBS[4]!);
+            expect(targetEngine.tone).toBe(MOVED_KNOBS[5]);
+            expect(targetEngine.attack).toBe(MOVED_KNOBS[6]);
+            expect(targetEngine.release).toBe(MOVED_KNOBS[7]);
+        }
+
+        it('preserves all eight persisted knobs across project reopen and offline export', async () => {
+            for (const [index, value] of MOVED_KNOBS.entries()) {
+                await commitMacro(index, value);
+            }
+
+            await openDeviceFromProject();
+            await waitForBank();
+
+            expect(readState().patch.macros).toEqual(MOVED_KNOBS);
+            expectMovedKnobsToSound(worklet.engine);
+            expectMovedKnobsToSound(native.engine);
+            expectMovedKnobsToSound(await exportedEngine());
+        });
+
+        it('resets all eight knobs on instrument change and restores them atomically on Undo and Redo', async () => {
+            for (const [index, value] of MOVED_KNOBS.entries()) {
+                await commitMacro(index, value);
+            }
+
+            await loadInstrument(DEVICE_ID, 'violin-2');
+            await waitForBank();
+
+            expect(readState().patch.instrumentId).toBe('violin-2');
+            expect(readState().patch.macros).toEqual(DEFAULT_KNOBS);
+            for (const paramId of LEVAIN_MACRO_PARAM_IDS) {
+                expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues[paramId]).toBeUndefined();
+            }
+
+            clearReceived();
+            await undo();
+            await waitForBank();
+
+            expect(readState().patch.instrumentId).toBe('violin-1');
+            expect(readState().patch.macros).toEqual(MOVED_KNOBS);
+            expectMovedKnobsToSound(worklet.engine);
+            expectMovedKnobsToSound(native.engine);
+            expectMovedKnobsToSound(await exportedEngine());
+
+            clearReceived();
+            await redo();
+            await waitForBank();
+
+            expect(readState().patch.instrumentId).toBe('violin-2');
+            expect(readState().patch.macros).toEqual(DEFAULT_KNOBS);
+            expectDefaultKnobsToSound();
+        });
+
+        it('leaves an older project without macro keys untouched on reopen and export', async () => {
+            seedViolins({
+                humanize: 0.35,
+                mic0Volume: 0.66,
+                mic2Volume: 0.22,
+                vibratoDepth: 0.4,
+            });
+            await openDeviceFromProject();
+            await waitForBank();
+
+            expect(readState().patch.macros).toEqual(DEFAULT_KNOBS);
+            for (const carrier of [worklet, native]) {
+                expect(carrier.engine.humanize).toBe(0.35);
+                expect(valuesReceived(carrier, 'humanize')).toEqual([]);
+                expect(carrier.engine.mic_0_volume).toBe(0.66);
+                expect(carrier.engine.mic_2_volume).toBe(0.22);
+                expect(valuesReceived(carrier, 'cc2')).toEqual([]);
+            }
+            const exported = await exportedEngine();
+            expect(exported.humanize).toBe(0.35);
+            expect(exported.mic_0_volume).toBe(0.66);
+            expect(exported.mic_2_volume).toBe(0.22);
+            expect(exported.cc2).toBe(0);
+        });
+
+        it('applies last-moved precedence when humanize or Close/Room mic volumes move after Tightness or Space', async () => {
+            await commitMacro(3, 0.9);
+            await commitMacro(4, 0.8);
+
+            setLevainParamWithAudio(DEVICE_ID, 'humanize', {
+                ...readState().patch.humanize,
+                amount: 0.2,
+            });
+            await vi.waitFor(() => {
+                expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.macroTightness).toBeUndefined();
+            });
+            expect(readState().patch.macros[3]).toBe(0.5);
+
+            sendMicParamToEngine(DEVICE_ID, 2, 'volume', 0.25);
+            await vi.waitFor(() => {
+                expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.macroSpace).toBeUndefined();
+            });
+            expect(readState().patch.macros[4]).toBe(0.5);
+
+            await commitMacro(4, 0.7);
+            sendMicParamToEngine(DEVICE_ID, 0, 'volume', 0.4);
+            await vi.waitFor(() => {
+                expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.macroSpace).toBeUndefined();
+            });
+            expect(readState().patch.macros[4]).toBe(0.5);
+        });
+
+        it('restores both panel and live engine when undoing and redoing a single performance knob edit', async () => {
+            await commitMacro(3, 0.9);
+            expect(worklet.engine.humanize).toBeCloseTo(0.1);
+
+            await undo();
+            await vi.waitFor(() => {
+                expect(readState().patch.macros[3]).toBe(0.5);
+            });
+            expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.macroTightness).toBeUndefined();
+            expect(worklet.engine.humanize).toBe(readState().patch.humanize.amount);
+            expect(native.engine.humanize).toBe(readState().patch.humanize.amount);
+
+            await redo();
+            await vi.waitFor(() => {
+                expect(readState().patch.macros[3]).toBe(0.9);
+            });
+            expect(worklet.engine.humanize).toBeCloseTo(0.1);
+            expect(native.engine.humanize).toBeCloseTo(0.1);
+        });
     });
 });

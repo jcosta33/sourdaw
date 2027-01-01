@@ -1,14 +1,23 @@
 import { trackStore, type Device } from '#/modules/Arrangement/stores';
 
 import { fromLevainDeviceState } from '../models/LevainDeviceState';
-import { defaultLevainState, levainStore, setLevainParam, type LevainState } from '../stores/levainStore';
+import { createDefaultPatch } from '../models/LevainPatch';
+import { defaultLevainState, levainStore, setLevainParam, setMacro, type LevainState } from '../stores/levainStore';
 
+import { hydrateLevainPatchFromParameterValues } from './hydrateLevainPatchFromParameterValues';
 import { hydrateLevainStateFromDevice } from './hydrateLevainStateFromDevice';
+import {
+    LEVAIN_MACRO_PARAM_IDS,
+    type LevainMacroParamId,
+    readSavedLevainMacros,
+} from './levainMacros';
 import { applyPatchToEngine } from './levainParamBridge/applyPatchToEngine';
 import { levainBridge } from './levainParamBridge/levainBridge';
 import { loadSamplesForInstrument } from './levainParamBridge/loadSamplesForInstrument';
 import { setLevainParamWithAudio } from './levainParamBridge/setLevainParamWithAudio';
 import { readLevainMasterGain } from './readLevainMasterGain';
+
+const lastSeenSavedMacros = new Map<string, Partial<Record<LevainMacroParamId, number>>>();
 
 function projectInstrumentPatch(device: Device, state: LevainState, bankChanged: boolean): void {
     const projected = hydrateLevainStateFromDevice(device);
@@ -22,9 +31,41 @@ function projectInstrumentPatch(device: Device, state: LevainState, bankChanged:
             currentArticulationDisplay: projected.currentArticulationDisplay,
         },
     });
-    applyPatchToEngine(device.id, projected.patch, device.parameterValues);
+    lastSeenSavedMacros.set(device.id, readSavedLevainMacros(device.parameterValues));
     if (bankChanged) {
+        applyPatchToEngine(device.id, projected.patch, device.parameterValues);
         loadSamplesForInstrument(device.id, projected.patch.instrumentId);
+    } else {
+        applyPatchToEngine(device.id, projected.patch, device.parameterValues, { applyLoadedSpace: true });
+    }
+}
+
+function projectMacros(device: Device, state: LevainState): void {
+    const previousSaved = lastSeenSavedMacros.get(device.id);
+    const currentSaved = readSavedLevainMacros(device.parameterValues);
+    lastSeenSavedMacros.set(device.id, currentSaved);
+    const projected = hydrateLevainPatchFromParameterValues({
+        patch: createDefaultPatch(state.patch.instrumentId),
+        parameterValues: device.parameterValues,
+    });
+    for (const [index, paramId] of LEVAIN_MACRO_PARAM_IDS.entries()) {
+        const savedValue = currentSaved[paramId];
+        if (savedValue !== undefined) {
+            if (state.patch.macros[index] !== savedValue) {
+                setMacro(device.id, index, savedValue);
+                levainBridge().applyMacroToEngine(device.id, index, savedValue);
+            }
+            continue;
+        }
+        const wasSaved = previousSaved?.[paramId] !== undefined;
+        if (!wasSaved) {
+            continue;
+        }
+        const defaultValue = projected.macros[index] ?? 0.5;
+        if (state.patch.macros[index] !== defaultValue) {
+            setMacro(device.id, index, defaultValue);
+        }
+        levainBridge().restoreAbsentMacroToEngine(device.id, index, projected, device.parameterValues);
     }
 }
 
@@ -67,6 +108,9 @@ function readRegisteredLevain(deviceId: string): { device: Device; state: Levain
 export function reconcileLevainDeviceStateFromProject(deviceId: string, { projectPatch = false } = {}): void {
     const registered = readRegisteredLevain(deviceId);
     if (!registered) {
+        if (!levainStore.value?.[deviceId]) {
+            lastSeenSavedMacros.delete(deviceId);
+        }
         return;
     }
     const { device, state } = registered;
@@ -84,4 +128,5 @@ export function reconcileLevainDeviceStateFromProject(deviceId: string, { projec
 
     projectSameBankIdentity(deviceId, state, identity);
     projectMasterGain(device);
+    projectMacros(device, state);
 }

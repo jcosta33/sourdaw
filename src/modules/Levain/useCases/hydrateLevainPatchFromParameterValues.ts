@@ -1,6 +1,7 @@
 import { type LevainPatch } from '../models/LevainPatch';
 
 import { getLevainProjectParameterId } from './getLevainProjectParameterId';
+import { clampLevainMacroValue, getLevainMacroParamId, readSavedLevainMacro } from './levainMacros';
 import { readLevainMasterGain } from './readLevainMasterGain';
 
 type ReadParameterInput = {
@@ -101,9 +102,26 @@ export function hydrateLevainPatchFromParameterValues({
         min: 0,
         max: Number.MAX_VALUE,
     });
+    function readHydratedMacro(index: number): number {
+        const label = patch.macroLabels[index];
+        const paramId = label === undefined ? undefined : getLevainMacroParamId(label);
+        const saved = paramId === undefined ? undefined : readSavedLevainMacro(parameterValues, paramId);
+        return clampLevainMacroValue(saved ?? patch.macros[index] ?? 0.5);
+    }
+    const macros: LevainPatch['macros'] = [
+        readHydratedMacro(0),
+        readHydratedMacro(1),
+        readHydratedMacro(2),
+        readHydratedMacro(3),
+        readHydratedMacro(4),
+        readHydratedMacro(5),
+        readHydratedMacro(6),
+        readHydratedMacro(7),
+    ];
 
     return {
         ...patch,
+        macros,
         masterGain: readLevainMasterGain(parameterValues, patch.masterGain),
         releaseTriggers: {
             ...patch.releaseTriggers,

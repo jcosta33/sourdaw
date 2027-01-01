@@ -1,7 +1,9 @@
 import { defaultLevainState, levainStore, type LevainState } from '../stores/levainStore';
 
+import { findProjectLevainDevice } from './findProjectLevainDevice';
 import { hydrateLevainStateFromDevice } from './hydrateLevainStateFromDevice';
 import { hydrateLevainStateFromProject } from './hydrateLevainStateFromProject';
+import { readSavedLevainMacros } from './levainMacros';
 
 type CaptureOfflineLevainInput = {
     deviceId: string;
@@ -21,5 +23,16 @@ export function captureOfflineLevain({ deviceId, device, state }: CaptureOffline
             restored = hydrateLevainStateFromProject(deviceId);
         }
     }
-    return structuredClone({ patch: (session ?? restored ?? defaultLevainState).patch });
+    let savedParameterValues: Readonly<Record<string, number>> = {};
+    if (device !== undefined) {
+        if (device !== null) {
+            savedParameterValues = device.parameterValues;
+        }
+    } else if (state === undefined) {
+        savedParameterValues = findProjectLevainDevice(deviceId)?.parameterValues ?? {};
+    }
+    return structuredClone({
+        patch: (session ?? restored ?? defaultLevainState).patch,
+        savedMacros: readSavedLevainMacros(savedParameterValues),
+    });
 }

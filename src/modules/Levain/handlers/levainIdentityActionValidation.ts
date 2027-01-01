@@ -5,7 +5,7 @@ import { type SetLevainIdentityAction } from '../events/levainAppActions';
 import { LEVAIN_MISSING_DEVICE_STATE } from '../models/LevainDeviceState';
 import { readLevainIdentityCapture } from '../models/LevainIdentityCapture';
 import { createDefaultPatch } from '../models/LevainPatch';
-import { projectLevainPresetParameters } from '../useCases/projectLevainPresetParameters';
+import { projectLevainInstrumentResetParameters } from '../useCases/projectLevainPresetParameters';
 
 function nonempty(value: unknown): value is string {
     return typeof value === 'string' && value.trim().length > 0;
@@ -31,7 +31,7 @@ function isPresetReset({ identity, parameters }: Capture): boolean {
     const patch = createDefaultPatch(identity.instrumentId);
     return (
         identity.bankArticulation === patch.currentArticulation &&
-        valuesEqual(parameters, projectLevainPresetParameters(patch))
+        valuesEqual(parameters, projectLevainInstrumentResetParameters(patch))
     );
 }
 

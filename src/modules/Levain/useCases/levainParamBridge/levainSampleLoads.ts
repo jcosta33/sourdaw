@@ -34,6 +34,7 @@ type SampleLoadRegistration = {
     activePort: (deviceId: string) => MessagePort | undefined;
     isDeviceActive: (deviceId: string) => boolean;
     progressObserver: (deviceId: string) => RegistrationProgressObserver | undefined;
+    onBankCommitted?: (deviceId: string, micPositions: readonly (MicPositionType | null)[]) => void;
 };
 
 type LevainSampleLoadState = {
@@ -220,6 +221,9 @@ function loadSamplesForInstrument(
             // have just changed the committed bank a later rejection
             // reads back.
             publishLoadedBank(state, deviceId);
+            if (micPositions && state.registration.activePort(deviceId) === port && !controller.signal.aborted) {
+                state.registration.onBankCommitted?.(deviceId, micPositions);
+            }
             // A superseding load already owns the UI; don't claim ready over it.
             if (controller.signal.aborted) {
                 return 'cancelled';

@@ -13,9 +13,11 @@ export function createLevainBridge(deps: LevainBridgeDeps) {
         activePort: registration.activePort,
         isDeviceActive: registration.isDeviceActive,
         progressObserver: registration.progressObserver,
+        onBankCommitted: paramWrites.applySavedSpaceMacro,
     });
     registration.connect({
         setRuntimeParam: paramWrites.setRuntimeParam,
+        applySavedMacrosToEngine: paramWrites.applySavedMacrosToEngine,
         startSampleLoad: sampleLoads.startSampleLoad,
         cancelPendingParameters: paramWrites.cancelPendingParameters,
         clearSampleLoad: sampleLoads.clearSampleLoad,
@@ -43,6 +45,8 @@ export function createLevainBridge(deps: LevainBridgeDeps) {
         loadSamplesForInstrument: sampleLoads.startSampleLoad,
         setLevainParamWithAudio: paramWrites.setLevainParamWithAudio,
         setMacroWithAudio: paramWrites.setMacroWithAudio,
+        applyMacroToEngine: paramWrites.applyMacroToEngine,
+        restoreAbsentMacroToEngine: paramWrites.restoreAbsentMacroToEngine,
         sendMicParamToEngine: paramWrites.sendMicParamToEngine,
         isMasterGainQueued: paramWrites.isMasterGainQueued,
         captureRegistration: registration.captureRegistration,

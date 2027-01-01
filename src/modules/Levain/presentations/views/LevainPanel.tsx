@@ -23,7 +23,6 @@ import {
 } from '../../stores/levainStore';
 import { sendMicParamToEngine } from '../../useCases/levainParamBridge/sendMicParamToEngine';
 import { setLevainParamWithAudio } from '../../useCases/levainParamBridge/setLevainParamWithAudio';
-import { setMacroWithAudio } from '../../useCases/levainParamBridge/setMacroWithAudio';
 import { loadInstrument } from '../../useCases/loadPreset';
 import { selectLevainArticulation } from '../../useCases/selectLevainArticulation';
 import { LevainArticulationColumn } from '../components/LevainArticulationColumn';
@@ -36,6 +35,7 @@ import { LevainMicGroup } from '../components/LevainMicGroup';
 import { LevainOutputGroup } from '../components/LevainOutputGroup';
 import { LevainStrip } from '../components/LevainStripGroup';
 import { LevainVibratoRow } from '../components/LevainVibratoRow';
+import { useLevainMacroGestures } from '../hooks/useLevainMacroGestures';
 import { useLevainMasterGesture } from '../hooks/useLevainMasterGesture';
 
 import { levainInstrumentName, LevainPanelHeader, type LevainTab } from './LevainPanelHeader';
@@ -196,20 +196,23 @@ type LevainStageProps = {
     deviceId: string;
     state: LevainState;
     mics: ReturnType<typeof useLevainMicSelection>;
+    macros: ReturnType<typeof useLevainMacroGestures>;
     master: ReturnType<typeof useLevainMasterGesture>;
 };
 
-const LevainStageStrip = ({ deviceId, state, mics, master }: LevainStageProps): ReactElement => {
+const LevainStageStrip = ({ deviceId, state, mics, macros, master }: LevainStageProps): ReactElement => {
     const { patch, loadedMicPositions } = state;
-    const macros = {
-        macros: patch.macros,
+    const macroProps = {
+        macros: macros.displayedMacros,
         labels: patch.macroLabels,
-        onMacroChange: (index: number, value: number) => setMacroWithAudio(deviceId, index, value),
+        onMacroChange: macros.change,
+        gestureAuthority: macros.authority,
+        onGestureCancel: macros.cancel,
     };
     return (
         <LevainStrip>
-            <LevainPlayGroup {...macros} vibratoDepthMax={patch.expression.vibratoDepthMax} />
-            <LevainShapeGroup {...macros} />
+            <LevainPlayGroup {...macroProps} vibratoDepthMax={patch.expression.vibratoDepthMax} />
+            <LevainShapeGroup {...macroProps} />
             <LevainMicGroup
                 deviceId={deviceId}
                 positions={mics.positions}
@@ -219,7 +222,7 @@ const LevainStageStrip = ({ deviceId, state, mics, master }: LevainStageProps): 
                 onSendMicParam={(index, name, value) => sendMicParamToEngine(deviceId, index, name, value)}
                 onUpdateMicPosition={(index, partial) => updateMicPosition(deviceId, index, partial)}
             >
-                <LevainSpaceKnob {...macros} available={loadedMicPositions?.includes('room') ?? false} />
+                <LevainSpaceKnob {...macroProps} available={loadedMicPositions?.includes('room') ?? false} />
             </LevainMicGroup>
             <LevainOutputGroup deviceId={deviceId} master={master} />
         </LevainStrip>
@@ -282,6 +285,7 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     const tabsId = useId();
     const panelId = useId();
     const { patch, loadedMicPositions } = state;
+    const macros = useLevainMacroGestures(deviceId, tab === 'Stage', patch.macros, loadedMicPositions);
     const master = useLevainMasterGesture(deviceId, tab === 'Stage', patch.masterGain, loadedMicPositions);
     const mics = useLevainMicSelection(deviceId, patch, loadedMicPositions);
 
@@ -311,7 +315,7 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 className="device-window-scroller @container/levain min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain scroll-py-2 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
             >
                 {tab === 'Stage' ? (
-                    <LevainStage deviceId={deviceId} state={state} mics={mics} master={master} />
+                    <LevainStage deviceId={deviceId} state={state} mics={mics} macros={macros} master={master} />
                 ) : (
                     <Stack gap={3} className="device-window-content py-2">
                         <LevainPlaying deviceId={deviceId} patch={patch} />
