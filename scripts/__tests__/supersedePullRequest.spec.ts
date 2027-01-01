@@ -5784,7 +5784,7 @@ describe('pull-request supersession', () => {
                 expect(await competingResult).toEqual([
                     {
                         status: 'rejected',
-                        reason: expect.objectContaining({ message: expect.stringMatching(/already being delivered/i) }),
+                        reason: expect.objectContaining({ message: expect.stringMatching(/mutation lock held/i) }),
                     },
                 ]);
                 expect(calls.filter((call) => call === `inspect:${parentNumber}`)).toHaveLength(
@@ -5911,7 +5911,7 @@ describe('pull-request supersession', () => {
             expect(await competingResult).toEqual([
                 {
                     status: 'rejected',
-                    reason: expect.objectContaining({ message: expect.stringMatching(/already being delivered/i) }),
+                    reason: expect.objectContaining({ message: expect.stringMatching(/mutation lock held/i) }),
                 },
             ]);
             expect(state()).toMatchObject({ state: 'OPEN', comments: [oldComment] });
@@ -6114,7 +6114,7 @@ describe('pull-request supersession', () => {
             await expect(failure).rejects.toThrow(`pnpm deliver --recover-lock ${oldNumber} --owner ${ownerOid}`);
             expect(calls.filter((call) => call.startsWith('log:'))).toEqual([]);
             const beforeRetry = [...calls];
-            await expect(runSerialized(root, port)).rejects.toThrow(/already being delivered/i);
+            await expect(runSerialized(root, port)).rejects.toThrow(/mutation lock held/i);
             expect(calls).toEqual(beforeRetry);
             expect(retainedOwner(root)).toBe(ownerOid);
         });
@@ -6801,7 +6801,7 @@ describe('stale finding lineage recovery after ambiguous supersession', () => {
             await serializeFixture(root, oldNumber, async () => {
                 await expect(
                     runSerializedWithRecovery(root, fixture.port, extendedLineage, validOwnerOid)
-                ).rejects.toThrow(/already being delivered/i);
+                ).rejects.toThrow(/mutation lock held/i);
                 expect(fixture.writes()).toEqual([]);
             });
         });
