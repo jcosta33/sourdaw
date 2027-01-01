@@ -6,9 +6,7 @@ import { beatAtSecondsFromAnchor, projectPpqEndpoints, resolveTempoAtBeat } from
 
 import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
 import { registeredParameterChase } from '../../../ports/registeredParameterChase';
-import {
-    withNativeTimelineMaterialTransport,
-} from '../../../repositories/nativeGraph/__tests__/withNativeTimelineMaterialTransport';
+import { withNativeTimelineMaterialTransport } from '../../../repositories/nativeGraph/__tests__/withNativeTimelineMaterialTransport';
 import {
     type MapGraphBatchInput,
     type NativeGraphTransport,
