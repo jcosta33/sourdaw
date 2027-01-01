@@ -529,6 +529,21 @@ test('replays a synced Library loop after reopening with its clip removed', asyn
     expect(final.buffer?.maxError).toBe(0);
 });
 
+async function readPeerReadiness(page: Page) {
+    return page.evaluate(async (entry) => {
+        const { collaborationStores, crdt, project, getDurableProjectOwnerId }: HydrationEntry = await import(entry);
+        const doc = crdt.getCrdtDoc<{ projectMeta?: { projectId: string } }>('root');
+        const session = collaborationStores.collaborationStore.value;
+        return {
+            connectionStatus: session?.connectionStatus,
+            peerCount: session?.peers.filter((peer) => peer.isConnected).length ?? 0,
+            workingProjectId: project.projectStore.value?.projectId,
+            rawProjectId: doc?.projectMeta?.projectId,
+            durableOwnerId: getDurableProjectOwnerId(),
+        };
+    }, HYDRATION_ENTRY);
+}
+
 async function readPeerState(page: Page, assetHash: string, bufferId?: string, digest = false) {
     let wav: string | null = null;
     if (digest) {
@@ -536,11 +551,10 @@ async function readPeerState(page: Page, assetHash: string, bufferId?: string, d
     }
     return page.evaluate(
         async ({ entry, name, assetHash, bufferId, digest, wav }) => {
-            const { arrangement, audio, collaboration, collaborationStores, crdt, project, transport }: HydrationEntry =
+            const { arrangement, audio, collaboration, crdt, transport }: HydrationEntry =
                 await import(entry);
             const doc = crdt.getCrdtDoc<{
                 tracks?: { tracks: Track[] };
-                projectMeta?: { projectId: string };
                 tempoMap?: { changes: { beat: number; tempo: number }[] };
             }>('root');
             const raw = doc?.tracks?.tracks;
@@ -603,11 +617,6 @@ async function readPeerState(page: Page, assetHash: string, bufferId?: string, d
             return {
                 rawClips: clips(raw),
                 projectedClips,
-                connectionStatus: collaborationStores.collaborationStore.value?.connectionStatus,
-                peerCount:
-                    collaborationStores.collaborationStore.value?.peers.filter((peer) => peer.isConnected).length ?? 0,
-                workingProjectId: project.projectStore.value?.projectId,
-                rawProjectId: doc.projectMeta?.projectId,
                 rawIds: raw.map((track) => track.id),
                 projectedIds: projected.map((track) => track.id),
                 rawTempo: doc.tempoMap?.changes.find((change) => change.beat === 0)?.tempo ?? null,
@@ -658,10 +667,12 @@ test.describe('connected peer Sync placement', () => {
             }
             const assetDigest = createHash('sha256').update(FIXTURE_WAV).digest('hex');
             const assetHash = `sha256:${assetDigest}`;
-            const hostBeforeJoin = await readPeerState(host, assetHash);
-            const peerBeforeJoin = await readPeerState(peer, assetHash);
+            const hostBeforeJoin = await readPeerReadiness(host);
+            const peerBeforeJoin = await readPeerReadiness(peer);
             expect(hostBeforeJoin.workingProjectId).toBeTruthy();
             expect(peerBeforeJoin.workingProjectId).toBeTruthy();
+            expect(hostBeforeJoin.durableOwnerId).toBe(hostBeforeJoin.workingProjectId);
+            expect(peerBeforeJoin.durableOwnerId).toBe(peerBeforeJoin.workingProjectId);
             expect(peerBeforeJoin.workingProjectId).not.toBe(hostBeforeJoin.workingProjectId);
             const hostPanel = await openCollaboration(host);
             await hostPanel.getByRole('button', { name: 'Start session', exact: true }).click();
@@ -683,17 +694,24 @@ test.describe('connected peer Sync placement', () => {
                 await expect
                     .poll(
                         async () => {
-                            const state = await readPeerState(page, assetHash);
+                            const state = await readPeerReadiness(page);
                             return [
                                 state.connectionStatus,
                                 state.peerCount,
                                 state.workingProjectId,
                                 state.rawProjectId,
+                                state.durableOwnerId,
                             ];
                         },
                         { message: 'connected peers adopt the host project', timeout: 38_000 }
                     )
-                    .toEqual(['connected', 1, hostBeforeJoin.workingProjectId, hostBeforeJoin.workingProjectId]);
+                    .toEqual([
+                        'connected',
+                        1,
+                        hostBeforeJoin.workingProjectId,
+                        hostBeforeJoin.workingProjectId,
+                        hostBeforeJoin.workingProjectId,
+                    ]);
                 if (await page.getByRole('dialog', { name: 'Collaborate' }).isVisible()) {
                     await page.getByTestId('toggle-collaboration').click();
                 }
@@ -803,6 +821,51 @@ test.describe('connected peer Sync placement', () => {
             expect(played.pcm?.digest).toBe(placed.pcm?.digest);
             expect(played.rawClips).toEqual(placed.rawClips);
             expect(played.projectedClips).toEqual(placed.projectedClips);
+
+            await peer.getByTestId('transport-stop').click();
+            const leavePanel = await openCollaboration(peer);
+            await leavePanel.getByRole('button', { name: 'Leave session', exact: true }).click();
+            await expect
+                .poll(() => readPeerReadiness(peer), {
+                    message: 'guest keeps the durable host project after leaving',
+                    timeout: 38_000,
+                })
+                .toEqual({
+                    connectionStatus: 'disconnected',
+                    peerCount: 0,
+                    workingProjectId: hostBeforeJoin.workingProjectId,
+                    rawProjectId: hostBeforeJoin.workingProjectId,
+                    durableOwnerId: hostBeforeJoin.workingProjectId,
+                });
+            const reopened = await peer.evaluate(
+                async ({ entry, assetHash }) => {
+                    const { collaboration }: HydrationEntry = await import(entry);
+                    const transfer = collaboration.getAssetTransfer();
+                    if (!transfer) {
+                        throw new Error('Missing project asset transfer');
+                    }
+                    const result = await transfer.reopenDurableAsset(assetHash);
+                    if (result.status !== 'opened') {
+                        return result;
+                    }
+                    const digest = await crypto.subtle.digest('SHA-256', await result.blob.arrayBuffer());
+                    return {
+                        status: result.status,
+                        hash: result.hash,
+                        size: result.blob.size,
+                        digest: Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join(
+                            ''
+                        ),
+                    };
+                },
+                { entry: HYDRATION_ENTRY, assetHash }
+            );
+            expect(reopened).toEqual({
+                status: 'opened',
+                hash: assetHash,
+                size: FIXTURE_WAV.length,
+                digest: assetDigest,
+            });
         } finally {
             await hostContext.close();
             await peerContext.close();
