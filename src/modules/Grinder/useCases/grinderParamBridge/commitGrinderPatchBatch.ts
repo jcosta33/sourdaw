@@ -180,8 +180,7 @@ async function executePatchBatch(input: {
                     deviceId: origin.deviceId,
                     paramId,
                     owner: runtimeOwner,
-                    isCurrent: () =>
-                        matchesCurrent() !== undefined && (authorities.get(paramId)?.canCommit() ?? false),
+                    isCurrent: () => matchesCurrent() !== undefined && (authorities.get(paramId)?.canCommit() ?? false),
                 };
             },
             onCommitted: () => {
