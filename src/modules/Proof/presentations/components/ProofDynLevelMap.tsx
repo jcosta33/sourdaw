@@ -303,7 +303,7 @@ const LevelMapInk = ({ gradId, patch, dynGr, bandsAt, centres, coords }: LevelMa
             <path d={gridSegments.join('')} stroke="var(--proof-grid)" />
             <path d={bodyPath} fill={`url(#${gradId})`} opacity="0.2" />
             {levelLines.map((line) => (
-                <g key={line.inputDb}>
+                <g key={line.inputDb} data-level-db={line.inputDb}>
                     {line.untouchedPath.length > 0 ? (
                         <path
                             d={line.untouchedPath}

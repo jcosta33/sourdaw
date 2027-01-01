@@ -1016,6 +1016,10 @@
     font-variant-numeric: tabular-nums;
 }
 
+.proof-dyn-nm2 .proof-kn-cap {
+    margin-top: 0;
+}
+
 .proof-dyn-kn {
     width: 72px;
 }

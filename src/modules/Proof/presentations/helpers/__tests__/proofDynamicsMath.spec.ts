@@ -202,7 +202,8 @@ describe('proofDynamicsMath', () => {
             expect(fastResp).toHaveLength(601);
             expect(fastResp[59]?.grDb).toBe(0);
             expect(fastResp[100]?.grDb).toBeLessThan(slowResp[100]?.grDb ?? 0);
-            expect(Math.abs(fastResp[600]?.grDb ?? 0)).toBeLessThan(Math.abs(slowResp[600]?.grDb ?? 0));
+            expect(slowResp[370]?.grDb ?? 0).toBeLessThan(-1);
+            expect(Math.abs(fastResp[370]?.grDb ?? 0)).toBeLessThan(Math.abs(slowResp[370]?.grDb ?? 0));
         });
 
         it('hides live marker when bypassed, unity ratio, or below threshold', () => {

@@ -191,12 +191,12 @@ export function getCrossoverKnobBounds(
     const next = crossovers[index + 1];
     const current = crossovers[index] ?? 1000;
 
-    let min = MIN_AUDIBLE_HZ;
+    let min: number = MIN_AUDIBLE_HZ;
     if (previous !== undefined) {
         min = Math.min(current, previous + 1);
     }
 
-    let max = MAX_AUDIBLE_HZ;
+    let max: number = MAX_AUDIBLE_HZ;
     if (next !== undefined) {
         max = Math.max(current, next - 1);
     }

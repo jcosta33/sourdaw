@@ -3,7 +3,7 @@ import { type ReactElement } from 'react';
 import { RotaryKnob, type GestureAuthority } from '#/components/daw/RotaryKnob';
 import { cn } from '#/utils/Styles/cn';
 
-import { DEFAULT_PATCH, type ProofPatch, type ProofPatchEdit } from '../../models/ProofPatch';
+import { DEFAULT_PATCH, PROOF_PATCH_RANGES, type ProofPatch, type ProofPatchEdit } from '../../models/ProofPatch';
 import {
     DYN_BAND_NAMES,
     DYN_CROSSOVER_KEYS,
@@ -13,7 +13,6 @@ import {
     computeBandMakeupDb,
     formatDynDb,
     formatDynHz,
-    getCrossoverKnobBounds,
 } from '../helpers/proofDynamicsMath';
 
 import { ProofDynBandCell } from './ProofDynBandCell';
@@ -69,7 +68,6 @@ const MakeupAndCrossovers = ({
                 {patch.dynCrossoverFreqs.map((freq, index) => {
                     const key = DYN_CROSSOVER_KEYS[index] ?? 'low';
                     const label = DYN_CROSSOVER_LABELS[index] ?? 'Low';
-                    const { min, max } = getCrossoverKnobBounds(patch.dynCrossoverFreqs, index);
                     const displayValue = formatDynHz(freq);
 
                     return (
@@ -77,8 +75,8 @@ const MakeupAndCrossovers = ({
                             <RotaryKnob
                                 value={freq}
                                 onChange={(value, isTransient) => onCrossoverChange(index, value, isTransient)}
-                                min={min}
-                                max={max}
+                                min={PROOF_PATCH_RANGES.dynCrossoverFreq[0]}
+                                max={PROOF_PATCH_RANGES.dynCrossoverFreq[1]}
                                 step={1}
                                 scale="log"
                                 defaultValue={DEFAULT_PATCH.dynCrossoverFreqs[index] ?? 1000}

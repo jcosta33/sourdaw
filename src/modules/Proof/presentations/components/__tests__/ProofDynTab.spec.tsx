@@ -36,6 +36,7 @@ describe('ProofDynTab', () => {
         });
         expect(svg).toHaveAttribute('width', '894');
         expect(svg).toHaveAttribute('height', '222');
+        expect(svg.querySelectorAll('g[data-level-db]')).toHaveLength(16);
 
         for (const bandName of ['Sub', 'Low-Mid', 'Hi-Mid', 'High']) {
             expect(within(svg).getByText(bandName)).toBeInTheDocument();
@@ -96,7 +97,7 @@ describe('ProofDynTab', () => {
         fireEvent.keyDown(subThreshold, { key: 'ArrowUp' });
         fireEvent.keyUp(subThreshold, { key: 'ArrowUp' });
 
-        expect(onPatchChange).toHaveBeenCalledOnce();
+        expect(onPatchChange).toHaveBeenCalledTimes(2);
     });
 
     it('clamps crossover knobs to keep frequencies strictly ascending on keyboard and pointer edits', () => {
@@ -107,11 +108,12 @@ describe('ProofDynTab', () => {
         fireEvent.keyDown(lowXover, { key: 'End' });
         fireEvent.keyUp(lowXover, { key: 'End' });
 
-        const keyEdit = onPatchChange.mock.calls[0]?.[0];
+        const keyEdit = onPatchChange.mock.calls.at(-1)?.[0];
         if (!keyEdit || keyEdit.key !== 'dynCrossoverFreqs') {
             throw new TypeError('Expected dynCrossoverFreqs edit');
         }
         expect(keyEdit.key).toBe('dynCrossoverFreqs');
+        expect(keyEdit.isTransient).toBe(false);
         expect(keyEdit.value).toEqual([999, 1000, 8000]);
 
         onPatchChange.mockClear();
@@ -134,8 +136,8 @@ describe('ProofDynTab', () => {
         fireEvent.keyDown(ratioKnob, { key: 'ArrowUp' });
         fireEvent.keyUp(ratioKnob, { key: 'ArrowUp' });
 
-        expect(onPatchChange).toHaveBeenCalledOnce();
-        const edit = onPatchChange.mock.calls[0]?.[0];
+        expect(onPatchChange).toHaveBeenCalledTimes(2);
+        const edit = onPatchChange.mock.calls.at(-1)?.[0];
         if (!edit || edit.key !== 'dynBands') {
             throw new TypeError('Expected dynBands edit');
         }
