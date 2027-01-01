@@ -385,6 +385,7 @@ describe('useNativeApplicationMenu', () => {
         projectActions.pickAndImportProjectFile.mockResolvedValue(true);
         projectActions.cancelProjectSessionQuiesce.mockReset().mockResolvedValue('rejected');
         projectActions.newProject.mockClear();
+        projectActions.getRecentProjects.mockReset().mockReturnValue([]);
         projectActions.loadRecentProject.mockClear();
         projectActions.pendingProjectReplacements.withdraw.mockClear();
         projectActions.recentProjectChanges.subscribe.mockClear();
@@ -2132,7 +2133,7 @@ describe('useNativeApplicationMenu', () => {
     });
 
     it('offers verified backup recovery when native Open Recent fails for a project with a projectId', async () => {
-        projectActions.getRecentProjects.mockReturnValueOnce([
+        projectActions.getRecentProjects.mockReturnValue([
             {
                 key: 'sourdaw:project:99',
                 name: 'Damaged Native Recent',

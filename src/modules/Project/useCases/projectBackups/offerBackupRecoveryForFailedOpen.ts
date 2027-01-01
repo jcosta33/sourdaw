@@ -23,6 +23,13 @@ async function findRecoverableBackup(
     }
 }
 
+function openRecoveredBackup(backupId: string, mode: 'normal' | 'recovery' | undefined) {
+    if (mode) {
+        return openProjectBackupAsCopy(backupId, { mode });
+    }
+    return openProjectBackupAsCopy(backupId);
+}
+
 function mapRecoveryOutcome(
     outcome: Awaited<ReturnType<typeof openProjectBackupAsCopy>>
 ): 'recovered' | 'cancelled' | 'failed' {
@@ -66,6 +73,6 @@ export async function offerBackupRecoveryForFailedOpen(
         return 'cancelled';
     }
 
-    const outcome = await openProjectBackupAsCopy(backup.backupId, input.mode ? { mode: input.mode } : undefined);
+    const outcome = await openRecoveredBackup(backup.backupId, input.mode);
     return mapRecoveryOutcome(outcome);
 }
