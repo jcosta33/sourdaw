@@ -3190,11 +3190,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/useCases/llmOrchestration/backendResolution/setAiBackendPreference.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/useCases/llmOrchestration/getHostedProposalWireToolSchema.ts": {
         "eslint/complexity": {
             "count": 1
