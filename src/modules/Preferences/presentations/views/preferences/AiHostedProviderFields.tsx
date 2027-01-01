@@ -411,14 +411,7 @@ const ApiKeyRow = ({
                 className="min-w-0 flex-1"
                 aria-label="Hosted AI API key"
             />
-            <Button
-                type="button"
-                variant="default"
-                size="sm"
-                lamp={false}
-                disabled={connectDisabled}
-                onClick={onSave}
-            >
+            <Button type="button" variant="default" size="sm" lamp={false} disabled={connectDisabled} onClick={onSave}>
                 {configurationPending ? (
                     <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Connecting…</span>
                 ) : (

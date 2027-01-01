@@ -51,9 +51,10 @@ function getUnsupportedDescription(report: Extract<CapabilityReport, { capabilit
     return 'Browser AI is unavailable in this runtime';
 }
 
-function getTierDisplay(
-    webGpuTier: Extract<CapabilityReport, { capability: 'supported' }>['webGpuTier']
-): { label: string; className: string } {
+function getTierDisplay(webGpuTier: Extract<CapabilityReport, { capability: 'supported' }>['webGpuTier']): {
+    label: string;
+    className: string;
+} {
     if (webGpuTier === 'webgpu-fast') {
         return { label: 'Fast (WebGPU)', className: 'text-text-primary' };
     }
