@@ -15,6 +15,7 @@ type CapturedSegment = {
 
 export const writePassCompBaselines = new Map<string, CapturedSegment>();
 export const ordinaryGainRecordingWrites = new Set<string>();
+export const finalizedGainHistoryEpochs = new Map<string, number>();
 
 export function recordOrdinaryAutomationWrite(before: AutomationLane, afterPoints: AutomationPoint[]): void {
     const segment = writePassCompBaselines.get(before.id);

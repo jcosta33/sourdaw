@@ -5,7 +5,12 @@ import { handleSetTrackGain } from '../handleSetTrackGain';
 const mocks = vi.hoisted(() => ({
     captureAutomationRecordingRollback: vi.fn<() => () => void>(() => vi.fn()),
     setTrackGain: vi.fn(),
+    setTrackVcaMultiplier: vi.fn(),
     getTrackStoreState: vi.fn(),
+}));
+
+vi.mock('#/modules/AudioEngine/useCases', () => ({
+    setTrackVcaMultiplier: mocks.setTrackVcaMultiplier,
 }));
 
 vi.mock('#/modules/Automation/useCases', () => ({
@@ -214,6 +219,32 @@ describe('handleSetTrackGain', () => {
 
         it('declares requiresAbortCompensation as false', () => {
             expect(handleSetTrackGain.requiresAbortCompensation).toBe(false);
+        });
+
+        it('restores captured VCA member multipliers even if the track store is later empty', () => {
+            const rollbackRecording = vi.fn();
+            mocks.captureAutomationRecordingRollback.mockReturnValueOnce(rollbackRecording);
+            mocks.getTrackStoreState.mockReturnValueOnce({
+                tracks: [
+                    { id: 'vca-1', kind: 'vca', gain: 0.6, disabled: false },
+                    { id: 'm1', kind: 'audio', gain: 1, vcaGroupId: 'vca-1' },
+                    { id: 'm2', kind: 'midi', gain: 1, vcaGroupId: 'vca-1' },
+                    { id: 'other', kind: 'audio', gain: 1, vcaGroupId: 'vca-2' },
+                ],
+            });
+
+            const rollback = handleSetTrackGain.prepareAbort?.({
+                type: 'setTrackGain',
+                payload: { trackId: 'vca-1', gain: 0.2, expectedGain: 0.6 },
+            });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+            rollback?.();
+
+            expect(mocks.setTrackVcaMultiplier).toHaveBeenCalledTimes(2);
+            expect(mocks.setTrackVcaMultiplier).toHaveBeenCalledWith('m1', 0.6);
+            expect(mocks.setTrackVcaMultiplier).toHaveBeenCalledWith('m2', 0.6);
+            expect(mocks.setTrackGain).not.toHaveBeenCalled();
+            expect(rollbackRecording).toHaveBeenCalledOnce();
         });
     });
 

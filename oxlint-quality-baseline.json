@@ -4026,7 +4026,7 @@
             "count": 2
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Arrangement/handlers/track/handleSetTrackInput.ts": {

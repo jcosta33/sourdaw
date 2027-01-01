@@ -12,7 +12,7 @@ import { findRawAutomationLane } from '../../services/findRawAutomationLane';
 import { captureOrdinaryGainHistoryPrefix } from '../automationRecording/captureOrdinaryGainHistoryPrefix';
 import { commitRecordingLaneHistory } from '../automationRecording/commitRecordingLaneHistory';
 import { laneBaselines } from '../automationRecording/recordingSessionState';
-import { writePassCompBaselines } from '../automationRecording/writePassCompBaselines';
+import { finalizedGainHistoryEpochs, writePassCompBaselines } from '../automationRecording/writePassCompBaselines';
 
 type PendingPointDragPublication = {
     laneId: string;
@@ -91,6 +91,7 @@ function finalizePendingGainHistory(laneId: string): void {
             comp: { before: segment.beforeComp, after: segment.afterComp },
         },
     ]);
+    finalizedGainHistoryEpochs.set(laneId, (finalizedGainHistoryEpochs.get(laneId) ?? 0) + 1);
 }
 
 function flushLaneIfPublished(

@@ -1,3 +1,4 @@
+import { setTrackVcaMultiplier as engineSetTrackVcaMultiplier } from '#/modules/AudioEngine/useCases';
 import { captureAutomationRecordingRollback } from '#/modules/Automation/useCases';
 import {
     assessLevelResolution,
@@ -84,14 +85,32 @@ export const handleSetTrackGain = createHandler<'setTrackGain'>({
     // restoring them on abort would only be able to discard a pass some other
     // writer legitimately owns.
     prepareAbort: (action) => {
-        const priorGain = storedGain(action.payload.trackId);
+        const tracks = getTrackStoreState()?.tracks ?? [];
+        const track = tracks.find((candidate) => candidate.id === action.payload.trackId);
+        let vcaMemberIds: string[] | null = null;
+        let priorMultiplier = 1;
+        let priorGain: number | undefined;
+        if (track?.kind === 'vca') {
+            vcaMemberIds = tracks
+                .filter((member) => member.kind !== 'vca' && member.vcaGroupId === action.payload.trackId)
+                .map((member) => member.id);
+            if (!track.disabled) {
+                priorMultiplier = clampTrackGain(track.gain);
+            }
+        } else {
+            priorGain = track?.gain;
+        }
         let rollbackRecording: (() => void) | null = null;
         if (action.payload.automationRecordingPolicy !== 'suppressed') {
             rollbackRecording = captureAutomationRecordingRollback();
         }
         return () => {
             try {
-                if (priorGain !== undefined) {
+                if (vcaMemberIds !== null) {
+                    for (const memberId of vcaMemberIds) {
+                        engineSetTrackVcaMultiplier(memberId, priorMultiplier);
+                    }
+                } else if (priorGain !== undefined) {
                     setTrackGain(action.payload.trackId, priorGain, true, {
                         automationRecordingPolicy: 'suppressed',
                     });

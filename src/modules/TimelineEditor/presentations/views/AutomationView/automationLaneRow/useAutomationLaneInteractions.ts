@@ -222,32 +222,9 @@ export type AutomationLanePointHandlers = {
     onTensionMouseDown: (ring: TensionHandle, event: MouseEvent<SVGCircleElement>) => void;
 };
 
-const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOptions): AutomationLanePointHandlers => {
-    const { lane, state, refs, coords } = options;
-
-    const onPointMouseDown = (point: AutomationPoint, event: MouseEvent<SVGCircleElement>): void => {
-        state.setPressedPoint(point);
-        refs.setActiveDragCancel(
-            startPointDrag(
-                point.beat,
-                event,
-                lane,
-                state.setDragPointBeat,
-                state.setSelectedPoints,
-                coords,
-                point.id,
-                state.selectedPoints
-            )
-        );
-    };
-
-    const onPointContextMenu = (pointBeat: number, event: MouseEvent<SVGCircleElement>): void => {
-        event.preventDefault();
-        event.stopPropagation();
-        state.setContextMenu({ x: event.clientX, y: event.clientY, beat: pointBeat, section: null });
-    };
-
-    const onPointDoubleClick = (pointBeat: number, event: MouseEvent<SVGCircleElement>): void => {
+const createPointDoubleClickHandler =
+    (lane: AutomationLane, state: AutomationLaneRowState) =>
+    (pointBeat: number, event: MouseEvent<SVGCircleElement>): void => {
         event.stopPropagation();
         if (refuseLinkedAutomationLaneEdit(lane.id)) {
             return;
@@ -281,14 +258,40 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
                 )
             );
         };
-        const singleRemoved = removed.length === 1 ? removed[0] : undefined;
-        if (singleRemoved !== undefined && hasPendingGainRecordingHistory(lane.id)) {
-            void removeAutomationPointAtBeat(lane.id, singleRemoved, commitRemovalHistory);
+        if (hasPendingGainRecordingHistory(lane.id)) {
+            void removeAutomationPointAtBeat(lane.id, removed, commitRemovalHistory);
             return;
         }
         removeAutomationPoint(lane.id, pointBeat);
         commitRemovalHistory();
     };
+
+const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOptions): AutomationLanePointHandlers => {
+    const { lane, state, refs, coords } = options;
+
+    const onPointMouseDown = (point: AutomationPoint, event: MouseEvent<SVGCircleElement>): void => {
+        state.setPressedPoint(point);
+        refs.setActiveDragCancel(
+            startPointDrag(
+                point.beat,
+                event,
+                lane,
+                state.setDragPointBeat,
+                state.setSelectedPoints,
+                coords,
+                point.id,
+                state.selectedPoints
+            )
+        );
+    };
+
+    const onPointContextMenu = (pointBeat: number, event: MouseEvent<SVGCircleElement>): void => {
+        event.preventDefault();
+        event.stopPropagation();
+        state.setContextMenu({ x: event.clientX, y: event.clientY, beat: pointBeat, section: null });
+    };
+
+    const onPointDoubleClick = createPointDoubleClickHandler(lane, state);
 
     const onTensionMouseDown = (ring: TensionHandle, event: MouseEvent<SVGCircleElement>): void => {
         state.setPressedRingKey(ring.key);

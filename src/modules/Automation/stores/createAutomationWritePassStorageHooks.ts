@@ -6,11 +6,12 @@ import { AutomergeStorageWriteConflictError } from '#/infra/store/storage/create
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
-import { type AutomationPoint } from '../models/Automation';
+import { type AutomationLane, type AutomationPoint } from '../models/Automation';
 import { type GainRecordingLaneIdentity } from '../models/AutomationRecordingHistory';
 
-import { type AutomationStoreState } from './automationStore';
 import { readAutomationWritePassComp } from './readAutomationWritePassComp';
+
+type AutomationStoreState = { lanes: AutomationLane[] };
 
 type LaneCapture = {
     points: AutomationPoint[];

@@ -194,7 +194,7 @@ function recordingBaseline(lane: AutomationLane, previous: ReturnType<typeof wri
     const followsPrevious =
         previous !== undefined && followsPoints && valuesEqual(previous.afterComp, lane.writePassComp ?? null);
     return {
-        beforePoints: followsPrevious ? previous.beforePoints : structuredClone(lane.points),
+        beforePoints: followsPrevious ? previous.beforePoints : structuredClone(reverted),
         beforeComp: followsPrevious ? previous.beforeComp : structuredClone(lane.writePassComp ?? null),
     };
 }
@@ -236,6 +236,7 @@ function publishPreparedPass(input: Input, lane: AutomationLane, passId: string,
         );
         notifyUser('Gain automation was recorded, but updating the project reported an error.', 'warning');
     }
+    captureLaneBaseline(laneId);
     writePassCompBaselines.set(laneId, {
         beforePoints,
         afterPoints: structuredClone(pointsWithoutActiveDrag(merged, laneId)),

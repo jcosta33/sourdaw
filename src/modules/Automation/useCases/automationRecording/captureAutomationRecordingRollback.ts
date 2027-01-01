@@ -11,7 +11,11 @@ import {
     type RecordingSession,
 } from './recordingSessionState';
 import { retainedGainWritePasses } from './retainedGainWritePasses';
-import { ordinaryGainRecordingWrites, writePassCompBaselines } from './writePassCompBaselines';
+import {
+    finalizedGainHistoryEpochs,
+    ordinaryGainRecordingWrites,
+    writePassCompBaselines,
+} from './writePassCompBaselines';
 
 function cloneSessions(source: ReadonlyMap<string, RecordingSession>): Map<string, RecordingSession> {
     return new Map([...source].map(([key, session]) => [key, { ...session }]));
@@ -32,6 +36,19 @@ function restoreMap<Value>(target: Map<string, Value>, snapshot: ReadonlyMap<str
     }
 }
 
+function restoreUnfinalizedLaneMap<Value>(
+    target: Map<string, Value>,
+    snapshot: ReadonlyMap<string, Value>,
+    epochs: ReadonlyMap<string, number>
+): void {
+    target.clear();
+    for (const [key, value] of snapshot) {
+        if (finalizedGainHistoryEpochs.get(key) === epochs.get(key)) {
+            target.set(key, value);
+        }
+    }
+}
+
 export function captureAutomationRecordingRollback(): () => void {
     const activeSnapshot = cloneSessions(activeRecording);
     const pendingSnapshot = clonePointMap(pendingPoints);
@@ -39,6 +56,7 @@ export function captureAutomationRecordingRollback(): () => void {
     const baselineSnapshot = clonePointMap(laneBaselines);
     const touchSnapshot = new Set(touchActive);
     const compSnapshot = new Map(writePassCompBaselines);
+    const epochs = new Map(finalizedGainHistoryEpochs);
     const retainedSnapshot = new Map(retainedGainWritePasses);
     const ordinarySnapshot = new Set(ordinaryGainRecordingWrites);
     const ordinaryHistorySnapshot = new Map(ordinaryGainHistory);
@@ -48,8 +66,8 @@ export function captureAutomationRecordingRollback(): () => void {
         restoreMap(activeRecording, cloneSessions(activeSnapshot));
         restoreMap(pendingPoints, clonePointMap(pendingSnapshot));
         restoreMap(pendingOwners, cloneOwnerMap(ownerSnapshot));
-        restoreMap(laneBaselines, clonePointMap(baselineSnapshot));
-        restoreMap(writePassCompBaselines, compSnapshot);
+        restoreUnfinalizedLaneMap(laneBaselines, clonePointMap(baselineSnapshot), epochs);
+        restoreUnfinalizedLaneMap(writePassCompBaselines, compSnapshot, epochs);
         restoreMap(retainedGainWritePasses, retainedSnapshot);
         restoreMap(ordinaryGainHistory, ordinaryHistorySnapshot);
         restoreMap(pendingOrdinaryGainHistory, pendingHistorySnapshot);
