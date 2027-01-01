@@ -200,7 +200,54 @@ describe('AutomationLaneRow edit history', () => {
     });
 
     describe('tension drag', () => {
-        it('records one entry that restores the shape of every point the drag changed', async () => {
+        it('refuses ambiguous legacy rings without changing points or history', () => {
+            const points: AutomationPoint[] = [
+                { beat: 2, value: 0.5, curve: 'exponential', tension: 0.2 },
+                { beat: 2.03, value: 0.6, curve: 's-curve', tension: -0.3 },
+                { id: 'end', beat: 8, value: 0.9, curve: 'linear', tension: 0 },
+            ];
+            const container = renderLane(points);
+            fireEvent.mouseDown(tensionTarget(container), { button: 0, clientX: 40, clientY: 50 });
+            fireEvent.mouseMove(window, { clientX: 40, clientY: 80 });
+            fireEvent.mouseUp(window, { clientX: 40, clientY: 80 });
+            expect(storedPoints()).toEqual(points);
+            expect(undoCount()).toBe(0);
+        });
+
+        it('bends the outgoing point of a jump without changing nearby points', async () => {
+            const points: AutomationPoint[] = [
+                { id: 'near', beat: 3.97, value: 0.3, curve: 'exponential', tension: 0.25 },
+                { id: 'low', beat: 4, value: 0.25, curve: 'exponential', tension: 0.2 },
+                { id: 'high', beat: 4, value: 0.75, curve: 's-curve', tension: -0.6 },
+                { id: 'end', beat: 8, value: 0.5, curve: 'linear', tension: 0 },
+            ];
+            const container = renderLane(points);
+            const outgoing = Array.from(container.querySelectorAll('[data-tension-handle] circle:first-child')).find(
+                (circle) => circle.getAttribute('cx') === '120'
+            );
+            if (!outgoing) {
+                throw new Error('Expected the outgoing ring at beat 6');
+            }
+
+            fireEvent.mouseDown(outgoing, { button: 0, clientX: 120, clientY: 50 });
+            fireEvent.mouseMove(window, { clientX: 120, clientY: 80 });
+            fireEvent.mouseUp(window, { clientX: 120, clientY: 80 });
+            const changed = points.map((point) => {
+                if (point.id === 'high') {
+                    return { ...point, tension: -0.3 };
+                }
+                return point;
+            });
+            expect(storedPoints()).toEqual(changed);
+            expect(undoCount()).toBe(1);
+
+            await undoLast();
+            expect(storedPoints()).toEqual(points);
+            await redoLast();
+            expect(storedPoints()).toEqual(changed);
+        });
+
+        it('changes only the ring point and restores its tension on undo', async () => {
             const container = renderLane(neighbourPoints());
 
             fireEvent.mouseDown(tensionTarget(container), { button: 0, clientX: 40, clientY: 50 });
@@ -209,7 +256,7 @@ describe('AutomationLaneRow edit history', () => {
             fireEvent.mouseUp(window, { clientX: 40, clientY: 80 });
             const dragged = storedPoints();
             expect(dragged[0]?.tension).toBeCloseTo(0.5);
-            expect(dragged[1]?.curve).toBe('exponential');
+            expect(dragged[1]).toEqual(neighbourPoints()[1]);
             expect(undoCount()).toBe(1);
 
             await undoLast();
