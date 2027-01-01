@@ -270,7 +270,9 @@ export function buildPublicPluginsArgv(
         // files, which have their own burn-down ratchet; without --quiet every run
         // would print the known baseline warnings.
         '--quiet',
-        '--no-error-on-unmatched-pattern',
+        // PR-focused lint passes tracked files every Oxlint config ignores;
+        // direct focused runs must still fail on missing, unmatched, or unsupported targets.
+        ...(env[PR_LINT_SCOPE_ENV] === '1' ? ['--no-error-on-unmatched-pattern'] : []),
         `--threads=${lintThreads(env)}`,
         `--format=${format}`,
         ...targets,
@@ -388,10 +390,14 @@ function checkPublicPlugins(options: Pick<Options, 'files' | 'full'>): void {
     }
     console.log('lint: oxlint-plugins started');
     const started = performance.now();
-    const result = spawnSync('pnpm', buildPublicPluginsArgv(targets, process.env, 'default'), {
-        encoding: 'utf8',
-        maxBuffer: 256 * 1024 * 1024,
-    });
+    const result = spawnSync(
+        'pnpm',
+        buildPublicPluginsArgv(targets, { ...process.env, [PR_LINT_SCOPE_ENV]: '' }, 'default'),
+        {
+            encoding: 'utf8',
+            maxBuffer: 256 * 1024 * 1024,
+        }
+    );
     if (result.stdout) {
         process.stdout.write(result.stdout);
     }
