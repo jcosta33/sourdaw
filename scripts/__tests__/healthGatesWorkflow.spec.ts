@@ -2462,6 +2462,7 @@ print('fixture passed')
                 'End-to-end types',
                 'Desktop shell types',
                 'Health gate infrastructure',
+                'Size baseline only shrinks',
                 'List surviving processes',
             ]);
 
@@ -2540,7 +2541,11 @@ print('fixture passed')
     describe('pull-request static selection and Gate accuracy', () => {
         const CODE_ONLY_STATIC_STEPS = ['App types', 'Test types', 'End-to-end types', 'Desktop shell types'] as const;
 
-        const STANDING_STATIC_STEPS = ['Script types', 'Health gate infrastructure'] as const;
+        const STANDING_STATIC_STEPS = [
+            'Script types',
+            'Health gate infrastructure',
+            'Size baseline only shrinks',
+        ] as const;
 
         const VALIDATION_RESULT_JOB_IDS = [
             'decide',
@@ -5448,6 +5453,270 @@ print('fixture passed')
                     })
                 )
             ).toThrow('persist-credentials');
+        });
+    });
+
+    describe('PR size baseline shrink gate', () => {
+        const SIZE_BASELINE_STEP_NAME = 'Size baseline only shrinks';
+
+        const assertPrSizeBaselineShrinkStep = (targetWorkflows: WorkflowSnapshot): string => {
+            const staticJob = getJob(targetWorkflows, 'validation.yml', 'static');
+            const steps = toArray(staticJob.steps, 'validation.yml static steps').map((step) =>
+                toObject(step, 'validation.yml static step')
+            );
+            const matching = steps.filter((step) => step.name === SIZE_BASELINE_STEP_NAME);
+            const [step] = matching;
+            if (matching.length !== 1 || step === undefined) {
+                throw new Error(`validation.yml static must define exactly one ${SIZE_BASELINE_STEP_NAME} step`);
+            }
+
+            const installIndex = steps.findIndex((candidate) => candidate.name === 'Install dependencies');
+            const stepIndex = steps.findIndex((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
+            const survivingIndex = steps.findIndex((candidate) => candidate.name === 'List surviving processes');
+            if (installIndex < 0 || survivingIndex < 0 || !(installIndex < stepIndex && stepIndex < survivingIndex)) {
+                throw new Error(
+                    `validation.yml static ${SIZE_BASELINE_STEP_NAME} must run after Install dependencies and before List surviving processes`
+                );
+            }
+
+            if (step.if !== undefined) {
+                throw new Error(`validation.yml static ${SIZE_BASELINE_STEP_NAME} must be unconditional`);
+            }
+            if (step['continue-on-error'] !== undefined) {
+                throw new Error(`validation.yml static ${SIZE_BASELINE_STEP_NAME} must be blocking`);
+            }
+
+            const env = toObject(step.env, `${SIZE_BASELINE_STEP_NAME} env`);
+            if (env.BASE_SHA !== '${{ github.event.pull_request.base.sha }}') {
+                throw new Error(
+                    `validation.yml static ${SIZE_BASELINE_STEP_NAME} must bind BASE_SHA to \${{ github.event.pull_request.base.sha }}`
+                );
+            }
+            if (env.HEAD_SHA !== '${{ github.event.pull_request.head.sha }}') {
+                throw new Error(
+                    `validation.yml static ${SIZE_BASELINE_STEP_NAME} must bind HEAD_SHA to \${{ github.event.pull_request.head.sha }}`
+                );
+            }
+
+            if (
+                typeof step.run !== 'string' ||
+                !step.run.includes('SOURDAW_SIZE_BASELINE_BASE') ||
+                !step.run.includes('node scripts/checkSizeBaselineShrinks.ts')
+            ) {
+                throw new Error(
+                    `validation.yml static ${SIZE_BASELINE_STEP_NAME} must invoke node scripts/checkSizeBaselineShrinks.ts with SOURDAW_SIZE_BASELINE_BASE`
+                );
+            }
+            return step.run;
+        };
+
+        const mutateStaticSteps = (mutate: (steps: JsonObject[]) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const staticJob = getJob(cloned, 'validation.yml', 'static');
+            const steps = toArray(staticJob.steps, 'static steps').map((step) => toObject(step, 'static step'));
+            mutate(steps);
+            staticJob.steps = steps;
+            setJob(cloned, 'validation.yml', 'static', staticJob);
+            return cloned;
+        };
+
+        it('pins the unconditional blocking step on validation.yml static and fails closed through validation-gate and Gate', () => {
+            expect(() => assertPrSizeBaselineShrinkStep(workflows)).not.toThrow();
+
+            const removedStep = mutateStaticSteps((steps) => {
+                const index = steps.findIndex((step) => step.name === SIZE_BASELINE_STEP_NAME);
+                if (index < 0) {
+                    throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                }
+                steps.splice(index, 1);
+            });
+            expect(() => assertPrSizeBaselineShrinkStep(removedStep)).toThrow(SIZE_BASELINE_STEP_NAME);
+
+            const softenedStep = mutateStaticSteps((steps) => {
+                const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
+                if (step === undefined) {
+                    throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                }
+                step['continue-on-error'] = true;
+            });
+            expect(() => assertPrSizeBaselineShrinkStep(softenedStep)).toThrow('blocking');
+
+            const conditionalStep = mutateStaticSteps((steps) => {
+                const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
+                if (step === undefined) {
+                    throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                }
+                step.if = "needs.decide.outputs.code == 'true'";
+            });
+            expect(() => assertPrSizeBaselineShrinkStep(conditionalStep)).toThrow('unconditional');
+
+            const droppedBaseSha = mutateStaticSteps((steps) => {
+                const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
+                if (step === undefined) {
+                    throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                }
+                const env = toObject(step.env, 'env');
+                delete env.BASE_SHA;
+                step.env = env;
+            });
+            expect(() => assertPrSizeBaselineShrinkStep(droppedBaseSha)).toThrow('BASE_SHA');
+
+            const droppedHeadSha = mutateStaticSteps((steps) => {
+                const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
+                if (step === undefined) {
+                    throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                }
+                const env = toObject(step.env, 'env');
+                delete env.HEAD_SHA;
+                step.env = env;
+            });
+            expect(() => assertPrSizeBaselineShrinkStep(droppedHeadSha)).toThrow('HEAD_SHA');
+
+            const removedCommand = mutateStaticSteps((steps) => {
+                const step = steps.find((candidate) => candidate.name === SIZE_BASELINE_STEP_NAME);
+                if (step === undefined) {
+                    throw new Error(`missing ${SIZE_BASELINE_STEP_NAME}`);
+                }
+                step.run = 'SOURDAW_SIZE_BASELINE_BASE="$base" true';
+            });
+            expect(() => assertPrSizeBaselineShrinkStep(removedCommand)).toThrow(
+                'node scripts/checkSizeBaselineShrinks.ts'
+            );
+
+            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+            const validationGateFailure = spawnSync('bash', ['-c', validationGateRun], {
+                env: {
+                    ...runnerEnvironment,
+                    PULL_REQUEST: 'true',
+                    RESULTS: makeValidationResults({ static: { result: 'failure' } }),
+                },
+                encoding: 'utf8',
+            });
+            expect(validationGateFailure.status).not.toBe(0);
+
+            const gateRun = assertHealthGatesWiring(workflows['health-gates.yml']);
+            const healthGateFailure = spawnSync('bash', ['-c', gateRun], {
+                env: {
+                    ...runnerEnvironment,
+                    DRAFT: 'false',
+                    RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'failure' } }),
+                },
+                encoding: 'utf8',
+            });
+            expect(healthGateFailure.status).not.toBe(0);
+        });
+
+        it('resolves SOURDAW_SIZE_BASELINE_BASE for merge-commit and direct-head checkouts and propagates check failures', () => {
+            const stepRun = assertPrSizeBaselineShrinkStep(workflows);
+            const tempRepo = mkdtempSync(join(tmpdir(), 'sourdaw-size-baseline-gate-'));
+
+            const cleanGitEnv: NodeJS.ProcessEnv = {
+                ...Object.fromEntries(
+                    Object.entries(runnerEnvironment).filter(
+                        ([key]) => !key.startsWith('GIT_') && key !== 'SOURDAW_SIZE_BASELINE_BASE'
+                    )
+                ),
+                GIT_CONFIG_GLOBAL: '/dev/null',
+                GIT_CONFIG_SYSTEM: '/dev/null',
+                GIT_CONFIG_NOSYSTEM: '1',
+                GIT_AUTHOR_NAME: 'Test Author',
+                GIT_AUTHOR_EMAIL: 'test@example.com',
+                GIT_COMMITTER_NAME: 'Test Committer',
+                GIT_COMMITTER_EMAIL: 'test@example.com',
+            };
+
+            const runGit = (args: readonly string[]): string => {
+                const result = spawnSync('git', [...args], {
+                    cwd: tempRepo,
+                    env: cleanGitEnv,
+                    encoding: 'utf8',
+                    timeout: SPAWN_CEILING_MS,
+                });
+                if (result.status !== 0) {
+                    throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
+                }
+                return result.stdout.trim();
+            };
+
+            try {
+                runGit(['init']);
+                runGit(['symbolic-ref', 'HEAD', 'refs/heads/main']);
+
+                mkdirSync(join(tempRepo, 'scripts'), { recursive: true });
+                writeFileSync(
+                    join(tempRepo, 'scripts', 'checkSizeBaselineShrinks.ts'),
+                    [
+                        "process.stdout.write(`${process.env.SOURDAW_SIZE_BASELINE_BASE ?? ''}\\n`);",
+                        "if (process.env.STUB_CHECK_FAIL === '1') {",
+                        '    process.exit(1);',
+                        '}',
+                        '',
+                    ].join('\n'),
+                    'utf8'
+                );
+                runGit(['add', 'scripts/checkSizeBaselineShrinks.ts']);
+                runGit(['commit', '-m', 'base commit']);
+                const baseSha = runGit(['rev-parse', 'HEAD']);
+
+                runGit(['checkout', '-b', 'pr-head']);
+                writeFileSync(join(tempRepo, 'feature.txt'), 'pr change\n', 'utf8');
+                runGit(['add', 'feature.txt']);
+                runGit(['commit', '-m', 'pr commit']);
+                const headSha = runGit(['rev-parse', 'HEAD']);
+
+                runGit(['checkout', 'main']);
+                writeFileSync(join(tempRepo, 'main.txt'), 'main advance\n', 'utf8');
+                runGit(['add', 'main.txt']);
+                runGit(['commit', '-m', 'main advance']);
+                const mainAdvanceSha = runGit(['rev-parse', 'HEAD']);
+
+                runGit(['checkout', '--detach', 'main']);
+                runGit(['merge', '--no-ff', 'pr-head', '-m', 'merge pr']);
+                const mergeSha = runGit(['rev-parse', 'HEAD']);
+                expect(mergeSha).not.toBe(headSha);
+
+                const mergeCheckoutResult = spawnSync('bash', ['-c', stepRun], {
+                    cwd: tempRepo,
+                    env: {
+                        ...cleanGitEnv,
+                        BASE_SHA: mainAdvanceSha,
+                        HEAD_SHA: headSha,
+                    },
+                    encoding: 'utf8',
+                    timeout: SPAWN_CEILING_MS,
+                });
+                expect(mergeCheckoutResult.status, mergeCheckoutResult.stderr).toBe(0);
+                expect(mergeCheckoutResult.stdout.trim()).toBe(mainAdvanceSha);
+
+                runGit(['checkout', '--detach', 'pr-head']);
+                const headCheckoutResult = spawnSync('bash', ['-c', stepRun], {
+                    cwd: tempRepo,
+                    env: {
+                        ...cleanGitEnv,
+                        BASE_SHA: mainAdvanceSha,
+                        HEAD_SHA: headSha,
+                    },
+                    encoding: 'utf8',
+                    timeout: SPAWN_CEILING_MS,
+                });
+                expect(headCheckoutResult.status, headCheckoutResult.stderr).toBe(0);
+                expect(headCheckoutResult.stdout.trim()).toBe(baseSha);
+
+                const failureResult = spawnSync('bash', ['-c', stepRun], {
+                    cwd: tempRepo,
+                    env: {
+                        ...cleanGitEnv,
+                        BASE_SHA: mainAdvanceSha,
+                        HEAD_SHA: headSha,
+                        STUB_CHECK_FAIL: '1',
+                    },
+                    encoding: 'utf8',
+                    timeout: SPAWN_CEILING_MS,
+                });
+                expect(failureResult.status).not.toBe(0);
+            } finally {
+                rmSync(tempRepo, { recursive: true, force: true });
+            }
         });
     });
 });
