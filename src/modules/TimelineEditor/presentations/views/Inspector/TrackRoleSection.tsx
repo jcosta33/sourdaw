@@ -65,7 +65,7 @@ const TrackRoleControl = ({ track, project, notesByClipId }: TrackRoleControlPro
 
     // The master's colour is fixed, so its row holds the role alone.
     const hasColor = track.kind !== 'master';
-    let rowValue = role.role;
+    let rowValue: string = role.role;
     if (!authored && role.role === 'unknown') {
         rowValue = 'Automatic';
     }
