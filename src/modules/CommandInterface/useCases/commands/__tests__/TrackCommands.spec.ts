@@ -11,7 +11,9 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     executeUserAppAction: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('#/modules/Arrangement/useCases', async () => ({
-    ...(await vi.importActual<typeof import('#/modules/Arrangement/useCases/nextDefaultTrackName')>('#/modules/Arrangement/useCases/nextDefaultTrackName')),
+    ...(await vi.importActual<typeof import('#/modules/Arrangement/useCases/nextDefaultTrackName')>(
+        '#/modules/Arrangement/useCases/nextDefaultTrackName'
+    )),
     describeTrackFlatten: vi.fn(),
     removeTrack: vi.fn(),
 }));
