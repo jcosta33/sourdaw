@@ -130,21 +130,18 @@ test('Humanize from the menu changes only navigator-selected notes and Undo rest
             const clips = Object.entries(midi.midiStore.value?.notesByClipId ?? {}).filter(
                 ([, notes]) => notes.length > 0
             );
-            const clip = clips[0];
-            if (clips.length !== 1 || !clip) {
+            if (clips.length !== 1) {
                 throw new Error('Expected one populated MIDI clip');
             }
+            const clip = clips[0];
             return { clipId: clip[0], notes: clip[1] };
         }, ENTRY);
 
     const original = await readNotes();
     expect(original.notes).toHaveLength(3);
     expect(new Set(original.notes.map((note) => note.id)).size).toBe(3);
-    expect([...original.notes].map((note) => note.startBeat).sort((a, b) => a - b)).toEqual([1, 2, 3]);
+    expect(original.notes.map((note) => note.startBeat).sort((a, b) => a - b)).toEqual([1, 2, 3]);
     const [first, second, untouched] = [...original.notes].sort((a, b) => a.startBeat - b.startBeat);
-    if (!first || !second || !untouched) {
-        throw new Error('Three drawn notes are required');
-    }
     expect(first.pitch).not.toBe(second.pitch);
     for (const note of [first, second, untouched]) {
         expect(note.velocity).toBeGreaterThan(12);
@@ -158,9 +155,7 @@ test('Humanize from the menu changes only navigator-selected notes and Undo rest
     const secondOption = listbox.getByRole('option', { name: /starts at clip beat 2,/ });
     const untouchedOption = listbox.getByRole('option', { name: /starts at clip beat 3,/ });
     const readDescriptions = () =>
-        options.evaluateAll((rows) =>
-            rows.map((row) => ({ text: row.textContent, exact: row.getAttribute('title') }))
-        );
+        options.evaluateAll((rows) => rows.map((row) => ({ text: row.textContent, exact: row.getAttribute('title') })));
     const expectSelection = async () => {
         await expect(listbox).toBeFocused();
         await expect(options).toHaveCount(3);
