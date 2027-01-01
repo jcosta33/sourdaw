@@ -305,10 +305,7 @@ describe('ProofEqTabPicture', () => {
             const latestTransientEdit = asEqBandsEdit(initialOnPatchChange.mock.calls.at(-1)?.[0]);
             rerender(
                 <ProofEqTabPicture
-                    patch={{
-                        ...DEFAULT_PATCH,
-                        eqBands: latestTransientEdit.value,
-                    }}
+                    patch={{ ...DEFAULT_PATCH, eqBands: latestTransientEdit.value }}
                     selectedBandIndex={2}
                     width={WIDTH}
                     height={HEIGHT}
@@ -440,12 +437,7 @@ describe('ProofEqTabPicture', () => {
                 fireEvent.pointerUp(canvas, { pointerId: 18 });
                 unmount();
 
-                expect(onPatchChange.mock.calls.map(([edit]) => edit.isTransient)).toEqual([
-                    true,
-                    false,
-                    true,
-                    false,
-                ]);
+                expect(onPatchChange.mock.calls.map(([edit]) => edit.isTransient)).toEqual([true, false, true, false]);
                 expect(onPatchChange.mock.calls[3]?.[0]).toMatchObject({
                     value: secondTransientEdit.value,
                     isTransient: false,

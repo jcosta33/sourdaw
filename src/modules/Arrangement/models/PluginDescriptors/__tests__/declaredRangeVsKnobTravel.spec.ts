@@ -300,12 +300,7 @@ function readObjectMember(objectBody: string, member: string): string | null {
 }
 
 function readTupleElement(arrayBody: string, targetIndex: number): string | null {
-    if (
-        !arrayBody.startsWith('[') ||
-        !arrayBody.endsWith(']') ||
-        targetIndex < 0 ||
-        !Number.isInteger(targetIndex)
-    ) {
+    if (!arrayBody.startsWith('[') || !arrayBody.endsWith(']') || targetIndex < 0 || !Number.isInteger(targetIndex)) {
         return null;
     }
     let index = 1;
@@ -323,12 +318,9 @@ function readTupleElement(arrayBody: string, targetIndex: number): string | null
         }
         const elementEnd = scanTopLevelEnd(arrayBody, index, ',]');
         if (elementIndex === targetIndex) {
-            const rawElement = arrayBody
-                .slice(index, elementEnd)
-                .trim()
-                .replace(/\s+as\s+const$/, '')
-                .trim();
-            return rawElement === '' ? null : rawElement;
+            const rawElement = arrayBody.slice(index, elementEnd).trim();
+            const trimmed = rawElement.replace(/\s+as\s+const$/, '').trim();
+            return trimmed === '' ? null : trimmed;
         }
         index = elementEnd;
         if (arrayBody[index] === ',') {

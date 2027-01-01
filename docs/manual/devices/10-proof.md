@@ -237,7 +237,7 @@ limiter is bypassed. When **Dither** is **Off**, **Bits** keeps its stored value
 
 ## Metering
 
-- **Loudness:** 30-second history (−4 to −36 LUFS) with momentary bars, amber bars above target, thick lavender 30-sample short-term line, white target line, integrated triangle, right-hand 64-bin level histogram, and 10th–95th percentile range bracket.
+- **Loudness:** 30-second history (−4 to −36 LUFS) with momentary area/line (amber above target), thick lavender 30-sample short-term line, white target line, integrated triangle, right-hand 64-bin level histogram, and 10th–95th percentile range bracket.
 - **Gain applied:** Output LUFS minus input LUFS (`—` if silent), side-by-side level bars, and **Reset loudness**.
 - **Tonal balance:** 100-bar output spectrum compared against the Harman (±3 dB) target band (0 to −46 dB; **Club / DJ** applies EDM adjustments to both the target curve and the ±3 dB band). When the analyser is missing, the notice reads `Spectrum analyser unavailable — showing the target curve only`.
 - **Correlation:** Live stereo correlation readout and arc gauge (−1 to +1); turns danger colour and announces an alert below `0.3`.
