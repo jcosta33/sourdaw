@@ -1,6 +1,7 @@
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { render as renderComponent, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { TooltipProvider } from '#/components/ui/tooltip';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { readThemeToken } from '#/styles/testing/themeTokens';
 import { dbToGain, FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
@@ -9,6 +10,21 @@ import { stripNameColor, stripNameSize } from '../../../../__tests__/stripNamePa
 import { MasterChannelStrip } from '../MasterChannelStrip';
 
 import type { AppAction } from '#/utils/handlerContract';
+
+function render(ui: React.ReactElement) {
+    return renderComponent(<TooltipProvider>{ui}</TooltipProvider>);
+}
+
+it('explains the master output and track gain from the stereo output heading', async () => {
+    render(<MasterChannelStrip />);
+
+    const help = screen.getByRole('button', { name: 'About Master output gain' });
+    fireEvent.focus(help);
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        'The Mixer Master fader sets the stereo output level for playback and mixdown. To adjust the level of the Master track before it reaches this fader, select the Master track and change Volume in the Inspector.'
+    );
+});
 
 /**
  * The action entry the fake stacks push when a write "records": shaped like
