@@ -28,7 +28,6 @@ type StoredProjectFixture =
 const mocks = vi.hoisted(() => ({
     createFromTemplate: vi.fn(),
     getRecentProjects: vi.fn((): RecentProjectFixture[] => []),
-    getPreviewLoop: vi.fn(() => undefined),
     getTemplates: vi.fn((): TemplateFixture[] => []),
     importDroppedLaunchFiles: vi.fn(),
     confirmUser: vi.fn<() => Promise<boolean>>(),
@@ -70,7 +69,6 @@ vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Project/useCases')>()),
     createFromTemplate: mocks.createFromTemplate,
     getRecentProjects: mocks.getRecentProjects,
-    getPreviewLoop: mocks.getPreviewLoop,
     getTemplates: mocks.getTemplates,
     listStoredProjects: mocks.listStoredProjects,
     loadRecentProject: mocks.loadRecentProject,
