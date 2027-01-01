@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type Clip, defaultTrackState, type Track, trackStore } from '#/modules/Arrangement/stores';
+import { type Clip, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import { addMidiNote, moveMidiCC, movePitchBend } from '#/modules/MIDI/useCases';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
@@ -36,40 +37,10 @@ function makeClip(overrides: Partial<Clip> & Pick<Clip, 'id' | 'startBeat' | 'en
     };
 }
 
-function makeTrack(clips: Clip[]): Track {
+function makeTrack(clips: Clip[]) {
     return {
-        id: 'track-1',
-        name: 'Track 1',
-        kind: 'midi',
-        muted: false,
-        soloed: false,
-        armed: false,
-        gain: 1,
-        pan: 0,
-        color: '#00aaff',
+        ...createTrack({ id: 'track-1', name: 'Track 1', kind: 'midi', withoutDefaultDevice: true }),
         clips,
-        devices: [],
-        sends: [],
-        midiFx: [],
-        frozen: false,
-        freezeState: { status: 'unfrozen' },
-        parentId: null,
-        collapsed: false,
-        inputMonitoring: 'auto',
-        hidden: false,
-        disabled: false,
-        height: 80,
-        outputId: 'master',
-        automationMode: 'read',
-        groupId: null,
-        soloSafe: false,
-        notes: '',
-        inputId: null,
-        activeAlternativeId: 'alt-1',
-        alternatives: [],
-        vcaGroupId: null,
-        midiOutputTrackId: null,
-        followChordTrack: false,
     };
 }
 
@@ -215,7 +186,7 @@ describe('trimmed-loop piano roll viewport alignment', () => {
 
     it('snaps negative pointer beats left and normalizes -0 to +0 in cellStartAtPointer', () => {
         expect(cellStartAtPointer(0.25, -3.4)).toBe(-3.5);
-        expect(Object.is(cellStartAtPointer(0.25, -0), true)).toBe(true);
+        expect(Object.is(cellStartAtPointer(0.25, -0), 0)).toBe(true);
     });
 
     it('maps song beat 4.5 to x=20 via readClipBeatAtSongBeat and beatToPianoRollX', () => {

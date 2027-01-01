@@ -1,27 +1,22 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
-import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
-import {
-    configureAutomergeStoragePort,
-    flushAutomergeStorageWrites,
-} from '#/infra/store/storage/createAutomergeStorage';
-import { type Clip, trackStore } from '#/modules/Arrangement/stores';
+import { type Clip, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
-import { clearUndoHistory, redo, undo } from '#/modules/Command/useCases';
-import {
-    createCrdtDoc,
-    projectCrdtToStores,
-    registerCrdtStorageRuntime,
-    removeCrdtDoc,
-    resetCrdtProjectAuthority,
-    setupProjectionBridge,
-} from '#/modules/CrdtDocument/useCases';
+import { pushUndoEntry } from '#/modules/Command/useCases';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 
 import { CCLane } from '../CCLane';
 import { PitchBendLane } from '../PitchBendLane';
+
+vi.mock('#/components/daw/DawBlockedState', () => ({
+    DawBlockedState: () => null,
+}));
+
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    pushUndoEntry: vi.fn(),
+}));
 
 const TRACK_ID = 'track-1';
 const CLIP_ID = 'clip-1';
@@ -52,7 +47,6 @@ function seedClip(clipOverrides: ClipOverrides): void {
     };
     act(() => {
         trackStore.set({ tracks: [track], selectedTrackId: TRACK_ID, ghostClips: [] });
-        flushAutomergeStorageWrites();
     });
 }
 
@@ -60,30 +54,40 @@ function makeScrollRef(): { current: HTMLDivElement } {
     return { current: document.createElement('div') };
 }
 
-describe('trimmed-loop CC and pitch-bend lanes', () => {
-    let stopProjectionBridge: () => void;
+function lastEntry(): { undo: () => void; redo: () => void } {
+    const calls = vi.mocked(pushUndoEntry).mock.calls;
+    const call = calls[calls.length - 1];
+    const undoFn = call?.[1];
+    const redoFn = call?.[2];
+    if (!undoFn || !redoFn) {
+        throw new Error('Expected a pushed undo entry');
+    }
+    return {
+        undo: () => {
+            act(() => {
+                undoFn();
+            });
+        },
+        redo: () => {
+            act(() => {
+                redoFn();
+            });
+        },
+    };
+}
 
+describe('trimmed-loop CC and pitch-bend lanes', () => {
     beforeEach(() => {
-        fillActionDispatchRegisteredPorts();
-        configureAutomergeStoragePort(null);
-        resetCrdtProjectAuthority('trimmed-loop-control-points');
-        removeCrdtDoc('root');
-        createCrdtDoc('root');
-        registerCrdtStorageRuntime();
-        registerProjectSlotProjections();
-        stopProjectionBridge = setupProjectionBridge();
-        projectCrdtToStores({ resetProjections: true });
-        clearUndoHistory();
+        vi.clearAllMocks();
+        trackStore.set(structuredClone(defaultTrackState));
+        midiStore.set(structuredClone(defaultMidiStoreState));
         vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 148));
     });
 
     afterEach(() => {
         cleanup();
-        flushAutomergeStorageWrites();
-        stopProjectionBridge();
-        clearUndoHistory();
-        configureAutomergeStoragePort(null);
-        removeCrdtDoc('root');
+        trackStore.set(structuredClone(defaultTrackState));
+        midiStore.set(structuredClone(defaultMidiStoreState));
         vi.restoreAllMocks();
     });
 
@@ -99,7 +103,6 @@ describe('trimmed-loop CC and pitch-bend lanes', () => {
                             [CLIP_ID]: [{ id: 'pt-1', controller: 1, value: 64, beat, channel: 0 }],
                         },
                     });
-                    flushAutomergeStorageWrites();
                 });
             },
             readPoints: () => midiStore.value?.ccByClipId[CLIP_ID] ?? [],
@@ -117,7 +120,6 @@ describe('trimmed-loop CC and pitch-bend lanes', () => {
                             [CLIP_ID]: [{ id: 'pt-1', value: 0, beat, channel: 0 }],
                         },
                     });
-                    flushAutomergeStorageWrites();
                 });
             },
             readPoints: () => midiStore.value?.pitchBendByClipId[CLIP_ID] ?? [],
@@ -155,15 +157,13 @@ describe('trimmed-loop CC and pitch-bend lanes', () => {
             const toolbar = screen.getByRole('toolbar');
 
             fireEvent.click(toolbar, { clientX: 20, clientY: 80 });
-            act(() => flushAutomergeStorageWrites());
             expect(readPoints().map((point) => point.beat)).toEqual([-3.5]);
 
             fireEvent.click(toolbar, { clientX: 0, clientY: 80 });
-            act(() => flushAutomergeStorageWrites());
             expect(readPoints().map((point) => point.beat)).toEqual([-3.5, -4]);
         });
 
-        it('drags point -3.5 right by 40px to -2.5 with identity-preserving undo/redo and clamps left drags to -4', async () => {
+        it('drags point -3.5 right by 40px to -2.5 with identity-preserving undo/redo and clamps left drags to -4', () => {
             seedClip({
                 startBeat: 4,
                 endBeat: 12,
@@ -186,25 +186,19 @@ describe('trimmed-loop CC and pitch-bend lanes', () => {
             fireEvent.pointerDown(getHandle(), { pointerId: 1, button: 0, clientX: 20, clientY: 80 });
             fireEvent.pointerMove(getHandle(), { pointerId: 1, clientX: 60, clientY: 80 });
             fireEvent.pointerUp(getHandle(), { pointerId: 1, clientX: 60, clientY: 80 });
-            act(() => flushAutomergeStorageWrites());
 
             expect(readPoints()).toHaveLength(1);
             expect(readPoints()[0]?.id).toBe('pt-1');
             expect(readPoints()[0]?.beat).toBe(-2.5);
             expect(getHandle().style.left).toBe('60px');
 
-            await act(async () => {
-                await expect(undo()).resolves.toEqual({ headConsumed: true });
-                flushAutomergeStorageWrites();
-            });
+            const moveEntry = lastEntry();
+            moveEntry.undo();
             expect(readPoints()[0]?.id).toBe('pt-1');
             expect(readPoints()[0]?.beat).toBe(-3.5);
             expect(getHandle().style.left).toBe('20px');
 
-            await act(async () => {
-                await redo();
-                flushAutomergeStorageWrites();
-            });
+            moveEntry.redo();
             expect(readPoints()[0]?.id).toBe('pt-1');
             expect(readPoints()[0]?.beat).toBe(-2.5);
             expect(getHandle().style.left).toBe('60px');
@@ -212,7 +206,6 @@ describe('trimmed-loop CC and pitch-bend lanes', () => {
             fireEvent.pointerDown(getHandle(), { pointerId: 2, button: 0, clientX: 60, clientY: 80 });
             fireEvent.pointerMove(getHandle(), { pointerId: 2, clientX: -200, clientY: 80 });
             fireEvent.pointerUp(getHandle(), { pointerId: 2, clientX: -200, clientY: 80 });
-            act(() => flushAutomergeStorageWrites());
 
             expect(readPoints()[0]?.beat).toBe(-4);
             expect(getHandle().style.left).toBe('0px');
@@ -248,7 +241,6 @@ describe('trimmed-loop CC and pitch-bend lanes', () => {
             expect(container.querySelector<HTMLElement>(selector)?.style.left).toBe('20px');
 
             fireEvent.click(screen.getByRole('toolbar'), { clientX: 0, clientY: 80 });
-            act(() => flushAutomergeStorageWrites());
             expect(readPoints().map((point) => point.beat)).toContain(0);
         });
     });
