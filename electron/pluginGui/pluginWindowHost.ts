@@ -1,9 +1,24 @@
+import {
+    contentSizeForBounds,
+    followDisplayScale,
+    scheduleSettle,
+    settleSize,
+    watchEditorDisplayChanges,
+} from './editorSizing.js';
+import {
+    liveEditor,
+    openEditor,
+    sameSize,
+    UNSCALED,
+    usableScaleFactor,
+    type EditorHostContext,
+    type EditorRecord,
+} from './editorState.js';
 import { ownersInTeardown } from './ownersInTeardown.js';
 
 import type {
     CreateEditorWindowRequest,
     CreateEditorWindowResponse,
-    EditorSize,
     EditorWindow,
     EditorWindowAspectRatioRequest,
     EditorWindowBounds,
@@ -14,101 +29,11 @@ import type {
     PreventableEditorEvent,
 } from './types.js';
 
-/**
- * The scale reported when the platform's own answer is unusable.
- *
- * One converts nothing, which is the only answer that cannot make an editor the
- * wrong size on a display nobody could measure.
- */
-const UNSCALED = 1;
-
-const usableScaleFactor = (reported: number): number =>
-    Number.isFinite(reported) && reported > 0 ? reported : UNSCALED;
-
 const failure = (error: string): CreateEditorWindowResponse => ({
     parented: false,
     scaleFactor: UNSCALED,
     error,
 });
-
-const sameSize = (one: EditorSize, other: EditorSize): boolean =>
-    one.width === other.width && one.height === other.height;
-
-const contentSizeOf = (window: EditorWindow): EditorSize => {
-    const [width, height] = window.getContentSize();
-    return { width: width ?? 0, height: height ?? 0 };
-};
-
-/**
- * The content size a window would hold at these outer bounds.
- *
- * A drag reports the frame, and the plugin speaks in content units. The chrome
- * between them is whatever the window reports right now, because a resize does
- * not change a window's title bar or borders.
- */
-const contentSizeForBounds = (window: EditorWindow, bounds: EditorWindowBounds): EditorSize => {
-    const frame = window.getBounds();
-    const content = window.getContentBounds();
-    return {
-        width: Math.max(1, bounds.width - (frame.width - content.width)),
-        height: Math.max(1, bounds.height - (frame.height - content.height)),
-    };
-};
-
-/** One open editor window and what the host knows about the plugin behind it. */
-type EditorRecord = {
-    readonly window: EditorWindow;
-    readonly instanceId: string;
-    /**
-     * The last size the plugin granted, which is every size this host applied.
-     * A resize that matches it is this host's own `setContentSize` echoing back
-     * as an event, and asking the plugin about it again never terminates.
-     */
-    granted: EditorSize | undefined;
-    /**
-     * The last size the plugin would not take, and what it took instead. Kept
-     * so the next drag through that same shape lands on the plugin's answer
-     * directly rather than bouncing off it.
-     */
-    refusal: { readonly requested: EditorSize; readonly granted: EditorSize } | undefined;
-    /** The display scale the plugin has taken. */
-    scale: number;
-    negotiating: boolean;
-    scaling: boolean;
-    /** The size the window reached while the plugin was answering the last one. */
-    queued: EditorSize | undefined;
-    /**
-     * Whether the user is holding an edge of this window right now.
-     *
-     * `will-resize` is the only event that means a frame drag, and it fires
-     * only on the platforms that also report the drag's commit — so the flag is
-     * set exactly where waiting for that commit is safe.
-     */
-    inGesture: boolean;
-    /** The pending settle for a size change no commit is coming for. */
-    settle: ReturnType<typeof setTimeout> | undefined;
-    /**
-     * Whether this editor is on its way out of its window.
-     *
-     * A window whose OS close was stopped stays in the registry until the
-     * teardown returns, and keeps raising everything a window raises. The latch
-     * is what stops those events becoming plugin calls: each would claim the
-     * control gate the teardown is itself waiting on, behind a plugin that is
-     * mid-`close_gui`.
-     */
-    closing: boolean;
-};
-
-/**
- * How long a window must hold still before its size counts as settled.
- *
- * A heuristic, and the only one available for a size change the platform sends
- * no commit for: a maximise, a keyboard snap, or — where there is no
- * `will-resize` to recognise a drag by — a drag whose pointer pauses this long,
- * which is negotiated mid-gesture. Long enough to sit out an ordinary drag,
- * short enough that the editor follows the window while the user is watching.
- */
-const RESIZE_SETTLE_MS = 200;
 
 /**
  * How long a window the OS asked to close is held open for the plugin in it.
@@ -126,13 +51,6 @@ const RESIZE_SETTLE_MS = 200;
  */
 export const DETACH_DEADLINE_MS = 5_000;
 
-/** One editor host's state: its seam deps, its registry, and its detach work in flight. */
-type EditorHostContext = {
-    readonly deps: PluginWindowHostDeps;
-    readonly editors: Map<string, EditorRecord>;
-    readonly detaches: Map<string, Promise<void>>;
-};
-
 // Keyed off the registry rather than off open/close calls, because the
 // registry is the one place every arrival and departure passes through —
 // including the OS close nobody asked for.
@@ -142,155 +60,6 @@ const trackEditorCount = (context: EditorHostContext): void => {
         return;
     }
     context.deps.runLoopPump?.start();
-};
-
-const liveEditor = (context: EditorHostContext, label: string): EditorRecord | undefined => {
-    const record = context.editors.get(label);
-    return record !== undefined && !record.window.isDestroyed() ? record : undefined;
-};
-
-/**
- * The editor a call may still address.
- *
- * Live, and not already leaving. A window whose OS close was stopped is held
- * open only so its plugin can un-parent from it, and everything still
- * arriving at it in that time — a resize, a move, a display change, the DAW
- * restoring from minimise — is about an editor on its way out. Only
- * `destroy` looks past this, because the backend ending such a window early
- * is exactly what it is for.
- */
-const openEditor = (context: EditorHostContext, label: string): EditorRecord | undefined => {
-    const record = liveEditor(context, label);
-    return record?.closing === false ? record : undefined;
-};
-
-/**
- * Put the size the plugin granted on the window, unless it is already there.
- *
- * Usually it is: the backend resizes the host window itself, mid-handshake,
- * through the same seam a plugin-initiated resize uses. This closes the case
- * where it did not — a plugin that granted a size without moving its own
- * window, and the drag the user is still holding.
- */
-const applyGranted = (record: EditorRecord, requested: EditorSize, granted: EditorSize): void => {
-    record.granted = granted;
-    record.refusal = sameSize(requested, granted) ? undefined : { requested, granted };
-    if (record.window.isDestroyed() || sameSize(contentSizeOf(record.window), granted)) {
-        return;
-    }
-    record.window.setContentSize(granted.width, granted.height);
-};
-
-/**
- * Ask the plugin to take the size the window now has.
- *
- * Coalesced rather than queued: the answer costs a hop to the audio host's
- * worker and back, and a second gesture can commit inside that. Only the
- * newest size is worth asking about, because it is the one the window is at.
- *
- * The size already granted is discarded after the in-flight check, not
- * before it: a size arriving mid-answer has to reach `queued` either way,
- * or the answer's own follow-up negotiates a size the window has left.
- */
-const negotiateSize = async (context: EditorHostContext, label: string, requested: EditorSize): Promise<void> => {
-    const record = openEditor(context, label);
-    if (record === undefined) {
-        return;
-    }
-    if (record.negotiating) {
-        record.queued = requested;
-        return;
-    }
-    if (record.granted !== undefined && sameSize(record.granted, requested)) {
-        return;
-    }
-
-    record.negotiating = true;
-    try {
-        const granted = await context.deps.requestEditorSize(record.instanceId, requested.width, requested.height);
-        applyGranted(record, requested, granted);
-    } catch (error) {
-        // A plugin that refuses a host resize is not a shell failure: the
-        // window keeps the size the user dragged it to, and the editor keeps
-        // the size it had.
-        console.warn(`[shell] plugin editor refused the resize: ${String(error)}`);
-    } finally {
-        record.negotiating = false;
-        const queued = record.queued;
-        record.queued = undefined;
-        if (queued !== undefined) {
-            void negotiateSize(context, label, queued);
-        }
-    }
-};
-
-/**
- * Tell an editor the scale of the display its window is on now.
- *
- * A no-op when it has not changed, which is what makes this safe to run on
- * every window move and on every display event. `record.scale` is the scale
- * the plugin has *taken*, written only once it answers: recording a scale
- * the editor refused would make that same guard swallow every later attempt
- * and leave the editor at the old density for the rest of its life.
- */
-const followDisplayScale = async (context: EditorHostContext, label: string): Promise<void> => {
-    const record = openEditor(context, label);
-    if (record === undefined || record.scaling) {
-        return;
-    }
-    const scale = usableScaleFactor(context.deps.getScaleFactor(record.window));
-    if (scale === record.scale) {
-        return;
-    }
-
-    record.scaling = true;
-    try {
-        const granted = await context.deps.applyEditorScale(record.instanceId, scale);
-        record.scale = scale;
-        applyGranted(record, granted, granted);
-    } catch (error) {
-        console.warn(`[shell] plugin editor refused the display scale: ${String(error)}`);
-        return;
-    } finally {
-        record.scaling = false;
-    }
-
-    // The window may have reached another display while the plugin was
-    // answering. Only after a scale it took: retrying a refusal here would
-    // spin, and the next display event retries it anyway.
-    if (usableScaleFactor(context.deps.getScaleFactor(record.window)) !== record.scale) {
-        void followDisplayScale(context, label);
-    }
-};
-
-/** Take the size the window has settled at to the plugin, now. */
-const settleSize = (context: EditorHostContext, label: string): void => {
-    const record = openEditor(context, label);
-    if (record === undefined) {
-        return;
-    }
-    clearTimeout(record.settle);
-    record.settle = undefined;
-    record.inGesture = false;
-    void negotiateSize(context, label, contentSizeOf(record.window));
-};
-
-/**
- * Restart the pause that stands in for a commit that is not coming.
- *
- * Restarting is the whole point: a size change arriving before the pause
- * elapses replaces the pending one, so the plugin is asked about where the
- * window stopped rather than about somewhere it passed through.
- */
-const scheduleSettle = (context: EditorHostContext, label: string): void => {
-    const record = openEditor(context, label);
-    if (record === undefined) {
-        return;
-    }
-    clearTimeout(record.settle);
-    record.settle = setTimeout(() => {
-        settleSize(context, label);
-    }, RESIZE_SETTLE_MS);
 };
 
 /**
@@ -379,14 +148,6 @@ const beginDetach = (context: EditorHostContext, label: string): Promise<void> =
 const detachOpenEditors = async (context: EditorHostContext): Promise<void> => {
     const labels = Array.from(context.editors.keys());
     await Promise.all(labels.map((label) => beginDetach(context, label)));
-};
-
-const watchEditorDisplayChanges = (context: EditorHostContext): void => {
-    context.deps.watchDisplayChanges(() => {
-        for (const label of context.editors.keys()) {
-            void followDisplayScale(context, label);
-        }
-    });
 };
 
 const buildWindow = (context: EditorHostContext, title: string): { window: EditorWindow; parented: boolean } => {

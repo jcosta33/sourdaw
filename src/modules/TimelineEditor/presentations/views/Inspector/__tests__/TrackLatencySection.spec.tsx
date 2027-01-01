@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackLatencySection } from '../TrackLatencySection';
 
 // Mock external dependencies
@@ -40,7 +41,7 @@ describe('TrackLatencySection', () => {
 
     it('should render without crashing', () => {
         render(<TrackLatencySection trackId="track-1" />);
-        expect(screen.getByText('Latency')).toBeInTheDocument();
+        expect(screen.getByTestId('header-band')).toHaveTextContent('Latency');
     });
 
     it('should show empty state when no latency exists', () => {

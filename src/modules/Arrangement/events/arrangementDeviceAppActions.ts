@@ -177,7 +177,14 @@ export type ArrangementDeviceAppAction =
                 }
               | { intent: 'replacement'; deviceId: string; stateChunk: string };
       }
-    | { type: 'setDeviceState'; payload: { deviceId: string; state: DeviceStateChunkSnapshot } }
+    | {
+          type: 'setDeviceState';
+          payload: {
+              deviceId: string;
+              state: DeviceStateChunkSnapshot;
+              precondition?: { trackId: string; version: number; before: DeviceStateChunkSnapshot | null };
+          };
+      }
     | {
           type: 'setSend';
           /**

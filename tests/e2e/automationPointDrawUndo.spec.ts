@@ -2,6 +2,7 @@ import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { open_inspector_row } from './helpers/inspectorRows';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -25,6 +26,7 @@ async function openInspector(page: Page): Promise<void> {
 
 async function addGainLane(page: Page): Promise<void> {
     await openInspector(page);
+    await open_inspector_row(page, 'Automation');
     const addLane = page.getByRole('complementary', { name: 'Inspector panel' }).getByRole('button', {
         name: 'Add automation lane',
     });

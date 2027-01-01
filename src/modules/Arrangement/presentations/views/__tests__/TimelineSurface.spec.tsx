@@ -361,6 +361,14 @@ describe('TimelineSurface', () => {
         expect(marked).toContainElement(container.querySelector('canvas'));
     });
 
+    it('marks the timeline surface as a selection-delete focus scope', () => {
+        const { container } = renderWithTooltip(<TimelineSurface />);
+
+        const scoped = container.querySelector('[data-selection-delete-scope]');
+        expect(scoped).not.toBeNull();
+        expect(scoped).toContainElement(container.querySelector('canvas'));
+    });
+
     it('should render canvas element', () => {
         const { container } = renderWithTooltip(<TimelineSurface />);
         const canvas = container.querySelector('canvas');

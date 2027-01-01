@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { DevicePresetMenu } from '#/components/daw/DevicePresetMenu';
+import { TooltipProvider } from '#/components/ui/tooltip';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { TimelineClipNavigator } from '#/modules/Arrangement/presentations/views';
 import {
@@ -36,6 +38,8 @@ import type { NativeMenuIntent } from '../../../../../../electron/applicationMen
 beforeEach(() => {
     fillCommandRegisteredPorts();
 });
+
+vi.unmock('#/components/ui/tooltip');
 
 const native = vi.hoisted(() => ({ listener: undefined as ((intent: NativeMenuIntent) => void) | undefined }));
 
@@ -168,6 +172,60 @@ function DeviceHistoryHost() {
     );
 }
 
+const PRESET_GROUPS = [
+    {
+        category: 'Warm',
+        presets: [
+            { id: 'tape', name: 'Tape' },
+            { id: 'tube', name: 'Tube' },
+        ],
+    },
+    { category: 'Harsh', presets: [{ id: 'fold', name: 'Fold' }] },
+    { category: 'Told', presets: [{ id: 'story', name: 'Story', description: 'A described row' }] },
+];
+
+function DevicePresetHistoryHost() {
+    const project = projectStore.value;
+    if (!project) {
+        throw new Error('Expected an open project');
+    }
+    const currentName = useSyncExternalStore(
+        trackStore.subscribeReact,
+        () => trackStore.getSnapshot()?.tracks[0]?.name ?? 'Tape'
+    );
+    useNativeApplicationMenu(project);
+    useGlobalKeyboardShortcuts();
+    return (
+        <TooltipProvider delayDuration={0}>
+            <FloatingDevicePanel
+                label="Sampler"
+                labelColor="text-lit"
+                geometry={null}
+                setGeometry={() => {}}
+                otherSurfaceOwnsEscape={() => false}
+                onClose={() => {}}
+            >
+                <DevicePresetMenu
+                    deviceName="Sample"
+                    groups={PRESET_GROUPS}
+                    currentName={currentName}
+                    onChoose={(id) => {
+                        const chosen = PRESET_GROUPS.flatMap((group) => group.presets).find(
+                            (preset) => preset.id === id
+                        );
+                        if (chosen) {
+                            void commandUseCases.executeUserAppAction({
+                                type: 'renameTrack',
+                                payload: { trackId: 'track-one', name: chosen.name },
+                            });
+                        }
+                    }}
+                />
+            </FloatingDevicePanel>
+        </TooltipProvider>
+    );
+}
+
 function clipIds(): string[] {
     return trackStore.value?.tracks[0]?.clips.map((clip) => clip.id) ?? [];
 }
@@ -212,7 +270,7 @@ describe('Edit command focus in the workspace', () => {
             await commandUseCases.executeUserAppAction({ type: 'cutClip' });
             expect(clipIds()).toEqual(['clip-two']);
             expect(undoHistoryStore.value?.past).toHaveLength(1);
-            const undo = vi.spyOn(commandUseCases, 'undo');
+            const undo = vi.spyOn(commandUseCases, 'executeUserUndo');
             const dispatch = vi.spyOn(commandUseCases, 'executeUserAppAction');
             render(<DeviceHistoryHost />);
             const control = screen.getByRole('button', { name: 'Device control' });
@@ -260,6 +318,96 @@ describe('Edit command focus in the workspace', () => {
                 expect(undoHistoryStore.value?.future).toHaveLength(0);
             }
             expect(undo).toHaveBeenCalledTimes(historyControls.length);
+        }
+    );
+
+    it.each(['keyboard', 'native menu'] as const)(
+        'round-trips project history from non-text device preset list controls through the %s',
+        async (source) => {
+            trackStore.set({
+                ...defaultTrackState,
+                tracks: [{ ...makeTrack(), name: 'Tape' }],
+                selectedTrackId: 'track-one',
+            });
+            render(<DevicePresetHistoryHost />);
+            const menu = createApplicationMenuTemplate({
+                appName: 'Sourdaw',
+                send: (intent) => native.listener?.(intent),
+            }).find((item) => item.label === 'Edit')?.submenu;
+            function invoke(target: HTMLElement, action: 'Undo' | 'Redo' | 'Cut') {
+                act(() => target.focus());
+                expect(target).toHaveFocus();
+                if (source === 'keyboard') {
+                    const key = action === 'Cut' ? 'x' : 'z';
+                    fireEvent.keyDown(target, { key, ctrlKey: true, shiftKey: action === 'Redo' });
+                    return;
+                }
+                const click = menu?.find((candidate) => candidate.label === action)?.click;
+                if (!click) {
+                    throw new Error('Expected the native Edit command');
+                }
+                act(click);
+            }
+
+            fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+            const popover = screen.getByRole('dialog', { name: 'Sample presets' });
+            expect(document.querySelectorAll('[data-device-editor]')).toHaveLength(1);
+
+            const foldRow = within(popover).getByRole('button', { name: 'Fold' });
+            fireEvent.click(foldRow);
+            await waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+            expect(foldRow).toHaveAttribute('aria-pressed', 'true');
+
+            const undo = vi.spyOn(commandUseCases, 'executeUserUndo');
+            const dispatch = vi.spyOn(commandUseCases, 'executeUserAppAction');
+            const tapeRow = within(popover).getByRole('button', { name: 'Tape' });
+            const describedRow = within(popover).getByRole('button', { name: 'Story' });
+            const categoryKey = within(popover).getByRole('button', { name: 'Harsh' });
+
+            for (const target of [foldRow, describedRow, categoryKey]) {
+                undo.mockClear();
+                invoke(target, 'Undo');
+                await waitFor(() => expect(tapeRow).toHaveAttribute('aria-pressed', 'true'));
+                expect(foldRow).toHaveAttribute('aria-pressed', 'false');
+                expect(screen.getByRole('dialog', { name: 'Sample presets' })).toBeVisible();
+                expect(target).toHaveFocus();
+                expect(undo).toHaveBeenCalledTimes(1);
+
+                invoke(target, 'Redo');
+                await waitFor(() => expect(foldRow).toHaveAttribute('aria-pressed', 'true'));
+                expect(tapeRow).toHaveAttribute('aria-pressed', 'false');
+                expect(screen.getByRole('dialog', { name: 'Sample presets' })).toBeVisible();
+                expect(target).toHaveFocus();
+            }
+
+            const searchbox = within(popover).getByRole('searchbox', { name: 'Search Sample presets' });
+            expect(searchbox).toHaveValue('');
+            undo.mockClear();
+            invoke(searchbox, 'Undo');
+            expect(undo).not.toHaveBeenCalled();
+            expect(undoHistoryStore.value?.past).toHaveLength(1);
+
+            const alertDialog = document.createElement('div');
+            alertDialog.setAttribute('role', 'alertdialog');
+            alertDialog.setAttribute('aria-label', 'Delete preset?');
+            const deleteButton = document.createElement('button');
+            deleteButton.type = 'button';
+            deleteButton.textContent = 'Delete';
+            alertDialog.appendChild(deleteButton);
+            popover.appendChild(alertDialog);
+            try {
+                undo.mockClear();
+                invoke(deleteButton, 'Undo');
+                expect(undo).not.toHaveBeenCalled();
+                expect(undoHistoryStore.value?.past).toHaveLength(1);
+            } finally {
+                alertDialog.remove();
+            }
+
+            dispatch.mockClear();
+            invoke(foldRow, 'Cut');
+            expect(dispatch).not.toHaveBeenCalled();
+            expect(clipIds()).toEqual(['clip-one', 'clip-two']);
         }
     );
 

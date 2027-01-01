@@ -21,7 +21,9 @@ import {
     saveProject,
     whenProjectIdentityTransitionDependenciesConfigured,
 } from '#/modules/Project/useCases';
+import { punchRecordingStore } from '#/modules/PunchRecording/stores';
 import { restoreLibrary, seedFactoryLibrary } from '#/modules/SampleLibrary/useCases';
+import { readLoopStationNativeLoopBusy } from '#/modules/SessionLauncher/stores';
 import { registerProSynthInstruments } from '#/modules/Synth/useCases';
 import {
     ensureTrackStrips,
@@ -36,6 +38,10 @@ import { initProjectWorkingViewPersistence } from '../../useCases/initProjectWor
 import { markFirstLoadHintShown } from '../../useCases/markFirstLoadHintShown';
 
 const FIRST_LOAD_HINT_DELAY_MS = 3000;
+
+function canPrepareNativeTempoLoop(): boolean {
+    return !punchRecordingStore.value?.enabled && !readLoopStationNativeLoopBusy();
+}
 
 export const useAppInitialization = (): void => {
     useEffect(() => syncSoloModePreference(), []);
@@ -62,7 +68,7 @@ export const useAppInitialization = (): void => {
             try {
                 await initializeAudioEngine();
                 unsubscribeKnead = syncKneadToEngine();
-                unsubscribeTransportMaps = syncTransportMapsToNativeSession();
+                unsubscribeTransportMaps = syncTransportMapsToNativeSession(canPrepareNativeTempoLoop);
                 unsubscribeNativeRearm = rearmNativeSessionAfterEngineRetire();
                 // Subscribed before `loadProject`, so the project's material
                 // reaches the native sample pool as it lands rather than at

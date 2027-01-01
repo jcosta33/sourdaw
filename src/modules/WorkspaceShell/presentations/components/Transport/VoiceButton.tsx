@@ -135,7 +135,7 @@ export const VoiceButton = ({
                     variant="ghost"
                     size="icon-xs"
                     type="button"
-                    aria-label={active ? 'Stop voice command' : 'Voice command (hold V)'}
+                    aria-label={active ? 'Stop voice command' : 'Voice command'}
                     aria-pressed={active}
                     onClick={handleClick}
                     data-testid="voice-command-button"
@@ -151,7 +151,7 @@ export const VoiceButton = ({
                 </Button>
             </TooltipTrigger>
             <TooltipContent sideOffset={CLEARS_PROJECT_BAR_OFFSET}>
-                {active ? 'Listening… click to stop' : 'Voice command (hold V)'}
+                {active ? 'Listening… click to stop' : 'Voice command'}
             </TooltipContent>
         </Tooltip>
     );

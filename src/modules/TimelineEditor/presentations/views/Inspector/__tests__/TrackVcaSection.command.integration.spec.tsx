@@ -1,5 +1,5 @@
 import { clone } from '@automerge/automerge';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -40,6 +40,7 @@ import { playheadPositionRef } from '#/modules/Transport/stores';
 import { reconcileVcaRuntimeGain } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TrackVcaSection } from '../TrackVcaSection';
 
 beforeEach(() => {

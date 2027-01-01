@@ -2,7 +2,7 @@ use super::wire::{MAX_IMMEDIATE_DEVICE_PARAMETERS, MAX_IMMEDIATE_DEVICE_PARAMETE
 use crate::commands::graph_refusals::{GraphRefusal, QueueCapacityRefusal};
 use daw_engine::scheduler::GraphProgressSnapshot;
 use daw_engine::timeline::{
-    AutomationTarget, AutomationWrite, DeviceParamTarget, AUTOMATION_QUEUE_CAPACITY,
+    AutomationTarget, AutomationWrite, DeviceParamTarget, RampShape, AUTOMATION_QUEUE_CAPACITY,
     DEVICE_PARAM_QUEUE_CAPACITY,
 };
 use std::collections::HashMap;
@@ -124,6 +124,7 @@ pub(in crate::commands::graph) struct DeviceParamStamp {
 pub(in crate::commands::graph) struct QueueBudgets {
     /// Per target, the stamps of every write the ledger believes is queued.
     pub(in crate::commands::graph) automation: HashMap<AutomationTarget, Vec<PendingStamp>>,
+    pub(in crate::commands::graph) has_admitted_ramp: bool,
     /// Per native effect id, the stamps of every pending device change.
     pub(in crate::commands::graph) device_params: HashMap<usize, Vec<DeviceParamStamp>>,
     /// The fence number the batch being charged will carry when the engine
@@ -142,11 +143,13 @@ pub(in crate::commands::graph) struct QueueBudgets {
 impl QueueBudgets {
     pub(in crate::commands::graph) fn seeded_from_ledgers(
         automation: &HashMap<AutomationTarget, Vec<PendingStamp>>,
+        has_admitted_ramp: bool,
         device_params: &HashMap<usize, Vec<DeviceParamStamp>>,
         batches_sent: u64,
     ) -> Self {
         Self {
             automation: automation.clone(),
+            has_admitted_ramp,
             device_params: device_params.clone(),
             charging_batch: batches_sent + 1,
             immediate_device_parameters: 0,
@@ -198,6 +201,15 @@ impl QueueBudgets {
         }
         if queued.len() == AUTOMATION_QUEUE_CAPACITY {
             return Err(QueueCapacityRefusal::Automation);
+        }
+        if lands_at > start
+            && matches!(
+                write,
+                AutomationWrite::Append(event) | AutomationWrite::Replace(event)
+                    if !matches!(event.shape, RampShape::Step)
+            )
+        {
+            self.has_admitted_ramp = true;
         }
         queued.push(PendingStamp {
             at_frame: start,

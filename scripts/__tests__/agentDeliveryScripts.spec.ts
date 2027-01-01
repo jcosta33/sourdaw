@@ -456,7 +456,7 @@ async function expectAmbiguousDeliveryMutationRetainsOwner(
             withPullRequestDeliveryLock(root, number, async () => {
                 reacquired = true;
             })
-        ).rejects.toThrow(/already being delivered/);
+        ).rejects.toThrow(/mutation lock held/);
         expect(reacquired).toBe(false);
         expect(readDeliveryLockOid(root, number)).toBe(retainedOwnerOid);
     } finally {
@@ -3880,7 +3880,7 @@ describe('package scripts and gitignore', () => {
                 expect(result.stderr).toMatch(/usage: trustedGithubWriteBootstrap\.ts/i);
                 // The usage must name every command `parseCommand` accepts, not a subset of them.
                 expect(result.stderr).toContain(
-                    'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:release|issue:migrate-status|issue:handback|issue:reconcile|session-board|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut>'
+                    'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:release|issue:migrate-status|issue:handback|issue:reconcile|session-board|lane:publish|lane:resume|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut>'
                 );
                 expect(result.stderr).not.toMatch(/trusted ps executable|protected primary checkout/i);
             } finally {
@@ -4441,7 +4441,7 @@ describe('package scripts and gitignore', () => {
 
         try {
             await withPullRequestDeliveryLock(root, 2495, async () => {
-                await expect(coordinateDelivery(2495, dependencies)).rejects.toThrow(/already being delivered/);
+                await expect(coordinateDelivery(2495, dependencies)).rejects.toThrow(/mutation lock held/);
             });
             expect(entered).toEqual([]);
         } finally {
@@ -4528,9 +4528,7 @@ describe('package scripts and gitignore', () => {
         };
         try {
             await withPullRequestDeliveryLock(root, 2495, async () => {
-                await expect(coordinatePublishReview(2495, publishDependencies)).rejects.toThrow(
-                    /already being delivered/
-                );
+                await expect(coordinatePublishReview(2495, publishDependencies)).rejects.toThrow(/mutation lock held/);
                 expect(entered).toEqual(['publish:authenticate']);
                 expect(deliveryLockExists(root, 2495)).toBe(true);
             });
@@ -4664,7 +4662,7 @@ describe('package scripts and gitignore', () => {
                 withPullRequestDeliveryLock(root, 2495, async () => {
                     delivered = true;
                 })
-            ).rejects.toThrow(/already being delivered/);
+            ).rejects.toThrow(/mutation lock held/);
             expect(delivered).toBe(false);
             expect(readDeliveryLockOid(root, 2495)).toBe(originalOid);
             expect(runGit(root, ['cat-file', 'blob', originalOid])).toBe(contents);
@@ -4721,7 +4719,7 @@ describe('package scripts and gitignore', () => {
                 withPullRequestDeliveryLock(root, 2495, async () => {
                     reacquired = true;
                 })
-            ).rejects.toThrow(/already being delivered/);
+            ).rejects.toThrow(/mutation lock held/);
             expect(reacquired).toBe(false);
             expect(readDeliveryLockOid(root, 2495)).toBe(retainedOwnerOid);
         } finally {
@@ -5150,13 +5148,149 @@ describe('package scripts and gitignore', () => {
                 expect(deliveryLockExists(root, 2495)).toBe(true);
                 expect(deliveryLockExists(root, 2496)).toBe(false);
                 await expect(withPullRequestDeliveryLock(root, 2495, async () => undefined)).rejects.toThrow(
-                    /already being delivered/
+                    /mutation lock held/
                 );
                 expect(deliveryLockExists(root, 2495)).toBe(true);
             });
             expect(deliveryLockExists(root, 2495)).toBe(false);
         } finally {
             restorePs();
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it('reports the exact delivery owner and guarded recovery without entering a contender', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
+        initializeDeliveryLockRepository(root);
+        const restorePs = writeTrustedPsFixture(root);
+        let contenderEntered = false;
+
+        try {
+            await withPullRequestDeliveryLock(root, 2495, async () => {
+                const ownerOid = readDeliveryLockOid(root, 2495);
+                const refusal = withPullRequestDeliveryLock(root, 2495, async () => {
+                    contenderEntered = true;
+                });
+
+                await expect(refusal).rejects.toThrow('recorded operation delivery');
+                await expect(refusal).rejects.toThrow(`recorded PID ${process.pid}`);
+                await expect(refusal).rejects.toThrow('liveness unverified');
+                await expect(refusal).rejects.toThrow(`pnpm deliver --recover-lock 2495 --owner ${ownerOid}`);
+                await expect(refusal).rejects.toThrow('remote');
+                expect(contenderEntered).toBe(false);
+                expect(readDeliveryLockOid(root, 2495)).toBe(ownerOid);
+            });
+        } finally {
+            restorePs();
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it('reports a recorded attempted review-publication owner when delivery contends for the shared ref', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
+        initializeDeliveryLockRepository(root);
+        const ownerOid = writeDeliveryLockOwner(
+            root,
+            2495,
+            JSON.stringify({
+                version: 3,
+                pid: 99999,
+                token: '00000000-0000-4000-8000-000000000001',
+                operation: 'review-publication',
+                number: 2495,
+                expectedHead: 'a'.repeat(40),
+                payloadDigest: 'b'.repeat(64),
+                reviewerActorNodeId: REVIEWER_BOT_NODE_ID,
+                ownerFence: { kind: 'pid', pid: 99999, startedAt: 'Thu Jan 01 00:00:00 1970' },
+                mutation: { phase: 'remote-mutation-attempted', epoch: 1 },
+            })
+        );
+        let contenderEntered = false;
+
+        try {
+            const refusal = withPullRequestDeliveryLock(root, 2495, async () => {
+                contenderEntered = true;
+            });
+
+            await expect(refusal).rejects.toThrow('recorded operation review-publication');
+            await expect(refusal).rejects.toThrow(`owner ${ownerOid}`);
+            await expect(refusal).rejects.toThrow('recorded PID 99999');
+            await expect(refusal).rejects.toThrow('liveness unverified');
+            await expect(refusal).rejects.toThrow(`pnpm review:publish:recover 2495 --owner ${ownerOid}`);
+            await expect(refusal).rejects.toThrow('payload');
+            await expect(refusal).rejects.toThrow('bundle');
+            await expect(refusal).rejects.toThrow('remote');
+            await expect(refusal).rejects.toThrow('authenticates the recorded publication identity');
+            await expect(refusal).rejects.toThrow('independently prove no review landed');
+            await expect(refusal).rejects.toThrow('--attest-absent');
+            expect(contenderEntered).toBe(false);
+            expect(readDeliveryLockOid(root, 2495)).toBe(ownerOid);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it('omits absent-review attestation for a prepared review-publication owner', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
+        initializeDeliveryLockRepository(root);
+        const ownerOid = writeDeliveryLockOwner(
+            root,
+            2495,
+            JSON.stringify({
+                version: 3,
+                pid: 99999,
+                token: '00000000-0000-4000-8000-000000000001',
+                operation: 'review-publication',
+                number: 2495,
+                expectedHead: 'a'.repeat(40),
+                payloadDigest: 'b'.repeat(64),
+                reviewerActorNodeId: REVIEWER_BOT_NODE_ID,
+                ownerFence: { kind: 'pid', pid: 99999, startedAt: 'Thu Jan 01 00:00:00 1970' },
+                mutation: { phase: 'prepared', epoch: 0 },
+            })
+        );
+        let contenderEntered = false;
+
+        try {
+            const refusal = withPullRequestDeliveryLock(root, 2495, async () => {
+                contenderEntered = true;
+            });
+
+            await expect(refusal).rejects.toThrow(`pnpm review:publish:recover 2495 --owner ${ownerOid}`);
+            await expect(refusal).rejects.toThrow('authenticates the recorded publication identity');
+            await expect(refusal).rejects.not.toThrow('independently prove no review landed');
+            await expect(refusal).rejects.not.toThrow('--attest-absent');
+            expect(contenderEntered).toBe(false);
+            expect(readDeliveryLockOid(root, 2495)).toBe(ownerOid);
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it('does not invent a generic recovery command for a legacy owner with unknown operation', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
+        initializeDeliveryLockRepository(root);
+        const ownerOid = writeDeliveryLockOwner(
+            root,
+            2495,
+            JSON.stringify({ version: 1, pid: 99999, token: '00000000-0000-4000-8000-000000000001' })
+        );
+        let contenderEntered = false;
+
+        try {
+            const refusal = withPullRequestDeliveryLock(root, 2495, async () => {
+                contenderEntered = true;
+            });
+
+            await expect(refusal).rejects.toThrow('original operation unknown');
+            await expect(refusal).rejects.toThrow(`owner ${ownerOid}`);
+            await expect(refusal).rejects.toThrow('recorded PID 99999');
+            await expect(refusal).rejects.toThrow('liveness unverified');
+            await expect(refusal).rejects.toThrow('legacy incident');
+            await expect(refusal).rejects.not.toThrow(/pnpm (?:deliver --recover-lock|review:publish:recover)/u);
+            expect(contenderEntered).toBe(false);
+            expect(readDeliveryLockOid(root, 2495)).toBe(ownerOid);
+        } finally {
             removeTemporaryDirectory(root);
         }
     }, 30_000);
@@ -5172,7 +5306,9 @@ describe('package scripts and gitignore', () => {
             expect(values).toEqual(
                 expect.arrayContaining([
                     'entered',
-                    expect.stringMatching(/^refused:PR #2495 is already being delivered by process [1-9]\d*$/u),
+                    expect.stringMatching(
+                        /^refused:PR #2495 mutation lock held by recorded operation delivery, owner [0-9a-f]{40}, recorded PID [1-9]\d* \(liveness unverified\)\./u
+                    ),
                 ])
             );
             expect(deliveryLockExists(root, 2495)).toBe(false);
@@ -5281,7 +5417,13 @@ try {
                 .filter((line) => line !== '');
             expect(code, stderr.join('')).toBe(0);
             expect(stderr.join('').trim()).toBe('');
-            expect(lines).toEqual(['refused:PR #2495 is already being delivered by process 99999']);
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).toContain('refused:PR #2495');
+            expect(lines[0]).toContain('original operation unknown');
+            expect(lines[0]).toContain(`owner ${ownerOid}`);
+            expect(lines[0]).toContain('recorded PID 99999');
+            expect(lines[0]).not.toContain('pnpm deliver --recover-lock');
+            expect(readDeliveryLockOid(root, 2495)).toBe(ownerOid);
         } finally {
             if (child !== undefined && child.exitCode === null && child.signalCode === null) {
                 child.kill();

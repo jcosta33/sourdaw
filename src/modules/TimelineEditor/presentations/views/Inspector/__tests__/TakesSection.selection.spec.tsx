@@ -1,6 +1,6 @@
-import { render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { renderWithOpenRows as render } from '../../../../__tests__/foldRows';
 import { TakesSection } from '../TakesSection';
 
 type TakeFixture = { id: string; name: string; startBeat: number; endBeat: number; selected: boolean };

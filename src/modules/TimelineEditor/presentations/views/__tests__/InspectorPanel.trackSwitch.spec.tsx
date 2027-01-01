@@ -90,7 +90,11 @@ vi.mock('../Inspector/TrackInspector', () => ({
     }) => (
         <>
             <TrackLevelSection track={track} />
-            <SignalFlowSection expanded={signalFlowExpanded} onExpandedChange={onSignalFlowExpandedChange} />
+            <SignalFlowSection
+                track={track}
+                expanded={signalFlowExpanded}
+                onExpandedChange={onSignalFlowExpandedChange}
+            />
         </>
     ),
 }));

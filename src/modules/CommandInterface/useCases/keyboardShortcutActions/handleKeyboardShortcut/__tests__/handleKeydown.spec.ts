@@ -17,7 +17,7 @@ import {
     setMarqueeSelection,
 } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
-import { executeUserAppAction, pushUndoEntry, redo, undo } from '#/modules/Command/useCases';
+import { executeUserAppAction, executeUserRedo, executeUserUndo, pushUndoEntry } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import { stopAllSlots, triggerPad } from '#/modules/SessionLauncher/useCases';
 import { seekPlayhead, setLoopRegion } from '#/modules/Transport/useCases';
@@ -176,9 +176,9 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => {
     return {
         ...actual,
         executeUserAppAction: vi.fn(),
+        executeUserRedo: vi.fn(),
+        executeUserUndo: vi.fn(),
         pushUndoEntry: vi.fn(),
-        redo: vi.fn(),
-        undo: vi.fn(),
     };
 });
 vi.mock('../../../selectionHelpers/getAllClipIds', () => ({ getAllClipIds: vi.fn(() => []) }));
@@ -248,6 +248,25 @@ describe('handleKeydown', () => {
 
         expect(prevent).toBe(false);
         expect(eventBus.emit).not.toHaveBeenCalled();
+    });
+
+    it('admits a shortcut custom-mapped to bare v when Loop Station is unarmed', () => {
+        loopStationStoreMock.value.armed = false;
+        shortcutStoreMock.value.definitions = [
+            {
+                id: 'transport.toggleMetronome',
+                defaultKeys: ['m'],
+                action: { type: 'appAction', action: { type: 'toggleMetronome' } },
+            },
+        ];
+        shortcutStoreMock.value.customMappings = {
+            'transport.toggleMetronome': ['v'],
+        };
+
+        const prevent = handleKeydown(descriptor({ key: 'v' }));
+
+        expect(prevent).toBe(true);
+        expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'toggleMetronome' });
     });
 
     it('seeks the playhead to the start on Home', () => {
@@ -821,8 +840,8 @@ describe('handleKeydown', () => {
         expect(zoomTimelineBy).toHaveBeenNthCalledWith(2, delta);
         expect(executeUserAppAction).not.toHaveBeenCalled();
         expect(pushUndoEntry).not.toHaveBeenCalled();
-        expect(undo).not.toHaveBeenCalled();
-        expect(redo).not.toHaveBeenCalled();
+        expect(executeUserUndo).not.toHaveBeenCalled();
+        expect(executeUserRedo).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -875,7 +894,7 @@ describe('handleKeydown', () => {
             const prevent = handleKeydown(descriptor({ key: 'z', repeat: true }));
 
             expect(prevent).toBe(true);
-            expect(undo).not.toHaveBeenCalled();
+            expect(executeUserUndo).not.toHaveBeenCalled();
         });
     });
 
@@ -977,8 +996,8 @@ describe('handleKeydown', () => {
                     callbackId: 'selectAllClips',
                     assertDispatched: () => expect(selectAllClips).toHaveBeenCalledWith(getAllClipIds),
                 },
-                { callbackId: 'undo', assertDispatched: () => expect(undo).toHaveBeenCalledTimes(1) },
-                { callbackId: 'redo', assertDispatched: () => expect(redo).toHaveBeenCalledTimes(1) },
+                { callbackId: 'undo', assertDispatched: () => expect(executeUserUndo).toHaveBeenCalledTimes(1) },
+                { callbackId: 'redo', assertDispatched: () => expect(executeUserRedo).toHaveBeenCalledTimes(1) },
                 { callbackId: 'toggleMixer', assertDispatched: () => expect(toggleMixer).toHaveBeenCalledTimes(1) },
                 {
                     callbackId: 'toggleTrackList',
@@ -1620,11 +1639,11 @@ describe('handleKeydown', () => {
         clipSelectionStoreMock.value.marqueeSelection = { startBeat: 1, endBeat: 5, trackIds: ['t1'] };
         expect(handleKeydown(descriptor({ key: 'z', mod: true, keyTarget: 'deviceEditor' }))).toBe(false);
         expect(deleteTimeRange).not.toHaveBeenCalled();
-        expect(undo).not.toHaveBeenCalled();
+        expect(executeUserUndo).not.toHaveBeenCalled();
         expect(handleKeydown(descriptor({ key: 'F7', keyTarget: 'deviceEditor' }))).toBe(true);
-        expect(undo).toHaveBeenCalledOnce();
+        expect(executeUserUndo).toHaveBeenCalledOnce();
         expect(handleKeydown(descriptor({ key: 'F8', keyTarget: 'deviceEditor' }))).toBe(true);
-        expect(redo).toHaveBeenCalledOnce();
+        expect(executeUserRedo).toHaveBeenCalledOnce();
         expect(handleKeydown(descriptor({ key: 'k', mod: true, keyTarget: 'deviceEditor' }))).toBe(true);
         expect(toggleCommandPalette).toHaveBeenCalledOnce();
     });
@@ -1648,8 +1667,8 @@ describe('handleKeydown', () => {
             ['transport.toggleRecording', { key: 'r' }, appAction('toggleRecording')],
             ['transport.toggleLoop', { key: 'l' }, appAction('toggleLoop')],
             ['transport.panicAllNotes', { key: 'Escape', shift: true }, called(panicAllNotesMock)],
-            ['editing.undo', { key: 'z', mod: true }, called(undo)],
-            ['editing.redo', { key: 'z', mod: true, shift: true }, called(redo)],
+            ['editing.undo', { key: 'z', mod: true }, called(executeUserUndo)],
+            ['editing.redo', { key: 'z', mod: true, shift: true }, called(executeUserRedo)],
             ['project.saveProject', { key: 's', mod: true }, appAction('saveProject')],
             ['project.openExportDialog', { key: 'e', mod: true, shift: true }, called(openExportDialog)],
             ['project.openPreferencesDialog', { key: ',', mod: true }, called(openPreferencesDialog)],

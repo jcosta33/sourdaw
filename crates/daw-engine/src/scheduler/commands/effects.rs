@@ -80,6 +80,7 @@ impl GraphCommand {
             | Self::SetTransport(..)
             | Self::SetTransportPlayback { .. }
             | Self::SetTransportMaps(..)
+            | Self::InstallTransportMaps { .. }
             | Self::SetLoopRegion(..)
             | Self::SetMonitorShadow(..)
             | Self::BeginBatch { .. }
@@ -205,6 +206,7 @@ impl GraphCommand {
             | Self::SetTransport(..)
             | Self::SetTransportPlayback { .. }
             | Self::SetTransportMaps(..)
+            | Self::InstallTransportMaps { .. }
             | Self::SetLoopRegion(..)
             | Self::SetMonitorShadow(..)
             | Self::BeginBatch { .. }

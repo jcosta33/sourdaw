@@ -203,7 +203,7 @@ pub use probe::map_graph_batch;
 pub use probe::sessions::GraphMappingSessions;
 pub use registry::state::GraphRegistry;
 pub use samples::register_timeline_sample;
-pub use wire::batch::{GraphBatchPayload, GraphCommandPayload};
+pub use wire::batch::{GraphBatchPayload, GraphCommandPayload, LoopContinuityPayload};
 pub use wire::clips::{
     ClipFadePayload, ClipPassScopePayload, ClipPlaybackPayload, ClipSourcePayload,
     ClipWindowPayload, FadeInPayload, FadeOutPayload,
