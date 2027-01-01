@@ -2,8 +2,8 @@ import { type ReactElement, useEffect, useRef } from 'react';
 
 import { RefreshCw } from 'lucide-react';
 
-import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawSettingRow } from '#/components/daw/DawSettingRow';
+import { DawStatusSelect } from '#/components/daw/DawStatusSelect';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { webMidiStore } from '#/modules/MIDI/stores';
@@ -149,18 +149,17 @@ export const MidiDevicePicker = (): ReactElement => {
 
     return (
         <DawSettingRow label="MIDI Input" caption={caption}>
-            <DawCompactSelect
+            <DawStatusSelect
                 value={state.selectedInputId ?? ''}
                 onChange={(event) => handleChange(event.target.value)}
                 tone="inset"
-                size="slot"
                 className="min-w-0 flex-1"
                 aria-label="MIDI input device"
                 disabled={state.inputs.length === 0}
-                inlineStatus={isConnected ? CONNECTED_STATUS : undefined}
+                status={isConnected ? CONNECTED_STATUS : undefined}
             >
                 <MidiInputOptions inputs={state.inputs} emptyLabel={emptyInputsOptionLabel} />
-            </DawCompactSelect>
+            </DawStatusSelect>
             <Button
                 type="button"
                 variant="default"

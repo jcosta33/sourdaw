@@ -117,7 +117,6 @@ function useHardwareMappingTransfer(profile: ControllerProfile | undefined) {
     const selectedProfileIdRef = useRef(profileId);
     const importSequenceRef = useRef(0);
     const mountedRef = useRef(true);
-    const inputRef = useRef<HTMLInputElement>(null);
     const [pending, setPending] = useState(false);
     const [feedback, setFeedback] = useState<MappingFeedback | null>(null);
 
@@ -177,20 +176,21 @@ function useHardwareMappingTransfer(profile: ControllerProfile | undefined) {
         setFeedback(downloaded ? EXPORT_FEEDBACK.ok : EXPORT_FEEDBACK.failed);
     };
 
-    return { inputRef, pending, feedback, resetForProfile, importFile, exportFile };
+    return { pending, feedback, resetForProfile, importFile, exportFile };
 }
 
 export const HardwareMappingManager = (): ReactElement => {
     const state = useStore(hardwareControllerStore, EMPTY_STATE);
     const [selectedId, setSelectedId] = useState('');
     const infoId = useId();
+    const inputRef = useRef<HTMLInputElement>(null);
     const profile = state.profiles.find((candidate) => candidate.id === selectedId) ?? state.profiles[0];
     const profileId = profile?.id;
-    const transfer = useHardwareMappingTransfer(profile);
+    const { pending, feedback, resetForProfile, importFile, exportFile } = useHardwareMappingTransfer(profile);
 
     const selectProfile = (event: ChangeEvent<HTMLSelectElement>): void => {
         setSelectedId(event.target.value);
-        transfer.resetForProfile(event.target.value);
+        resetForProfile(event.target.value);
     };
 
     return (
@@ -198,7 +198,7 @@ export const HardwareMappingManager = (): ReactElement => {
             <DawSettingRow
                 label="Hardware Mappings"
                 info={{ id: infoId, text: HARDWARE_MAPPINGS_FACT }}
-                caption={resolveStatusCaption(transfer.pending, transfer.feedback)}
+                caption={resolveStatusCaption(pending, feedback)}
             >
                 <DawCompactSelect
                     size="slot"
@@ -222,22 +222,22 @@ export const HardwareMappingManager = (): ReactElement => {
                     variant="default"
                     size="sm"
                     disabled={!profile}
-                    onClick={() => transfer.inputRef.current?.click()}
+                    onClick={() => inputRef.current?.click()}
                 >
                     Import mappings
                 </Button>
-                <Button type="button" variant="default" size="sm" disabled={!profile} onClick={transfer.exportFile}>
+                <Button type="button" variant="default" size="sm" disabled={!profile} onClick={exportFile}>
                     Export mappings
                 </Button>
                 <input
-                    ref={transfer.inputRef}
+                    ref={inputRef}
                     type="file"
                     accept=".json,application/json"
                     aria-label="Mapping JSON file"
                     className="sr-only"
                     tabIndex={-1}
                     disabled={!profile}
-                    onChange={transfer.importFile}
+                    onChange={importFile}
                 />
             </DawSettingRow>
             <HardwareMappingContent profile={profile} />
