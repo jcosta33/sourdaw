@@ -71,9 +71,6 @@ function useSingleLinePerKey(): boolean {
     const [singleLine, setSingleLine] = useState(() => window.devicePixelRatio < 1.5);
 
     useEffect(() => {
-        if (typeof window.matchMedia !== 'function') {
-            return undefined;
-        }
         let density = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
         const onDensityChange = (): void => {
             density.removeEventListener('change', onDensityChange);
@@ -82,7 +79,6 @@ function useSingleLinePerKey(): boolean {
             setSingleLine(window.devicePixelRatio < 1.5);
         };
         density.addEventListener('change', onDensityChange);
-        setSingleLine(window.devicePixelRatio < 1.5);
         return () => density.removeEventListener('change', onDensityChange);
     }, []);
 

@@ -220,23 +220,20 @@ export function formatSignedCents(cents: number): string {
     return fixed.replaceAll('-', '\u2212');
 }
 
-export function hitTestVerticalKeyboard(svgX: number, svgY: number): number | null {
-    if (svgX < 30 || svgX > 76 || svgY < STRINGS_TOP || svgY > STRINGS_BOTTOM) {
-        return null;
-    }
-
-    if (svgX >= 46) {
-        for (let key = 1; key <= PIANO_KEY_COUNT; key += 1) {
-            if (!isBlackPianoKey(key)) {
-                continue;
-            }
-            const rowTop = pianoKeyRowY(key);
-            if (svgY >= rowTop && svgY <= rowTop + STRINGS_ROW_HEIGHT) {
-                return pianoKeyToMidi(key);
-            }
+function hitTestBlackKey(svgY: number): number | null {
+    for (let key = 1; key <= PIANO_KEY_COUNT; key += 1) {
+        if (!isBlackPianoKey(key)) {
+            continue;
+        }
+        const rowTop = pianoKeyRowY(key);
+        if (svgY >= rowTop && svgY <= rowTop + STRINGS_ROW_HEIGHT) {
+            return pianoKeyToMidi(key);
         }
     }
+    return null;
+}
 
+function hitTestWhiteKey(svgY: number): number | null {
     let from = STRINGS_TOP;
     for (let key = 1; key <= PIANO_KEY_COUNT; key += 1) {
         if (isBlackPianoKey(key)) {
@@ -249,6 +246,19 @@ export function hitTestVerticalKeyboard(svgX: number, svgY: number): number | nu
         from = to;
     }
     return null;
+}
+
+export function hitTestVerticalKeyboard(svgX: number, svgY: number): number | null {
+    if (svgX < 30 || svgX > 76 || svgY < STRINGS_TOP || svgY > STRINGS_BOTTOM) {
+        return null;
+    }
+    if (svgX >= 46) {
+        const blackHit = hitTestBlackKey(svgY);
+        if (blackHit !== null) {
+            return blackHit;
+        }
+    }
+    return hitTestWhiteKey(svgY);
 }
 
 function whiteKeyBottomY(key: number): number {
