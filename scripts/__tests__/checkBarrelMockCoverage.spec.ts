@@ -858,7 +858,10 @@ function kindOf(barrel: string): string | undefined {
     return allBarrelKinds.find((kind) => barrel.endsWith(`/${kind}`));
 }
 
-function describeViolations(result: Pick<RealTreeScan, 'violations'>, predicate: (barrel: string) => boolean): string[] {
+function describeViolations(
+    result: Pick<RealTreeScan, 'violations'>,
+    predicate: (barrel: string) => boolean
+): string[] {
     const missingByPair = new Map<string, Set<string>>();
     for (const violation of result.violations) {
         if (!predicate(violation.barrel)) {
@@ -875,7 +878,15 @@ function describeViolations(result: Pick<RealTreeScan, 'violations'>, predicate:
         }
     }
     return [...missingByPair.entries()]
-        .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+        .sort(([left], [right]) => {
+            if (left < right) {
+                return -1;
+            }
+            if (left > right) {
+                return 1;
+            }
+            return 0;
+        })
         .map(([pair, names]) => {
             const sortedNames = [...names].sort();
             return `${pair} (${String(sortedNames.length)} missing: ${sortedNames.join(', ')})`;
