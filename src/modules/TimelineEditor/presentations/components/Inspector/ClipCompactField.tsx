@@ -25,6 +25,8 @@ type ClipCompactFieldInteractiveProps = {
     max: number;
     step: number;
     coarseStep?: number;
+    formatInput?: (value: number) => string;
+    parseInput?: (text: string) => number | null;
     onPreview?: (value: number) => void;
     onPreviewCancel?: () => void;
     onCommit: (value: number) => void;
@@ -57,12 +59,14 @@ function computeKeyedValue({
     value,
     min,
     max,
+    step,
     stepSize,
 }: {
     key: string;
     value: number;
     min: number;
     max: number;
+    step: number;
     stepSize: number;
 }): number | null {
     if (key === 'Home') {
@@ -72,29 +76,57 @@ function computeKeyedValue({
         return max;
     }
     if (key === 'ArrowUp' || key === 'ArrowRight') {
-        return snapAndClamp({ raw: value + stepSize, min, max, step: stepSize });
+        return snapAndClamp({ raw: value + stepSize, min, max, step });
     }
     if (key === 'ArrowDown' || key === 'ArrowLeft') {
-        return snapAndClamp({ raw: value - stepSize, min, max, step: stepSize });
+        return snapAndClamp({ raw: value - stepSize, min, max, step });
     }
     return null;
 }
 
-function parseAndClampInput({ text, min, max }: { text: string; min: number; max: number }): number | null {
+function parsePlainNumber(text: string): number | null {
     const trimmed = text.trim();
     if (trimmed === '') {
         return null;
     }
     const parsed = Number.parseFloat(trimmed.replaceAll('−', '-'));
-    if (!Number.isFinite(parsed)) {
+    return Number.isFinite(parsed) ? parsed : null;
+}
+
+function parseAndClampWith({
+    text,
+    min,
+    max,
+    parseInput,
+}: {
+    text: string;
+    min: number;
+    max: number;
+    parseInput?: (text: string) => number | null;
+}): number | null {
+    let parsed: number | null = null;
+    if (parseInput !== undefined) {
+        parsed = parseInput(text);
+    } else {
+        parsed = parsePlainNumber(text);
+    }
+    if (parsed === null || !Number.isFinite(parsed)) {
         return null;
     }
     return Math.max(min, Math.min(max, parsed));
 }
 
+function capturePointerSafe(element: HTMLElement, pointerId: number): void {
+    try {
+        element.setPointerCapture(pointerId);
+    } catch (error) {
+        void error;
+    }
+}
+
 function releaseCaptureSafe(element: HTMLElement, pointerId: number): void {
     try {
-        element.releasePointerCapture?.(pointerId);
+        element.releasePointerCapture(pointerId);
     } catch (error) {
         void error;
     }
@@ -156,7 +188,7 @@ function useHorizontalFieldDrag(params: DragSessionParams) {
             hasDragged: false,
             lastPreview: value,
         };
-        event.currentTarget.setPointerCapture?.(event.pointerId);
+        capturePointerSafe(event.currentTarget, event.pointerId);
     };
 
     const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
@@ -211,11 +243,15 @@ function useFieldTyping({
     value,
     min,
     max,
+    formatInput,
+    parseInput,
     onCommit,
 }: {
     value: number;
     min: number;
     max: number;
+    formatInput?: (value: number) => string;
+    parseInput?: (text: string) => number | null;
     onCommit: (value: number) => void;
 }) {
     const sliderRef = useRef<HTMLDivElement>(null);
@@ -238,7 +274,10 @@ function useFieldTyping({
     });
 
     const open = (): void => {
-        const initial = String(value);
+        let initial = String(value);
+        if (formatInput !== undefined) {
+            initial = formatInput(value);
+        }
         openedTextRef.current = initial;
         didSelectRef.current = false;
         setDraft(initial);
@@ -254,7 +293,7 @@ function useFieldTyping({
         if (text === openedText) {
             return;
         }
-        const next = parseAndClampInput({ text, min, max });
+        const next = parseAndClampWith({ text, min, max, parseInput });
         if (next !== null && next !== value) {
             onCommit(next);
         }
@@ -314,11 +353,7 @@ function CompactFieldInput({
             aria-label={accessibleName}
             value={draft}
             onChange={(event) => onDraftChange(event.target.value)}
-            onBlur={(event) => {
-                if (document.activeElement !== event.currentTarget) {
-                    onCommit(draft);
-                }
-            }}
+            onBlur={() => onCommit(draft)}
             onKeyDown={handleInputKeyDown}
             className={`${FIELD_BOX_CLASS_NAME} w-full bg-transparent outline-solid outline-1 outline-ring`}
         />
@@ -334,13 +369,15 @@ function InteractiveCompactField({
     max,
     step,
     coarseStep,
+    formatInput,
+    parseInput,
     onPreview,
     onPreviewCancel,
     onCommit,
 }: ClipCompactFieldInteractiveProps): ReactElement {
     const accessibleName = ariaLabel ?? label;
     const drag = useHorizontalFieldDrag({ value, min, max, step, onPreview, onPreviewCancel, onCommit });
-    const typing = useFieldTyping({ value, min, max, onCommit });
+    const typing = useFieldTyping({ value, min, max, formatInput, parseInput, onCommit });
     const shownValue = drag.dragValue ?? value;
 
     const handleSliderKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -359,7 +396,7 @@ function InteractiveCompactField({
             return;
         }
         const stepSize = event.shiftKey ? (coarseStep ?? step * 4) : step;
-        const next = computeKeyedValue({ key: event.key, value, min, max, stepSize });
+        const next = computeKeyedValue({ key: event.key, value, min, max, step, stepSize });
         if (next === null) {
             return;
         }

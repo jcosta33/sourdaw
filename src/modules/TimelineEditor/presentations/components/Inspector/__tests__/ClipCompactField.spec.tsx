@@ -220,4 +220,54 @@ describe('ClipCompactField', () => {
         expect(onPreviewCancel).toHaveBeenCalledTimes(1);
         expect(onCommit).toHaveBeenCalledTimes(1);
     });
+
+    it('snaps Shift+Arrow coarse steps to fine step grid from fractional values', () => {
+        const onCommit = vi.fn();
+        render(
+            <ClipCompactField
+                label="Trim start"
+                ariaLabel="Trim clip start"
+                displayValue="0.5 beats"
+                value={0.5}
+                min={0}
+                max={4}
+                step={0.25}
+                coarseStep={1}
+                onCommit={onCommit}
+            />
+        );
+
+        const slider = screen.getByRole('slider', { name: 'Trim clip start' });
+        fireEvent.keyDown(slider, { key: 'ArrowRight', shiftKey: true });
+        expect(onCommit).toHaveBeenCalledExactlyOnceWith(1.5);
+    });
+
+    it('uses formatInput and parseInput for inline typed entry while clamping to bounds', () => {
+        const onCommit = vi.fn();
+        render(
+            <ClipCompactField
+                label="Trim start"
+                ariaLabel="Trim clip start"
+                displayValue="2 beats"
+                value={12}
+                min={10}
+                max={18}
+                step={0.25}
+                formatInput={(beat) => String(beat - 10)}
+                parseInput={(text) => {
+                    const parsed = Number.parseFloat(text);
+                    return Number.isFinite(parsed) ? 10 + parsed : null;
+                }}
+                onCommit={onCommit}
+            />
+        );
+
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Trim clip start' }));
+        const input = screen.getByRole('textbox', { name: 'Trim clip start' });
+        expect(input).toHaveValue('2');
+
+        fireEvent.change(input, { target: { value: '5' } });
+        fireEvent.keyDown(input, { key: 'Enter' });
+        expect(onCommit).toHaveBeenCalledExactlyOnceWith(15);
+    });
 });

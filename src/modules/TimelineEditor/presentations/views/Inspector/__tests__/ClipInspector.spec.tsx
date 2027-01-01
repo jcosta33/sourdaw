@@ -728,6 +728,107 @@ describe('ClipInspector', () => {
         expect(slider).toHaveAttribute('aria-valuenow', '8');
     });
 
+    it('displays and parses audio trim offsets while keeping aria-valuenow in beat coordinates', () => {
+        arrangementMocks.getClipEndLimit.mockReturnValue(13.5);
+        render(
+            <ClipInspector
+                {...defaultProps}
+                clip={{ ...defaultProps.clip, startBeat: 4, endBeat: 12, audioOffsetBeats: 2 }}
+            />
+        );
+
+        const trimStart = screen.getByRole('slider', { name: 'Trim clip start' });
+        const trimEnd = screen.getByRole('slider', { name: 'Trim clip end' });
+        expect(trimStart).toHaveTextContent('2 beats');
+        expect(trimStart).toHaveAttribute('aria-valuenow', '4');
+        expect(trimEnd).toHaveTextContent('1.5 beats');
+        expect(trimEnd).toHaveAttribute('aria-valuenow', '12');
+
+        fireEvent.doubleClick(trimStart);
+        const startInput = screen.getByRole('textbox', { name: 'Trim clip start' });
+        expect(startInput).toHaveValue('2');
+        fireEvent.change(startInput, { target: { value: '3' } });
+        fireEvent.keyDown(startInput, { key: 'Enter' });
+
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
+            type: 'trimClipStart',
+            payload: { clipId: 'clip-1', newStartBeat: 5 },
+        });
+
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Trim clip end' }));
+        const endInput = screen.getByRole('textbox', { name: 'Trim clip end' });
+        expect(endInput).toHaveValue('1.5');
+        fireEvent.change(endInput, { target: { value: '0.5' } });
+        fireEvent.keyDown(endInput, { key: 'Enter' });
+
+        expect(commandMocks.executeUserAppAction).toHaveBeenLastCalledWith({
+            type: 'trimClipEnd',
+            payload: { clipId: 'clip-1', newEndBeat: 13 },
+        });
+    });
+
+    it('displays MIDI trim offsets as 0 beats at rest and translates typed trim offsets to clip beats', () => {
+        render(
+            <ClipInspector
+                {...defaultProps}
+                clip={{ ...defaultProps.clip, type: 'midi', startBeat: 8, endBeat: 16 }}
+            />
+        );
+
+        const trimStart = screen.getByRole('slider', { name: 'Trim clip start' });
+        const trimEnd = screen.getByRole('slider', { name: 'Trim clip end' });
+        expect(trimStart).toHaveTextContent('0 beats');
+        expect(trimStart).toHaveAttribute('aria-valuenow', '8');
+        expect(trimEnd).toHaveTextContent('0 beats');
+        expect(trimEnd).toHaveAttribute('aria-valuenow', '16');
+
+        fireEvent.doubleClick(trimStart);
+        const startInput = screen.getByRole('textbox', { name: 'Trim clip start' });
+        expect(startInput).toHaveValue('0');
+        fireEvent.change(startInput, { target: { value: '2' } });
+        fireEvent.keyDown(startInput, { key: 'Enter' });
+
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
+            type: 'trimClipStart',
+            payload: { clipId: 'clip-1', newStartBeat: 10 },
+        });
+
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Trim clip end' }));
+        const endInput = screen.getByRole('textbox', { name: 'Trim clip end' });
+        expect(endInput).toHaveValue('0');
+        fireEvent.change(endInput, { target: { value: '1.5' } });
+        fireEvent.keyDown(endInput, { key: 'Enter' });
+
+        expect(commandMocks.executeUserAppAction).toHaveBeenLastCalledWith({
+            type: 'trimClipEnd',
+            payload: { clipId: 'clip-1', newEndBeat: 14.5 },
+        });
+    });
+
+    it('moves only the left waveform trim line during trimStart drag preview', () => {
+        arrangementMocks.getClipEndLimit.mockReturnValue(14);
+        const { container } = render(
+            <ClipInspector
+                {...defaultProps}
+                clip={{ ...defaultProps.clip, startBeat: 4, endBeat: 12, audioOffsetBeats: 2 }}
+            />
+        );
+
+        const trimStartLine = container.querySelector('[data-handle="trimStart"] line');
+        const trimEndLine = container.querySelector('[data-handle="trimEnd"] line');
+        expect(trimStartLine).toHaveAttribute('x1', '38');
+        expect(trimEndLine).toHaveAttribute('x1', '190');
+
+        const slider = screen.getByRole('slider', { name: 'Trim clip start' });
+        fireEvent.pointerDown(slider, { button: 0, pointerId: 1, clientX: 50 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientX: 98 });
+
+        expect(container.querySelector('[data-handle="trimStart"] line')).toHaveAttribute('x1', '76');
+        expect(container.querySelector('[data-handle="trimEnd"] line')).toHaveAttribute('x1', '190');
+
+        fireEvent.pointerCancel(slider, { pointerId: 1 });
+    });
+
     it('renders Time stretch select for audio clips and dispatches setClipStretchMode on change', () => {
         render(<ClipInspector {...defaultProps} />);
         const select = screen.getByLabelText<HTMLSelectElement>('Time stretch');

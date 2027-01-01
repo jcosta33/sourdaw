@@ -145,6 +145,22 @@ function useFadeGestures(clip: Clip) {
     };
 }
 
+function parseNonNegativeOffset(text: string, toBeat: (offset: number) => number): number | null {
+    const trimmed = text.trim();
+    if (trimmed === '') {
+        return null;
+    }
+    const parsed = Number.parseFloat(trimmed.replaceAll('−', '-'));
+    if (!Number.isFinite(parsed) || parsed < 0) {
+        return null;
+    }
+    return toBeat(parsed);
+}
+
+function formatOffsetInput(offset: number): string {
+    return String(Number(offset.toFixed(2)));
+}
+
 function computeAudioPreviewMetrics({
     clip,
     trim,
@@ -155,20 +171,20 @@ function computeAudioPreviewMetrics({
     duration: number;
 }) {
     const baseOffset = clip.audioOffsetBeats ?? 0;
-    let trimStartDisplay = trim.trimStartSlider.value;
-    if (clip.audioOffsetBeats !== undefined) {
-        trimStartDisplay = Math.max(0, clip.audioOffsetBeats + (trim.trimStartSlider.value - clip.startBeat));
-    }
-    let trimEndDisplay = trim.trimEndSlider.value;
-    if (trim.endLimit !== null) {
-        trimEndDisplay = Math.max(0, trim.endLimit - trim.trimEndSlider.value);
-    }
-    let sourceTotalBeats = baseOffset + duration;
-    if (trim.endLimit !== null) {
-        sourceTotalBeats = Math.max(sourceTotalBeats, baseOffset + (trim.endLimit - clip.startBeat));
-    }
+    const trimStartOffset = (beat: number): number => Math.max(0, baseOffset + (beat - clip.startBeat));
+    const trimEndAnchor = trim.endLimit ?? clip.endBeat;
+    const trimEndOffset = (beat: number): number => Math.max(0, trimEndAnchor - beat);
+    const liveStartOffsetBeats = trimStartOffset(trim.trimStartSlider.value);
+    const sourceTotalBeats = Math.max(baseOffset + duration, baseOffset + (trimEndAnchor - clip.startBeat));
 
-    return { baseOffset, trimStartDisplay, trimEndDisplay, sourceTotalBeats };
+    return {
+        baseOffset,
+        liveStartOffsetBeats,
+        trimStartOffset,
+        trimEndAnchor,
+        trimEndOffset,
+        sourceTotalBeats,
+    };
 }
 
 function ClipAudioFieldsGrid({
@@ -219,7 +235,11 @@ function ClipAudioFieldsGrid({
                 min={trim.trimStartSlider.min}
                 max={trim.trimStartSlider.max}
                 step={0.25}
-                displayValue={formatBeats(metrics.trimStartDisplay)}
+                displayValue={formatBeats(metrics.trimStartOffset(trim.trimStartSlider.value))}
+                formatInput={(beat) => formatOffsetInput(metrics.trimStartOffset(beat))}
+                parseInput={(text) =>
+                    parseNonNegativeOffset(text, (offset) => clip.startBeat + (offset - metrics.baseOffset))
+                }
                 onPreview={trim.previewTrimStart}
                 onPreviewCancel={trim.cancelTrimPreviews}
                 onCommit={trim.commitTrimStart}
@@ -231,7 +251,9 @@ function ClipAudioFieldsGrid({
                 min={trim.trimEndSlider.min}
                 max={trim.trimEndSlider.max}
                 step={0.25}
-                displayValue={formatBeats(metrics.trimEndDisplay)}
+                displayValue={formatBeats(metrics.trimEndOffset(trim.trimEndSlider.value))}
+                formatInput={(beat) => formatOffsetInput(metrics.trimEndOffset(beat))}
+                parseInput={(text) => parseNonNegativeOffset(text, (offset) => metrics.trimEndAnchor - offset)}
                 onPreview={trim.previewTrimEnd}
                 onPreviewCancel={trim.cancelTrimPreviews}
                 onCommit={trim.commitTrimEnd}
@@ -276,7 +298,7 @@ function ClipAudioPreviewSection({
                 endBeat={trim.trimEndSlider.value}
                 fadeInBeats={fade.shownFadeIn}
                 fadeOutBeats={fade.shownFadeOut}
-                trimStartOffsetBeats={metrics.baseOffset}
+                trimStartOffsetBeats={metrics.liveStartOffsetBeats}
                 sourceTotalBeats={metrics.sourceTotalBeats}
                 trimStartMin={trim.trimStartSlider.min}
                 trimStartMax={trim.trimStartSlider.max}
@@ -343,6 +365,8 @@ function AudioClipBody({
 
 function MidiClipBody({ clip, meter }: { clip: Clip; meter: ReturnType<typeof useMeterInput> }): ReactElement {
     const trim = useTrimGestures(clip);
+    const startOffset = Math.max(0, trim.trimStartSlider.value - clip.startBeat);
+    const endOffset = Math.max(0, clip.endBeat - trim.trimEndSlider.value);
 
     return (
         <>
@@ -364,7 +388,9 @@ function MidiClipBody({ clip, meter }: { clip: Clip; meter: ReturnType<typeof us
                     min={trim.trimStartSlider.min}
                     max={trim.trimStartSlider.max}
                     step={0.25}
-                    displayValue={formatBeats(trim.trimStartSlider.value)}
+                    displayValue={formatBeats(startOffset)}
+                    formatInput={(beat) => formatOffsetInput(Math.max(0, beat - clip.startBeat))}
+                    parseInput={(text) => parseNonNegativeOffset(text, (offset) => clip.startBeat + offset)}
                     onPreview={trim.previewTrimStart}
                     onPreviewCancel={trim.cancelTrimPreviews}
                     onCommit={trim.commitTrimStart}
@@ -376,7 +402,9 @@ function MidiClipBody({ clip, meter }: { clip: Clip; meter: ReturnType<typeof us
                     min={trim.trimEndSlider.min}
                     max={trim.trimEndSlider.max}
                     step={0.25}
-                    displayValue={formatBeats(trim.trimEndSlider.value)}
+                    displayValue={formatBeats(endOffset)}
+                    formatInput={(beat) => formatOffsetInput(Math.max(0, clip.endBeat - beat))}
+                    parseInput={(text) => parseNonNegativeOffset(text, (offset) => clip.endBeat - offset)}
                     onPreview={trim.previewTrimEnd}
                     onPreviewCancel={trim.cancelTrimPreviews}
                     onCommit={trim.commitTrimEnd}

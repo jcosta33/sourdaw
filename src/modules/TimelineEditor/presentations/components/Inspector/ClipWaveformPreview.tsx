@@ -145,9 +145,23 @@ type HandleDragState = {
     lastValue: number;
 };
 
-function releaseSvgCapture(svg: SVGSVGElement | null, pointerId: number): void {
+function captureSvgPointer(svg: SVGSVGElement | null, pointerId: number): void {
+    if (svg === null) {
+        return;
+    }
     try {
-        svg?.releasePointerCapture?.(pointerId);
+        svg.setPointerCapture(pointerId);
+    } catch (error) {
+        void error;
+    }
+}
+
+function releaseSvgCapture(svg: SVGSVGElement | null, pointerId: number): void {
+    if (svg === null) {
+        return;
+    }
+    try {
+        svg.releasePointerCapture(pointerId);
     } catch (error) {
         void error;
     }
@@ -245,7 +259,7 @@ function useWaveformHandleDrag(props: ClipWaveformPreviewProps, geometry: Wavefo
             hasDragged: false,
             lastValue: startValue,
         };
-        svgRef.current?.setPointerCapture?.(event.pointerId);
+        captureSvgPointer(svgRef.current, event.pointerId);
     };
 
     const onPointerMove = (event: PointerEvent<SVGSVGElement>): void => {
@@ -338,7 +352,7 @@ function TrimHandle({
 
     return (
         <g data-handle={kind} className="cursor-ew-resize" onPointerDown={(event) => beginDrag(kind, event)}>
-            <rect x={hitX} y={0} width={12} height={PREVIEW_HEIGHT} fill="transparent" />
+            <rect x={hitX} y={16} width={12} height={PREVIEW_HEIGHT - 16} fill="transparent" />
             <line x1={x} y1={0} x2={x} y2={PREVIEW_HEIGHT} stroke="var(--color-text-secondary)" />
             <rect
                 x={gripX}
@@ -368,10 +382,10 @@ function WaveformHandles({
     return (
         <>
             <path d={fadeLinePath} stroke="var(--color-text-primary)" strokeWidth="1" fill="none" />
-            <FadeHandle kind="fadeIn" x={fadeInX} beginDrag={beginDrag} />
-            <FadeHandle kind="fadeOut" x={fadeOutX} beginDrag={beginDrag} />
             <TrimHandle kind="trimStart" x={trimStartX} beginDrag={beginDrag} />
             <TrimHandle kind="trimEnd" x={trimEndX} beginDrag={beginDrag} />
+            <FadeHandle kind="fadeIn" x={fadeInX} beginDrag={beginDrag} />
+            <FadeHandle kind="fadeOut" x={fadeOutX} beginDrag={beginDrag} />
         </>
     );
 }

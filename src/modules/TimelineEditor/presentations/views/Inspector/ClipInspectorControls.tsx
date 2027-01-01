@@ -282,12 +282,12 @@ export function ClipStatusButtons({ clip }: { clip: Clip }): ReactElement {
                 size="bar"
                 grow
                 type="button"
-                aria-pressed={clip.muted ?? false}
+                aria-pressed={clip.muted}
                 aria-label="Mute clip"
                 onClick={() => {
                     void executeUserAppAction({
                         type: 'muteClip',
-                        payload: { clipId: clip.id, muted: !(clip.muted ?? false) },
+                        payload: { clipId: clip.id, muted: !clip.muted },
                     });
                 }}
             >
@@ -298,12 +298,12 @@ export function ClipStatusButtons({ clip }: { clip: Clip }): ReactElement {
                 size="bar"
                 grow
                 type="button"
-                aria-pressed={clip.locked ?? false}
+                aria-pressed={clip.locked}
                 aria-label="Lock clip"
                 onClick={() => {
                     void executeUserAppAction({
                         type: 'lockClip',
-                        payload: { clipId: clip.id, locked: !(clip.locked ?? false) },
+                        payload: { clipId: clip.id, locked: !clip.locked },
                     });
                 }}
             >

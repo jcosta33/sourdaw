@@ -127,4 +127,20 @@ describe('ClipWaveformPreview', () => {
         expect(onPreviewCancel).toHaveBeenCalledTimes(1);
         expect(onFadeInCommit).not.toHaveBeenCalled();
     });
+
+    it('orders fade handles after trim handles and keeps trim hit rects below the top 16px band', () => {
+        const { container } = render(
+            <ClipWaveformPreview {...baseProps} fadeInBeats={0} fadeOutBeats={0} trimStartOffsetBeats={0} />
+        );
+
+        const trimStartHit = container.querySelector('[data-handle="trimStart"] rect');
+        const trimEndHit = container.querySelector('[data-handle="trimEnd"] rect');
+        expect(trimStartHit).toHaveAttribute('y', '16');
+        expect(trimEndHit).toHaveAttribute('y', '16');
+
+        const handles = Array.from(container.querySelectorAll('[data-handle]')).map((el) =>
+            el.getAttribute('data-handle')
+        );
+        expect(handles).toEqual(['trimStart', 'trimEnd', 'fadeIn', 'fadeOut']);
+    });
 });
