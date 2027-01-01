@@ -45,11 +45,7 @@ function describeRamps(payload: ParameterRangePayload): string {
     return `ramping in over ${String(rampIn)} and out over ${String(rampOut)} beats`;
 }
 
-function resolveExistingDeviceParameter(
-    deviceId: string,
-    paramId: string,
-    context: ProjectContext
-): string | null {
+function resolveExistingDeviceParameter(deviceId: string, paramId: string, context: ProjectContext): string | null {
     const existingDevice = context.tracks.flatMap((track) => track.devices).find((device) => device.id === deviceId);
     if (!existingDevice) {
         return null;
