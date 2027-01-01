@@ -34,12 +34,12 @@ function rustBiquadMagDb(type: number, f: number, fc: number, gainDb: number, q:
     const alpha = Math.sin(w0) / (2 * q);
     const twoSqrtAAlpha = 2 * Math.sqrt(A) * alpha;
 
-    let rawB0 = 1;
-    let rawB1 = 0;
-    let rawB2 = 0;
-    let rawA0 = 1;
-    let rawA1 = 0;
-    let rawA2 = 0;
+    let rawB0: number;
+    let rawB1: number;
+    let rawB2: number;
+    let rawA0: number;
+    let rawA1: number;
+    let rawA2: number;
 
     if (type === 0) {
         rawB0 = 1 + alpha * A;
@@ -99,9 +99,7 @@ function rustBiquadMagDb(type: number, f: number, fc: number, gainDb: number, q:
     return 20 * Math.log10(Math.hypot(numRe, numIm) / Math.hypot(denRe, denIm));
 }
 
-function makeBands(
-    overrides: Partial<Record<number, Partial<ProofPatch['eqBands'][number]>>>
-): ProofPatch['eqBands'] {
+function makeBands(overrides: Partial<Record<number, Partial<ProofPatch['eqBands'][number]>>>): ProofPatch['eqBands'] {
     return DEFAULT_PATCH.eqBands.map((band, index) => {
         const override = overrides[index];
         return override ? { ...band, ...override } : { ...band, enabled: false, gain: 0 };
