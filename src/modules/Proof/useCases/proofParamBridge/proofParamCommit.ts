@@ -8,19 +8,14 @@ import { getProofState, updateProofPatch } from '../../stores/proofStore';
 
 import { decodeProofPatchKeys } from './decodeProofPatchKeys';
 import { sendProofParam } from './helpers';
-import { type Baseline, type HeldPreview, type ParamOrigin, proofParamOrigin } from './proofParamOrigin';
+import { type CommitPlan, planCommitActions, type SetDeviceParameterAction } from './planProofParamCommit';
+import { type HeldPreview, type ParamOrigin, proofParamOrigin } from './proofParamOrigin';
 import { proofPatchProjection } from './reconcileProofPatch';
 import { sendProofChainOrder } from './sendProofChainOrder';
 
 export type ProofParamWrite = { paramId: string; value: number };
 
-type RawParamAction = Extract<Parameters<typeof executeUserAppAction>[0], { type: 'setDeviceParameter' }>;
-type SetDeviceParameterAction = {
-    type: 'setDeviceParameter';
-    payload: RawParamAction['payload'] & { expectedValuePresent: boolean };
-};
 type ParamSettlement = { done: Promise<void>; ownerIsCurrent: () => boolean };
-type CommitPlan = { status: 'invalid' } | { status: 'noop' } | { status: 'ready'; actions: SetDeviceParameterAction[] };
 
 export type PreviewProofParamsInput = {
     deviceId: string;
@@ -148,112 +143,6 @@ function preview({ deviceId, groupKey, writes, patchDelta }: PreviewProofParamsI
     }
 }
 
-function buildSetDeviceParameterAction(input: {
-    origin: ParamOrigin;
-    paramId: string;
-    value: number;
-    baseline: Baseline;
-}): SetDeviceParameterAction {
-    const { origin, paramId, value, baseline } = input;
-    const payload: SetDeviceParameterAction['payload'] = {
-        deviceId: origin.deviceId,
-        paramId,
-        value,
-        expectedTrackId: origin.trackId,
-        expectedDeviceType: 'proof',
-        expectedDeviceIds: origin.deviceIds,
-        expectedTrackFrozen: origin.frozen,
-        expectedValuePresent: baseline.present,
-        automationRecordingPolicy: 'suppressed',
-    };
-    if (baseline.present) {
-        payload.expectedValue = baseline.value;
-    }
-    return { type: 'setDeviceParameter', payload };
-}
-
-function areHeldEntriesCurrent(takenHeld: ReadonlyMap<string, HeldPreview>, liveDevice: Device): boolean {
-    for (const held of takenHeld.values()) {
-        if (!proofParamOrigin.heldIsCurrent(held, liveDevice)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-function evaluateCandidateWrite(input: {
-    origin: ParamOrigin;
-    liveDevice: Device;
-    paramId: string;
-    value: number;
-    forceWriteAllKeys: boolean;
-}): { present: boolean; effectiveChange: boolean; action?: SetDeviceParameterAction } {
-    const { origin, liveDevice, paramId, value, forceWriteAllKeys } = input;
-    const baseline = proofParamOrigin.readBaseline(liveDevice.parameterValues, paramId);
-    const effectiveBaseline = baseline.present ? baseline.value : proofParamOrigin.readAbsentValue(liveDevice, paramId);
-    if (!Object.is(effectiveBaseline, value)) {
-        return {
-            present: baseline.present,
-            effectiveChange: true,
-            action: buildSetDeviceParameterAction({ origin, paramId, value, baseline }),
-        };
-    }
-    if (forceWriteAllKeys && !baseline.present) {
-        return {
-            present: false,
-            effectiveChange: false,
-            action: buildSetDeviceParameterAction({ origin, paramId, value, baseline }),
-        };
-    }
-    return { present: baseline.present, effectiveChange: false };
-}
-
-function isPartialLegacySet(forceWriteAllKeys: boolean | undefined, presentCount: number, totalCount: number): boolean {
-    return Boolean(forceWriteAllKeys) && presentCount > 0 && presentCount < totalCount;
-}
-
-function planCommitActions(input: {
-    liveDevice: Device;
-    origin: ParamOrigin;
-    takenHeld: ReadonlyMap<string, HeldPreview>;
-    candidateValues: ReadonlyMap<string, number>;
-    validateBeforeCommit?: (parameterValues: Readonly<Record<string, number>>) => boolean;
-    forceWriteAllKeys?: boolean;
-}): CommitPlan {
-    const { liveDevice, origin, takenHeld, candidateValues, validateBeforeCommit, forceWriteAllKeys } = input;
-    if (!areHeldEntriesCurrent(takenHeld, liveDevice)) {
-        return { status: 'invalid' };
-    }
-    const mergedValues = Object.assign({}, liveDevice.parameterValues);
-    let anyEffectiveChange = false;
-    let presentCount = 0;
-    const actions: SetDeviceParameterAction[] = [];
-
-    for (const [paramId, value] of candidateValues.entries()) {
-        mergedValues[paramId] = value;
-        const result = evaluateCandidateWrite({
-            origin,
-            liveDevice,
-            paramId,
-            value,
-            forceWriteAllKeys: forceWriteAllKeys === true,
-        });
-        presentCount += result.present ? 1 : 0;
-        anyEffectiveChange ||= result.effectiveChange;
-        if (result.action) {
-            actions.push(result.action);
-        }
-    }
-
-    if (!anyEffectiveChange && !isPartialLegacySet(forceWriteAllKeys, presentCount, candidateValues.size)) {
-        return { status: 'noop' };
-    }
-    if (validateBeforeCommit && !validateBeforeCommit(mergedValues)) {
-        return { status: 'invalid' };
-    }
-    return { status: 'ready', actions };
-}
-
 function applyCommittedPatchToStore(input: {
     origin: ParamOrigin;
     actions: readonly SetDeviceParameterAction[];
@@ -355,26 +244,23 @@ function syncSupersededLiveAudio(deviceId: string, supersededParamIds: ReadonlyS
     }
 }
 
-async function executeCommitPlan(input: {
+function allHeldValid(takenHeld: ReadonlyMap<string, HeldPreview>): boolean {
+    return Array.from(takenHeld.values()).every(
+        (held) => proofParamOrigin.isSupersededLocally(held) || held.runtime.canCommit()
+    );
+}
+
+function createCommitGuards(input: {
     origin: ParamOrigin;
     actions: readonly SetDeviceParameterAction[];
     takenHeld: ReadonlyMap<string, HeldPreview>;
-    label: string;
     validateBeforeCommit?: (parameterValues: Readonly<Record<string, number>>) => boolean;
-    chainOrder?: ProofPatch['chainOrder'];
-    onCommitted?: () => void;
-}): Promise<void> {
-    const { origin, actions, takenHeld, label, validateBeforeCommit, chainOrder, onCommitted } = input;
+}) {
+    const { origin, actions, takenHeld, validateBeforeCommit } = input;
     const { deviceId, trackId } = origin;
-    const receipt = { committed: false };
-    function allHeldValid(): boolean {
-        return Array.from(takenHeld.values()).every(
-            (held) => proofParamOrigin.isSupersededLocally(held) || held.runtime.canCommit()
-        );
-    }
     function shouldExecute(): boolean {
         const liveDevice = proofParamOrigin.matchesCurrent(origin);
-        if (!liveDevice || !allHeldValid()) {
+        if (!liveDevice || !allHeldValid(takenHeld)) {
             return false;
         }
         if (!validateBeforeCommit) {
@@ -385,6 +271,9 @@ async function executeCommitPlan(input: {
             merged[action.payload.paramId] = action.payload.value;
         }
         return validateBeforeCommit(merged);
+    }
+    function shouldCommit(): boolean {
+        return proofParamOrigin.matchesCurrent(origin) !== undefined && allHeldValid(takenHeld);
     }
     function runtimeAuthorityFor(paramId: string) {
         const held = takenHeld.get(paramId);
@@ -399,27 +288,54 @@ async function executeCommitPlan(input: {
             isCurrent: () => proofParamOrigin.matchesCurrent(origin) !== undefined && held.runtime.canCommit(),
         };
     }
+    return { shouldExecute, shouldCommit, runtimeAuthorityFor };
+}
+
+function handleCommitApplied(input: {
+    origin: ParamOrigin;
+    actions: readonly SetDeviceParameterAction[];
+    takenHeld: ReadonlyMap<string, HeldPreview>;
+    chainOrder?: ProofPatch['chainOrder'];
+    onCommitted?: () => void;
+}): void {
+    const { origin, actions, takenHeld, chainOrder, onCommitted } = input;
+    const { deviceId } = origin;
+    const supersededParamIds = collectSupersededParamIds(takenHeld);
+    proofParamOrigin.advanceQueuedBaselines({
+        deviceId,
+        ownTakenHeld: takenHeld,
+        activePreviews: previewsByDevice.get(deviceId),
+        writes: actions.map((action) => action.payload),
+    });
+    proofParamOrigin.releaseHeld(deviceId, takenHeld.values());
+    proofParamOrigin.retireLatestTokens(deviceId, takenHeld.values());
+    applyCommittedPatchToStore({ origin, actions, chainOrder });
+    syncSupersededCommittedAudio(deviceId, supersededParamIds, actions);
+    onCommitted?.();
+}
+
+async function executeCommitPlan(input: {
+    origin: ParamOrigin;
+    actions: readonly SetDeviceParameterAction[];
+    takenHeld: ReadonlyMap<string, HeldPreview>;
+    label: string;
+    validateBeforeCommit?: (parameterValues: Readonly<Record<string, number>>) => boolean;
+    chainOrder?: ProofPatch['chainOrder'];
+    onCommitted?: () => void;
+}): Promise<void> {
+    const { origin, actions, takenHeld, label, validateBeforeCommit, chainOrder, onCommitted } = input;
+    const receipt = { committed: false };
+    const guards = createCommitGuards({ origin, actions, takenHeld, validateBeforeCommit });
     try {
         await dispatchCommitActions({
             actions,
             label,
-            shouldExecute,
-            shouldCommit: () => proofParamOrigin.matchesCurrent(origin) !== undefined && allHeldValid(),
-            runtimeAuthorityFor,
+            shouldExecute: guards.shouldExecute,
+            shouldCommit: guards.shouldCommit,
+            runtimeAuthorityFor: guards.runtimeAuthorityFor,
             onCommitted: () => {
                 receipt.committed = true;
-                const supersededParamIds = collectSupersededParamIds(takenHeld);
-                proofParamOrigin.advanceQueuedBaselines({
-                    deviceId,
-                    ownTakenHeld: takenHeld,
-                    activePreviews: previewsByDevice.get(deviceId),
-                    writes: actions.map((action) => action.payload),
-                });
-                proofParamOrigin.releaseHeld(deviceId, takenHeld.values());
-                proofParamOrigin.retireLatestTokens(deviceId, takenHeld.values());
-                applyCommittedPatchToStore({ origin, actions, chainOrder });
-                syncSupersededCommittedAudio(deviceId, supersededParamIds, actions);
-                onCommitted?.();
+                handleCommitApplied({ origin, actions, takenHeld, chainOrder, onCommitted });
             },
         });
     } catch (error) {

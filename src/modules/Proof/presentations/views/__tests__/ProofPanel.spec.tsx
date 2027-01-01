@@ -1144,8 +1144,8 @@ describe('ProofPanel', () => {
 
         fireEvent.pointerDown(dynamicsCrossover, { button: 0, pointerId: 22, clientY: 100 });
         fireEvent.pointerMove(dynamicsCrossover, { pointerId: 22, clientY: 80 });
-        const crossoverValue = getProofState(DEVICE_ID).patch.dynCrossoverFreqs[0];
         await waitFor(() => expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1));
+        const crossoverValue = getProofState(DEVICE_ID).patch.dynCrossoverFreqs[0];
         expect(committedProjectPatches.get(DEVICE_ID)).toMatchObject({
             eq_band2_freq: curveBand?.freq,
             eq_band2_gain: curveBand?.gain,
@@ -1198,8 +1198,8 @@ describe('ProofPanel', () => {
 
         fireEvent.pointerDown(otherEqGain, { button: 0, pointerId: 24, clientY: 100 });
         fireEvent.pointerMove(otherEqGain, { pointerId: 24, clientY: 80 });
-        const otherBand = getProofState(DEVICE_ID).patch.eqBands[3];
         await waitFor(() => expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1));
+        const otherBand = getProofState(DEVICE_ID).patch.eqBands[3];
         expect(committedProjectPatches.get(DEVICE_ID)).toMatchObject({
             eq_band2_freq: curveBand?.freq,
             eq_band2_gain: curveBand?.gain,
@@ -1376,14 +1376,14 @@ describe('ProofPanel', () => {
                 fireEvent.pointerMove(winningElement, { pointerId: winningPointerId, clientY: 65 });
             }
 
-            const expectedBand = getProofState(DEVICE_ID).patch.eqBands[2];
-            if (!expectedBand) {
-                throw new Error('Expected the winning EQ band 2 edit');
-            }
             const totalCommitsAfterFirst = () =>
                 vi.mocked(executeUserAppAction).mock.calls.length +
                 vi.mocked(executeUserAppActionBatch).mock.calls.length;
             await waitFor(() => expect(totalCommitsAfterFirst()).toBe(1));
+            const expectedBand = getProofState(DEVICE_ID).patch.eqBands[2];
+            if (!expectedBand) {
+                throw new Error('Expected the winning EQ band 2 edit');
+            }
             const transientEngineWriteCount = deviceWrites(DEVICE_ID).length;
             if (winner === 'curve') {
                 fireEvent.pointerMove(loser, { pointerId: loserPointerId, clientY: 40 });
