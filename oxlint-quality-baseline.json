@@ -12721,11 +12721,6 @@
             "count": 1
         }
     },
-    "src/modules/SessionLauncher/useCases/sessionLaunch/toggleSessionSlot.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
     "src/modules/Setlist/useCases/setlist/applySetlistItemTransport.ts": {
         "eslint/complexity": {
             "count": 1

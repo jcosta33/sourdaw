@@ -3,6 +3,7 @@ import { type ReactNode } from 'react';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { defaultTimelineEditingState, timelineEditingStore } from '#/modules/Arrangement/stores';
 import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
 
 import { sessionLaunchStore } from '../../../stores/sessionLaunchStore';
@@ -93,6 +94,7 @@ function press(name: string): void {
 describe('SessionView', () => {
     beforeEach(() => {
         sessionLaunchStore.set({ activeSlots: {} });
+        timelineEditingStore.set(defaultTimelineEditingState);
         showTracks([audio, midi]);
     });
 
@@ -148,7 +150,7 @@ describe('SessionView', () => {
 
         press('Audio 1 scene 1 - Intro');
 
-        expect(launchedSlots()).toEqual({ 'track-1': 0 });
+        expect(launchedSlots()).toEqual({ 'track-1': 'clip-a' });
         expect(clip).toHaveAttribute('aria-pressed', 'true');
         expect(clip.querySelector('.daw-led')).not.toBeNull();
         expect(clip).toHaveClass('daw-forced-on');
@@ -169,7 +171,7 @@ describe('SessionView', () => {
     });
 
     it('stops a launched clip when it is pressed again', () => {
-        sessionLaunchStore.set({ activeSlots: { 'track-1': 0 } });
+        sessionLaunchStore.set({ activeSlots: { 'track-1': 'clip-a' } });
         render(<SessionView />);
 
         press('Audio 1 scene 1 - Intro');
@@ -186,7 +188,7 @@ describe('SessionView', () => {
 
         press('Launch scene 1');
 
-        expect(launchedSlots()).toEqual({ 'track-1': 0, 'track-2': 0 });
+        expect(launchedSlots()).toEqual({ 'track-1': 'clip-a', 'track-2': 'clip-c' });
     });
 
     it('presses a scene key and lights its lamp while its whole row is launched', () => {
@@ -208,9 +210,9 @@ describe('SessionView', () => {
         expect(screen.getByRole('button', { name: 'Launch scene 2' })).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it.each<[string, Record<string, number>]>([
-        ['one clip of the row is stopped', { 'track-1': 0 }],
-        ['another clip is launched as well', { 'track-1': 1, 'track-2': 0 }],
+    it.each<[string, Record<string, string>]>([
+        ['one clip of the row is stopped', { 'track-1': 'clip-a' }],
+        ['another clip is launched as well', { 'track-1': 'clip-b', 'track-2': 'clip-c' }],
         ['nothing in the row is launched', {}],
     ])('leaves the key of scene 1 up when %s', (_case, activeSlots) => {
         sessionLaunchStore.set({ activeSlots });
@@ -227,12 +229,12 @@ describe('SessionView', () => {
 
         press('Launch scene 3');
 
-        expect(launchedSlots()).toEqual({ 'track-1': 2, 'track-2': 2 });
+        expect(launchedSlots()).toEqual({});
         expect(screen.getByRole('button', { name: 'Launch scene 3' })).not.toHaveAttribute('aria-pressed');
     });
 
     it('stops every clip from the Stop all key above the scene keys', () => {
-        sessionLaunchStore.set({ activeSlots: { 'track-1': 0, 'track-2': 0 } });
+        sessionLaunchStore.set({ activeSlots: { 'track-1': 'clip-a', 'track-2': 'clip-c' } });
         render(<SessionView />);
         expect(screen.getByRole('button', { name: 'Stop all clips' })).toHaveTextContent('Stop all');
 
@@ -258,7 +260,7 @@ describe('SessionView', () => {
     });
 
     it('dims the head of a track while it has no clip launched', () => {
-        sessionLaunchStore.set({ activeSlots: { 'track-1': 1, 'track-2': 3 } });
+        sessionLaunchStore.set({ activeSlots: { 'track-1': 'clip-b', 'track-2': 'missing-clip' } });
 
         render(<SessionView />);
 
@@ -297,7 +299,7 @@ describe('SessionView', () => {
 
         press('Launch scene 1');
 
-        expect(launchedSlots()).toEqual({ 'track-1': 0, 'bus-1': 0 });
+        expect(launchedSlots()).toEqual({ 'track-1': 'clip-a', 'bus-1': 'clip-d' });
         expect(screen.getByRole('button', { name: 'Launch scene 1' })).toHaveAttribute('aria-pressed', 'true');
     });
 
@@ -326,7 +328,7 @@ describe('SessionView', () => {
 
         press('Launch scene 1');
 
-        expect(launchedSlots()).toEqual({ 'track-1': 0 });
+        expect(launchedSlots()).toEqual({ 'track-1': 'clip-a' });
     });
 
     it('shows the empty project when only the master row exists', () => {
@@ -335,5 +337,195 @@ describe('SessionView', () => {
         render(<SessionView />);
 
         expect(screen.getByText('No session tracks yet')).toBeInTheDocument();
+    });
+
+    it('keeps the lamp on the launched clip, its scene key, and its track head when an earlier clip is deleted', () => {
+        showTracks([audio]);
+        const { rerender } = render(<SessionView />);
+
+        press('Audio 1 scene 2 - Break');
+        expect(launchedSlots()).toEqual({ 'track-1': 'clip-b' });
+
+        showTracks([makeTrack({ clips: [makeClip('clip-b', 'Break')] })]);
+        rerender(<SessionView />);
+
+        const shiftedClip = screen.getByRole('button', { name: 'Audio 1 scene 1 - Break' });
+        expect(shiftedClip).toHaveAttribute('aria-pressed', 'true');
+        expect(shiftedClip.querySelector('.daw-led')).not.toBeNull();
+
+        const scene1Key = screen.getByRole('button', { name: 'Launch scene 1' });
+        expect(scene1Key).toHaveAttribute('aria-pressed', 'true');
+        expect(scene1Key.querySelector('.daw-led')).not.toBeNull();
+        expect(screen.getByRole('button', { name: 'Launch scene 2' })).not.toHaveAttribute('aria-pressed');
+        expect(columnHeads()[0]).toHaveClass('text-text-primary');
+    });
+
+    it('keeps the lamp on the launched clip when clips are reordered', () => {
+        showTracks([audio]);
+        const { rerender } = render(<SessionView />);
+
+        press('Audio 1 scene 2 - Break');
+
+        showTracks([makeTrack({ clips: [makeClip('clip-b', 'Break'), makeClip('clip-a', 'Intro')] })]);
+        rerender(<SessionView />);
+
+        const clipB = screen.getByRole('button', { name: 'Audio 1 scene 1 - Break' });
+        const clipA = screen.getByRole('button', { name: 'Audio 1 scene 2 - Intro' });
+        expect(clipB).toHaveAttribute('aria-pressed', 'true');
+        expect(clipB.querySelector('.daw-led')).not.toBeNull();
+        expect(clipA).toHaveAttribute('aria-pressed', 'false');
+        expect(clipA.querySelector('.daw-led')).toBeNull();
+    });
+
+    it('leaves nothing lit and dims the track head when the launched clip is deleted', () => {
+        showTracks([audio]);
+        const { rerender } = render(<SessionView />);
+
+        press('Audio 1 scene 2 - Break');
+
+        showTracks([makeTrack({ clips: [makeClip('clip-a', 'Intro')] })]);
+        rerender(<SessionView />);
+
+        const remainingClip = screen.getByRole('button', { name: 'Audio 1 scene 1 - Intro' });
+        expect(remainingClip).toHaveAttribute('aria-pressed', 'false');
+        expect(remainingClip.querySelector('.daw-led')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Launch scene 1' })).not.toHaveAttribute('aria-pressed');
+        expect(screen.getByRole('button', { name: 'Launch scene 2' })).not.toHaveAttribute('aria-pressed');
+        expect(columnHeads()[0]).toHaveClass('text-choice-idle');
+    });
+
+    it('resolves the clip currently at the scene position when launching a scene after an earlier clip is deleted', () => {
+        showTracks([makeTrack({ clips: [makeClip('clip-b', 'Break')] }), midi]);
+        render(<SessionView />);
+
+        press('Launch scene 1');
+
+        expect(launchedSlots()).toEqual({ 'track-1': 'clip-b', 'track-2': 'clip-c' });
+    });
+
+    it('renders enough scrollable rows with sticky track headers to reach clips past scene 8', () => {
+        const tenClips = Array.from({ length: 10 }, (_, index) =>
+            makeClip(`clip-${index + 1}`, `Clip ${index + 1}`)
+        );
+        showTracks([makeTrack({ clips: tenClips })]);
+        const { container } = render(<SessionView />);
+
+        const keys = screen.getAllByRole('button', { name: /^Launch scene \d+$/u });
+        expect(keys).toHaveLength(10);
+
+        const clip9 = screen.getByRole('button', { name: 'Audio 1 scene 9 - Clip 9' });
+        const clip10 = screen.getByRole('button', { name: 'Audio 1 scene 10 - Clip 10' });
+        expect(clip9).toBeInTheDocument();
+        expect(clip10).toBeInTheDocument();
+
+        press('Audio 1 scene 10 - Clip 10');
+
+        expect(launchedSlots()).toEqual({ 'track-1': 'clip-10' });
+        expect(clip10).toHaveAttribute('aria-pressed', 'true');
+        expect(clip10.querySelector('.daw-led')).not.toBeNull();
+
+        const slotsGrid = container.querySelector<HTMLElement>('.session-lines');
+        expect(slotsGrid?.style.gridTemplateRows).toBe('repeat(10, 44px)');
+
+        const headerList = screen.getByRole('list', { name: 'Session tracks' });
+        expect(headerList).toHaveClass('sticky', 'top-0');
+        expect(headerList.closest('.overflow-auto')).not.toBeNull();
+    });
+
+    it('still renders 8 scene keys when tracks have fewer than 8 clips', () => {
+        showTracks([makeTrack({ clips: [makeClip('clip-a', 'Intro')] })]);
+        render(<SessionView />);
+
+        expect(screen.getAllByRole('button', { name: /^Launch scene \d+$/u })).toHaveLength(8);
+    });
+
+    it('sizes scene rows from visible session tracks only unless showHiddenTracks is enabled', () => {
+        const tenClips = Array.from({ length: 10 }, (_, index) =>
+            makeClip(`hidden-clip-${index + 1}`, `Hidden ${index + 1}`)
+        );
+        const hiddenTenClipTrack = makeTrack({
+            id: 'track-hidden',
+            name: 'Hidden 10',
+            hidden: true,
+            clips: tenClips,
+        });
+        showTracks([audio, hiddenTenClipTrack]);
+
+        render(<SessionView />);
+        expect(screen.getAllByRole('button', { name: /^Launch scene \d+$/u })).toHaveLength(8);
+
+        act(() => {
+            timelineEditingStore.set({ ...defaultTimelineEditingState, showHiddenTracks: true });
+        });
+        expect(screen.getAllByRole('button', { name: /^Launch scene \d+$/u })).toHaveLength(10);
+    });
+
+    it('omits hidden tracks and descendants of hidden folders unless showHiddenTracks is enabled', () => {
+        const hiddenTrack = makeTrack({
+            id: 'track-hidden',
+            name: 'Hidden Track',
+            hidden: true,
+            clips: [makeClip('clip-h', 'Secret')],
+        });
+        const hiddenFolder = makeTrack({
+            id: 'folder-hidden',
+            name: 'Hidden Folder',
+            kind: 'folder',
+            hidden: true,
+        });
+        const childOfHiddenFolder = makeTrack({
+            id: 'track-child',
+            name: 'Folder Child',
+            parentId: 'folder-hidden',
+            clips: [makeClip('clip-child', 'Inside')],
+        });
+        showTracks([audio, hiddenTrack, hiddenFolder, childOfHiddenFolder]);
+
+        render(<SessionView />);
+
+        expect(columnHeads().map((head) => head.textContent)).toEqual(['Audio 1']);
+        expect(screen.queryByRole('button', { name: /Hidden Track/u })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Folder Child/u })).not.toBeInTheDocument();
+
+        act(() => {
+            timelineEditingStore.set({ ...defaultTimelineEditingState, showHiddenTracks: true });
+        });
+
+        expect(columnHeads().map((head) => head.textContent)).toEqual(['Audio 1', 'Hidden Track', 'Folder Child']);
+        expect(screen.getByRole('button', { name: 'Hidden Track scene 1 - Secret' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Folder Child scene 1 - Inside' })).toBeInTheDocument();
+    });
+
+    it('preserves activeSlots for a playing track when hidden and shows it lit again when revealed', () => {
+        const { rerender } = render(<SessionView />);
+
+        press('Audio 1 scene 1 - Intro');
+        expect(launchedSlots()).toEqual({ 'track-1': 'clip-a' });
+
+        showTracks([makeTrack({ hidden: true, clips: [makeClip('clip-a', 'Intro'), makeClip('clip-b', 'Break')] }), midi]);
+        rerender(<SessionView />);
+
+        expect(columnHeads().map((head) => head.textContent)).toEqual(['Midi 1']);
+        expect(launchedSlots()).toEqual({ 'track-1': 'clip-a' });
+
+        act(() => {
+            timelineEditingStore.set({ ...defaultTimelineEditingState, showHiddenTracks: true });
+        });
+
+        expect(columnHeads().map((head) => head.textContent)).toEqual(['Audio 1', 'Midi 1']);
+        const restoredClip = screen.getByRole('button', { name: 'Audio 1 scene 1 - Intro' });
+        expect(restoredClip).toHaveAttribute('aria-pressed', 'true');
+        expect(restoredClip.querySelector('.daw-led')).not.toBeNull();
+    });
+
+    it('shows the empty state, disables Stop all, and preserves activeSlots when all launchable tracks are hidden', () => {
+        sessionLaunchStore.set({ activeSlots: { 'track-1': 'clip-a' } });
+        showTracks([makeTrack({ hidden: true, clips: [makeClip('clip-a', 'Intro')] })]);
+
+        render(<SessionView />);
+
+        expect(screen.getByText('No session tracks yet')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Stop all clips' })).toBeDisabled();
+        expect(launchedSlots()).toEqual({ 'track-1': 'clip-a' });
     });
 });

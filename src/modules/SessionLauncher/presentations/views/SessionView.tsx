@@ -8,6 +8,9 @@ import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
+import { useStoreSelector } from '#/infra/store/useStoreSelector';
+import { timelineEditingStore } from '#/modules/Arrangement/stores';
+import { getTracksShownInViews } from '#/modules/Arrangement/useCases';
 import { cn } from '#/utils/Styles/cn';
 import { parseCssColor } from '#/utils/UI/signalInk';
 
@@ -22,7 +25,7 @@ import { useTracks } from '../hooks/useTracks';
 import { SessionSceneKey } from './SessionSceneKey';
 import { SessionSlot } from './SessionSlot';
 
-const SCENES = Array.from({ length: 8 }, (_, index) => index);
+const MIN_SCENES = 8;
 const emptyState: SessionLaunchState = { activeSlots: {} };
 
 type SessionGridProps = { tracks: Track[]; activeSlots: SessionLaunchState['activeSlots'] };
@@ -35,8 +38,8 @@ function trackColorStyle(color: string): CSSProperties & { '--track-color'?: str
 const SessionHeads = ({ tracks, activeSlots }: SessionGridProps): ReactElement => (
     <ul aria-label="Session tracks" className="sticky top-0 z-10 flex bg-surface-base">
         {tracks.map((track) => {
-            const slot = activeSlots[track.id];
-            const hasLaunchedClip = slot !== undefined && track.clips[slot] !== undefined;
+            const activeClipId = activeSlots[track.id];
+            const hasLaunchedClip = activeClipId !== undefined && track.clips.some((clip) => clip.id === activeClipId);
             return (
                 <li
                     key={track.id}
@@ -57,7 +60,8 @@ const SessionHeads = ({ tracks, activeSlots }: SessionGridProps): ReactElement =
 
 /** Heads and scene keys stay in place while the slots scroll under them, on a floor that does not move. */
 const SessionGrid = ({ tracks, activeSlots }: SessionGridProps): ReactElement => {
-    const trackIds = tracks.map((track) => track.id);
+    const sceneCount = tracks.reduce((max, track) => Math.max(max, track.clips.length), MIN_SCENES);
+    const sceneIndices = Array.from({ length: sceneCount }, (_, index) => index);
     return (
         <>
             <div
@@ -70,27 +74,33 @@ const SessionGrid = ({ tracks, activeSlots }: SessionGridProps): ReactElement =>
                     <div className="sticky top-0 left-0 z-20 bg-surface-base" />
                     <SessionHeads tracks={tracks} activeSlots={activeSlots} />
                     <div className="sticky left-0 z-10 bg-surface-base pl-px">
-                        {SCENES.map((sceneIndex) => (
+                        {sceneIndices.map((sceneIndex) => (
                             <SessionSceneKey
                                 key={sceneIndex}
                                 sceneIndex={sceneIndex}
                                 launched={isSessionSceneLaunched(tracks, activeSlots, sceneIndex)}
-                                onLaunch={() => launchSessionScene(trackIds, sceneIndex)}
+                                onLaunch={() => launchSessionScene(tracks, sceneIndex)}
                             />
                         ))}
                     </div>
-                    <div className="session-lines grid auto-cols-[105px] grid-flow-col grid-rows-[repeat(8,44px)] pr-px">
+                    <div
+                        className="session-lines grid auto-cols-[105px] grid-flow-col pr-px"
+                        style={{ gridTemplateRows: `repeat(${sceneCount}, 44px)` }}
+                    >
                         {tracks.map((track) =>
-                            SCENES.map((sceneIndex) => (
-                                <SessionSlot
-                                    key={`${track.id}:${sceneIndex}`}
-                                    trackId={track.id}
-                                    trackName={track.name}
-                                    sceneIndex={sceneIndex}
-                                    clip={track.clips[sceneIndex]}
-                                    launched={activeSlots[track.id] === sceneIndex}
-                                />
-                            ))
+                            sceneIndices.map((sceneIndex) => {
+                                const clip = track.clips[sceneIndex];
+                                return (
+                                    <SessionSlot
+                                        key={`${track.id}:${sceneIndex}`}
+                                        trackId={track.id}
+                                        trackName={track.name}
+                                        sceneIndex={sceneIndex}
+                                        clip={clip}
+                                        launched={clip !== undefined && activeSlots[track.id] === clip.id}
+                                    />
+                                );
+                            })
                         )}
                     </div>
                 </div>
@@ -105,7 +115,8 @@ const SessionGrid = ({ tracks, activeSlots }: SessionGridProps): ReactElement =>
 
 export const SessionView = (): ReactElement => {
     const { tracks: allTracks } = useTracks();
-    const tracks = getSessionColumnTracks(allTracks);
+    const showHiddenTracks = useStoreSelector(timelineEditingStore, (state) => state?.showHiddenTracks ?? false);
+    const tracks = getSessionColumnTracks(getTracksShownInViews(allTracks, showHiddenTracks));
     // The launched slots live in a module store, so closing and reopening the panel keeps them.
     const { activeSlots } = useStore(sessionLaunchStore, emptyState);
 

@@ -12,8 +12,8 @@ import { createStore } from '#/infra/store/createStore';
  * — this store only fixes the UI data-loss bug.
  */
 export type SessionLaunchState = {
-    /** trackId → scene index currently active for that track. */
-    activeSlots: Record<string, number>;
+    /** trackId → clip id currently active for that track. */
+    activeSlots: Record<string, string>;
 };
 
 const defaultState: SessionLaunchState = { activeSlots: {} };
