@@ -41,15 +41,15 @@ export function probeWebGpuUsability(): Promise<WebGpuProbeObservation> {
         return Promise.reject(error);
     }
 
-    let settled = false;
+    const state = { settled: false };
     const probe = new Promise<WebGpuProbeObservation>((resolve, reject) => {
         let timeout: ReturnType<typeof setTimeout> | undefined;
 
         const finish = (): boolean => {
-            if (settled) {
+            if (state.settled) {
                 return false;
             }
-            settled = true;
+            state.settled = true;
             if (timeout !== undefined) {
                 clearTimeout(timeout);
             }
@@ -106,7 +106,7 @@ export function probeWebGpuUsability(): Promise<WebGpuProbeObservation> {
         }
     });
 
-    if (!settled) {
+    if (!state.settled) {
         inFlightProbe = probe;
     }
 

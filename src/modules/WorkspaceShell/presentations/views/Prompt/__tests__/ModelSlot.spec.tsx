@@ -246,6 +246,7 @@ describe('ModelSlot with no backend', () => {
             forceRefresh: true,
             measureInference: false,
         });
+        openMenu('Model: None');
         expect(localRows()).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Download and load Pro' })).toBeInTheDocument();
     });
