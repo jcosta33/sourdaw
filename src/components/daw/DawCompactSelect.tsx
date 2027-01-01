@@ -170,8 +170,8 @@ const SlotSelect = ({
                 LABELLED_RECESS_CLASS_NAME,
                 SLOT_BOX_CLASS_NAME,
                 TONE_CLASS_NAMES[tone],
-                recessChevronClassName,
-                className
+                className,
+                recessChevronClassName
             )}
             onMouseDown={inlineStatus !== undefined ? openFromRecess : undefined}
         >

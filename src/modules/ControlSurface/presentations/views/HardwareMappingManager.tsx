@@ -5,6 +5,7 @@ import { DawSettingGroup, DawSettingRow } from '#/components/daw/DawSettingRow';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { hardwareControllerStore } from '../../stores/hardwareControllerStore';
 import { downloadHardwareMappings } from '../../useCases/hardware/downloadHardwareMappings';
@@ -27,7 +28,8 @@ const EXPORT_FEEDBACK: Record<'ok' | 'failed', MappingFeedback> = {
 const MAPPING_LIST_CLASS_NAME = cn(
     'daw-recess h-[312px] overflow-x-hidden overflow-y-auto rounded-sm px-3.5',
     'bg-[repeating-linear-gradient(180deg,transparent_0_25px,var(--color-border)_25px_26px)]',
-    'outline-none focus-visible:ring-1 focus-visible:ring-ring'
+    'outline-none focus-visible:ring-1 focus-visible:ring-ring',
+    FORCED_EDGE_CLASS_NAME
 );
 const TABLE_HEAD_CELL_CLASS_NAME = 'h-[26px] p-0 text-[11px] leading-[26px] font-medium text-text-tertiary';
 const TABLE_BODY_CELL_CLASS_NAME = 'h-[26px] p-0 text-xs leading-[26px] text-text-primary';
