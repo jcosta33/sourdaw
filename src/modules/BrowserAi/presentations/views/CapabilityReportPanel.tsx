@@ -41,6 +41,10 @@ export function CapabilityReportPanel(): ReactElement {
         void detectCapabilities({ forceRefresh: true, measureInference: true });
     };
 
+    const handleRetryCheck = (): void => {
+        void detectCapabilities({ forceRefresh: true, measureInference: false });
+    };
+
     if (!state || state.phase === 'idle') {
         return (
             <DawEmptyState
@@ -69,6 +73,22 @@ export function CapabilityReportPanel(): ReactElement {
                 action={
                     <Button size="xs" variant="destructive" type="button" onClick={handleRefresh}>
                         Retry
+                    </Button>
+                }
+            />
+        );
+    }
+
+    if (state.phase === 'timed-out') {
+        return (
+            <DawBlockedState
+                compact
+                eyebrow="Browser AI"
+                title="Graphics Card Check Timed Out"
+                description="Couldn't check the graphics card yet."
+                action={
+                    <Button size="xs" variant="default" type="button" onClick={handleRetryCheck}>
+                        Check again
                     </Button>
                 }
             />

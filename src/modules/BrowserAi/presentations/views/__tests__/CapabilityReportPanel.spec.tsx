@@ -70,6 +70,19 @@ describe('CapabilityReportPanel', () => {
         expect(mocks.detectCapabilities).toHaveBeenCalledWith(REFRESH_ARGS);
     });
 
+    it('should render the timed-out state and retry without measuring inference on Check again', () => {
+        capabilityStore.set({ phase: 'timed-out' });
+
+        render(<CapabilityReportPanel />);
+
+        expect(screen.getByText('Graphics Card Check Timed Out')).toBeInTheDocument();
+        expect(screen.getByText("Couldn't check the graphics card yet.")).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+
+        expect(mocks.detectCapabilities).toHaveBeenCalledWith({ forceRefresh: true, measureInference: false });
+    });
+
     it.each([
         ['missing-surface', 'WebGPU is not exposed by this runtime'],
         ['adapter-unavailable', 'No core WebGPU adapter is available'],

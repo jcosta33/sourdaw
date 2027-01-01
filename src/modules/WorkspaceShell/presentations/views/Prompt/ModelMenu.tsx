@@ -25,8 +25,16 @@ type LocalModelSource = {
     onSelectModel: (modelId: string) => void;
 };
 
+type ModelMenuRetryCheck = {
+    disabled: boolean;
+    disabledTitle: string;
+    onRetry: () => void;
+};
+
 export type ModelMenuSource =
-    LocalModelSource | { backend: 'cloud'; hostedName: string } | { backend: 'none'; reason: string };
+    | LocalModelSource
+    | { backend: 'cloud'; hostedName: string }
+    | { backend: 'none'; reason: string; retryCheck?: ModelMenuRetryCheck };
 
 export type LoadFailure = { message: string; retryModelId?: string };
 
@@ -172,6 +180,21 @@ const ModelMenuFoot = ({ source, engine, onLoad, onClose }: ModelMenuContentProp
         return (
             <FootLine>
                 <p className="min-w-0 flex-1">{source.reason}</p>
+                {source.retryCheck === undefined ? null : (
+                    <Button
+                        type="button"
+                        size="bar"
+                        disabled={source.retryCheck.disabled}
+                        title={
+                            source.retryCheck.disabled
+                                ? source.retryCheck.disabledTitle
+                                : 'Check graphics card availability again'
+                        }
+                        onClick={source.retryCheck.onRetry}
+                    >
+                        Check again
+                    </Button>
+                )}
             </FootLine>
         );
     }

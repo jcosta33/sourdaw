@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { type CSSProperties, type ReactElement, type ReactNode, useEffect } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
 import { agentSectionRenderArtifactStore } from '#/modules/AudioRendering/stores';
@@ -10,6 +10,7 @@ import { selectAgentRunPendingEffectRecoveries } from '../../stores/selectAgentR
 import { selectPreparedStemImportManualRepairs } from '../../stores/selectPreparedStemImportManualRepairs';
 import { agentRunControls } from '../../useCases/getAgentRunControlProjection';
 import { isLlmAvailable } from '../../useCases/llmOrchestration/backendResolution/isLlmAvailable';
+import { retryBrowserAiCapabilityCheck } from '../../useCases/retryBrowserAiCapabilityCheck';
 import { selectRetainedSectionRenderManualReviews } from '../../useCases/selectRetainedSectionRenderManualReviews';
 
 import { ChatPanelView } from './chatPanel/ChatPanelView';
@@ -41,6 +42,12 @@ export const ChatPanel = ({ style, modelSlot }: ChatPanelProps): ReactElement =>
     const llmAvailable = isLlmAvailable();
     const isCheckingLlmAvailability = capabilityState.phase === 'idle' || capabilityState.phase === 'detecting';
     const controller = useChatPanelController({ chatState, decisionRuns });
+
+    useEffect(() => {
+        if (capabilityStore.value?.phase === 'timed-out') {
+            void retryBrowserAiCapabilityCheck();
+        }
+    }, []);
 
     return (
         <ChatPanelView

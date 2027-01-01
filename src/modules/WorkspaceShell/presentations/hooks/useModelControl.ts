@@ -16,9 +16,11 @@ import {
     listOfferedLocalModels,
     readMachineMemory,
     resolveBackend,
+    retryBrowserAiCapabilityCheck,
     WEBLLM_MODELS,
 } from '#/modules/AiRuntime/useCases';
 import { capabilityStore } from '#/modules/BrowserAi/stores';
+import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
 import { pickedLocalModelStore } from '../../stores/pickedLocalModelStore';
 import { pickLocalModel } from '../../useCases/pickLocalModel';
@@ -38,7 +40,12 @@ type LoadedStatus = Extract<LlmEngineStatus, { state: 'ready' | 'generating' }>;
 type RefusedStatus = Extract<LlmEngineStatus, { state: 'error' }>;
 
 /** Why no backend can run, in a few words and in a sentence. */
-type UnavailableBackend = { label: string; title: string; isChecking: boolean };
+type UnavailableBackend = {
+    label: string;
+    title: string;
+    isChecking: boolean;
+    retryCheck?: { disabled: boolean; disabledTitle: string; onRetry: () => void };
+};
 
 export type ModelControl = {
     backend: Backend;
@@ -90,6 +97,8 @@ export function describeAnsweringTurn(status: AnsweringStatus): string {
 type UnavailableBackendQuery = {
     preference: typeof aiBackendPreferenceStore.value;
     isDetectingBrowserAi: boolean;
+    isBrowserAiProbeTimedOut: boolean;
+    isTransportBusy: boolean;
     /** Whether this release admits a browser language model at all. */
     isBrowserModelAdmitted: boolean;
 };
@@ -97,6 +106,8 @@ type UnavailableBackendQuery = {
 function describeUnavailableBackend({
     preference,
     isDetectingBrowserAi,
+    isBrowserAiProbeTimedOut,
+    isTransportBusy,
     isBrowserModelAdmitted,
 }: UnavailableBackendQuery): UnavailableBackend {
     if (preference === 'cloud') {
@@ -106,6 +117,21 @@ function describeUnavailableBackend({
     if (isDetectingBrowserAi) {
         const title = 'Detecting this browser’s AI capability';
         return { label: 'Checking AI availability', title, isChecking: true };
+    }
+    if (isBrowserAiProbeTimedOut && isBrowserModelAdmitted) {
+        const message = "Couldn't check the graphics card yet.";
+        return {
+            label: message,
+            title: message,
+            isChecking: false,
+            retryCheck: {
+                disabled: isTransportBusy,
+                disabledTitle: 'Stop playback or recording before checking the graphics card',
+                onRetry: () => {
+                    void retryBrowserAiCapabilityCheck();
+                },
+            },
+        };
     }
     if (preference !== 'webllm') {
         return { label: 'AI unavailable', title: 'No configured AI backend is available', isChecking: false };
@@ -186,7 +212,11 @@ export function useModelControl(status: LlmEngineStatus): ModelControl {
     // Browser-local availability is only known once BrowserAi's adapter/device
     // probe settles, and the control must re-render when it does.
     const capabilityState = useStore(capabilityStore, { phase: 'idle' });
+    const transportState = useStore(transportStore, defaultTransportState);
+    const isRecordingStarting = useStore(recordingStartStore, false);
+    const isTransportBusy = transportState.isPlaying || transportState.isRecording || isRecordingStarting;
     const isDetectingBrowserAi = capabilityState.phase === 'idle' || capabilityState.phase === 'detecting';
+    const isBrowserAiProbeTimedOut = capabilityState.phase === 'timed-out';
     // `resolveBackend()` reads BrowserAi's capability store, so it is selected
     // from that store rather than called bare in the render body: a bare call
     // exposes no dependency, so it is cached against the props it appears to
@@ -203,11 +233,17 @@ export function useModelControl(status: LlmEngineStatus): ModelControl {
     const unavailable = describeUnavailableBackend({
         preference: backendPreference,
         isDetectingBrowserAi,
+        isBrowserAiProbeTimedOut,
+        isTransportBusy,
         isBrowserModelAdmitted: MODEL_RELEASE_ADMISSION.webLlm,
     });
     let menuSource: ModelMenuSource;
     if (backend === 'none') {
-        menuSource = { backend, reason: unavailable.title };
+        menuSource = {
+            backend,
+            reason: unavailable.retryCheck ? unavailable.label : unavailable.title,
+            retryCheck: unavailable.retryCheck,
+        };
     } else if (backend === 'cloud') {
         menuSource = { backend, hostedName: describeHostedModel(hostedProviderStatus) };
     } else {

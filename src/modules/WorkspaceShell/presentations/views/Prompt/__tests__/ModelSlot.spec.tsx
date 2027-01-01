@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Container } from '#/infra/di/Container';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import {
     aiBackendPreferenceStore,
     hostedLlmProviderStatusStore,
@@ -9,7 +11,10 @@ import {
     machineMemoryStore,
 } from '#/modules/AiRuntime/stores';
 import { configureCloudProvider, removeCloudProvider } from '#/modules/AiRuntime/useCases';
+import { type CapabilityReport } from '#/modules/BrowserAi/models/CapabilityReport';
 import { capabilityStore } from '#/modules/BrowserAi/stores';
+import { detectCapabilities } from '#/modules/BrowserAi/useCases';
+import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
 import { pickedLocalModelStore } from '../../../../stores/pickedLocalModelStore';
 import { ModelSlot } from '../ModelSlot';
@@ -123,6 +128,8 @@ const setStatus = (status: LlmEngineStatus): void => {
 beforeEach(() => {
     releaseAdmission.webLlm = true;
     admitWebGpu();
+    transportStore.set({ ...defaultTransportState });
+    recordingStartStore.set(false);
     llmStatusStore.set({ state: 'idle' });
     // Settled, so the mount-time read is a no-op for cases that are not about the reading.
     machineMemoryStore.set({ state: 'unavailable' });
@@ -132,6 +139,12 @@ beforeEach(() => {
     openPreferencesSection.mockClear();
     initEngine.mockClear();
     isLlmAvailable.mockReturnValue(true);
+});
+
+afterEach(() => {
+    Container.clear();
+    transportStore.set({ ...defaultTransportState });
+    recordingStartStore.set(false);
 });
 
 describe('ModelSlot with no backend', () => {
@@ -195,6 +208,64 @@ describe('ModelSlot with no backend', () => {
         render(<ModelSlot />);
 
         expect(openMenu('Model: None')).toHaveTextContent('No browser language model is admitted in this release');
+    });
+
+    it('shows the timeout reason and Check again in the menu, transitioning to local models on retry', async () => {
+        const supportedReport: CapabilityReport = {
+            capability: 'supported',
+            webGpu: { status: 'supported' },
+            webGpuTier: 'not-measured',
+            crossOriginIsolated: true,
+            workerAvailable: true,
+            opfsAvailable: true,
+            inference: { status: 'not-measured', reason: 'not-requested' },
+            detectedAt: 0,
+        };
+        const detectCapabilitiesRepo = vi
+            .fn<(input: { forceRefresh: boolean; measureInference: boolean }) => Promise<CapabilityReport>>()
+            .mockResolvedValue(supportedReport);
+        injectDependencies(detectCapabilities, {
+            logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+            detectCapabilitiesRepo,
+        });
+        capabilityStore.set({ phase: 'timed-out' });
+        render(<ModelSlot />);
+
+        const menu = openMenu('Model: None');
+
+        expect(menu).toHaveTextContent("Couldn't check the graphics card yet.");
+        const checkAgainButton = screen.getByRole('button', { name: 'Check again' });
+        expect(checkAgainButton).toBeEnabled();
+
+        await act(async () => {
+            fireEvent.click(checkAgainButton);
+        });
+
+        expect(detectCapabilitiesRepo).toHaveBeenCalledExactlyOnceWith({
+            forceRefresh: true,
+            measureInference: false,
+        });
+        expect(localRows()).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Download and load Pro' })).toBeInTheDocument();
+    });
+
+    it.each([
+        ['playback', () => transportStore.set({ ...defaultTransportState, isPlaying: true })],
+        ['recording', () => transportStore.set({ ...defaultTransportState, isRecording: true })],
+        ['recording start', () => recordingStartStore.set(true)],
+    ])('disables Check again in the menu during %s', (_label, enterBusyState) => {
+        capabilityStore.set({ phase: 'timed-out' });
+        enterBusyState();
+        render(<ModelSlot />);
+
+        openMenu('Model: None');
+
+        const checkAgainButton = screen.getByRole('button', { name: 'Check again' });
+        expect(checkAgainButton).toBeDisabled();
+        expect(checkAgainButton).toHaveAttribute(
+            'title',
+            'Stop playback or recording before checking the graphics card'
+        );
     });
 });
 

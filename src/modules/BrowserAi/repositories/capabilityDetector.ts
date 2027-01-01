@@ -39,7 +39,11 @@ import {
     type ThroughputNotMeasuredReason,
     type WebGpuTier,
 } from '../models/CapabilityReport';
-import { type WebGpuProbeObservation, type WebGpuProbeResult } from '../models/WebGpuProbe';
+import {
+    type WebGpuProbeObservation,
+    type WebGpuProbeResult,
+    WebGpuProbeTimeoutError,
+} from '../models/WebGpuProbe';
 
 import { measureInferenceThroughput } from './measureInferenceThroughput';
 import { probeWebGpuUsability } from './probeWebGpuUsability';
@@ -307,7 +311,11 @@ export const detectCapabilities = inject({ logger, measureInferenceThroughput, p
             } else {
                 try {
                     workerProbe = await probeWebGpuUsability();
-                } catch {
+                } catch (error) {
+                    if (error instanceof WebGpuProbeTimeoutError) {
+                        logger.warn('[BrowserAi] WebGPU usability probe timed out — capability unknown');
+                        throw error;
+                    }
                     workerProbe = {
                         webGpu: { status: 'unavailable', reason: 'probe-failed' },
                         crossOriginIsolated: false,

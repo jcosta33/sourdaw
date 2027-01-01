@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 
 import { type CapabilityReport } from '../../models/CapabilityReport';
+import { WebGpuProbeTimeoutError } from '../../models/WebGpuProbe';
 import { capabilityStore } from '../../stores/capabilityStore';
 import { detectCapabilities } from '../detectCapabilities';
 
@@ -11,8 +12,12 @@ type DetectCapabilitiesRepo = (input: {
     measureInference: boolean;
 }) => Promise<CapabilityReport>;
 
-function createLoggerMock(): { info: (message: string) => void; error: (error: Error) => void } {
-    return { info: vi.fn(), error: vi.fn() };
+function createLoggerMock(): {
+    info: (message: string) => void;
+    warn: (message: string) => void;
+    error: (error: Error) => void;
+} {
+    return { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 }
 
 const report: CapabilityReport = {
@@ -87,5 +92,44 @@ describe('detectCapabilities', () => {
         await detectCapabilities();
 
         expect(capabilityStore.value).toEqual({ phase: 'error', message: 'webgpu-context-lost' });
+    });
+
+    it('settles to timed-out on WebGpuProbeTimeoutError and recovers when a retry succeeds', async () => {
+        const detectCapabilitiesRepo = vi
+            .fn<DetectCapabilitiesRepo>()
+            .mockRejectedValueOnce(new WebGpuProbeTimeoutError())
+            .mockResolvedValueOnce(report);
+        const logger = createLoggerMock();
+        injectDependencies(detectCapabilities, { logger, detectCapabilitiesRepo });
+
+        await detectCapabilities({ forceRefresh: true });
+
+        expect(capabilityStore.value).toEqual({ phase: 'timed-out' });
+        expect(logger.warn).toHaveBeenCalledWith('[BrowserAi] Capability detection timed out — capability unknown');
+        expect(logger.error).not.toHaveBeenCalled();
+
+        await detectCapabilities({ forceRefresh: true });
+
+        expect(capabilityStore.value).toEqual({ phase: 'done', report });
+    });
+
+    it('shares one in-flight detection across concurrent callers', async () => {
+        let resolveRepo!: (value: CapabilityReport) => void;
+        const pending = new Promise<CapabilityReport>((resolve) => {
+            resolveRepo = resolve;
+        });
+        const detectCapabilitiesRepo = vi.fn<DetectCapabilitiesRepo>().mockReturnValue(pending);
+        injectDependencies(detectCapabilities, { logger: createLoggerMock(), detectCapabilitiesRepo });
+
+        const first = detectCapabilities({ forceRefresh: true });
+        const second = detectCapabilities({ forceRefresh: true });
+
+        expect(second).toBe(first);
+        expect(detectCapabilitiesRepo).toHaveBeenCalledTimes(1);
+
+        resolveRepo(report);
+        await Promise.all([first, second]);
+
+        expect(capabilityStore.value).toEqual({ phase: 'done', report });
     });
 });

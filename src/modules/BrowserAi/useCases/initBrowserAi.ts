@@ -15,13 +15,19 @@ import { MODEL_RELEASE_ADMISSION } from '#/infra/release/modelReleaseAdmission';
 import { type DdspInstrument, type KokoroModel, type ModelDownloadStatus } from '../models/BrowserModel';
 import { DDSP_INSTRUMENT_CATALOG } from '../models/DdspInstrumentCatalog';
 import { KOKORO_MODEL_ARTIFACT } from '../models/KokoroArtifactManifest';
+import { WebGpuProbeTimeoutError } from '../models/WebGpuProbe';
 import { detectCapabilities as detectCapabilitiesRepo } from '../repositories/capabilityDetector';
 import { checkDdspInstrumentReady } from '../repositories/checkDdspInstrumentReady';
 import { checkVerifiedModel } from '../repositories/checkVerifiedModel';
 import { getStorageStatus } from '../repositories/getStorageStatus';
 import { requestPersistentStorage } from '../repositories/requestPersistentStorage';
 import { withDdspInstrumentLock } from '../repositories/withDdspInstrumentLock';
-import { beginCapabilityDetection, settleCapabilityError, settleCapabilityReport } from '../stores/capabilityStore';
+import {
+    beginCapabilityDetection,
+    settleCapabilityError,
+    settleCapabilityReport,
+    settleCapabilityTimedOut,
+} from '../stores/capabilityStore';
 import { modelRegistryStore } from '../stores/modelRegistryStore';
 import { renderQueueStore, markPhraseStale } from '../stores/renderQueueStore';
 
@@ -77,9 +83,14 @@ export const initBrowserAi = inject({
                 settleCapabilityReport(capabilityProbeAttempt, report);
                 logger.info(`[BrowserAi] Capability: ${report.capability} / ${report.webGpuTier}`);
             } catch (error) {
-                const message = error instanceof Error ? error.message : String(error);
-                settleCapabilityError(capabilityProbeAttempt, message);
-                logger.warn(`[BrowserAi] Capability detection failed: ${message}`);
+                if (error instanceof WebGpuProbeTimeoutError) {
+                    settleCapabilityTimedOut(capabilityProbeAttempt);
+                    logger.warn('[BrowserAi] Capability detection timed out during startup — capability unknown');
+                } else {
+                    const message = error instanceof Error ? error.message : String(error);
+                    settleCapabilityError(capabilityProbeAttempt, message);
+                    logger.warn(`[BrowserAi] Capability detection failed: ${message}`);
+                }
                 // Non-fatal — continue initialization
             }
 
