@@ -204,6 +204,7 @@ const midiReplayProducerByActionType: {
     restoreCrossfadeClips: producesNothing,
     setClipGain: producesNothing,
     setClipColor: producesNothing,
+    setClipFollowAction: producesNothing,
     lockClip: producesNothing,
     consolidateSelection: producesNothing,
     bounceSelection: producesNothing,

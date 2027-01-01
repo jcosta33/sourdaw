@@ -201,6 +201,7 @@ export const plannedOwnerProjectorByActionType: {
     restoreCrossfadeClips: projectEveryOwner,
     setClipGain: projectEveryOwner,
     setClipColor: projectEveryOwner,
+    setClipFollowAction: projectEveryOwner,
     lockClip: projectEveryOwner,
     consolidateSelection: projectEveryOwner,
     bounceSelection: projectEveryOwner,

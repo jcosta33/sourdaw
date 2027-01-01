@@ -187,6 +187,7 @@ export const clipLifecycleKindByActionType: { readonly [Type in AppActionType]: 
     restoreCrossfadeClips: 'none',
     setClipGain: 'none',
     setClipColor: 'none',
+    setClipFollowAction: 'none',
     lockClip: 'lock',
     consolidateSelection: 'none',
     bounceSelection: 'none',

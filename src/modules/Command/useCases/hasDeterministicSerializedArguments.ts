@@ -202,6 +202,7 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     restoreCrossfadeClips: anyArguments,
     setClipGain: anyArguments,
     setClipColor: anyArguments,
+    setClipFollowAction: anyArguments,
     lockClip: anyArguments,
     consolidateSelection: anyArguments,
     bounceSelection: anyArguments,

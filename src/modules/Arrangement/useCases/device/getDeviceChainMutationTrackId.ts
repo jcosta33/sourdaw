@@ -215,6 +215,7 @@ export const deviceChainMutationTrackIdByActionType: {
     restoreCrossfadeClips: noMutatedTrack,
     setClipGain: noMutatedTrack,
     setClipColor: noMutatedTrack,
+    setClipFollowAction: noMutatedTrack,
     lockClip: noMutatedTrack,
     consolidateSelection: noMutatedTrack,
     bounceSelection: noMutatedTrack,

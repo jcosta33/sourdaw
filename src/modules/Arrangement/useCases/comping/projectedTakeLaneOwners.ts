@@ -313,6 +313,7 @@ const projectTakeLaneOwnersByActionType: {
     restoreCrossfadeClips: keepOwners,
     setClipGain: keepOwners,
     setClipColor: keepOwners,
+    setClipFollowAction: keepOwners,
     lockClip: keepOwners,
     consolidateSelection: keepOwners,
     bounceSelection: keepOwners,

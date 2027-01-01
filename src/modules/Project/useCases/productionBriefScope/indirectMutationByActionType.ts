@@ -191,6 +191,7 @@ export const indirectMutationByActionType: {
     restoreCrossfadeClips: indirectMutationRules.none,
     setClipGain: indirectMutationRules.none,
     setClipColor: indirectMutationRules.none,
+    setClipFollowAction: indirectMutationRules.none,
     lockClip: indirectMutationRules.none,
     consolidateSelection: indirectMutationRules.none,
     bounceSelection: indirectMutationRules.none,

@@ -22,6 +22,7 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { resolveClipLoopOriginAdvance } from '#/utils/clipLoopOrigin';
+import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
 
 import { type TrackClipStateSnapshot } from '../../../events/arrangementTrackSnapshots';
 import { type Clip, createTrack } from '../../../models/Track';
@@ -33,6 +34,7 @@ import { handleRestoreClipLoop } from '../handleRestoreClipLoop';
 import { handleRestoreTrackClipStates } from '../handleRestoreTrackClipStates';
 import { handleSetClipColor } from '../handleSetClipColor';
 import { handleSetClipFade } from '../handleSetClipFade';
+import { handleSetClipFollowAction } from '../handleSetClipFollowAction';
 import { handleSetClipLoop } from '../handleSetClipLoop';
 import { handleSetClipLoopLength } from '../handleSetClipLoopLength';
 import { handleTrimClipEnd } from '../handleTrimClipEnd';
@@ -196,6 +198,220 @@ describe('clip metadata handler replay', () => {
             throw new Error('Expected fade inverse action');
         }
         expect(handleSetClipFade.execute(description.inverseAction)).toEqual({ status: 'conflict' });
+    });
+
+    it('captures guarded followAction undo/redo from absent, deletes key on undo, and restores on redo', () => {
+        const action = { type: 'setClipFollowAction', payload: { clipId: clip.id, followAction: 'stop' } } as const;
+        const description = handleSetClipFollowAction.describe(action);
+
+        expect(description).toEqual({
+            label: 'Set clip follow action',
+            inverseAction: {
+                type: 'setClipFollowAction',
+                payload: { clipId: clip.id, followAction: null, expectedFollowAction: 'stop' },
+            },
+            redoAction: {
+                type: 'setClipFollowAction',
+                payload: { clipId: clip.id, followAction: 'stop', expectedFollowAction: null },
+            },
+        });
+        expect(handleSetClipFollowAction.isNoop?.(action)).toBe(false);
+        expect(
+            handleSetClipFollowAction.isNoop?.({
+                type: 'setClipFollowAction',
+                payload: { clipId: clip.id, followAction: null },
+            })
+        ).toBe(true);
+
+        expect(handleSetClipFollowAction.execute(action)).toEqual({ status: 'written' });
+        expect(trackStore.value?.tracks[0]?.clips[0]?.followAction).toBe('stop');
+        expect(handleSetClipFollowAction.isNoop?.(action)).toBe(true);
+
+        if (
+            description.inverseAction?.type !== 'setClipFollowAction' ||
+            description.redoAction?.type !== 'setClipFollowAction'
+        ) {
+            throw new Error('Expected setClipFollowAction inverse and redo');
+        }
+        expect(handleSetClipFollowAction.execute(description.inverseAction)).toEqual({ status: 'written' });
+        const restored = trackStore.value?.tracks[0]?.clips[0];
+        expect(restored?.followAction).toBeUndefined();
+        expect(Object.hasOwn(restored ?? {}, 'followAction')).toBe(false);
+
+        expect(handleSetClipFollowAction.execute(description.redoAction)).toEqual({ status: 'written' });
+        expect(trackStore.value?.tracks[0]?.clips[0]?.followAction).toBe('stop');
+    });
+
+    it('captures guarded clear followAction undo/redo from stop to null and restores stop on undo', () => {
+        expect(
+            handleSetClipFollowAction.execute({
+                type: 'setClipFollowAction',
+                payload: { clipId: clip.id, followAction: 'stop' },
+            })
+        ).toEqual({ status: 'written' });
+
+        const clearAction = {
+            type: 'setClipFollowAction',
+            payload: { clipId: clip.id, followAction: null },
+        } as const;
+        const description = handleSetClipFollowAction.describe(clearAction);
+
+        expect(description).toEqual({
+            label: 'Clear clip follow action',
+            inverseAction: {
+                type: 'setClipFollowAction',
+                payload: { clipId: clip.id, followAction: 'stop', expectedFollowAction: null },
+            },
+            redoAction: {
+                type: 'setClipFollowAction',
+                payload: { clipId: clip.id, followAction: null, expectedFollowAction: 'stop' },
+            },
+        });
+
+        expect(handleSetClipFollowAction.execute(clearAction)).toEqual({ status: 'written' });
+        const cleared = trackStore.value?.tracks[0]?.clips[0];
+        expect(Object.hasOwn(cleared ?? {}, 'followAction')).toBe(false);
+
+        if (description.inverseAction?.type !== 'setClipFollowAction') {
+            throw new Error('Expected setClipFollowAction inverse');
+        }
+        expect(handleSetClipFollowAction.execute(description.inverseAction)).toEqual({ status: 'written' });
+        expect(trackStore.value?.tracks[0]?.clips[0]?.followAction).toBe('stop');
+    });
+
+    it('refuses stale followAction inverse and redo after peer edits', () => {
+        const setStop = {
+            type: 'setClipFollowAction',
+            payload: { clipId: clip.id, followAction: 'stop' },
+        } as const;
+        const setDescription = handleSetClipFollowAction.describe(setStop);
+        expect(handleSetClipFollowAction.execute(setStop)).toEqual({ status: 'written' });
+        expect(
+            handleSetClipFollowAction.execute({
+                type: 'setClipFollowAction',
+                payload: { clipId: clip.id, followAction: 'play_next' },
+            })
+        ).toEqual({ status: 'written' });
+        if (
+            setDescription.inverseAction?.type !== 'setClipFollowAction' ||
+            setDescription.redoAction?.type !== 'setClipFollowAction'
+        ) {
+            throw new Error('Expected setClipFollowAction inverse and redo');
+        }
+        expect(handleSetClipFollowAction.execute(setDescription.inverseAction)).toEqual({ status: 'conflict' });
+        expect(trackStore.value?.tracks[0]?.clips[0]?.followAction).toBe('play_next');
+
+        // Peer sets absent -> 'play_first' while a redo expects absent (null).
+        expect(
+            handleSetClipFollowAction.execute({
+                type: 'setClipFollowAction',
+                payload: { clipId: clip.id, followAction: 'play_first' },
+            })
+        ).toEqual({ status: 'written' });
+        expect(handleSetClipFollowAction.execute(setDescription.redoAction)).toEqual({ status: 'conflict' });
+        expect(trackStore.value?.tracks[0]?.clips[0]?.followAction).toBe('play_first');
+    });
+
+    it('validates setClipFollowAction session entries and rejects forged or malformed entries', () => {
+        const setAction = { type: 'setClipFollowAction', payload: { clipId: clip.id, followAction: 'stop' } } as const;
+        const setDesc = handleSetClipFollowAction.describe(setAction);
+        const missingAction = {
+            type: 'setClipFollowAction',
+            payload: { clipId: 'missing-clip', followAction: 'stop' },
+        } as const;
+        const missingDesc = handleSetClipFollowAction.describe(missingAction);
+
+        expect(
+            handleSetClipFollowAction.validateSessionEntry?.({
+                action: setAction,
+                inverseAction: setDesc.inverseAction ?? null,
+                redoAction: setDesc.redoAction,
+            })
+        ).toBe(true);
+        expect(missingDesc.inverseAction).toBeNull();
+        expect(
+            handleSetClipFollowAction.validateSessionEntry?.({
+                action: missingAction,
+                inverseAction: null,
+                redoAction: missingDesc.redoAction,
+            })
+        ).toBe(true);
+
+        const validRedo = setDesc.redoAction;
+        if (!validRedo) {
+            throw new Error('Expected setClipFollowAction redo');
+        }
+        // Persisted session entries are untrusted data: JSON.parse yields an untyped value, so no cast is needed.
+        const invalidFollowActionEntry: HandlerSessionActionEntry = JSON.parse(`{
+            "action": {
+                "type": "setClipFollowAction",
+                "payload": { "clipId": "${clip.id}", "followAction": "explode" }
+            },
+            "inverseAction": {
+                "type": "setClipFollowAction",
+                "payload": { "clipId": "${clip.id}", "followAction": null, "expectedFollowAction": "explode" }
+            },
+            "redoAction": {
+                "type": "setClipFollowAction",
+                "payload": { "clipId": "${clip.id}", "followAction": "explode", "expectedFollowAction": null }
+            }
+        }`);
+        const invalidExpectedFollowActionEntry: HandlerSessionActionEntry = JSON.parse(`{
+            "action": {
+                "type": "setClipFollowAction",
+                "payload": { "clipId": "${clip.id}", "followAction": "stop", "expectedFollowAction": "explode" }
+            },
+            "inverseAction": {
+                "type": "setClipFollowAction",
+                "payload": { "clipId": "${clip.id}", "followAction": null, "expectedFollowAction": "stop" }
+            },
+            "redoAction": {
+                "type": "setClipFollowAction",
+                "payload": { "clipId": "${clip.id}", "followAction": "stop", "expectedFollowAction": null }
+            }
+        }`);
+        const invalidEntries: readonly HandlerSessionActionEntry[] = [
+            // Missing guard on inverse
+            {
+                action: setAction,
+                inverseAction: { type: 'setClipFollowAction', payload: { clipId: clip.id, followAction: null } },
+                redoAction: validRedo,
+            },
+            // Wrong clipId
+            {
+                action: setAction,
+                inverseAction: {
+                    type: 'setClipFollowAction',
+                    payload: { clipId: 'other-clip', followAction: null, expectedFollowAction: 'stop' },
+                },
+                redoAction: validRedo,
+            },
+            // Invalid followAction enum value
+            invalidFollowActionEntry,
+            // Invalid expectedFollowAction enum value
+            invalidExpectedFollowActionEntry,
+            // Wrong action type
+            {
+                action: setAction,
+                inverseAction: {
+                    type: 'setClipColor',
+                    payload: { clipId: clip.id, color: '#000', expectedColor: '#111' },
+                },
+                redoAction: validRedo,
+            },
+            // Mismatched inverse/redo expectations
+            {
+                action: setAction,
+                inverseAction: {
+                    type: 'setClipFollowAction',
+                    payload: { clipId: clip.id, followAction: 'play_next', expectedFollowAction: 'stop' },
+                },
+                redoAction: validRedo,
+            },
+        ];
+        for (const candidate of invalidEntries) {
+            expect(handleSetClipFollowAction.validateSessionEntry?.(candidate)).toBe(false);
+        }
     });
 
     it('captures exact guarded loop undo and redo actions', () => {

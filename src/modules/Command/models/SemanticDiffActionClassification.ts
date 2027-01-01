@@ -204,6 +204,7 @@ export const semanticDiffClassificationByActionType: {
     restoreCrossfadeClips: NONE,
     setClipGain: NONE,
     setClipColor: { noAudio: true },
+    setClipFollowAction: NONE,
     lockClip: NONE,
     consolidateSelection: { consolidation: true },
     bounceSelection: NONE,

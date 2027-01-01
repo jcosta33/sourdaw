@@ -267,6 +267,7 @@ const plannedBusByActionType: {
     restoreCrossfadeClips: unchangedBus,
     setClipGain: unchangedBus,
     setClipColor: unchangedBus,
+    setClipFollowAction: unchangedBus,
     lockClip: unchangedBus,
     consolidateSelection: unchangedBus,
     bounceSelection: unchangedBus,

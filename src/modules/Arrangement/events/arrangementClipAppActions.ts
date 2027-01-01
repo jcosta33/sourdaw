@@ -677,6 +677,16 @@ export type ArrangementClipAppAction =
           };
       }
     | { type: 'setClipColor'; payload: { clipId: string; color: string; expectedColor?: string } }
+    | {
+          type: 'setClipFollowAction';
+          payload: {
+              clipId: string;
+              followAction: 'stop' | 'play_next' | 'play_previous' | 'play_random' | 'play_first' | 'play_last' | null;
+              /** Internal replay guard. External envelopes reject this field. */
+              expectedFollowAction?:
+                  'stop' | 'play_next' | 'play_previous' | 'play_random' | 'play_first' | 'play_last' | null;
+          };
+      }
     | { type: 'lockClip'; payload: { clipId: string; locked: boolean; expectedLocked?: boolean } }
     | { type: 'consolidateSelection'; payload: { trackId: string; startBeat: number; endBeat: number } }
     | { type: 'bounceSelection'; payload: { trackId: string; startBeat: number; endBeat: number } }

@@ -14,6 +14,7 @@ describe('preservesTrimCoordinatesByActionType', () => {
             'renameClip',
             'setClipColor',
             'setClipFade',
+            'setClipFollowAction',
             'setClipGain',
         ]);
     });

@@ -40,6 +40,7 @@ export const ACTION_LABELS: Record<string, string> = {
     setTrackGain: 'Set gain',
     setTrackPan: 'Set pan',
     setTrackColor: 'Set color',
+    setClipFollowAction: 'Set clip follow action',
     setClipDenoiseAudio: 'Denoise clip',
     setWorkspaceMode: 'Switch view',
     saveProject: 'Save project',
