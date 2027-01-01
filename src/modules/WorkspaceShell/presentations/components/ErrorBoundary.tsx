@@ -3,6 +3,14 @@ import { Component, type ReactNode } from 'react';
 import { DawFailureScreen } from '#/components/daw/DawFailureScreen';
 import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '#/components/ui/dialog';
 import { logger } from '#/infra/logger/appLogger';
 
 /**
@@ -11,16 +19,20 @@ import { logger } from '#/infra/logger/appLogger';
  * what every device-panel call site needs: a viewport-tall fallback inside a ~300px
  * panel pushes "Try Again" and "Reload App" out of view, clipping the recovery path
  * the boundary exists to provide.
+ * `dialog` presents a contained modal fallback over the live workspace with retry and
+ * close actions when a lazily opened dialog crashes during render.
  */
-type ErrorBoundaryVariant = 'page' | 'inline';
+type Props =
+    | { children: ReactNode; variant: 'page'; titleStrip?: ReactNode }
+    | { children: ReactNode; variant: 'inline' }
+    | { children: ReactNode; variant: 'dialog'; title: string; description: string; onClose: () => void };
 
-type Props = { children: ReactNode; variant?: ErrorBoundaryVariant; titleStrip?: ReactNode };
 type State = { hasError: boolean; error: Error | null };
 
 // The height, and the panel fallback's opaque ground, are inline styles rather than Tailwind classes so they are
 // observable DOM properties: jsdom compiles no Tailwind, so a class would be untestable — and asserting on class
 // strings is disallowed anyway.
-const FALLBACK_HEIGHT: Record<ErrorBoundaryVariant, string> = {
+const FALLBACK_HEIGHT: Record<'page' | 'inline', string> = {
     page: '100vh',
     inline: '100%',
 };
@@ -29,6 +41,7 @@ const TITLE = 'Something went wrong';
 
 export class ErrorBoundary extends Component<Props, State> {
     state: State = { hasError: false, error: null };
+    private focusReturnGuard = { suppress: false };
 
     static getDerivedStateFromError(error: Error): State {
         return { hasError: true, error };
@@ -47,18 +60,36 @@ export class ErrorBoundary extends Component<Props, State> {
         if (this.props.variant === 'inline') {
             return this.renderInlineFailure(message);
         }
-        return this.renderPageFailure(message);
+        if (this.props.variant === 'dialog') {
+            return this.renderDialogFailure(message, this.props.title, this.props.description);
+        }
+        return this.renderPageFailure(message, this.props.titleStrip);
     }
 
     private readonly tryAgain = (): void => {
-        this.setState({ hasError: false, error: null });
+        // Radix FocusScope restores focus via setTimeout(0) on unmount; suppress it
+        // when retrying so the exiting fallback cannot steal focus from a recovered dialog.
+        const exitingGuard = this.focusReturnGuard;
+        exitingGuard.suppress = true;
+        this.focusReturnGuard = { suppress: false };
+        this.setState({ hasError: false, error: null }, () => {
+            if (this.state.hasError) {
+                exitingGuard.suppress = false;
+            }
+        });
+    };
+
+    private readonly close = (): void => {
+        if (this.props.variant === 'dialog') {
+            this.props.onClose();
+        }
     };
 
     private readonly reloadApp = (): void => {
         window.location.reload();
     };
 
-    private renderPageFailure(message: string): ReactNode {
+    private renderPageFailure(message: string, titleStrip?: ReactNode): ReactNode {
         return (
             <div style={{ height: FALLBACK_HEIGHT.page }}>
                 <DawFailureScreen
@@ -66,7 +97,7 @@ export class ErrorBoundary extends Component<Props, State> {
                     titleId="app-failure-title"
                     intro="Sourdaw hit a problem it couldn't recover from. Try again, or reload the app."
                     detail={message}
-                    titleStrip={this.props.titleStrip}
+                    titleStrip={titleStrip}
                     actions={
                         <>
                             <Button variant="primary" size="lg" type="button" onClick={this.tryAgain}>
@@ -79,6 +110,46 @@ export class ErrorBoundary extends Component<Props, State> {
                     }
                 />
             </div>
+        );
+    }
+
+    private renderDialogFailure(message: string, title: string, description: string): ReactNode {
+        const focusReturnGuard = this.focusReturnGuard;
+        return (
+            <Dialog
+                open
+                onOpenChange={(open) => {
+                    if (!open) {
+                        this.close();
+                    }
+                }}
+            >
+                <DialogContent
+                    showCloseButton={false}
+                    className="w-full max-w-sm gap-4 sm:max-w-sm"
+                    onCloseAutoFocus={(event) => {
+                        if (focusReturnGuard.suppress) {
+                            event.preventDefault();
+                        }
+                    }}
+                >
+                    <DialogHeader>
+                        <DialogTitle className="text-sm text-text-primary">{title}</DialogTitle>
+                        <DialogDescription className="text-xs text-text-secondary">{description}</DialogDescription>
+                    </DialogHeader>
+                    <p className="daw-recess max-h-36 overflow-y-auto rounded-md px-3 py-2 text-xs text-text-secondary select-text wrap-anywhere forced-colors:border">
+                        {message}
+                    </p>
+                    <DialogFooter>
+                        <Button type="button" onClick={this.tryAgain}>
+                            Try Again
+                        </Button>
+                        <Button variant="primary" type="button" onClick={this.close}>
+                            Close
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         );
     }
 

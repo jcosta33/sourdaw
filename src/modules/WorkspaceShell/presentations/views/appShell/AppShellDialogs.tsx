@@ -228,7 +228,12 @@ export const AppShellDialogs = ({
 }: AppShellDialogsProps): ReactElement => (
     <>
         {branchManagerOpen ? (
-            <ErrorBoundary>
+            <ErrorBoundary
+                variant="dialog"
+                title="The branch window couldn't be shown."
+                description="Your project is not affected."
+                onClose={closeBranchManager}
+            >
                 <Suspense fallback={<LazyPanelFallback />}>
                     <BranchManagerDialogLazy onClose={closeBranchManager} />
                 </Suspense>

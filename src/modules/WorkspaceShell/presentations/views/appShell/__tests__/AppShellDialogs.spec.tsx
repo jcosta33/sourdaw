@@ -1,11 +1,32 @@
-import { renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { type ReactElement } from 'react';
 
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { logger } from '#/infra/logger/appLogger';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { defaultOnboardingState, onboardingStore } from '#/modules/Onboarding/stores';
 
 import { TrackDummy } from '../../../../__tests__/TrackDummy';
-import { useOnboardingStart } from '../AppShellDialogs';
+import { defaultWorkspaceState, workspaceStore } from '../../../../stores/workspaceStore';
+import { toggleBranchManager } from '../../../../useCases/togglePanel/panelToggles/toggleBranchManager';
+import { useWorkspaceState } from '../../../hooks/useWorkspaceState';
+import { AppShellDialogs, type ShellDialogs, useOnboardingStart } from '../AppShellDialogs';
+
+let branchManagerShouldThrow = true;
+
+vi.mock('#/modules/CrdtDocument/presentations/views', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/CrdtDocument/presentations/views')>();
+    return {
+        ...actual,
+        BranchManagerDialog: () => {
+            if (branchManagerShouldThrow) {
+                throw new Error('branch manager boom');
+            }
+            return <div data-testid="branch-manager-recovered">Branches recovered</div>;
+        },
+    };
+});
 
 const masterOnlyTrack = (): ReturnType<typeof TrackDummy.create> =>
     TrackDummy.create({
@@ -17,6 +38,41 @@ const masterOnlyTrack = (): ReturnType<typeof TrackDummy.create> =>
         alternatives: [{ id: 'master-alt', name: 'Main', clips: [] }],
         activeAlternativeId: 'master-alt',
     });
+
+const closedShellDialogs: ShellDialogs = {
+    allProjectsOpen: false,
+    exportOpen: false,
+    prefsOpen: false,
+    prefsSection: undefined,
+    cheatSheetOpen: false,
+    anyDialogOpen: false,
+    closeAllProjects: () => {},
+    closeExport: () => {},
+    closePreferences: () => {},
+    setCheatSheetOpen: () => {},
+};
+
+const BranchManagerHarness = (): ReactElement => {
+    const { branchManagerOpen } = useWorkspaceState();
+
+    return (
+        <>
+            <main data-focus-landmark="" tabIndex={-1}>
+                Live workspace
+            </main>
+            <button type="button" onClick={toggleBranchManager}>
+                Open Branches
+            </button>
+            <AppShellDialogs
+                dialogs={closedShellDialogs}
+                showAlphaNotice={false}
+                showLaunch={false}
+                launchExiting={false}
+                branchManagerOpen={branchManagerOpen}
+            />
+        </>
+    );
+};
 
 describe('useOnboardingStart', () => {
     beforeEach(() => {
@@ -39,5 +95,70 @@ describe('useOnboardingStart', () => {
         renderHook(() => useOnboardingStart({ projectInitialized: true, alphaDismissed: true }));
 
         expect(onboardingStore.value?.active).toBe(true);
+    });
+});
+
+describe('AppShellDialogs BranchManager error boundary', () => {
+    beforeEach(() => {
+        branchManagerShouldThrow = true;
+        workspaceStore.set(defaultWorkspaceState);
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.spyOn(logger, 'error').mockImplementation(() => {});
+        vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        cleanup();
+        workspaceStore.set(defaultWorkspaceState);
+        branchManagerShouldThrow = true;
+        vi.restoreAllMocks();
+    });
+
+    it('contains a BranchManagerDialog render crash in a modal fallback over the live workspace', async () => {
+        render(<BranchManagerHarness />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Open Branches' }));
+
+        const dialog = await screen.findByRole('dialog', { name: "The branch window couldn't be shown." });
+        expect(dialog).toHaveAccessibleDescription('Your project is not affected.');
+        expect(screen.getByText('branch manager boom')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Try Again' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Reload App' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('img', { name: 'Sourdaw logo' })).not.toBeInTheDocument();
+        expect(document.querySelector('[style*="100vh"]')).not.toBeInTheDocument();
+        expect(screen.getByText('Live workspace')).toBeInTheDocument();
+    });
+
+    it('closes Branch Manager and restores focus to the opener when Close is clicked', async () => {
+        render(<BranchManagerHarness />);
+
+        const opener = screen.getByRole('button', { name: 'Open Branches' });
+        opener.focus();
+        fireEvent.click(opener);
+
+        await screen.findByRole('dialog', { name: "The branch window couldn't be shown." });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+        expect(workspaceStore.value?.branchManagerOpen).toBe(false);
+        expect(screen.queryByRole('dialog', { name: "The branch window couldn't be shown." })).not.toBeInTheDocument();
+        await waitFor(() => expect(opener).toHaveFocus());
+    });
+
+    it('renders the recovered BranchManagerDialog when reopened after the failure clears', async () => {
+        render(<BranchManagerHarness />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Open Branches' }));
+        await screen.findByRole('dialog', { name: "The branch window couldn't be shown." });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+        expect(workspaceStore.value?.branchManagerOpen).toBe(false);
+
+        branchManagerShouldThrow = false;
+        fireEvent.click(screen.getByRole('button', { name: 'Open Branches' }));
+
+        expect(await screen.findByTestId('branch-manager-recovered')).toBeInTheDocument();
+        expect(screen.queryByRole('dialog', { name: "The branch window couldn't be shown." })).not.toBeInTheDocument();
     });
 });
