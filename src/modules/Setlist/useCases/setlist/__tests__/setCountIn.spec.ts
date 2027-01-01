@@ -1,33 +1,48 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type SetlistState } from '../../../stores/setlistStore';
+import { Container } from '#/infra/di/Container';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+import { type executeUserAppAction as ExecuteUserAppAction } from '#/modules/Command/useCases';
+
+import { setlistStore } from '../../../stores/setlistStore';
 import { setCountIn } from '../setCountIn';
 
-const mockSetlistStore = vi.hoisted(() => ({
-    value: null as SetlistState | null,
-    set: vi.fn<(state: SetlistState) => void>(),
-}));
-
-vi.mock('../../../stores/setlistStore', () => ({
-    setlistStore: mockSetlistStore,
-}));
-
 describe('setCountIn', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
+    let executeUserAppAction: ReturnType<typeof vi.fn<typeof ExecuteUserAppAction>>;
 
-    it('writes countInBars', () => {
-        const state: SetlistState = {
+    beforeEach(() => {
+        Container.clear();
+        executeUserAppAction = vi.fn<typeof ExecuteUserAppAction>(async () => undefined);
+        injectDependencies(setCountIn, { executeUserAppAction });
+        setlistStore.set({
             name: 'S',
             items: [],
             currentIndex: 0,
             autoAdvance: false,
             countInBars: 1,
-        };
-        mockSetlistStore.value = state;
+        });
+    });
 
+    afterEach(() => {
+        Container.clear();
+    });
+
+    it('dispatches setSetlist with countInBars', () => {
         setCountIn(4);
-        expect(mockSetlistStore.set).toHaveBeenCalledWith(expect.objectContaining({ countInBars: 4 }));
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setSetlist',
+            payload: {
+                label: 'Set count-in bars',
+                expected: { name: 'S', items: [], autoAdvance: false, countInBars: 1 },
+                replacement: { name: 'S', items: [], autoAdvance: false, countInBars: 4 },
+            },
+        });
+    });
+
+    it('does nothing when countInBars is unchanged', () => {
+        setCountIn(1);
+
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 });

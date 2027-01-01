@@ -27,6 +27,7 @@ use super::device::{AttachedCrumbs, HostedInstances, MapEnv};
 use super::ledger::QueueBudgets;
 use super::registry::GraphRegistry;
 use super::wire::GraphCommandPayload;
+use crate::commands::engine_transport::TransportMapsApplied;
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::levain::LevainBankStore;
 use crate::state::TimelineSamplePool;
@@ -52,6 +53,7 @@ pub(in crate::commands::graph) fn map_command(
     env: MapEnv<'_>,
     budgets: &mut QueueBudgets,
     touched: &mut Vec<String>,
+    transport_applied: &mut Option<TransportMapsApplied>,
 ) -> Result<(), GraphRefusal> {
     let MapEnv {
         sample_rate,
@@ -333,9 +335,14 @@ pub(in crate::commands::graph) fn map_command(
                 budgets,
                 touched,
             };
-            midi_scheduling::send_midi_note(
-                ctx, track_id, device_id, note, velocity, channel, is_note_on, voice_id,
-            )
+            let live_note = midi_scheduling::LiveMidiNote {
+                note: *note,
+                velocity: *velocity,
+                channel: *channel,
+                is_note_on: *is_note_on,
+                voice_id: *voice_id,
+            };
+            midi_scheduling::send_midi_note(ctx, track_id, device_id, live_note)
         }
         GraphCommandPayload::SendMidiChannel {
             track_id,
@@ -401,8 +408,9 @@ pub(in crate::commands::graph) fn map_command(
         GraphCommandPayload::SetMasterGain { gain } => {
             transport::set_master_gain(sample_rate, ops, gain)
         }
-        GraphCommandPayload::SetTransportMaps { maps } => {
-            transport::set_transport_maps(sample_rate, ops, maps)
+        GraphCommandPayload::SetTransportMaps { maps, .. } => {
+            *transport_applied = Some(transport::set_transport_maps(sample_rate, ops, maps)?);
+            Ok(())
         }
     }
 }

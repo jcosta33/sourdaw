@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { loopStationStore, type LoopSlot, type LoopSlotState } from '../loopStationStore';
+import { readLoopStationNativeLoopBusy } from '../readLoopStationNativeLoopBusy';
 import { readLoopStationRecordingEngaged } from '../readLoopStationRecordingEngaged';
 
 const slot = (id: string, state: LoopSlotState): LoopSlot => ({
@@ -58,5 +59,29 @@ describe('readLoopStationRecordingEngaged', () => {
         setSlots([slot('a', 'playing'), slot('b', 'recording'), slot('c', 'empty')]);
 
         expect(readLoopStationRecordingEngaged()).toBe(true);
+    });
+
+    it.each<{ state: LoopSlotState; busy: boolean }>([
+        { state: 'empty', busy: false },
+        { state: 'waiting', busy: true },
+        { state: 'queuedRecord', busy: true },
+        { state: 'recording', busy: true },
+        { state: 'queuedFinish', busy: true },
+        { state: 'finishing', busy: true },
+        { state: 'ready', busy: false },
+        { state: 'playing', busy: true },
+        { state: 'overdubbing', busy: true },
+        { state: 'stopped', busy: false },
+    ])('reports native loop eligibility for a $state slot', ({ state, busy }) => {
+        setSlots([slot('a', state)]);
+        expect(readLoopStationNativeLoopBusy()).toBe(busy);
+    });
+
+    it('blocks a synced arm but not an unsynced arm', () => {
+        const state = loopStationStore.value!;
+        loopStationStore.set({ ...state, armed: true, syncToTransport: true });
+        expect(readLoopStationNativeLoopBusy()).toBe(true);
+        loopStationStore.set({ ...state, armed: true, syncToTransport: false });
+        expect(readLoopStationNativeLoopBusy()).toBe(false);
     });
 });

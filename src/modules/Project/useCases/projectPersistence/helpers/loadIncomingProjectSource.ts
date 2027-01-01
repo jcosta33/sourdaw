@@ -96,7 +96,7 @@ async function prepareDirectoryAudio(
     if (!canProceedBeforeSwitch()) {
         return null;
     }
-    if (directory.audioArrivesFromSession) {
+    if (directory.audioArrivesFromSession || directory.audioFromBrowserStorage) {
         return { audio: null };
     }
     const prepared = await importCachedAudioBuffers({

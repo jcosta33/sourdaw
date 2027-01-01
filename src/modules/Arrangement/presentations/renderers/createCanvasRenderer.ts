@@ -33,11 +33,15 @@ import {
     drawnClipLeft,
     drawnClipRight,
     getRowStacking,
+    hasInlineMidiContent,
+    inlineMidiUnderTakeLabel,
     TAKE_NAME_INK,
     trackRowGround,
     VARIATION_ROW_GROUND,
     type DeviceView,
     takeBox,
+    takeLabelBackingBox,
+    takeLabelInkSpan,
     takeLinePixels,
     type TakeNameBox,
     takeNameBox,
@@ -318,6 +322,7 @@ type LaidTakeName = { text: string; x: number; y: number; box: TakeNameBox };
 type LaidTake = {
     take: TakeLane['takes'][number];
     clipStacks: readonly (readonly string[])[];
+    screenBox: TakeNameBox;
     x: number;
     y: number;
     w: number;
@@ -408,6 +413,7 @@ function layOutTakeLane(frame: CanvasFrame, lane: TakeLane, row: TakeRow): LaidT
     const spans = drawnClipSpans(row.clips, view);
     const takes = lane.takes.map((take, index) => {
         const box = takeBox(take, view, bounds, index);
+        const screenBox: TakeNameBox = { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
         const clipStacks = clipStacksUnder(spans, box.left, box.right);
         box.top += scrolled;
         box.bottom += scrolled;
@@ -418,7 +424,7 @@ function layOutTakeLane(frame: CanvasFrame, lane: TakeLane, row: TakeRow): LaidT
         const h = box.bottom / dpr - y;
         const stripH = (box.stripBottom - box.bottom) / dpr;
         const name = named ? layOutTakeName(frame, take, box, view) : null;
-        return { take, clipStacks, x, y, w, h, stripH, name };
+        return { take, clipStacks, screenBox, x, y, w, h, stripH, name };
     });
     return { lane, trackColor: row.trackColor, trackY, trackHeight, takes };
 }
@@ -488,12 +494,30 @@ function drawTakeLane(frame: CanvasFrame, { lane, trackColor, trackY, trackHeigh
     }
 
     // After the tint, so no comp region covers a name.
+    const track = model.tracks.find((candidate) => candidate.id === lane.trackId && hasInlineMidiContent(candidate));
+    const view = { viewportStartBeat, pixelsPerBeat, dpr };
+    const trackTop = (trackY - model.scrollY) * dpr;
     ctx.font = getClipLabelFont();
-    ctx.fillStyle = palette[TAKE_NAME_INK].css;
-    for (const { name } of takes) {
-        if (name) {
-            ctx.fillText(name.text, name.x, name.y);
+    for (const { take, screenBox, name } of takes) {
+        if (!name) {
+            continue;
         }
+        if (track) {
+            const line = Math.min(takeLinePixels(take.selected, dpr), screenBox.bottom - screenBox.top);
+            const labelX = takeLabelInkSpan(name.x, ctx.measureText(name.text), dpr);
+            const backing = takeLabelBackingBox(screenBox, line, labelX, dpr);
+            if (backing && inlineMidiUnderTakeLabel(track, backing, trackTop, view)) {
+                ctx.fillStyle = palette[trackRowGround(track.kind)].css;
+                ctx.fillRect(
+                    backing.left / dpr,
+                    backing.top / dpr + model.scrollY,
+                    (backing.right - backing.left) / dpr,
+                    (backing.bottom - backing.top) / dpr
+                );
+            }
+        }
+        ctx.fillStyle = palette[TAKE_NAME_INK].css;
+        ctx.fillText(name.text, name.x, name.y);
     }
 }
 

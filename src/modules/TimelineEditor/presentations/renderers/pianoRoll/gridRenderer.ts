@@ -1,5 +1,6 @@
 import { resolveToken } from '#/utils/UI/resolveToken';
 
+import { beatToPianoRollX } from '../../helpers/audibleNoteWindow';
 import { getPianoRollRowTop, getScaleIntervals } from '../../helpers/pianoRollConstants';
 import { isShadedRow } from '../../helpers/pianoRollPitchKind';
 
@@ -61,6 +62,7 @@ export type DrawNoteGridInput = {
     rowHeight: number;
     /** Device pixels per CSS pixel, for lines that fall on whole device pixels. */
     dpr: number;
+    originBeat?: number;
 };
 
 function drawRows(input: DrawNoteGridInput): void {
@@ -84,7 +86,7 @@ function drawRows(input: DrawNoteGridInput): void {
 }
 
 function drawTimeLines(input: DrawNoteGridInput): void {
-    const { ctx, visiblePitches, startPx, widthPx, beatWidth, gridSnap, rowHeight, dpr } = input;
+    const { ctx, visiblePitches, startPx, widthPx, beatWidth, gridSnap, rowHeight, dpr, originBeat = 0 } = input;
     const barLine = resolveToken('--color-piano-roll-line-bar', 'rgba(255, 240, 218, 0.24)');
     const beatLine = resolveToken('--color-piano-roll-line-beat', 'rgba(255, 240, 218, 0.09)');
     const snapLine = resolveToken('--color-piano-roll-line-snap', 'rgba(255, 240, 218, 0.03)');
@@ -92,11 +94,12 @@ function drawTimeLines(input: DrawNoteGridInput): void {
     const stepsPerBeat = resolveSnapStepsPerBeat({ beatWidth, gridSnap });
     const lineWidth = resolveTimeLineWidth(dpr);
 
-    const firstBeat = Math.max(0, Math.floor(startPx / beatWidth));
-    const lastBeat = Math.ceil((startPx + widthPx) / beatWidth);
+    const firstBeat = Math.floor(startPx / beatWidth + originBeat);
+    const lastBeat = Math.ceil((startPx + widthPx) / beatWidth + originBeat);
     for (let beat = firstBeat; beat <= lastBeat; beat++) {
-        const x = beat * beatWidth;
-        ctx.fillStyle = beat % BEATS_PER_BAR === 0 ? barLine : beatLine;
+        const x = beatToPianoRollX(beat, beatWidth, originBeat);
+        const isBar = ((beat % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR === 0;
+        ctx.fillStyle = isBar ? barLine : beatLine;
         ctx.fillRect(toDevicePixel(x, dpr), 0, lineWidth, height);
 
         ctx.fillStyle = snapLine;

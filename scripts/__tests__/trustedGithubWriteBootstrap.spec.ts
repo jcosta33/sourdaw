@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
@@ -142,6 +143,33 @@ describe('trusted GitHub write snapshot launcher', () => {
             ).rejects.toThrow(`trusted snapshot terminated by ${signal}`);
         }
     );
+
+    it('leaves the reason a failing command gave as the last line of the launch', { timeout: 30_000 }, () => {
+        const moduleUrl = (path: string) => pathToFileURL(join(repositoryRoot, path)).href;
+        const source = [
+            'export async function runPublishReviewCli() {',
+            "  throw new Error('review bundle is missing\\nrun review:prepare first');",
+            '}',
+        ].join('\n');
+        const launch = [
+            `import { executeTrustedSnapshot } from ${JSON.stringify(moduleUrl('scripts/trusted-github/snapshot-runner.ts'))};`,
+            `import { reportLauncherFailure } from ${JSON.stringify(moduleUrl('scripts/trustedGithubWriteBootstrap.ts'))};`,
+            `const sources = new Map([['scripts/publishReview.ts', ${JSON.stringify(source)}]]);`,
+            'try {',
+            "  await executeTrustedSnapshot('review:publish', [], { commit: 'test-snapshot', sources });",
+            '} catch (error) {',
+            '  reportLauncherFailure(error);',
+            '  process.exitCode = 1;',
+            '}',
+        ].join('\n');
+
+        const result = spawnSync(process.execPath, ['--input-type=module', '--eval', launch], { encoding: 'utf8' });
+
+        const lines = result.stderr.trimEnd().split('\n');
+        expect(result.status).toBe(1);
+        expect(lines.at(-1)).toBe('review:publish stopped: review bundle is missing');
+        expect(lines).toContain('run review:prepare first');
+    });
 });
 
 /**

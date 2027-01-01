@@ -7,7 +7,10 @@ import {
     type AudioGraphScheduleMidiCommand,
 } from '../../models/AudioGraphBackend';
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
-import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
+import {
+    probeNativeGraphTransport,
+    type NativeGraphAvailability,
+} from '../../repositories/nativeGraph/probeNativeGraphTransport';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
 import { projectDeviceForNativeBody } from '../livePlayback/projectDeviceForNativeBody';
 
@@ -80,6 +83,7 @@ type SubgraphGraphCommands = Readonly<{
 type ExecuteNativeSubgraphInput = Readonly<{
     input: RenderNativeSubgraphOfflineInput;
     transport: NativeGraphTransport;
+    receipt?: Extract<NativeGraphAvailability, { available: true }>;
     nativeTracks: readonly Track[];
     graphCommands: SubgraphGraphCommands;
     nativeDevices: Map<string, AudioGraphDevice>;
@@ -316,6 +320,7 @@ async function executeNativeSubgraphRender(
     try {
         result = await renderOfflineWithNativeEngine({
             transport,
+            receipt: execute.receipt,
             captured: {
                 renderContext,
                 scheduling,
@@ -426,19 +431,22 @@ export async function renderNativeSubgraphOffline(
         input.sampleRate
     );
     const frameCount = input.baseFrameCount + compensationHeadFrameCount;
-    const selection = await selectOfflineRenderEngine({
-        frameCount,
-        renderableTracks: nativeTracks,
-        scheduledTracks: nativeTracks,
-        midiProgrammeTracks: buildNativeMidiProgrammeTracks(input),
-        gainEnvelopes: scheduling.gainEnvelopes,
-        sidechainRoutes: input.latency.routes,
-        modulators: selectSubgraphGateModulators(input, scheduling.modulators),
-        adjustmentLayers: selectSubgraphGateLayers(input),
-        projectTrackIds: input.projectTracks.map((track) => track.id),
-        projectTracks: input.projectTracks,
-        hostedPluginRuntime: readSubgraphHostedRuntime(input),
-    });
+    const selection = await selectOfflineRenderEngine(
+        {
+            frameCount,
+            renderableTracks: nativeTracks,
+            scheduledTracks: nativeTracks,
+            midiProgrammeTracks: buildNativeMidiProgrammeTracks(input),
+            gainEnvelopes: scheduling.gainEnvelopes,
+            sidechainRoutes: input.latency.routes,
+            modulators: selectSubgraphGateModulators(input, scheduling.modulators),
+            adjustmentLayers: selectSubgraphGateLayers(input),
+            projectTrackIds: input.projectTracks.map((track) => track.id),
+            projectTracks: input.projectTracks,
+            hostedPluginRuntime: readSubgraphHostedRuntime(input),
+        },
+        availability
+    );
     if (selection.engine !== 'native/offline') {
         return null;
     }
@@ -446,7 +454,8 @@ export async function renderNativeSubgraphOffline(
     const nativeDevices = projectSubgraphNativeDevices(nativeTracks, input.source !== undefined);
     const output = await executeNativeSubgraphRender({
         input,
-        transport: selection.transport,
+        transport: 'receipt' in selection ? selection.receipt.transport : selection.transport,
+        receipt: 'receipt' in selection ? selection.receipt : undefined,
         nativeTracks,
         graphCommands,
         nativeDevices,

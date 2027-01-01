@@ -140,6 +140,7 @@ describe('MidiFxSection', () => {
         expect(modeCombobox).toHaveValue('0');
 
         fireEvent.keyDown(rateSlider, { key: 'ArrowRight' });
+        fireEvent.keyUp(rateSlider, { key: 'ArrowRight' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'updateMidiFxParam',
             payload: {
@@ -149,7 +150,12 @@ describe('MidiFxSection', () => {
                 value: 0.375,
             },
         });
-        expect(mocks.previewMidiFxParam).not.toHaveBeenCalled();
+        expect(mocks.previewMidiFxParam).toHaveBeenCalledWith({
+            trackId: 'track-1',
+            fxId: 'fx1',
+            paramId: 'rate',
+            value: 0.375,
+        });
 
         fireEvent.change(modeCombobox, { target: { value: '3' } });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
@@ -235,6 +241,7 @@ describe('MidiFxSection', () => {
         expect(offsetSlider).toHaveAttribute('aria-valuenow', '0');
 
         fireEvent.keyDown(scaleSlider, { key: 'ArrowRight' });
+        fireEvent.keyUp(scaleSlider, { key: 'ArrowRight' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'updateMidiFxParam',
             payload: {
@@ -246,6 +253,7 @@ describe('MidiFxSection', () => {
         });
 
         fireEvent.keyDown(offsetSlider, { key: 'ArrowRight' });
+        fireEvent.keyUp(offsetSlider, { key: 'ArrowRight' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'updateMidiFxParam',
             payload: {
@@ -287,6 +295,7 @@ describe('MidiFxSection', () => {
         expect(seedSlider).toHaveAttribute('aria-valuenow', '12345');
 
         fireEvent.keyDown(chanceSlider, { key: 'ArrowLeft' });
+        fireEvent.keyUp(chanceSlider, { key: 'ArrowLeft' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'updateMidiFxParam',
             payload: {
@@ -298,6 +307,7 @@ describe('MidiFxSection', () => {
         });
 
         fireEvent.keyDown(seedSlider, { key: 'ArrowRight' });
+        fireEvent.keyUp(seedSlider, { key: 'ArrowRight' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'updateMidiFxParam',
             payload: {
@@ -441,28 +451,69 @@ describe('MidiFxSection', () => {
             />
         );
 
-        expect(screen.getByRole('button', { name: 'Arpeggiator 1' })).toHaveAccessibleDescription('MIDI effect');
-        expect(screen.getByRole('button', { name: 'Arpeggiator 2' })).toHaveAccessibleDescription(
+        expect(screen.getByRole('button', { name: 'Arpeggiator, MIDI effect 1' })).toHaveAccessibleDescription(
+            'MIDI effect'
+        );
+        expect(screen.getByRole('button', { name: 'Arpeggiator, MIDI effect 2' })).toHaveAccessibleDescription(
             'MIDI effect Bypassed'
         );
+        expect(screen.getAllByText('Arpeggiator')).toHaveLength(2);
 
-        fireEvent.contextMenu(screen.getByRole('button', { name: 'Arpeggiator 1' }));
-        expect(screen.getByRole('menu', { name: 'Arpeggiator 1 actions' })).toBeInTheDocument();
+        fireEvent.contextMenu(screen.getByRole('button', { name: 'Arpeggiator, MIDI effect 1' }));
+        expect(screen.getByRole('menu', { name: 'Arpeggiator, MIDI effect 1 actions' })).toBeInTheDocument();
         expect(screen.getByRole('menuitem', { name: 'Bypass' })).toBeInTheDocument();
         expect(screen.getByRole('menuitem', { name: 'Remove' })).toBeInTheDocument();
         fireEvent.keyDown(document, { key: 'Escape' });
 
-        fireEvent.contextMenu(screen.getByRole('button', { name: 'Arpeggiator 2' }));
-        expect(screen.getByRole('menu', { name: 'Arpeggiator 2 actions' })).toBeInTheDocument();
+        fireEvent.contextMenu(screen.getByRole('button', { name: 'Arpeggiator, MIDI effect 2' }));
+        expect(screen.getByRole('menu', { name: 'Arpeggiator, MIDI effect 2 actions' })).toBeInTheDocument();
         expect(screen.getByRole('menuitem', { name: 'Enable' })).toBeInTheDocument();
         expect(screen.getByRole('menuitem', { name: 'Remove' })).toBeInTheDocument();
         fireEvent.keyDown(document, { key: 'Escape' });
 
-        fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator 1' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator, MIDI effect 1' }));
         expect(screen.getByRole('slider', { name: /Arpeggiator 1 rate/i })).toHaveAttribute('aria-valuenow', '0.25');
 
-        fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator 2' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Arpeggiator, MIDI effect 2' }));
         expect(screen.getByRole('slider', { name: /Arpeggiator 2 rate/i })).toHaveAttribute('aria-valuenow', '0.5');
+    });
+
+    it('uses chain positions in mixed MIDI effect chains, names parameter popovers, and updates on reorder', () => {
+        const arp1 = { id: 'fx1', name: 'Arpeggiator', type: 'arp' as const, bypassed: false, parameterValues: {} };
+        const vel = { id: 'fx2', name: 'Velocity', type: 'velocity' as const, bypassed: false, parameterValues: {} };
+        const arp2 = { id: 'fx3', name: 'Arpeggiator', type: 'arp' as const, bypassed: false, parameterValues: {} };
+
+        const { rerender } = render(<MidiFxSection track={makeTrack({ midiFx: [arp1, vel, arp2] })} />);
+
+        const firstArp = screen.getByRole('button', { name: 'Arpeggiator, MIDI effect 1' });
+        const velocity = screen.getByRole('button', { name: 'Velocity' });
+        const thirdArp = screen.getByRole('button', { name: 'Arpeggiator, MIDI effect 3' });
+        expect(firstArp).toBeInTheDocument();
+        expect(velocity).toBeInTheDocument();
+        expect(thirdArp).toBeInTheDocument();
+        expect(firstArp.getAttribute('title')).toMatch(/^Arpeggiator, MIDI effect 1 — /);
+        expect(thirdArp.getAttribute('title')).toMatch(/^Arpeggiator, MIDI effect 3 — /);
+
+        fireEvent.click(firstArp);
+        expect(screen.getByRole('dialog', { name: 'Arpeggiator, MIDI effect 1 parameters' })).toBeInTheDocument();
+        fireEvent.keyDown(document, { key: 'Escape' });
+
+        fireEvent.click(thirdArp);
+        expect(screen.getByRole('dialog', { name: 'Arpeggiator, MIDI effect 3 parameters' })).toBeInTheDocument();
+        fireEvent.keyDown(document, { key: 'Escape' });
+
+        fireEvent.contextMenu(thirdArp);
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+        expect(mocks.executeUserAppAction).toHaveBeenLastCalledWith({
+            type: 'removeMidiFx',
+            payload: { trackId: 'track-1', fxId: 'fx3' },
+        });
+
+        rerender(<MidiFxSection track={makeTrack({ midiFx: [vel, arp1, arp2] })} />);
+        expect(screen.getByRole('button', { name: 'Velocity' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Arpeggiator, MIDI effect 2' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Arpeggiator, MIDI effect 3' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Arpeggiator, MIDI effect 1' })).not.toBeInTheDocument();
     });
 
     it('restores AudioEngine and display value when a transient drag commit is refused silently', async () => {
@@ -687,7 +738,9 @@ describe('MidiFxSection', () => {
 
         fireEvent.pointerUp(rateSlider, { pointerId: 1 });
         fireEvent.keyDown(rateSlider, { key: 'ArrowRight' });
+        fireEvent.keyUp(rateSlider, { key: 'ArrowRight' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(2);
+        mocks.previewMidiFxParam.mockClear();
 
         await act(async () => {
             deferred1.resolve();

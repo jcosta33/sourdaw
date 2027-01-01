@@ -5,6 +5,7 @@ import {
     type ElectronRuntimeContract,
 } from '../electronRuntimeContract.ts';
 import { STAGED_ELECTRON_FFMPEG_PATH } from '../patentFreeElectronFfmpeg.ts';
+import { type ReleaseProofDmgMount } from '../releaseProofDesktopPair.ts';
 
 export const SCHEMA_VERSION = 2;
 export const PROOF_FILE = 'release-proof.json';
@@ -17,9 +18,6 @@ export const DESKTOP_NATIVE_ADDON = `${DESKTOP_RESOURCE_ROOT}/sourdaw-native.nod
 export const DESKTOP_SCAN_HELPER = `${DESKTOP_RESOURCE_ROOT}/sourdaw-plugin-scan-helper`;
 export const DESKTOP_ASAR = `${DESKTOP_RESOURCE_ROOT}/app.asar`;
 export const ELECTRON_RUNTIME_FFMPEG: string = STAGED_ELECTRON_FFMPEG_PATH;
-export const FUSE_SENTINEL = Buffer.from('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX');
-export const MACH_HEADER_64_SIZE = 32;
-export const CPU_TYPE_ARM64 = 0x0100000c;
 export const MH_EXECUTE = 0x2;
 export const MH_DYLIB = 0x6;
 export const MH_BUNDLE = 0x8;
@@ -89,6 +87,7 @@ export class FileReadLimitError extends Error {
 }
 
 export type ReleaseProofOptions = {
+    dmgMount?: ReleaseProofDmgMount;
     root: string;
     candidate: string;
     expectedRevision: string;

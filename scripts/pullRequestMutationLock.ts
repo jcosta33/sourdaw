@@ -82,6 +82,8 @@ export type PullRequestRemoteMutationBoundary = {
     markRemoteMutationAttempt: () => void;
     /** Records that a synchronous, definitive refusal proves this mutation did not land. */
     markRemoteMutationKnownAbsent?: () => void;
+    /** Records that one attempted write was answered; the others stay in doubt until each is. */
+    markRemoteMutationSettled?: () => void;
     ownerOid: string;
     registerSuccessfulCompletion: (cleanup: () => void) => void;
 };
@@ -889,7 +891,7 @@ function acquireMutationLock(
     const existingOid = readPullRequestMutationLockOid(primaryRoot, ref, number);
     if (existingOid !== undefined) {
         const existingOwner = readPullRequestMutationLockOwner(primaryRoot, existingOid, number);
-        return fail(`PR #${number} is already being delivered by process ${existingOwner.pid}`);
+        return refuseOccupiedMutationLock(number, existingOid, existingOwner);
     }
     const oid = writePullRequestMutationLockOwner(primaryRoot, acquiringLockOwner(number, options), number);
     if (updateMutationLockRef(primaryRoot, [ref, oid, '0'.repeat(oid.length)])) {
@@ -901,7 +903,32 @@ function acquireMutationLock(
         fail(`PR #${number} delivery lock could not be acquired`);
     }
     const previousOwner = readPullRequestMutationLockOwner(primaryRoot, previousOid, number);
-    return fail(`PR #${number} is already being delivered by process ${previousOwner.pid}`);
+    return refuseOccupiedMutationLock(number, previousOid, previousOwner);
+}
+
+function refuseOccupiedMutationLock(number: number, oid: string, owner: PullRequestMutationLockOwner): never {
+    const identity = `owner ${oid}, recorded PID ${owner.pid} (liveness unverified)`;
+    const wait = 'Wait while the owning process is running or its fence cannot be proven dead.';
+    if (owner.version === 1) {
+        fail(
+            `PR #${number} mutation lock held by ${identity}; original operation unknown (legacy v1). ` +
+                `${wait} Inspect retained legacy incident guidance; no generic recovery command is supported.`
+        );
+    }
+
+    const isReview = owner.operation === 'review-publication';
+    const recovery = isReview ? `review:publish:recover ${number}` : `deliver --recover-lock ${number}`;
+    const proof = isReview
+        ? 'Recovery authenticates the recorded publication identity and verifies the retained payload, matching bundle and stable remote review state.'
+        : 'Recovery verifies stable remote state; the original operation still needs its own gates.';
+    const absent =
+        isReview && owner.mutation.phase === 'remote-mutation-attempted'
+            ? ' Because a remote review write was attempted, add --attest-absent only after you independently prove no review landed.'
+            : '';
+    fail(
+        `PR #${number} mutation lock held by recorded operation ${owner.operation}, ${identity}. ${wait} ` +
+            `When the recorded fence is proven dead, use pnpm ${recovery} --owner ${oid} from the protected primary. ${proof}${absent}`
+    );
 }
 
 function acquiringLockOwner(
@@ -1042,7 +1069,7 @@ async function withPullRequestMutationLockImplementation<Value>(
 ): Promise<Value> {
     const lock = acquireMutationLock(primaryRoot, number, options);
     let ownerOid = lock.oid;
-    let remoteMutationAttempted = false;
+    let unansweredMutations = 0;
     let remoteMutationKnownAbsent = false;
     let succeeded = false;
     let successfulCompletion: (() => void) | undefined;
@@ -1073,7 +1100,14 @@ async function withPullRequestMutationLockImplementation<Value>(
                         mutation: { phase: 'remote-mutation-attempted', epoch: currentOwner.mutation.epoch + 1 },
                     });
                 }
-                remoteMutationAttempted = true;
+                unansweredMutations += 1;
+                remoteMutationKnownAbsent = false;
+            },
+            markRemoteMutationSettled: () => {
+                if (unansweredMutations === 0) {
+                    fail(`PR #${number} delivery lock cannot settle a mutation before an attempt`);
+                }
+                unansweredMutations -= 1;
             },
             journalReviewPublication: ({ expectedHead, payloadDigest, reviewerActorNodeId, afterApprovalId }) => {
                 if (readPullRequestMutationLockOid(primaryRoot, lock.ref, number) !== ownerOid) {
@@ -1092,9 +1126,10 @@ async function withPullRequestMutationLockImplementation<Value>(
                 }
             },
             markRemoteMutationKnownAbsent: () => {
-                if (!remoteMutationAttempted) {
+                if (unansweredMutations === 0) {
                     fail(`PR #${number} delivery lock cannot record an absent mutation before an attempt`);
                 }
+                unansweredMutations -= 1;
                 remoteMutationKnownAbsent = true;
             },
             registerSuccessfulCompletion: (cleanup) => {
@@ -1111,8 +1146,7 @@ async function withPullRequestMutationLockImplementation<Value>(
             successfulCompletion();
         } else if (
             succeeded ||
-            remoteMutationKnownAbsent ||
-            (!remoteMutationAttempted && successfulCompletion === undefined)
+            (unansweredMutations === 0 && (remoteMutationKnownAbsent || successfulCompletion === undefined))
         ) {
             releaseMutationLock(primaryRoot, lock.ref, ownerOid, number);
         }

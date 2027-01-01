@@ -934,6 +934,8 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
             'eslint.size-baseline.d.mts',
             'oxlint.craft-baseline.mjs',
             'oxlint.craft-baseline.d.mts',
+            'scripts/rustSizeCeilings.json',
+            'scripts/rustSizeCeilings.ts',
         ]) {
             const fixture = integrationFixture({ [path]: '{}\n' }, { [path]: '{}\n\n' });
             expect(fixture.plan(), path).toEqual({ mode: 'full', reason: LINT_FULL_REASON });
@@ -948,6 +950,29 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         );
 
         expect(fixture.plan()).toEqual({ mode: 'full', reason: LINT_FULL_REASON });
+    });
+
+    it('enforces Rust size ceilings on skipped-mode Rust-only PRs without invoking pnpm', () => {
+        const clean = integrationFixture(
+            { [RUST]: 'fn before() {}\n', 'scripts/rustSizeCeilings.json': '{}\n' },
+            { [RUST]: 'fn after() {}\n' }
+        );
+        const cleanPlan = clean.plan();
+        expect(cleanPlan.mode).toBe('skipped');
+        const cleanRun = pnpmRunner(clean)(cleanPlan, clean.checkout);
+        expect(cleanRun.status, cleanRun.stderr).toBe(0);
+        expect(cleanRun.invoked).toBe('');
+
+        const oversized = integrationFixture(
+            { [RUST]: 'fn before() {}\n', 'scripts/rustSizeCeilings.json': '{}\n' },
+            { [RUST]: 'fn after() {}\n'.repeat(601) }
+        );
+        const oversizedPlan = oversized.plan();
+        expect(oversizedPlan.mode).toBe('skipped');
+        const oversizedRun = pnpmRunner(oversized)(oversizedPlan, oversized.checkout);
+        expect(oversizedRun.status).toBe(1);
+        expect(oversizedRun.invoked).toBe('');
+        expect(oversizedRun.stderr).toContain(`${RUST}: 601 production lines exceeds the 600-line limit`);
     });
 
     it('runs full lint when a focused plan hides an oxlint config change as a skipped target', () => {
@@ -1050,6 +1075,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
                 [README]: '# before\n',
                 [RUST]: 'fn before() {}\n',
                 [PACKAGE]: '{"name":"before"}\n',
+                'scripts/rustSizeCeilings.json': '{}\n',
             },
             {
                 [PRODUCT]: AFTER,

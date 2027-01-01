@@ -449,6 +449,10 @@ impl HostCallbackState {
         signal_pending_main_thread_callback();
     }
 
+    pub(crate) fn main_thread_callback_pending(&self) -> bool {
+        self.main_thread_callback_pending.load(Ordering::Acquire)
+    }
+
     /// Atomically read-and-clear the pending main-thread callback request.
     pub fn take_main_thread_callback_requested(&self) -> bool {
         self.main_thread_callback_pending

@@ -9,6 +9,51 @@ import { BACTERIA_DESCRIPTOR } from '../PluginDescriptors/BacteriaDescriptor';
 import { createTrack, type Device } from '../Track';
 
 describe('projectDeviceChainAction', () => {
+    it('rejects malformed device-state preconditions instead of projecting an unguarded write', () => {
+        const devices: Device[] = [
+            { id: 'device', name: 'Device', type: 'bacteria', bypassed: false, parameterValues: {} },
+        ];
+        const action = {
+            type: 'setDeviceState' as const,
+            payload: { deviceId: 'device', state: { version: 1, data: {} } },
+        };
+        for (const precondition of [
+            null,
+            false,
+            {},
+            { trackId: '', version: 1, before: null },
+            { trackId: 'track', version: 1 },
+            { trackId: 'track', version: 2, before: null },
+            { trackId: 'track', version: 1, before: { version: 1 } },
+            { trackId: 'track', version: 1, before: null, extra: true },
+            { trackId: 'track', version: 1, before: { version: 1, data: {}, extra: true } },
+        ]) {
+            Reflect.set(action.payload, 'precondition', precondition);
+            expect(projectDeviceChainAction('track', devices, action, [])).toBeNull();
+        }
+        Reflect.set(action.payload, 'precondition', { trackId: 'track', version: 1, before: null });
+        Reflect.set(action.payload.state.data, 'invalid', [undefined]);
+        expect(projectDeviceChainAction('track', devices, action, [])).toBeNull();
+        Reflect.deleteProperty(action.payload.state.data, 'invalid');
+        for (const target of [action.payload, action.payload.state]) {
+            for (const key of [Symbol('extra'), 'hidden']) {
+                Object.defineProperty(target, key, { value: true, configurable: true });
+                expect(projectDeviceChainAction('track', devices, action, [])).toBeNull();
+                Reflect.deleteProperty(target, key);
+            }
+        }
+        const precondition = { trackId: 'track', version: 1.5, before: null };
+        action.payload.state.version = 1.5;
+        Reflect.set(action.payload, 'precondition', precondition);
+        expect(projectDeviceChainAction('track', devices, action, [])?.[0]?.deviceState).toEqual(action.payload.state);
+        for (const key of [Symbol('extra'), 'hidden']) {
+            Object.defineProperty(precondition, key, { value: true, configurable: true });
+            expect(projectDeviceChainAction('track', devices, action, [])).toBeNull();
+            Reflect.deleteProperty(precondition, key);
+        }
+        Reflect.deleteProperty(action.payload, 'precondition');
+        expect(projectDeviceChainAction('track', devices, action, [])?.[0]?.deviceState).toEqual(action.payload.state);
+    });
     it('has a projector for exactly the device-chain actions', () => {
         const projectingEntries = Object.entries(deviceChainProjectorByActionType).filter(
             ([, project]) => project !== null

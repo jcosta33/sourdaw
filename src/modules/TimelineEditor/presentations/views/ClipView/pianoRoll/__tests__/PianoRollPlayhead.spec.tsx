@@ -153,13 +153,14 @@ describe('PianoRoll playhead', () => {
         expect(line).not.toBeVisible();
     });
 
-    it('is hidden where the clip beat lies before the start of the grid', () => {
+    it('aligns with the negative-beat audible origin on a whole-loop trimmed clip', () => {
         seedClips(makeClip({ startBeat: 4, endBeat: 12, loopEnabled: true, loopLength: 4, loopOriginBeat: 0 }));
         stopAt(4.5);
 
         const { line } = renderRoll();
 
-        expect(line).not.toBeVisible();
+        expect(line).toBeVisible();
+        expect(lineX(line)).toBe(20);
     });
 
     it('follows the main clip when another clip is listed and opened ahead of it', () => {

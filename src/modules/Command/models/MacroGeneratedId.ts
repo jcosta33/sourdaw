@@ -385,6 +385,7 @@ export const macroGeneratedIdByActionType: {
     completeMidiLearn: noGeneratedId,
     removeMidiMapping: noGeneratedId,
     restoreMidiLearnMappings: noGeneratedId,
+    setSetlist: noGeneratedId,
     toggleScratchPad: noGeneratedId,
     captureScratchPad: scratchPadSectionIdsOf,
     commitScratchPad: noGeneratedId,

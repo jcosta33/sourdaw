@@ -1,5 +1,6 @@
-import { type KeyboardEvent, type MouseEvent, type ReactElement, useState } from 'react';
+import { type KeyboardEvent, type MouseEvent, type ReactElement, useId, useRef, useState } from 'react';
 
+import { type DrivenValueHandle } from '#/components/daw/drivenValueHandle';
 import { Fader } from '#/components/daw/Fader';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 import { cn } from '#/utils/Styles/cn';
@@ -10,11 +11,13 @@ import { type Track } from '../../../models/TrackViewTypes';
 import { useChannelStripActions } from '../../hooks/useChannelStripActions';
 import { useTracks } from '../../hooks/useTracks';
 
+import { AutomatedStripValue } from './expandedChannelStrip/AutomatedStripValue';
 import { ChannelStripContextMenu } from './expandedChannelStrip/ChannelStripContextMenu';
 import { ChannelStripName, describeStripKind } from './expandedChannelStrip/ChannelStripName';
 import { ArmRow, ChannelStripMuteSolo } from './expandedChannelStrip/ChannelStripToggles';
 import { ChannelValueMenus } from './expandedChannelStrip/ChannelValueMenu';
 import { type ChannelValueMenuController, useChannelValueMenus } from './expandedChannelStrip/useChannelValueMenu';
+import { useKeyStepping } from './expandedChannelStrip/useKeyStepping';
 import { useStripMenu } from './expandedChannelStrip/useStripMenu';
 import { HiddenChannelBadge } from './HiddenChannelBadge';
 import { StripValueLine } from './MixerLevelReadout';
@@ -41,6 +44,9 @@ function VcaFaderSection({
     narrow: boolean;
 }): ReactElement {
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
+    const descriptionId = useId();
+    const drivenFaderRef = useRef<DrivenValueHandle>(null);
+    const stepping = useKeyStepping();
     const level = withMinusSign(formatGainDb(actions.displayGain));
     return (
         <>
@@ -49,10 +55,19 @@ function VcaFaderSection({
                 role="presentation"
                 className={cn('flex w-[34px] flex-1 flex-col', narrow ? 'min-h-[47px]' : 'min-h-[70px]')}
                 data-testid={`channel-gain-${track.id}`}
+                onPointerDown={stepping.onPointerDown}
                 onPointerUp={actions.releaseGainAutomation}
-                onKeyUp={actions.releaseGainAutomation}
+                onKeyUp={(event) => {
+                    if (stepping.onKeyUp(event)) {
+                        actions.releaseGainAutomation();
+                    }
+                }}
+                onBlur={stepping.onBlur}
                 onContextMenu={onControlContextMenu}
-                onKeyDown={onControlKeyDown}
+                onKeyDown={(event) => {
+                    stepping.onKeyDown(event);
+                    onControlKeyDown(event);
+                }}
             >
                 <Fader
                     value={actions.displayGain}
@@ -69,11 +84,23 @@ function VcaFaderSection({
                     defaultValue={1}
                     height="fill"
                     aria-label={`${track.name} gain`}
+                    aria-describedby={descriptionId}
+                    drivenValueRef={drivenFaderRef}
                 />
             </div>
             {narrow ? <ArmRow /> : null}
             <StripValueLine marks={<HiddenChannelBadge hidden={track.hidden} trackId={track.id} />}>
-                {level}
+                <AutomatedStripValue
+                    trackId={track.id}
+                    automationMode={track.automationMode}
+                    parameter="gain"
+                    value={level}
+                    baseValue={`${level} dB`}
+                    followsPlaying={!actions.isSettingGain && !stepping.isStepping}
+                    descriptionId={descriptionId}
+                    drivenValueRef={drivenFaderRef}
+                    signPlace="open"
+                />
             </StripValueLine>
         </>
     );

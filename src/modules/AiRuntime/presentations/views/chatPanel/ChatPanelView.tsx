@@ -22,7 +22,7 @@ type RetainedReview = ReturnType<typeof selectRetainedSectionRenderManualReviews
 
 export type ChatPanelViewProps = {
     style?: CSSProperties;
-    routeBadge?: ReactNode;
+    modelSlot?: ReactNode;
     chatState: ChatState;
     controller: ChatPanelController;
     decisionRuns: DecisionRun[];
@@ -35,7 +35,7 @@ export type ChatPanelViewProps = {
 
 export function ChatPanelView({
     style,
-    routeBadge,
+    modelSlot,
     chatState,
     controller,
     decisionRuns,
@@ -101,7 +101,7 @@ export function ChatPanelView({
                 onStop={stopGenerating}
                 llmAvailable={llmAvailable}
                 isCheckingLlmAvailability={isCheckingLlmAvailability}
-                routeBadge={routeBadge}
+                modelSlot={modelSlot}
             />
         </DawPanelSurface>
     );

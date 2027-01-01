@@ -337,6 +337,7 @@ const retiredClipIdsByActionType: {
     completeMidiLearn: retiresNoClip,
     removeMidiMapping: retiresNoClip,
     restoreMidiLearnMappings: retiresNoClip,
+    setSetlist: retiresNoClip,
     toggleScratchPad: retiresNoClip,
     captureScratchPad: retiresNoClip,
     commitScratchPad: retiresNoClip,

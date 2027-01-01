@@ -1,7 +1,7 @@
 import { type Locator, type Page } from '@playwright/test';
 
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, select_dock_tab, setupWorkspace } from './e2eUtils';
 
 // Four percussive bursts (decaying 1 kHz tones) separated by silence. The
 // Elastic detect button runs a spectral-flux onset detector over the decoded
@@ -70,9 +70,7 @@ async function setupElasticEditorWithAudioClip(page: Page): Promise<Locator> {
         await page.waitForTimeout(400);
     }
 
-    const elasticTab = page.locator('#bottom-dock-tab-elastic');
-    await elasticTab.waitFor({ state: 'visible', timeout: 10_000 });
-    await elasticTab.click();
+    await select_dock_tab(page, 'Elastic');
     const panel = page.getByTestId('elastic-editor-panel');
     await expect(panel).toBeVisible({ timeout: 10_000 });
     return panel;

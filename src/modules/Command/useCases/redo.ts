@@ -1,4 +1,5 @@
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { flushActiveKeyboardGestures } from '#/utils/UI/activeKeyboardGesture';
 
 import {
     AppActionBlockedError,
@@ -8,6 +9,7 @@ import {
 import { type UndoEntry } from '../models/UndoEntry';
 import { isActionEntry } from '../models/UndoEntry';
 import { nextUndoUnit, undoEntryLabel } from '../models/UndoUnit';
+import { waitForPendingForwardActions } from '../stores/pendingForwardActions';
 import { getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
 import { beginUndoNavigation } from '../stores/undoNavigationStore';
 import { undoStore } from '../stores/undoStore';
@@ -572,8 +574,12 @@ export type RedoOptions = {
 };
 
 export async function redo(options: RedoOptions = {}): Promise<void> {
+    flushActiveKeyboardGestures();
     await runUndoRedoExclusive(() =>
         runAfterPendingRecordingSettlement(async () => {
+            for (let pending = waitForPendingForwardActions(); pending; pending = waitForPendingForwardActions()) {
+                await pending;
+            }
             const endNavigation = beginUndoNavigation();
             try {
                 return await redoImpl(options.stepOverConflicts ?? true, options.onCommitted);

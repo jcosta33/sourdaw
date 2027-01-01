@@ -2,6 +2,8 @@ import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { midiStore } from '#/modules/MIDI/stores';
 
+import { resolveClipBeatOriginForTracks } from '../../../helpers/audibleNoteWindow';
+
 import {
     type BuildLaneNotesInput,
     type LaneNoteEntry,
@@ -19,6 +21,7 @@ type NotePropertyLaneNotes = {
     selectedEntries: LaneNoteEntry[];
     sortedSelected: LaneNoteEntry[];
     colorForClip: (clipId: string) => string;
+    originBeat: number;
 };
 
 /** The notes a property lane shows, the selected ones among them and each owner clip's colour. */
@@ -40,6 +43,7 @@ export const useNotePropertyLaneNotes = ({
     });
     const { selectedEntries, sortedSelected } = selectLaneSelection(laneNotes, selectedNoteIds);
     const colorForClip = (ownerClipId: string): string => colorForClipInTracks(trackState, ownerClipId);
+    const originBeat = resolveClipBeatOriginForTracks(clipId, trackState.tracks);
 
-    return { laneNotes, selectedEntries, sortedSelected, colorForClip };
+    return { laneNotes, selectedEntries, sortedSelected, colorForClip, originBeat };
 };

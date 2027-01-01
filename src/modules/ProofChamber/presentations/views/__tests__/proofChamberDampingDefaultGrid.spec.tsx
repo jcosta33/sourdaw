@@ -64,6 +64,9 @@ vi.mock('../../../useCases/proofChamber/updateChamberEngine', () => ({
 vi.mock('../../../useCases/proofChamber/hydrateChamberStateFromProject', () => ({
     hydrateChamberStateFromProject: vi.fn(),
 }));
+vi.mock('../useDutchOvenDecay', () => ({
+    useDutchOvenDecay: vi.fn(() => ({ kind: 'waiting' })),
+}));
 
 const DEVICE_ID = 'test-device';
 
@@ -90,7 +93,7 @@ function renderDampKnobAt(damping: number): HTMLElement {
         return defaultValue;
     });
     render(<ProofChamberPanel deviceId={DEVICE_ID} />);
-    const knobs = screen.getAllByRole('slider', { name: 'Damp' });
+    const knobs = screen.getAllByRole('slider', { name: 'Damping' });
     expect(knobs).toHaveLength(1);
     return knobs[0]!;
 }
@@ -148,6 +151,7 @@ describe('the Dutch Oven Damp knob can return to the value it ships at', () => {
     it('steps off the shipped default and back onto it exactly', () => {
         const knob = renderDampKnobAt(DEFAULT_PARAMS.damping);
         fireEvent.keyDown(knob, { key: 'ArrowUp' });
+        fireEvent.keyUp(knob, { key: 'ArrowUp' });
         const [stepped] = dampingWrites();
         expect(stepped).toBe(DEFAULT_PARAMS.damping + DAMP_STEP);
 
@@ -156,6 +160,7 @@ describe('the Dutch Oven Damp knob can return to the value it ships at', () => {
         vi.clearAllMocks();
         const moved = renderDampKnobAt(stepped!);
         fireEvent.keyDown(moved, { key: 'ArrowDown' });
+        fireEvent.keyUp(moved, { key: 'ArrowDown' });
         const [returned] = dampingWrites();
         expect(Object.is(returned, DEFAULT_PARAMS.damping)).toBe(true);
     });
@@ -168,6 +173,7 @@ describe('the Dutch Oven Damp knob can return to the value it ships at', () => {
         const offGrid = 0.0005;
         const knob = renderDampKnobAt(offGrid);
         fireEvent.keyDown(knob, { key: 'ArrowUp' });
+        fireEvent.keyUp(knob, { key: 'ArrowUp' });
         const [stepped] = dampingWrites();
         expect(stepped).toBe(0.002);
 
@@ -175,6 +181,7 @@ describe('the Dutch Oven Damp knob can return to the value it ships at', () => {
         vi.clearAllMocks();
         const moved = renderDampKnobAt(stepped!);
         fireEvent.keyDown(moved, { key: 'ArrowDown' });
+        fireEvent.keyUp(moved, { key: 'ArrowDown' });
         const [returned] = dampingWrites();
         expect(returned).toBe(0.001);
         expect(returned).not.toBe(offGrid);

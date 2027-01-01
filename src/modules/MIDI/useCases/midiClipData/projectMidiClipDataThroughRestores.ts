@@ -364,6 +364,7 @@ const controllerRestoresByActionType: {
     completeMidiLearn: noControllerRestores,
     removeMidiMapping: noControllerRestores,
     restoreMidiLearnMappings: noControllerRestores,
+    setSetlist: noControllerRestores,
     toggleScratchPad: noControllerRestores,
     captureScratchPad: noControllerRestores,
     commitScratchPad: noControllerRestores,

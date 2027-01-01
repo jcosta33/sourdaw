@@ -72,36 +72,17 @@ describe('loop station undo entries', () => {
         expect(pushUndoEntryMock).not.toHaveBeenCalled();
     });
 
-    it('setFixedLoopLength pushes undo when the value changes', () => {
+    it('changes runtime controls without adding project history', () => {
         loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLengthBars: 4 };
         setFixedLoopLength(8);
-        expect(pushUndoEntryMock).toHaveBeenCalledTimes(1);
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Set loop length');
-    });
+        expect(loopStationStore.set).toHaveBeenLastCalledWith(expect.objectContaining({ fixedLoopLengthBars: 8 }));
 
-    it('toggleArm pushes undo with a direction-specific label', () => {
         loopStationStoreMock.value = emptyLoopState();
         toggleArm();
-        expect(pushUndoEntryMock).toHaveBeenCalledTimes(1);
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Arm keys');
-    });
-
-    it('toggleSync pushes undo with a direction-specific label', () => {
-        loopStationStoreMock.value = { ...emptyLoopState(), syncToTransport: true };
+        expect(loopStationStore.set).toHaveBeenLastCalledWith(expect.objectContaining({ armed: true }));
         toggleSync();
-        expect(pushUndoEntryMock).toHaveBeenCalledTimes(1);
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Disable loop sync');
-    });
-
-    it('undo callback restores the previous fixedLoopLengthBars', () => {
-        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLengthBars: 4 };
-        setFixedLoopLength(16);
-
-        const [, undoFn] = pushUndoEntryMock.mock.calls[0]!;
-        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLengthBars: 16 };
-        (undoFn as () => void)();
-        const restored = vi.mocked(loopStationStore.set).mock.lastCall?.[0] as LoopStationState | undefined;
-        expect(restored?.fixedLoopLengthBars).toBe(4);
+        expect(loopStationStore.set).toHaveBeenLastCalledWith(expect.objectContaining({ syncToTransport: false }));
+        expect(pushUndoEntryMock).not.toHaveBeenCalled();
     });
 
     it('createSlot does not dispatch when no session is loaded', async () => {
@@ -155,57 +136,19 @@ describe('loop station undo entries', () => {
         expect(pushUndoEntryMock).not.toHaveBeenCalled();
     });
 
-    it('toggleArm uses a disarm label, and its undo/redo callbacks restore each direction', () => {
-        loopStationStoreMock.value = { ...emptyLoopState(), armed: true };
+    it('changes armed and sync runtime state in the opposite direction', () => {
+        loopStationStoreMock.value = { ...emptyLoopState(), armed: true, syncToTransport: false };
         toggleArm();
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Disarm keys');
-
-        const [, undoFn, redoFn] = pushUndoEntryMock.mock.calls[0]!;
-
-        loopStationStoreMock.value = emptyLoopState();
-        (undoFn as () => void)();
-        const afterUndo = vi.mocked(loopStationStore.set).mock.lastCall?.[0] as LoopStationState;
-        expect(afterUndo.armed).toBe(true);
-
-        loopStationStoreMock.value = emptyLoopState();
-        (redoFn as () => void)();
-        const afterRedo = vi.mocked(loopStationStore.set).mock.lastCall?.[0] as LoopStationState;
-        expect(afterRedo.armed).toBe(false);
-    });
-
-    it('toggleSync uses an enable label, and its undo/redo callbacks restore each direction', () => {
-        loopStationStoreMock.value = { ...emptyLoopState(), syncToTransport: false };
+        expect(loopStationStore.set).toHaveBeenLastCalledWith(expect.objectContaining({ armed: false }));
         toggleSync();
-        expect(pushUndoEntryMock.mock.calls[0]![0]).toBe('Enable loop sync');
-
-        const [, undoFn, redoFn] = pushUndoEntryMock.mock.calls[0]!;
-
-        loopStationStoreMock.value = emptyLoopState();
-        (undoFn as () => void)();
-        const afterUndo = vi.mocked(loopStationStore.set).mock.lastCall?.[0] as LoopStationState;
-        expect(afterUndo.syncToTransport).toBe(false);
-
-        loopStationStoreMock.value = emptyLoopState();
-        (redoFn as () => void)();
-        const afterRedo = vi.mocked(loopStationStore.set).mock.lastCall?.[0] as LoopStationState;
-        expect(afterRedo.syncToTransport).toBe(true);
+        expect(loopStationStore.set).toHaveBeenLastCalledWith(expect.objectContaining({ syncToTransport: true }));
+        expect(pushUndoEntryMock).not.toHaveBeenCalled();
     });
 
     it('setFixedLoopLength does not push undo when no session is loaded', () => {
         loopStationStoreMock.value = null;
         setFixedLoopLength(8);
         expect(pushUndoEntryMock).not.toHaveBeenCalled();
-    });
-
-    it('redo callback re-applies the new fixedLoopLengthBars', () => {
-        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLengthBars: 4 };
-        setFixedLoopLength(16);
-
-        const [, , redoFn] = pushUndoEntryMock.mock.calls[0]!;
-        loopStationStoreMock.value = { ...emptyLoopState(), fixedLoopLengthBars: 4 };
-        (redoFn as () => void)();
-        const restored = vi.mocked(loopStationStore.set).mock.lastCall?.[0] as LoopStationState;
-        expect(restored.fixedLoopLengthBars).toBe(16);
     });
 
     it('clearSlot does not dispatch when no session is loaded', async () => {

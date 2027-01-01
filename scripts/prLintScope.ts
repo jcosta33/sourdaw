@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { FULL_OXLINT_TARGETS } from './lintTargets.ts';
 import { canonicalChangedRecords, parseChangedRecords } from './prValidationScopeCheckout.ts';
 import { OXLINT_SOURCE_EXTENSION, PR_LINT_SCOPE_ENV } from './runLint.ts';
+import { findRecordedRustSizeCeilingFindings, isRustSizeCeilingTriggerPath } from './rustSizeCeilings.ts';
 
 export const UNIT_SPEC = /^src\/(?:[\w-]+\/)*__tests__\/(?:[\w-]+\/)*[\w.-]+\.spec\.ts$/u;
 export const LINT_SOURCE_EXTENSION = OXLINT_SOURCE_EXTENSION;
@@ -35,6 +36,8 @@ const LINT_RULE_CONFIG_BASELINE_PATHS = new Set([
     'scripts/lintQualityBudget.ts',
     'scripts/lintSizeCeilings.json',
     'scripts/lintSizeCeilings.ts',
+    'scripts/rustSizeCeilings.json',
+    'scripts/rustSizeCeilings.ts',
 ]);
 const LINT_RULE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|json)$/u;
 const LINT_CONFIG_BASENAMES = new Set([
@@ -365,24 +368,42 @@ function runPnpm(root: string, args: string[], env: NodeJS.ProcessEnv = process.
     return result.status ?? 1;
 }
 
+function runRustSizeCeilings(root: string): number {
+    try {
+        const findings = findRecordedRustSizeCeilingFindings(root);
+        if (findings.length > 0) {
+            process.stderr.write(`${findings.join('\n')}\n`);
+            return 1;
+        }
+        return 0;
+    } catch (error) {
+        process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+        return 1;
+    }
+}
+
 function runPrLint(root: string): number {
     const plan = readPlan(root, process.env.PR_LINT_PLAN, process.env.GITHUB_SHA);
+    const shouldCheckRustCeilings =
+        plan.mode === 'full' || plan.changes.some(({ path }) => isRustSizeCeilingTriggerPath(path));
+    let lintStatus = 0;
     if (plan.mode === 'skipped') {
         logSkips(plan.skipped);
         console.log('lint: no changed or added lint targets');
-        return 0;
-    }
-    if (plan.mode === 'files') {
+    } else if (plan.mode === 'files') {
         logSkips(plan.skipped);
-        return runPnpm(root, ['lint', '--', ...plan.files], {
+        lintStatus = runPnpm(root, ['lint', '--', ...plan.files], {
             ...process.env,
             [PR_LINT_SCOPE_ENV]: '1',
         });
+    } else {
+        if ('reason' in plan) {
+            console.log(`lint: full repository lint required: ${plan.reason}`);
+        }
+        lintStatus = runPnpm(root, ['lint:full']);
     }
-    if ('reason' in plan) {
-        console.log(`lint: full repository lint required: ${plan.reason}`);
-    }
-    return runPnpm(root, ['lint:full']);
+    const rustStatus = shouldCheckRustCeilings ? runRustSizeCeilings(root) : 0;
+    return lintStatus !== 0 ? lintStatus : rustStatus;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

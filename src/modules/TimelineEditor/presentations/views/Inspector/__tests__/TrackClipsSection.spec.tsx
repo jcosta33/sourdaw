@@ -1,9 +1,11 @@
-import { act, render, screen, fireEvent } from '@testing-library/react';
+import { act, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { defaultTransportState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 
 import { TrackClipsSection } from '../TrackClipsSection';
+
+import { renderWithOpenRows as render } from './foldRows';
 
 import type { Track } from '../../../../models/TrackViewTypes';
 
@@ -155,7 +157,7 @@ describe('TrackClipsSection', () => {
 
     it('should render without crashing', () => {
         render(<TrackClipsSection track={mockTrack} onSelectClip={mockOnSelectClip} />);
-        expect(screen.getByText(/Clips/i)).toBeInTheDocument();
+        expect(screen.getByTestId('header-band')).toHaveTextContent(/Clips/i);
     });
 
     it('should show clip count in header', () => {

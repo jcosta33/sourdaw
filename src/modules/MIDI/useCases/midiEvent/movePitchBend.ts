@@ -2,6 +2,8 @@ import { clampPitchBend } from '#/utils/midiData';
 
 import { midiStore } from '../../stores/midiStore';
 
+import { resolveMidiClipBeatFloor } from './resolveMidiClipBeatFloor';
+
 /**
  * Move a pitch bend event to a new position and/or value.
  * MIDI pitch bend is 14-bit: -8192..8191 (center = 0).
@@ -17,12 +19,13 @@ export function movePitchBend(clipId: string, pbId: string, newBeat: number, new
         return;
     }
 
+    const floor = resolveMidiClipBeatFloor(clipId);
     midiStore.set({
         ...state,
         pitchBendByClipId: {
             ...state.pitchBendByClipId,
             [clipId]: existing.map((pb) =>
-                pb.id === pbId ? { ...pb, beat: Math.max(0, newBeat), value: clampPitchBend(newValue) } : pb
+                pb.id === pbId ? { ...pb, beat: Math.max(floor, newBeat), value: clampPitchBend(newValue) } : pb
             ),
         },
     });

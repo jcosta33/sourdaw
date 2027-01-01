@@ -15,6 +15,8 @@ import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { type Track } from '../../../models/TrackViewTypes';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
 
+import { InspectorFoldRow } from './InspectorFoldRow';
+
 type TrackVcaSectionProps = {
     track: Track;
 };
@@ -23,7 +25,7 @@ const EMPTY_TRACKS: readonly Track[] = [];
 
 const VcaMembersSection = ({ assignedTracks }: { assignedTracks: readonly Track[] }): ReactElement => (
     <div data-testid="vca-members-section">
-        <DawHeaderBand compact placement="inPanel" title="Assigned Tracks" />
+        <DawHeaderBand compact placement="inPanel" title="Moves together" />
         <SurfaceCard>
             {assignedTracks.length === 0 ? (
                 <span className="text-[10px] text-muted-foreground">No tracks assigned to this VCA.</span>
@@ -103,7 +105,7 @@ export const TrackVcaSection = ({ track }: TrackVcaSectionProps): ReactElement |
     const vcaTracks = tracks.filter((candidate) => candidate.kind === 'vca');
 
     return (
-        <div>
+        <InspectorFoldRow name="VCA group" value={vcaTracks.find((vca) => vca.id === track.vcaGroupId)?.name ?? 'None'}>
             <DawHeaderBand
                 compact
                 placement="inPanel"
@@ -143,6 +145,6 @@ export const TrackVcaSection = ({ track }: TrackVcaSectionProps): ReactElement |
                     </Row>
                 </SurfaceCard>
             </div>
-        </div>
+        </InspectorFoldRow>
     );
 };

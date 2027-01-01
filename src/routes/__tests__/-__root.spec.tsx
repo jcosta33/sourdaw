@@ -58,6 +58,7 @@ describe('RootError', () => {
         vi.stubGlobal('location', { reload });
         render(<RootError />);
 
+        expect(screen.getByRole('button', { name: 'Reload App' })).toHaveAttribute('data-size', 'lg');
         fireEvent.click(screen.getByRole('button', { name: 'Reload App' }));
 
         expect(reload).toHaveBeenCalledOnce();

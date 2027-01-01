@@ -33,6 +33,9 @@ mod protocol;
 #[cfg(test)]
 mod tests;
 mod tree;
+#[cfg(unix)]
+mod tree_report;
+mod tree_sweep;
 mod watchdog;
 
 use backend::*;
@@ -40,6 +43,9 @@ use failure::*;
 use helper::*;
 use protocol::*;
 use tree::*;
+#[cfg(unix)]
+use tree_report::*;
+use tree_sweep::*;
 use watchdog::*;
 
 pub use backend::scan_descriptor_metadata;

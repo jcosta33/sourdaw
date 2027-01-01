@@ -31,6 +31,7 @@ use crate::timeline::timeline_rt_diagnostics_channel;
 use crate::timeline::LoopPass;
 use crate::timeline::TimelineGraph;
 use crate::timeline::TimelineRtDiagnosticsSnapshot;
+use crate::transport_map::AuthoredLoopBounds;
 use crate::transport_map::LoopRegion;
 use crate::transport_map::TransportMaps;
 use rtrb::Consumer;
@@ -108,6 +109,7 @@ pub struct AudioScheduler {
     /// offline renderer included.
     pub(in crate::scheduler) transport_maps: Option<Box<TransportMaps>>,
     pub(in crate::scheduler) loop_region: LoopRegion,
+    pub(in crate::scheduler) authored_loop: Option<AuthoredLoopBounds>,
     /// Whether the monitor is shadowed ([`GraphCommand::SetMonitorShadow`]).
     ///
     /// A plain `bool`, not an atomic: it is written by the command drain and
@@ -226,6 +228,7 @@ impl AudioScheduler {
             transport: TransportState::default(),
             transport_maps: None,
             loop_region: LoopRegion::default(),
+            authored_loop: None,
             // Audible until a session says otherwise. The gate is a mode a
             // caller opts into, so an engine nobody told behaves exactly as
             // every engine did before the gate existed; a live session that
@@ -308,6 +311,8 @@ impl AudioScheduler {
         TransportPositionSnapshot {
             playing: self.transport.is_playing,
             playhead_frame: self.playhead_frames,
+            loop_region: self.loop_region,
+            authored_loop: self.authored_loop,
             loop_wraps: self.loop_wraps,
             batches_applied: self.batches_applied,
             clap_aux_return_readiness: self.timeline.clap_aux_return_readiness(),

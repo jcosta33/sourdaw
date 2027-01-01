@@ -108,7 +108,8 @@ export const CrustBandsDisplay = ({
     crossover1,
     crossover2,
 }: Pick<CrustPatch, 'multiBand' | 'crossover1' | 'crossover2'>): ReactElement => {
-    const splits = crustCrossoverFrequencies({ multiBand, crossover1, crossover2 });
+    // This display is told no sample rate, so none limits its top split.
+    const splits = crustCrossoverFrequencies({ multiBand, crossover1, crossover2 }, Number.POSITIVE_INFINITY);
 
     return (
         <div

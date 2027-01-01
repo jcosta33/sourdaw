@@ -85,3 +85,4 @@ export { exportRootCrdtDocument } from './exportRootCrdtDocument';
 export { exportSdawFile } from './crdtMerge/exportSdawFile';
 export { prepareExternalProjectDocument } from './prepareExternalProjectDocument';
 export { packageRootDocument } from './packageRootDocument';
+export { packageRootDocumentAsCopy } from './packageRootDocumentAsCopy';

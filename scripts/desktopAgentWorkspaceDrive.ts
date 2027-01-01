@@ -220,7 +220,15 @@ async function openAgentWorkspace(page: Page): Promise<string> {
     if ((await tablist.count()) === 0) {
         await page.locator('[aria-label="Mixer: toggle bottom dock"]').click({ timeout: STEP_TIMEOUT_MS });
     }
-    await tablist.getByRole('tab', { name: 'Agent', exact: true }).click({ timeout: STEP_TIMEOUT_MS });
+    await tablist.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+    const agentTab = tablist.getByRole('tab', { name: 'Agent', exact: true });
+    if (await agentTab.isVisible()) {
+        await agentTab.click({ timeout: STEP_TIMEOUT_MS });
+    } else {
+        // At a narrow window the Agent tab can sit behind the "more" key; choose it from that menu.
+        await page.getByRole('button', { name: /more tabs?$/ }).click({ timeout: STEP_TIMEOUT_MS });
+        await page.getByRole('menuitem', { name: 'Agent', exact: true }).click({ timeout: STEP_TIMEOUT_MS });
+    }
     await agentWorkspace(page).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
     return 'the Agent bottom tab shows the workspace';
 }

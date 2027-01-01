@@ -151,6 +151,8 @@
                 "scripts/delivery/gate-provenance.ts",
                 "scripts/delivery/gate-required-checks.ts",
                 "scripts/delivery/gate-validation.ts",
+                "scripts/delivery/main-proof.ts",
+                "scripts/delivery/merged-delivery.ts",
                 "scripts/delivery/pull-request-inspection.ts",
                 "scripts/delivery/shell-port.ts",
                 "scripts/deliveryReviewAuthorization.ts",
@@ -344,6 +346,7 @@
                 "scripts/publish-lane/github-queries.ts",
                 "scripts/publish-lane/adoption.ts",
                 "scripts/publish-lane/ports.ts",
+                "scripts/publish-lane/sizeAdvice.ts",
                 "scripts/formattingSizeAdvisory.ts",
                 "scripts/trustedLauncherBinding.ts",
                 "scripts/pullRequestReadiness.ts",
@@ -355,6 +358,26 @@
                 "@prContract",
                 "scripts/testInstructionValidation.ts",
                 "@stackSummary"
+            ]
+        },
+        "lane:resume": {
+            "entry": "scripts/resumeUnpublishedLane.ts",
+            "runner": "runResumeUnpublishedLaneCli",
+            "files": [
+                "scripts/resumeUnpublishedLane.ts",
+                "scripts/resumeUnpublishedLaneLocal.ts",
+                "scripts/claimTrackerIssue.ts",
+                "scripts/issueStatus.ts",
+                "scripts/laneOperationProbe.ts",
+                "scripts/customLanePath.ts",
+                "scripts/stackedLanes.ts",
+                "scripts/laneStackForkMarkers.ts",
+                "scripts/reconcileTrackerIssue.ts",
+                "scripts/trackerIssueReconciliation.ts",
+                "@githubAppIdentity",
+                "scripts/tokenBearingChildPlacement.ts",
+                "scripts/canonicalRecord.ts",
+                "@prContract"
             ]
         },
         "lane:sync-parent": {
@@ -375,6 +398,7 @@
                 "scripts/publish-lane/github-queries.ts",
                 "scripts/publish-lane/adoption.ts",
                 "scripts/publish-lane/ports.ts",
+                "scripts/publish-lane/sizeAdvice.ts",
                 "scripts/formattingSizeAdvisory.ts",
                 "scripts/pullRequestReadiness.ts",
                 "scripts/sharedGitConfig.ts",

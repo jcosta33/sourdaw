@@ -487,6 +487,7 @@ export const macroReplayRemapByActionType: {
     completeMidiLearn: leaveReferencesUnmapped,
     removeMidiMapping: leaveReferencesUnmapped,
     restoreMidiLearnMappings: leaveReferencesUnmapped,
+    setSetlist: leaveReferencesUnmapped,
     toggleScratchPad: leaveReferencesUnmapped,
     captureScratchPad: leaveReferencesUnmapped,
     commitScratchPad: leaveReferencesUnmapped,

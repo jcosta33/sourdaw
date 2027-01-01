@@ -10,7 +10,7 @@ use super::offline::{
     scheduled_note_events,
 };
 use super::registry::GraphRegistry;
-use super::wire::{GraphApplyResultPayload, GraphCommandPayload};
+use super::wire::{GraphApplyResultPayload, GraphCapabilitiesPayload, GraphCommandPayload};
 use crate::commands::graph_refusals::{GraphRefusal, MappingFault};
 use crate::commands::offline_plugins::ScheduledNoteEvents;
 use crate::state::AppState;
@@ -118,6 +118,27 @@ pub(in crate::commands::graph) fn map_probe_batch(
         return result_json(&GraphApplyResultPayload::rejected(
             TRANSPORT_MAPS_LIVE_ONLY.into(),
         ));
+    }
+    let probe_correlation = batch.correlation.as_ref().is_some_and(|correlation| {
+        correlation.get("appRevision").and_then(Value::as_u64) == Some(0)
+            && correlation
+                .get("projectRevision")
+                .and_then(Value::as_str)
+                .is_some_and(|revision| !revision.is_empty())
+    });
+    if prior_commands.is_empty()
+        && batch.commands.is_empty()
+        && batch.schema_version == 1
+        && probe_correlation
+        && batch.timeline_lease.is_none()
+        && !batch.replace_topology
+        && session_key.is_none()
+    {
+        let mut result = GraphApplyResultPayload::mapped(batch.correlation, Vec::new());
+        result.graph_capabilities = Some(GraphCapabilitiesPayload {
+            fractional_clip_fade_intervals: true,
+        });
+        return result_json(&result);
     }
     let prior_len = prior_commands.len() as u64;
 

@@ -289,16 +289,78 @@ describe('validateStoredPreferences — per-field schema guards', () => {
         expect(result.autoSaveIntervalMs).toBe(defaultPreferences.autoSaveIntervalMs);
     });
 
-    it('replaces a non-string voiceCommandKey with its default', () => {
-        const result = validateStoredPreferences({ ...defaultPreferences, voiceCommandKey: 42 });
+    it('preserves valid automatic backup preferences and defaults invalid ones', () => {
+        const valid = validateStoredPreferences({
+            ...defaultPreferences,
+            autoBackupEnabled: false,
+            autoBackupIntervalMs: 900_000,
+            autoBackupMaxCount: 20,
+        });
 
-        expect(result.voiceCommandKey).toBe(defaultPreferences.voiceCommandKey);
+        expect(valid.autoBackupEnabled).toBe(false);
+        expect(valid.autoBackupIntervalMs).toBe(900_000);
+        expect(valid.autoBackupMaxCount).toBe(20);
+
+        const invalid = validateStoredPreferences({
+            ...defaultPreferences,
+            autoBackupEnabled: 'yes',
+            autoBackupIntervalMs: 30_000,
+            autoBackupMaxCount: 15,
+        });
+
+        expect(invalid.autoBackupEnabled).toBe(defaultPreferences.autoBackupEnabled);
+        expect(invalid.autoBackupIntervalMs).toBe(defaultPreferences.autoBackupIntervalMs);
+        expect(invalid.autoBackupMaxCount).toBe(defaultPreferences.autoBackupMaxCount);
     });
 
-    it('preserves a valid voiceCommandKey override', () => {
-        const result = validateStoredPreferences({ ...defaultPreferences, voiceCommandKey: 'm' });
+    it.each([
+        {
+            label: 'current schema, string',
+            blob: {
+                ...defaultPreferences,
+                preferencesSchemaVersion: PREFERENCES_SCHEMA_VERSION,
+                voiceCommandKey: 'm',
+                theme: 'light',
+            },
+        },
+        {
+            label: 'current schema, corrupt',
+            blob: {
+                ...defaultPreferences,
+                preferencesSchemaVersion: PREFERENCES_SCHEMA_VERSION,
+                voiceCommandKey: 42,
+                theme: 'light',
+            },
+        },
+        {
+            label: 'older schema, string',
+            blob: {
+                ...defaultPreferences,
+                preferencesSchemaVersion: 2,
+                voiceCommandKey: 'm',
+                theme: 'light',
+            },
+        },
+        {
+            label: 'older schema, corrupt',
+            blob: {
+                ...defaultPreferences,
+                preferencesSchemaVersion: 2,
+                voiceCommandKey: 42,
+                theme: 'light',
+            },
+        },
+        { label: 'version-less blob, string', blob: { voiceCommandKey: 'm', theme: 'light' } },
+        { label: 'version-less blob, corrupt', blob: { voiceCommandKey: 42, theme: 'light' } },
+    ])('drops legacy voiceCommandKey cleanly without warning ($label)', ({ blob }) => {
+        const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+        warnSpy.mockClear();
 
-        expect(result.voiceCommandKey).toBe('m');
+        const result = validateStoredPreferences(blob);
+
+        expect(result.theme).toBe('light');
+        expect(Object.hasOwn(result, 'voiceCommandKey')).toBe(false);
+        expect(warnSpy).not.toHaveBeenCalled();
     });
 });
 

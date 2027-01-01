@@ -1,13 +1,14 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { formatBackupTimestamp } from '#/utils/formatBackupDetails';
 import { isModalSurfaceOpen } from '#/utils/UI/modalSurfaces';
 
 import { ProjectLoadFailureOverlay } from '../ProjectLoadFailureOverlay';
 
 const MESSAGE = 'Your previous session was closed to open this project, and the project failed to open.';
 
-const renderOverlay = () =>
+const renderOverlay = (overrides: Partial<Parameters<typeof ProjectLoadFailureOverlay>[0]> = {}) =>
     render(
         <ProjectLoadFailureOverlay
             message={MESSAGE}
@@ -19,6 +20,7 @@ const renderOverlay = () =>
                     <button type="button">Close window</button>
                 </div>
             }
+            {...overrides}
         />
     );
 
@@ -34,6 +36,12 @@ describe('ProjectLoadFailureOverlay', () => {
         renderOverlay();
 
         expect(screen.getByRole('alertdialog')).toContainElement(screen.getByTestId('title-strip'));
+    });
+
+    it('offers Reload at the size of a full-screen failure key', () => {
+        renderOverlay();
+
+        expect(screen.getByRole('button', { name: 'Reload' })).toHaveAttribute('data-size', 'lg');
     });
 
     it('takes Tab and Shift+Tab round the window buttons and Reload', () => {
@@ -64,5 +72,95 @@ describe('ProjectLoadFailureOverlay', () => {
         unmount();
 
         expect(isModalSurfaceOpen()).toBe(false);
+    });
+
+    it('renders Open Newest Backup as Copy with backup details when recoveryBackup is provided', () => {
+        const createdAt = 1_700_000_060_000;
+        const onRecoverFromBackup = vi.fn();
+
+        renderOverlay({
+            recoveryBackup: {
+                createdAt,
+                byteLength: 4096,
+                storageLocation: 'folder',
+            },
+            onRecoverFromBackup,
+        });
+
+        const recoverButton = screen.getByRole('button', { name: 'Open Newest Backup as Copy' });
+        const reloadButton = screen.getByRole('button', { name: 'Reload' });
+        expect(recoverButton).toHaveAttribute('data-variant', 'primary');
+        expect(recoverButton).toHaveAttribute('data-size', 'lg');
+        expect(reloadButton).toHaveAttribute('data-variant', 'default');
+        expect(reloadButton).toHaveAttribute('data-size', 'lg');
+        expect(
+            screen.getByText(
+                `Your saved projects were not modified. A verified backup from ${formatBackupTimestamp(createdAt)} (4.0 KB, Project folder) is available.`
+            )
+        ).toBeInTheDocument();
+
+        fireEvent.click(recoverButton);
+        expect(onRecoverFromBackup).toHaveBeenCalledOnce();
+    });
+
+    it('cycles Tab focus across window buttons, recovery action, and Reload', () => {
+        renderOverlay({
+            recoveryBackup: {
+                createdAt: 1_700_000_060_000,
+                byteLength: 512,
+                storageLocation: 'browser',
+            },
+            onRecoverFromBackup: vi.fn(),
+        });
+
+        const dialog = screen.getByRole('alertdialog');
+        const minimize = screen.getByRole('button', { name: 'Minimize window' });
+        const close = screen.getByRole('button', { name: 'Close window' });
+        const recover = screen.getByRole('button', { name: 'Open Newest Backup as Copy' });
+        const reload = screen.getByRole('button', { name: 'Reload' });
+
+        expect(reload).toHaveFocus();
+
+        fireEvent.keyDown(dialog, { key: 'Tab' });
+        expect(minimize).toHaveFocus();
+
+        fireEvent.keyDown(dialog, { key: 'Tab' });
+        expect(close).toHaveFocus();
+
+        fireEvent.keyDown(dialog, { key: 'Tab' });
+        expect(recover).toHaveFocus();
+
+        fireEvent.keyDown(dialog, { key: 'Tab' });
+        expect(reload).toHaveFocus();
+
+        fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+        expect(recover).toHaveFocus();
+    });
+
+    it('keeps focus with aria-disabled while recovering and displays recoveryError as an alert', () => {
+        const onRecoverFromBackup = vi.fn();
+        renderOverlay({
+            recoveryBackup: {
+                createdAt: 1_700_000_060_000,
+                byteLength: 1024,
+                storageLocation: 'browser',
+            },
+            recoveringBackup: true,
+            recoveryError: 'That backup could not be verified. Reload to return to your saved projects.',
+            onRecoverFromBackup,
+        });
+
+        const recoverButton = screen.getByRole('button', { name: 'Open Newest Backup as Copy' });
+        recoverButton.focus();
+        fireEvent.click(recoverButton);
+
+        expect(recoverButton).not.toBeDisabled();
+        expect(recoverButton).toHaveAttribute('aria-disabled', 'true');
+        expect(recoverButton).toHaveAttribute('aria-busy', 'true');
+        expect(recoverButton).toHaveFocus();
+        expect(onRecoverFromBackup).not.toHaveBeenCalled();
+        expect(screen.getByRole('alert')).toHaveTextContent(
+            'That backup could not be verified. Reload to return to your saved projects.'
+        );
     });
 });

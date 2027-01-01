@@ -6,15 +6,19 @@ import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
 
 import {
+    AUTO_BACKUP_INTERVAL_OPTIONS,
+    AUTO_BACKUP_MAX_COUNT_OPTIONS,
     AUTO_SAVE_INTERVAL_OPTIONS,
     GRID_SNAP_OPTIONS,
     defaultPreferences,
+    isAutoBackupIntervalMs,
+    isAutoBackupMaxCount,
     isAutoSaveIntervalMs,
     type Preferences,
     type SoloModePreference,
 } from '../../../models/Preferences';
 import { PreferencesPage } from '../PreferencesPage';
-import { SettingGroup, SettingRow, ToggleRow, VoiceKeyEditor } from '../preferencesShared';
+import { SettingGroup, SettingRow, ToggleRow } from '../preferencesShared';
 
 type SectionProps = {
     prefs: Preferences;
@@ -68,6 +72,9 @@ const SOLO_MODE_FACTS: Record<SoloModePreference, string> = {
 const AUTO_SAVE_FACT =
     'Saves the project over your last save, at the chosen interval while playback is stopped. Crash recovery runs even when this is off.';
 const AUTO_SAVE_DESCRIPTION_ID = 'auto-save-policy-description';
+const AUTO_BACKUP_FACT =
+    'Keeps dated copies of your project when it changes, without interrupting playback or recording.';
+const AUTO_BACKUP_DESCRIPTION_ID = 'auto-backup-policy-description';
 
 const SnapToGridRow = ({ prefs, update }: SectionProps): ReactElement => {
     const isSnapping = prefs.snapToGrid && prefs.gridSubdivision !== 'off';
@@ -173,6 +180,67 @@ const AutoSaveRow = ({ prefs, update }: SectionProps): ReactElement => {
     );
 };
 
+const AutoBackupRow = ({ prefs, update }: SectionProps): ReactElement => {
+    const handleIntervalChange = (event: ChangeEvent<HTMLSelectElement>): void => {
+        const interval = Number(event.target.value);
+        if (!isAutoBackupIntervalMs(interval)) {
+            return;
+        }
+        update({ autoBackupIntervalMs: interval });
+    };
+
+    const handleMaxCountChange = (event: ChangeEvent<HTMLSelectElement>): void => {
+        const maxCount = Number(event.target.value);
+        if (!isAutoBackupMaxCount(maxCount)) {
+            return;
+        }
+        update({ autoBackupMaxCount: maxCount });
+    };
+
+    return (
+        <SettingRow label="Automatic Backups" info={{ id: AUTO_BACKUP_DESCRIPTION_ID, text: AUTO_BACKUP_FACT }}>
+            <Switch
+                checked={prefs.autoBackupEnabled}
+                onCheckedChange={(autoBackupEnabled) => update({ autoBackupEnabled })}
+                aria-label="Automatic Backups"
+                aria-describedby={AUTO_BACKUP_DESCRIPTION_ID}
+            />
+            {prefs.autoBackupEnabled ? (
+                <>
+                    <DawCompactSelect
+                        value={prefs.autoBackupIntervalMs}
+                        onChange={handleIntervalChange}
+                        size="slot"
+                        className="min-w-0 flex-1"
+                        aria-label="Backup interval"
+                        aria-describedby={AUTO_BACKUP_DESCRIPTION_ID}
+                    >
+                        {AUTO_BACKUP_INTERVAL_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                                {option.label}
+                            </option>
+                        ))}
+                    </DawCompactSelect>
+                    <DawCompactSelect
+                        value={prefs.autoBackupMaxCount}
+                        onChange={handleMaxCountChange}
+                        size="slot"
+                        className="min-w-0 flex-1"
+                        aria-label="Backups to keep"
+                        aria-describedby={AUTO_BACKUP_DESCRIPTION_ID}
+                    >
+                        {AUTO_BACKUP_MAX_COUNT_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                                {option.label}
+                            </option>
+                        ))}
+                    </DawCompactSelect>
+                </>
+            ) : null}
+        </SettingRow>
+    );
+};
+
 const MetronomeRow = ({ prefs, update }: SectionProps): ReactElement => (
     <SettingRow label="Metronome">
         <Switch
@@ -252,6 +320,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                 <TimelineRows prefs={prefs} update={update} />
                 <SettingGroup>
                     <AutoSaveRow prefs={prefs} update={update} />
+                    <AutoBackupRow prefs={prefs} update={update} />
                 </SettingGroup>
                 <RecordingRows prefs={prefs} update={update} />
                 <SettingGroup>
@@ -269,10 +338,6 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                             />
                         </div>
                     </SettingRow>
-                    <VoiceKeyEditor
-                        currentKey={prefs.voiceCommandKey}
-                        onChange={(voiceCommandKey) => update({ voiceCommandKey })}
-                    />
                 </SettingGroup>
             </div>
         </PreferencesPage>

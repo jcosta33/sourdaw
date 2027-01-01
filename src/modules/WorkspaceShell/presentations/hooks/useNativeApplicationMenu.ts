@@ -2,11 +2,11 @@ import { useEffect, useRef } from 'react';
 
 import { trackStore } from '#/modules/Arrangement/stores';
 import { clearClipSelection, selectAllClips, zoomTimelineBy } from '#/modules/Arrangement/useCases';
-import { executeUserAppAction, redo, undo } from '#/modules/Command/useCases';
+import { executeUserAppAction, executeUserRedo, executeUserUndo } from '#/modules/Command/useCases';
 import { dispatchCanvasEditorCommand, isNativeTextEditableTarget } from '#/modules/CommandInterface/useCases';
 import { captureProjectRevision, subscribeToCrdtChanges } from '#/modules/CrdtDocument/useCases';
 import { startOnboardingTour } from '#/modules/Onboarding/useCases';
-import { projectStore } from '#/modules/Project/stores';
+import { projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
 import {
     exportProjectFile,
     discardProjectChanges,
@@ -16,6 +16,7 @@ import {
     pendingProjectReplacements,
     loadRecentProject,
     newProject,
+    offerBackupRecoveryForFailedOpen,
     pickAndImportProjectFile,
     recentProjectChanges,
     saveProject,
@@ -23,6 +24,10 @@ import {
     quiesceProjectSession,
     cancelProjectSessionQuiesce,
 } from '#/modules/Project/useCases';
+import { loopStationStore, readLoopStationRecordingEngaged } from '#/modules/SessionLauncher/stores';
+import { readRecordingEngaged, recordingStartStore, transportStore } from '#/modules/Transport/stores';
+import { stopPlayback } from '#/modules/Transport/useCases';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 import { isDeviceEditorControlTarget } from '#/utils/UI/isDeviceEditorControlTarget';
 
 import { openAllProjectsDialog } from '../../useCases/dialogs/openAllProjectsDialog';
@@ -76,21 +81,143 @@ const settleOutgoingProject = async (targetRecentKey?: string): Promise<Outgoing
 const nativeProjectKey = (project: Pick<ProjectStoreState, 'createdAt'>): string =>
     getProjectSnapshotKey(project.createdAt);
 
+const isRecordingActive = (): boolean => readRecordingEngaged() || readLoopStationRecordingEngaged();
+
+const buildNativeMenuProjectState = (): Parameters<NativeMenu['projectState']>[0] => {
+    const currentProject = projectStore.value;
+    if (currentProject === null) {
+        return {
+            title: 'Sourdaw',
+            dirty: true,
+            durabilityPending: true,
+            recording: false,
+            projectKey: 'sourdaw:project:unavailable',
+            revision: captureProjectRevision(),
+            rendererReady: false,
+            recentProjects: getRecentProjects().map(({ key, name }) => ({ key, name })),
+        };
+    }
+    return {
+        title: currentProject.name,
+        dirty: currentProject.dirty,
+        durabilityPending: currentProject.identityPersistencePending === true,
+        recording: isRecordingActive(),
+        projectKey: nativeProjectKey(currentProject),
+        revision: captureProjectRevision(),
+        rendererReady: currentProject.loading !== true,
+        recentProjects: getRecentProjects().map(({ key, name }) => ({ key, name })),
+    };
+};
+
 const reportCloseResult = async (
     requestId: number,
     saved: boolean,
     fallbackProjectKey: string,
     dirty = false
 ): Promise<void> => {
+    const menu = nativeApplicationMenu();
+    if (menu === undefined) {
+        return;
+    }
+    if (saved) {
+        await menu.projectState(buildNativeMenuProjectState());
+    }
     const current = projectStore.value;
-    await nativeApplicationMenu()?.saveResult({
+    await menu.saveResult({
         requestId,
         saved,
-        dirty: dirty || current?.dirty === true || current?.identityPersistencePending === true,
+        dirty: dirty || current?.dirty === true || current?.identityPersistencePending === true || isRecordingActive(),
         projectKey: current === null ? fallbackProjectKey : nativeProjectKey(current),
         revision: captureProjectRevision(),
     });
 };
+
+const stopRecordingBeforeCloseSave = async (requestId: number, projectKey: string): Promise<boolean> => {
+    if (readLoopStationRecordingEngaged()) {
+        notifyUser('Stop Loop Station recording before saving and closing.', 'warning');
+        await reportCloseResult(requestId, false, projectKey, true);
+        return false;
+    }
+    if (readRecordingEngaged()) {
+        try {
+            await stopPlayback();
+        } catch {
+            notifyUser('Could not stop recording before saving and closing.', 'warning');
+            await reportCloseResult(requestId, false, projectKey, true);
+            return false;
+        }
+        if (readRecordingEngaged()) {
+            notifyUser('Could not stop recording before saving and closing.', 'warning');
+            await reportCloseResult(requestId, false, projectKey, true);
+            return false;
+        }
+        if (readLoopStationRecordingEngaged()) {
+            notifyUser('Stop Loop Station recording before saving and closing.', 'warning');
+            await reportCloseResult(requestId, false, projectKey, true);
+            return false;
+        }
+    }
+    return true;
+};
+
+const matchesCloseAuthority = (intent: NativeMenuIntent): boolean => {
+    const currentProject = projectStore.value;
+    return (
+        intent.projectKey !== undefined &&
+        intent.revision !== undefined &&
+        currentProject !== null &&
+        nativeProjectKey(currentProject) === intent.projectKey &&
+        captureProjectRevision() === intent.revision
+    );
+};
+
+const handleSaveProjectMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
+    if (intent.requestId === undefined) {
+        await saveProject({ requestFolderSelection: true });
+        return;
+    }
+    if (!matchesCloseAuthority(intent)) {
+        if (intent.projectKey !== undefined) {
+            await reportCloseResult(intent.requestId, false, intent.projectKey, true);
+        }
+        return;
+    }
+    const { requestId, projectKey } = intent;
+    if (projectKey === undefined) {
+        return;
+    }
+    if (!(await stopRecordingBeforeCloseSave(requestId, projectKey))) {
+        return;
+    }
+    const saved = await saveProject({ requestFolderSelection: true });
+    await reportCloseResult(requestId, saved, projectKey);
+};
+
+function hasProjectLoadFailure(): boolean {
+    return projectLoadFailureStore.value !== null;
+}
+
+async function recoverFailedNativeRecentOpen(recentKey: string, isStillChosen: () => boolean): Promise<void> {
+    const entry = getRecentProjects().find((candidate) => candidate.key === recentKey);
+    if (!entry?.projectId) {
+        return;
+    }
+    const recovery = await offerBackupRecoveryForFailedOpen({
+        projectId: entry.projectId,
+        projectName: entry.name,
+        shouldContinue: isStillChosen,
+    });
+    if (!isStillChosen() || hasProjectLoadFailure()) {
+        return;
+    }
+    if (recovery === 'recovered') {
+        notifyUser(`Opened a backup copy of "${entry.name}".`, 'info');
+        return;
+    }
+    if (recovery === 'failed') {
+        notifyUser(`Could not open "${entry.name}" — see logs for details.`, 'error');
+    }
+}
 
 /** Choosing the open project withdraws a pending replacement; any other project opens after a clean save or Don't Save. */
 const openRecentProject = async (recentKey: string): Promise<void> => {
@@ -101,8 +228,12 @@ const openRecentProject = async (recentKey: string): Promise<void> => {
     }
     const isStillChosen = pendingProjectReplacements.capture();
     const outgoingProject = await settleOutgoingProject(recentKey);
-    if (outgoingProject !== 'stay' && isStillChosen()) {
-        await loadRecentProject(recentKey, { outgoingProject, shouldProceed: isStillChosen });
+    if (outgoingProject === 'stay' || !isStillChosen()) {
+        return;
+    }
+    const outcome = await loadRecentProject(recentKey, { outgoingProject, shouldProceed: isStillChosen });
+    if (outcome === 'failed' && isStillChosen() && !hasProjectLoadFailure()) {
+        await recoverFailedNativeRecentOpen(recentKey, isStillChosen);
     }
 };
 
@@ -172,27 +303,9 @@ const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
         case 'project:import-project':
             await pickAndImportProjectFile();
             return;
-        case 'project:save': {
-            const currentProject = projectStore.value;
-            if (
-                intent.requestId !== undefined &&
-                (intent.projectKey === undefined ||
-                    intent.revision === undefined ||
-                    currentProject === null ||
-                    nativeProjectKey(currentProject) !== intent.projectKey ||
-                    captureProjectRevision() !== intent.revision)
-            ) {
-                if (intent.projectKey !== undefined) {
-                    await reportCloseResult(intent.requestId, false, intent.projectKey, true);
-                }
-                return;
-            }
-            const saved = await saveProject({ requestFolderSelection: true });
-            if (intent.requestId !== undefined && intent.projectKey !== undefined) {
-                await reportCloseResult(intent.requestId, saved, intent.projectKey);
-            }
+        case 'project:save':
+            await handleSaveProjectMenuAction(intent);
             return;
-        }
         case 'project:discard': {
             const currentProject = projectStore.value;
             if (
@@ -228,10 +341,10 @@ const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
             await exportProjectFile();
             return;
         case 'edit:undo':
-            void undo();
+            void executeUserUndo();
             return;
         case 'edit:redo':
-            void redo();
+            void executeUserRedo();
             return;
         case 'edit:cut':
             await executeUserAppAction({ type: 'cutClip' });
@@ -260,28 +373,7 @@ export const useNativeApplicationMenu = (project: ProjectStoreState): void => {
             return undefined;
         }
         const publishProjectState = (): void => {
-            const currentProject = projectStore.value;
-            if (currentProject === null) {
-                void menu.projectState({
-                    title: 'Sourdaw',
-                    dirty: true,
-                    durabilityPending: true,
-                    projectKey: 'sourdaw:project:unavailable',
-                    revision: captureProjectRevision(),
-                    rendererReady: false,
-                    recentProjects: getRecentProjects().map(({ key, name }) => ({ key, name })),
-                });
-                return;
-            }
-            void menu.projectState({
-                title: currentProject.name,
-                dirty: currentProject.dirty,
-                durabilityPending: currentProject.identityPersistencePending === true,
-                projectKey: nativeProjectKey(currentProject),
-                revision: captureProjectRevision(),
-                rendererReady: currentProject.loading !== true,
-                recentProjects: getRecentProjects().map(({ key, name }) => ({ key, name })),
-            });
+            void menu.projectState(buildNativeMenuProjectState());
         };
         publishProjectState();
         const unlisten = menu.listen((intent) => {
@@ -305,12 +397,18 @@ export const useNativeApplicationMenu = (project: ProjectStoreState): void => {
         });
         const unsubscribeRecentProjects = recentProjectChanges.subscribe(publishProjectState);
         const unsubscribeCrdt = subscribeToCrdtChanges(publishProjectState);
+        const unsubscribeTransport = transportStore.subscribe(publishProjectState);
+        const unsubscribeRecordingStart = recordingStartStore.subscribe(publishProjectState);
+        const unsubscribeLoopStation = loopStationStore.subscribe(publishProjectState);
         return () => {
             unlisten();
             unlistenSessionQuiesce();
             unlistenSessionQuiesceCancel();
             unsubscribeRecentProjects();
             unsubscribeCrdt();
+            unsubscribeTransport();
+            unsubscribeRecordingStart();
+            unsubscribeLoopStation();
         };
     }, [
         project.name,

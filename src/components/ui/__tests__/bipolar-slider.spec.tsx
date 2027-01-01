@@ -1,5 +1,5 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, onTestFinished, vi } from 'vitest';
 
 import { BipolarSlider } from '../bipolar-slider';
 
@@ -168,6 +168,27 @@ describe('BipolarSlider', () => {
         fireEvent.blur(window);
         expect(onValueChange.mock.calls).toEqual([[0]]);
         expect(onValueCommit.mock.calls).toEqual([[0]]);
+    });
+
+    it.each([
+        { press: 'a Ctrl press on a Mac', platform: 'MacIntel', init: { button: 0, ctrlKey: true } },
+        { press: 'a secondary press with Cmd', platform: 'MacIntel', init: { button: 2, metaKey: true } },
+        { press: 'a secondary press with Ctrl', platform: 'Win32', init: { button: 2, ctrlKey: true } },
+    ])('leaves the value alone on $press', ({ platform, init }) => {
+        const platformSpy = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform);
+        onTestFinished(() => platformSpy.mockRestore());
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        render(
+            <BipolarSlider value={0.5} onValueChange={onValueChange} onValueCommit={onValueCommit} min={-1} max={1} />
+        );
+        const slider = screen.getByRole('slider', { name: 'Bipolar value' });
+
+        expect(fireEvent.pointerDown(slider, { pointerId: 1, ...init })).toBe(false);
+        fireEvent.pointerUp(slider, { pointerId: 1 });
+
+        expect(onValueChange).not.toHaveBeenCalled();
+        expect(onValueCommit).not.toHaveBeenCalled();
     });
 
     it.each(['metaKey', 'ctrlKey'])('leaves a %s press inside the typed-value box to the box', (modifier) => {

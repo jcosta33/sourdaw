@@ -498,6 +498,7 @@ export const macroReplayCreateByActionType: {
     completeMidiLearn: notAGeneratedCreate,
     removeMidiMapping: notAGeneratedCreate,
     restoreMidiLearnMappings: notAGeneratedCreate,
+    setSetlist: notAGeneratedCreate,
     toggleScratchPad: notAGeneratedCreate,
     captureScratchPad: beginScratchPadCapture,
     commitScratchPad: notAGeneratedCreate,

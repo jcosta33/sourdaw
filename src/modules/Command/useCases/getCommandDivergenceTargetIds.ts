@@ -369,6 +369,7 @@ const extraTargetsByActionType: {
     completeMidiLearn: noExtraTargets,
     removeMidiMapping: noExtraTargets,
     restoreMidiLearnMappings: noExtraTargets,
+    setSetlist: noExtraTargets,
     toggleScratchPad: noExtraTargets,
     captureScratchPad: noExtraTargets,
     commitScratchPad: noExtraTargets,

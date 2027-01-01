@@ -15,7 +15,7 @@ import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { createDefaultProductionBrief } from '../../../models/ProductionBrief';
-import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
+import { projectLoadFailureStore, type ProjectLoadFailureState } from '../../../stores/projectLoadFailureStore';
 import { projectStore } from '../../../stores/projectStore';
 import { finishProjectLoading } from '../../finishProjectLoading';
 
@@ -411,10 +411,14 @@ export async function replaceProjectData({
         // Nothing compacted, so IndexedDB still holds the user's project and a
         // reload restores it — which is what the surface tells them to do.
         try {
-            projectLoadFailureStore.set({
+            const failure: ProjectLoadFailureState = {
                 message: 'Your previous session was closed to open this project, and the project failed to open.',
                 projectName: data.meta.name,
-            });
+            };
+            if (data.meta.projectId) {
+                failure.projectId = data.meta.projectId;
+            }
+            projectLoadFailureStore.set(failure);
         } catch (error) {
             logger.error(new Error(`[${context}] Failed to publish the load failure`, { cause: error }));
         }

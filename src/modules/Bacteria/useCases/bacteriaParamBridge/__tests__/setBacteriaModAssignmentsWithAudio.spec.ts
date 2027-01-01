@@ -7,8 +7,17 @@ import { setBacteriaModAssignments } from '../../../stores/bacteriaStore';
 import { pushBacteriaModAssignmentsToEngine } from '../pushBacteriaModAssignmentsToEngine';
 import { setBacteriaModAssignmentsWithAudio } from '../setBacteriaModAssignmentsWithAudio';
 
+vi.mock('../../../useCases/isBacteriaPatchHydratedFromCurrentProject', () => ({
+    isBacteriaPatchHydratedFromCurrentProject: () => true,
+}));
+vi.mock('../../captureBacteriaDeviceIncarnation', () => ({
+    captureBacteriaDeviceIncarnation: () => ({ isSameIncarnation: () => true }),
+}));
+vi.mock('../../isBacteriaModAssignmentsDocumented', () => ({ isBacteriaModAssignmentsDocumented: () => true }));
+
 vi.mock('../../../stores/bacteriaStore', () => ({
     setBacteriaModAssignments: vi.fn(),
+    getBacteriaState: () => ({ patch: { modAssignments: [] } }),
 }));
 
 vi.mock('../bacteriaParamBridgeDependencies', () => ({

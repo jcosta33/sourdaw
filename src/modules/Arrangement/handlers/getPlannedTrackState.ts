@@ -455,6 +455,7 @@ export const plannedTrackByActionType: {
     completeMidiLearn: noPlannedTrack,
     removeMidiMapping: noPlannedTrack,
     restoreMidiLearnMappings: noPlannedTrack,
+    setSetlist: noPlannedTrack,
     toggleScratchPad: noPlannedTrack,
     captureScratchPad: noPlannedTrack,
     commitScratchPad: noPlannedTrack,

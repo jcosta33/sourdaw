@@ -28,7 +28,7 @@ mod tests;
 #[cfg(test)]
 mod timeline_tests;
 
-pub use self::commands::protocol::{GraphCommand, RetiredGraphObjects};
+pub use self::commands::protocol::{GraphCommand, LoopInstallMode, RetiredGraphObjects};
 pub use self::devices::builtin_type::BuiltinEffectType;
 pub use self::devices::effects::bacteria::BacteriaBody;
 pub use self::devices::effects::crust::CrustBody;

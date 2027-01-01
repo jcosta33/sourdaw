@@ -358,6 +358,7 @@ const stampByActionType: Stamp = {
     completeMidiLearn: leaveUnstamped,
     removeMidiMapping: leaveUnstamped,
     restoreMidiLearnMappings: leaveUnstamped,
+    setSetlist: leaveUnstamped,
     toggleScratchPad: leaveUnstamped,
     captureScratchPad: leaveUnstamped,
     commitScratchPad: leaveUnstamped,

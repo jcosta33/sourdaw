@@ -12,6 +12,8 @@ import {
     SpectrumAnalyzer,
 } from '#/modules/Metering/presentations/views';
 
+import { InspectorFoldRow } from './InspectorFoldRow';
+
 type AnalyzerId = 'lufs' | 'goniometer' | 'oscilloscope' | 'spectrum' | 'spectrogram' | 'phase';
 
 const ANALYZER_OPTIONS: ReadonlyArray<{ id: AnalyzerId; label: string }> = [
@@ -57,7 +59,7 @@ export const MasterVisualizationsSection = (): ReactElement => {
     const selectedAnalyzers = secondary === 'off' ? [primary] : [primary, secondary];
 
     return (
-        <div>
+        <InspectorFoldRow name="Analysis & Metering">
             <DawHeaderBand compact placement="inPanel" title="Analysis & Metering" />
             <div className="mb-2 grid min-w-0 grid-cols-2 gap-1">
                 <label className="flex min-w-0 flex-col gap-0.5 text-[9px] text-muted-foreground">
@@ -105,6 +107,6 @@ export const MasterVisualizationsSection = (): ReactElement => {
                     </DawDisplaySurface>
                 ))}
             </div>
-        </div>
+        </InspectorFoldRow>
     );
 };

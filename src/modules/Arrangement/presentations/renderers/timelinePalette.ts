@@ -55,8 +55,8 @@ type GroundBoxCategories = { boxes: readonly GroundBox[] };
 type LineGrounds = Grounds | GroundBoxCategories;
 
 const TOKEN_PROPERTIES = {
-    lane: '--color-bg-well',
-    folderRow: '--color-bg-tray',
+    lane: '--color-timeline-lane',
+    folderRow: '--color-timeline-folder-row',
     folderLane: '--color-timeline-folder-lane',
     gridBar: '--color-timeline-grid-bar',
     gridBeat: '--color-timeline-grid-beat',
@@ -79,7 +79,7 @@ const TOKEN_PROPERTIES = {
     selection: '--color-state-selection',
     ghost: '--color-accent-lavender',
     linked: '--color-accent-cyan',
-    comp: '--color-state-play',
+    comp: '--color-timeline-comp',
 } as const;
 
 type TokenName = keyof typeof TOKEN_PROPERTIES;

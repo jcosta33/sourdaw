@@ -1,4 +1,5 @@
 // Re-exports only from files within this folder.
 
-export { setlistStore } from './setlistStore';
+export { defaultSetlistState, sanitizeSetlistState, setlistStore } from './setlistStore';
+export { setlistProjectRevisionStore } from './setlistProjectRevisionStore';
 export type { SetlistItem, SetlistState } from './setlistStore';

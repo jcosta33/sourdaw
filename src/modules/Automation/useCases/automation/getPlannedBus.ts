@@ -403,6 +403,7 @@ const plannedBusByActionType: {
     completeMidiLearn: unchangedBus,
     removeMidiMapping: unchangedBus,
     restoreMidiLearnMappings: unchangedBus,
+    setSetlist: unchangedBus,
     toggleScratchPad: unchangedBus,
     captureScratchPad: unchangedBus,
     commitScratchPad: unchangedBus,

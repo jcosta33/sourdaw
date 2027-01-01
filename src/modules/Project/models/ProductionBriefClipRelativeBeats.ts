@@ -322,6 +322,7 @@ export const carriesClipRelativeBeatsByActionType: { readonly [Type in AppAction
     completeMidiLearn: false,
     removeMidiMapping: false,
     restoreMidiLearnMappings: false,
+    setSetlist: false,
     toggleScratchPad: false,
     captureScratchPad: false,
     commitScratchPad: false,

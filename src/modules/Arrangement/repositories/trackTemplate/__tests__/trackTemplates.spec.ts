@@ -41,6 +41,7 @@ describe('trackTemplate repository', () => {
             name: 'Drums',
             category: 'Drums',
             trackKind: 'midi',
+            midiFx: [],
             devices: [],
             sends: [],
             gain: 0,

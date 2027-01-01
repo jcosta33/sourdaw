@@ -37,6 +37,21 @@ function glutenVcaType(value: number): Readonly<Record<string, number>> {
     return { vcaCharacter: 0.008 };
 }
 
+/**
+ * Crust's Style picks the algorithm its engine runs: Transparent, Punchy, and
+ * Wall for Loud. The engine truncates the position to a style before choosing.
+ */
+function crustStyle(value: number): Readonly<Record<string, number>> {
+    const style = Math.trunc(value);
+    if (style === 1) {
+        return { algorithm: 1 };
+    }
+    if (style === 2) {
+        return { algorithm: 7 };
+    }
+    return { algorithm: 0 };
+}
+
 /** Exhaustive over the vocabulary, so a new built-in device has to say what it sets along. */
 const LINKED_LAWS_BY_DEVICE_TYPE: { readonly [Type in BuiltinDeviceType]: LinkedLaws | null } = {
     'builtin-eq': null,
@@ -77,7 +92,7 @@ const LINKED_LAWS_BY_DEVICE_TYPE: { readonly [Type in BuiltinDeviceType]: Linked
         ['amount', glutenAmount],
         ['vcaType', glutenVcaType],
     ]),
-    crust: null,
+    crust: new Map([['style', crustStyle]]),
     bacteria: null,
     grinder: null,
     proof: null,

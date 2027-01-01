@@ -443,6 +443,7 @@ const relinkPrefixStepByActionType: {
     completeMidiLearn: keepTracks,
     removeMidiMapping: keepTracks,
     restoreMidiLearnMappings: keepTracks,
+    setSetlist: keepTracks,
     toggleScratchPad: keepTracks,
     captureScratchPad: keepTracks,
     commitScratchPad: keepTracks,

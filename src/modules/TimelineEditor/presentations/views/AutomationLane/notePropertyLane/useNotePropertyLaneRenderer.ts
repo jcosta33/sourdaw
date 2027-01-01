@@ -10,6 +10,7 @@ type NotePropertyLaneRendererOptions = {
     laneNotes: LaneNoteEntry[];
     selectedNoteIds: ReadonlySet<string>;
     beatWidth: number;
+    originBeat?: number;
     colorForClip: (clipId: string) => string;
     getValue: (note: MidiNote) => number;
     getCurve?: (note: MidiNote) => readonly NoteCurvePoint[] | undefined;

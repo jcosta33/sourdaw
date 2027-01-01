@@ -3,7 +3,7 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext } from '../../models/ProjectContext';
 
-/** The name of a device in the snapshot or of one the same batch adds, else its id. */
+/** The name of a device in the snapshot or of one the same batch adds, else `'device'`. */
 export function resolveActionDeviceName(
     deviceId: string,
     actions: readonly AppAction[],
@@ -17,5 +17,5 @@ export function resolveActionDeviceName(
     if (created?.type === 'addDevice') {
         return getPluginById(created.payload.deviceType)?.name ?? created.payload.deviceType;
     }
-    return deviceId;
+    return 'device';
 }

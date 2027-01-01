@@ -119,7 +119,79 @@ function isShortcutTextEntryTarget(target: EventTarget | null): boolean {
     );
 }
 
-function dispatchShortcut(event: KeyboardEvent, pointerButton: Element | null): void {
+const NON_BUTTON_INTERACTIVE_CONTROL_SELECTOR = [
+    'input',
+    'select',
+    'textarea',
+    'a[href]',
+    'summary',
+    '[role="button"]',
+    '[role="slider"]',
+    '[role="spinbutton"]',
+    '[role="checkbox"]',
+    '[role="radio"]',
+    '[role="switch"]',
+    '[role="tab"]',
+    '[role="scrollbar"]',
+    '[role="separator"]',
+    '[role="combobox"]',
+    '[role="listbox"]',
+    '[role="option"]',
+    '[role="menuitem"]',
+    '[role="menuitemcheckbox"]',
+    '[role="menuitemradio"]',
+    '[role="treeitem"]',
+    '[role="gridcell"]',
+].join(', ');
+
+function isPageRootTarget(target: EventTarget | null): boolean {
+    if (target === null || target === window || target === globalThis || target === document) {
+        return true;
+    }
+    if (target instanceof Window || target instanceof Document || ('window' in target && target.window === target)) {
+        return true;
+    }
+    return (
+        target instanceof Element &&
+        (target === target.ownerDocument.body || target === target.ownerDocument.documentElement)
+    );
+}
+
+function allowsSelectionDeletion(
+    target: EventTarget | null,
+    pointerFocusedButton: Element | null,
+    restoredPointerOwner: Element | null
+): boolean {
+    if (isPageRootTarget(target)) {
+        return true;
+    }
+    if (!(target instanceof Element)) {
+        return false;
+    }
+    if (target.closest('[data-block-selection-delete]') !== null) {
+        return false;
+    }
+    if (target.matches('[data-focus-landmark]')) {
+        return true;
+    }
+    if (target.closest('[data-selection-delete-scope]') === null) {
+        return false;
+    }
+    const button = closestButton(target);
+    if (button !== null) {
+        return button === pointerFocusedButton || button === restoredPointerOwner;
+    }
+    if (target.closest(NON_BUTTON_INTERACTIVE_CONTROL_SELECTOR) !== null) {
+        return false;
+    }
+    return true;
+}
+
+function dispatchShortcut(
+    event: KeyboardEvent,
+    pointerButton: Element | null,
+    restoredPointerOwner: Element | null
+): void {
     if (preservesNativeTabTraversal(event) || preservesNativeButtonActivation(event, pointerButton)) {
         return;
     }
@@ -148,12 +220,6 @@ function dispatchShortcut(event: KeyboardEvent, pointerButton: Element | null): 
     // also reach a global shortcut such as arrangement clip-delete.
     // Keys the editor does not claim (undo, redo, Space, save, ...)
     // keep routing globally, as in every other DAW's note editor.
-    //
-    // Not covered by a claim, by design:
-    //   • Elastic editor — its Delete is a `window` listener and its
-    //     canvas is not focusable, so no React handler can claim it.
-    //     Its double-fire with the global clip-delete needs a
-    //     different mechanism.
     if (event.defaultPrevented) {
         return;
     }
@@ -171,6 +237,7 @@ function dispatchShortcut(event: KeyboardEvent, pointerButton: Element | null): 
         alt: event.altKey,
         repeat: event.repeat,
         keyTarget,
+        blocksSelectionDeletion: !allowsSelectionDeletion(target, pointerButton, restoredPointerOwner),
     });
 
     if (shouldPreventDefault || (!isTextEntry && claimsButtonActivation(event, pointerButton))) {
@@ -188,6 +255,12 @@ function isPopupOpen(trigger: HTMLButtonElement): boolean {
 }
 
 type PointerPopup = { trigger: HTMLButtonElement; id: string };
+
+type WindowFocusSnapshot = {
+    target: Element;
+    pointerFocusedButton: Element | null;
+    restoredPointerOwner: HTMLButtonElement | null;
+};
 
 function isPopupOrTrigger(popup: PointerPopup, target: EventTarget | null): boolean {
     return target === popup.trigger || isWithinControlledPopup(popup.id, target);
@@ -212,6 +285,10 @@ type PointerFocusState = {
     restoredPointerOwner: HTMLButtonElement | null;
     pointerOwnedDialog: boolean;
     tabbingInPopup: boolean;
+    windowBlurred: boolean;
+    pendingWindowBlur: WindowFocusSnapshot | null;
+    suspendedWindowFocus: WindowFocusSnapshot | null;
+    restoredByWindowFocus: Element | null;
 };
 
 const MODAL_DIALOG_SELECTOR = '[aria-modal="true"], [role="alertdialog"]';
@@ -245,10 +322,93 @@ function pointerdownHandler(state: PointerFocusState, event: PointerEvent): void
     // A button that already holds focus gets no focusin, so the press itself marks it as the pointer's.
     if (isFocusedButton(state.pointerPressedButton)) {
         state.pointerFocusedButton = state.pointerPressedButton;
+        state.pointerPressedButton = null;
+    }
+}
+
+function captureWindowFocusSnapshot(state: PointerFocusState, target: Element): WindowFocusSnapshot | null {
+    if (state.pointerFocusedButton === null && state.restoredPointerOwner === null) {
+        return null;
+    }
+    return {
+        target,
+        pointerFocusedButton: state.pointerFocusedButton,
+        restoredPointerOwner: state.restoredPointerOwner,
+    };
+}
+
+function restoreWindowFocusSnapshot(state: PointerFocusState, snapshot: WindowFocusSnapshot): void {
+    state.pointerFocusedButton = snapshot.pointerFocusedButton;
+    state.restoredPointerOwner = snapshot.restoredPointerOwner;
+}
+
+function windowBlurHandler(state: PointerFocusState): void {
+    state.windowBlurred = true;
+    state.pointerPressedButton = null;
+    state.restoredByWindowFocus = null;
+    state.tabbingInPopup = false;
+    if (state.pendingWindowBlur !== null) {
+        state.suspendedWindowFocus = state.pendingWindowBlur;
+        state.pendingWindowBlur = null;
+        return;
+    }
+    if (state.suspendedWindowFocus === null && document.activeElement instanceof Element) {
+        state.suspendedWindowFocus = captureWindowFocusSnapshot(state, document.activeElement);
+    }
+}
+
+function windowFocusHandler(state: PointerFocusState): void {
+    state.windowBlurred = false;
+    state.pendingWindowBlur = null;
+    const snapshot = state.suspendedWindowFocus;
+    state.suspendedWindowFocus = null;
+    if (snapshot === null || document.activeElement !== snapshot.target) {
+        state.restoredByWindowFocus = null;
+        return;
+    }
+    restoreWindowFocusSnapshot(state, snapshot);
+    state.restoredByWindowFocus = snapshot.target;
+}
+
+function consumeWindowRefocus(state: PointerFocusState, event: FocusEvent): boolean {
+    const target = event.target;
+    if (event.relatedTarget !== null || !(target instanceof Element)) {
+        return false;
+    }
+    if (target === state.restoredByWindowFocus) {
+        state.restoredByWindowFocus = null;
+        if (target === state.pointerPressedButton) {
+            state.pointerPressedButton = null;
+        }
+        return true;
+    }
+    if (state.suspendedWindowFocus !== null && target === state.suspendedWindowFocus.target) {
+        const snapshot = state.suspendedWindowFocus;
+        state.suspendedWindowFocus = null;
+        state.pendingWindowBlur = null;
+        restoreWindowFocusSnapshot(state, snapshot);
+        if (target === state.pointerPressedButton) {
+            state.pointerPressedButton = null;
+        }
+        return true;
+    }
+    return false;
+}
+
+function suspendBlurredTarget(state: PointerFocusState, target: Element): void {
+    if (state.windowBlurred && target.ownerDocument.activeElement === target) {
+        state.suspendedWindowFocus = captureWindowFocusSnapshot(state, target);
     }
 }
 
 function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
+    if (consumeWindowRefocus(state, event)) {
+        return;
+    }
+    state.pendingWindowBlur = null;
+    state.suspendedWindowFocus = null;
+    state.restoredByWindowFocus = null;
+
     const target = event.target;
     const pressedButton = state.pointerPressedButton;
     state.pointerFocusedButton = target instanceof Element && target === pressedButton ? target : null;
@@ -266,10 +426,12 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
         return;
     }
     if (state.popup && target === state.popup.trigger && !isPopupOpen(state.popup.trigger)) {
-        state.restoredPointerOwner = state.popup.trigger;
+        const trigger = state.popup.trigger;
+        state.restoredPointerOwner = trigger;
         state.popup = null;
         // A press on another button may be what closed this popup, so that press still awaits its own focus.
         state.pointerPressedButton = pressedButton;
+        suspendBlurredTarget(state, trigger);
         return;
     }
     // A popup entry can hand focus to the trigger before the trigger stops reading as open.
@@ -297,20 +459,39 @@ function claimFocusAfterDialog(state: PointerFocusState, target: EventTarget | n
 }
 
 function focusoutHandler(state: PointerFocusState, event: FocusEvent): void {
-    const entersDialog = !isWithinModalDialog(event.target) && isWithinModalDialog(event.relatedTarget);
-    if (entersDialog && isPointerOwned(state, event.target)) {
+    const target = event.target;
+    const entersDialog = !isWithinModalDialog(target) && isWithinModalDialog(event.relatedTarget);
+    if (entersDialog && isPointerOwned(state, target)) {
         state.pointerOwnedDialog = true;
     }
-    if (event.target === state.pointerFocusedButton) {
+    // Window blur keeps document.activeElement on the target while focusout has
+    // relatedTarget === null; wait for window blur to confirm it was not a script blur.
+    if (target instanceof Element && event.relatedTarget === null && target.ownerDocument.activeElement === target) {
+        const snapshot = captureWindowFocusSnapshot(state, target);
+        if (state.windowBlurred) {
+            if (snapshot !== null) {
+                state.suspendedWindowFocus = snapshot;
+            }
+        } else {
+            state.pendingWindowBlur = snapshot;
+        }
+    } else {
+        state.pendingWindowBlur = null;
+        state.suspendedWindowFocus = null;
+        state.restoredByWindowFocus = null;
+    }
+    if (target === state.pointerFocusedButton) {
         state.pointerFocusedButton = null;
     }
-    if (event.target === state.restoredPointerOwner) {
+    if (target === state.restoredPointerOwner) {
         state.restoredPointerOwner = null;
     }
 }
 
 function handler(state: PointerFocusState, event: KeyboardEvent): void {
     state.pointerPressedButton = null;
+    state.pendingWindowBlur = null;
+    state.restoredByWindowFocus = null;
     if (event.key === 'Tab') {
         state.pointerFocusedButton = null;
         state.restoredPointerOwner = null;
@@ -318,7 +499,7 @@ function handler(state: PointerFocusState, event: KeyboardEvent): void {
             state.popup = null;
         }
     }
-    dispatchShortcut(event, state.pointerFocusedButton);
+    dispatchShortcut(event, state.pointerFocusedButton, state.restoredPointerOwner);
 }
 
 function captureRestoredActivation(state: PointerFocusState, event: KeyboardEvent): void {
@@ -333,7 +514,7 @@ function captureRestoredActivation(state: PointerFocusState, event: KeyboardEven
     ) {
         return;
     }
-    dispatchShortcut(event, state.restoredPointerOwner);
+    dispatchShortcut(event, state.restoredPointerOwner, state.restoredPointerOwner);
 }
 
 function isMenuKey(event: KeyboardEvent): boolean {
@@ -372,6 +553,10 @@ export const useGlobalKeyboardShortcuts = (): void => {
             restoredPointerOwner: null,
             pointerOwnedDialog: false,
             tabbingInPopup: false,
+            windowBlurred: false,
+            pendingWindowBlur: null,
+            suspendedWindowFocus: null,
+            restoredByWindowFocus: null,
         };
         const onPointerdown = (event: PointerEvent) => pointerdownHandler(state, event);
         const onFocusin = (event: FocusEvent) => {
@@ -380,6 +565,8 @@ export const useGlobalKeyboardShortcuts = (): void => {
             claimFocusAfterDialog(state, event.target);
         };
         const onFocusout = (event: FocusEvent) => focusoutHandler(state, event);
+        const onWindowBlur = () => windowBlurHandler(state);
+        const onWindowFocus = () => windowFocusHandler(state);
         const onKeydown = (event: KeyboardEvent) => handler(state, event);
         const onKeydownCapture = (event: KeyboardEvent) => keydownCaptureHandler(state, event);
 
@@ -392,6 +579,8 @@ export const useGlobalKeyboardShortcuts = (): void => {
         window.addEventListener('pointerdown', onPointerdown, true);
         window.addEventListener('focusin', onFocusin, true);
         window.addEventListener('focusout', onFocusout, true);
+        window.addEventListener('blur', onWindowBlur);
+        window.addEventListener('focus', onWindowFocus);
         window.addEventListener('keydown', onKeydownCapture, true);
         window.addEventListener('keydown', onKeydown);
         window.addEventListener('keyup', keyupHandler);
@@ -400,6 +589,8 @@ export const useGlobalKeyboardShortcuts = (): void => {
             window.removeEventListener('pointerdown', onPointerdown, true);
             window.removeEventListener('focusin', onFocusin, true);
             window.removeEventListener('focusout', onFocusout, true);
+            window.removeEventListener('blur', onWindowBlur);
+            window.removeEventListener('focus', onWindowFocus);
             window.removeEventListener('keydown', onKeydownCapture, true);
             window.removeEventListener('keydown', onKeydown);
             window.removeEventListener('keyup', keyupHandler);

@@ -86,8 +86,8 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
-    redo: vi.fn(),
-    undo: vi.fn(),
+    executeUserRedo: vi.fn(),
+    executeUserUndo: vi.fn(),
     pushUndoEntry: vi.fn(),
     executeAppAction: vi.fn(),
     executeUserAppAction: vi.fn(),

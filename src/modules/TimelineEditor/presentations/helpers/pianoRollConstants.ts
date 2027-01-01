@@ -24,7 +24,8 @@ export const HIGHEST_PITCH = 127;
 export const TOTAL_ROWS = HIGHEST_PITCH - LOWEST_PITCH + 1;
 export const ROW_HEIGHT = 16;
 /** The left edge of a note as painted. */
-export const getPaintedNoteLeft = (startBeat: number, beatWidth: number): number => startBeat * beatWidth + 0.5;
+export const getPaintedNoteLeft = (startBeat: number, beatWidth: number, originBeat = 0): number =>
+    (startBeat - originBeat) * beatWidth + 0.5;
 /** `width` is the note's length in pixels. */
 export const getPaintedNoteWidth = (width: number): number => Math.max(3, width - 1);
 export const getPaintedNoteHeight = (rowHeight: number): number => rowHeight - 2;
@@ -158,7 +159,7 @@ export type PianoRollExtentSource = {
  * different source list, would leave a MIDI clip (or an opened one alongside
  * it) with its tail undrawn and unselectable.
  */
-export const getPianoRollExtentBeats = (sources: readonly PianoRollExtentSource[]): number => {
+export const getPianoRollExtentBeats = (sources: readonly PianoRollExtentSource[], originBeat = 0): number => {
     let maxClipLengthBeats = 0;
     let furthestNoteEndBeat = 0;
     for (const source of sources) {
@@ -171,7 +172,7 @@ export const getPianoRollExtentBeats = (sources: readonly PianoRollExtentSource[
             }
         }
     }
-    const contentBeats = Math.max(maxClipLengthBeats, furthestNoteEndBeat, GRID_BEATS);
+    const contentBeats = Math.max(maxClipLengthBeats, furthestNoteEndBeat - originBeat, GRID_BEATS);
     const barBeats = Math.ceil(contentBeats / EXTENT_BEATS_PER_BAR) * EXTENT_BEATS_PER_BAR;
     return barBeats + TRAILING_BARS * EXTENT_BEATS_PER_BAR;
 };

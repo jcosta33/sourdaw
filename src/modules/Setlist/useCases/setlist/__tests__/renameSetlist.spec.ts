@@ -1,16 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type SetlistState } from '../../../stores/setlistStore';
+import { Container } from '#/infra/di/Container';
+import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+import { type executeUserAppAction as ExecuteUserAppAction } from '#/modules/Command/useCases';
+
+import { setlistStore, type SetlistState } from '../../../stores/setlistStore';
 import { renameSetlist } from '../renameSetlist';
-
-const mockSetlistStore = vi.hoisted(() => ({
-    value: null as SetlistState | null,
-    set: vi.fn<(state: SetlistState) => void>(),
-}));
-
-vi.mock('../../../stores/setlistStore', () => ({
-    setlistStore: mockSetlistStore,
-}));
 
 function emptySetlist(overrides: Partial<SetlistState> = {}): SetlistState {
     return {
@@ -24,13 +19,35 @@ function emptySetlist(overrides: Partial<SetlistState> = {}): SetlistState {
 }
 
 describe('renameSetlist', () => {
+    let executeUserAppAction: ReturnType<typeof vi.fn<typeof ExecuteUserAppAction>>;
+
     beforeEach(() => {
-        vi.clearAllMocks();
+        Container.clear();
+        executeUserAppAction = vi.fn<typeof ExecuteUserAppAction>(async () => undefined);
+        injectDependencies(renameSetlist, { executeUserAppAction });
+        setlistStore.set(emptySetlist());
     });
 
-    it('updates name', () => {
-        mockSetlistStore.value = emptySetlist();
+    afterEach(() => {
+        Container.clear();
+    });
+
+    it('dispatches setSetlist with the updated name', () => {
         renameSetlist('Foo');
-        expect(mockSetlistStore.set).toHaveBeenCalledWith(expect.objectContaining({ name: 'Foo' }));
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setSetlist',
+            payload: {
+                label: 'Rename setlist: Foo',
+                expected: { name: 'Test', items: [], autoAdvance: false, countInBars: 1 },
+                replacement: { name: 'Foo', items: [], autoAdvance: false, countInBars: 1 },
+            },
+        });
+    });
+
+    it('does nothing when the name is unchanged', () => {
+        renameSetlist('Test');
+
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 });

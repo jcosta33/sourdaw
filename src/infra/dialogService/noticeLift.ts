@@ -30,6 +30,18 @@ export function findNoticeLift({ card, foot, viewportHeight }: NoticeLiftInput):
     return viewportHeight - top + GAP_ABOVE_FOOT;
 }
 
+/** How far a control has to rise to clear the card standing at `lift`, or 0 while the card leaves it in sight. */
+export function findControlRise({ card, foot: box, viewportHeight }: NoticeLiftInput, lift = RESTING_BOTTOM): number {
+    const cardBottom = viewportHeight - lift;
+    const cardTop = Math.max(cardBottom - card.height, TOP_MARGIN);
+    const beside = card.right <= box.left || card.left >= box.right;
+    const clear = beside || box.bottom <= cardTop || box.top >= cardBottom;
+    if (clear) {
+        return 0;
+    }
+    return box.bottom - cardTop + GAP_ABOVE_FOOT;
+}
+
 /** Stands the card at the lifted offset and keeps it inside the window from there. */
 export function liftedNoticeStyle(lift: number): CSSProperties {
     return { bottom: lift, maxHeight: `calc(100dvh - ${lift + TOP_MARGIN}px)` };

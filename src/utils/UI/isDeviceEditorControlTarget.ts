@@ -1,4 +1,9 @@
-/** Identifies a floating device control after text entry and nested surfaces take priority. */
+export const DEVICE_EDITOR_SELECTOR = '[role="dialog"][data-device-editor][aria-modal="false"]';
+
+const DEVICE_EDITOR_POPOVER_SELECTOR = '[role="dialog"][data-device-editor-popover]:not([aria-modal="true"])';
+const DEVICE_EDITOR_SURFACE_SELECTOR = `${DEVICE_EDITOR_SELECTOR}, ${DEVICE_EDITOR_POPOVER_SELECTOR}`;
+
+/** Identifies a non-text floating device window or popover control, yielding to text entry and nested surfaces. */
 export function isDeviceEditorControlTarget(target: EventTarget | null): boolean {
     if (!(target instanceof Element) || (target instanceof HTMLElement && target.isContentEditable)) {
         return false;
@@ -19,5 +24,5 @@ export function isDeviceEditorControlTarget(target: EventTarget | null): boolean
         return false;
     }
     const surface = target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
-    return surface?.matches('[role="dialog"][data-device-editor][aria-modal="false"]') === true;
+    return surface?.matches(DEVICE_EDITOR_SURFACE_SELECTOR) === true;
 }

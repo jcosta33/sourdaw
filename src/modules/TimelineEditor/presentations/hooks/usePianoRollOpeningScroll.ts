@@ -10,6 +10,7 @@ type Options = {
     visiblePitches: readonly number[];
     beatWidth: number;
     rowHeight: number;
+    originBeat?: number;
 };
 
 type OpeningState = { clipId: string; settled: boolean; appliedWithoutNotes: boolean };
@@ -32,6 +33,7 @@ export const usePianoRollOpeningScroll = ({
     visiblePitches,
     beatWidth,
     rowHeight,
+    originBeat = 0,
 }: Options) => {
     const stateRef = useRef<OpeningState | null>(null);
     const appliedRef = useRef<{ top: number; left: number } | null>(null);
@@ -56,6 +58,7 @@ export const usePianoRollOpeningScroll = ({
             scrollLeft: viewport.scrollLeft,
             beatWidth,
             rowHeight,
+            originBeat,
         });
         if (target === null) {
             return;

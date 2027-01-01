@@ -73,6 +73,7 @@ impl GraphRegistry {
         self.track_count = 0;
         self.bus_count = 0;
         self.automation_pending.clear();
+        self.has_admitted_ramp = false;
         self.device_param_pending.clear();
         self.hosted_touch_pending.clear();
         ops

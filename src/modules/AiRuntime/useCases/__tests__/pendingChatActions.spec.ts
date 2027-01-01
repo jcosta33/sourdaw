@@ -763,7 +763,7 @@ describe('pending chat action confirmation', () => {
         );
         expect(mocks.updateChatMessage).toHaveBeenLastCalledWith(
             'assistant-1',
-            expect.objectContaining({ content: expect.stringContaining('Affected IDs: track-1') })
+            expect.objectContaining({ content: expect.not.stringContaining('Affected IDs:') })
         );
         expect(mocks.updateChatMessage).toHaveBeenLastCalledWith(
             'assistant-1',
@@ -772,7 +772,7 @@ describe('pending chat action confirmation', () => {
         expect(mocks.updateChatMessage).toHaveBeenLastCalledWith(
             'assistant-1',
             expect.objectContaining({
-                content: expect.stringContaining('Protected unchanged: "Parallel Compression" (track-parallel)'),
+                content: expect.stringContaining('Protected unchanged: "Parallel Compression"'),
             })
         );
     });
@@ -805,8 +805,9 @@ describe('pending chat action confirmation', () => {
             throw new Error('Expected a terminal chat update');
         }
         const terminalContent = terminalUpdate.content;
-        expect(terminalContent).toContain('Affected IDs: track-parallel');
+        expect(terminalContent).not.toContain('Affected IDs:');
         expect(terminalContent).not.toContain('Protected unchanged:');
+        expect(getPendingActionConfirmation('confirm-1')?.executedActions[0]?.affectedIds).toEqual(['track-parallel']);
     });
 
     it('should record a confirmed runtime command as executed rather than failed', async () => {
@@ -855,7 +856,7 @@ describe('pending chat action confirmation', () => {
         );
         expect(mocks.updateChatMessage).toHaveBeenLastCalledWith(
             'assistant-1',
-            expect.objectContaining({ content: expect.stringContaining('Affected IDs: none') })
+            expect.objectContaining({ content: expect.not.stringContaining('Affected IDs:') })
         );
         expect(mocks.updateChatMessage).toHaveBeenLastCalledWith(
             'assistant-1',

@@ -3,6 +3,11 @@
 The native audio, DSP and plugin-hosting bodies, plus the Node addon that exposes them
 (`crate-type = ["cdylib", "rlib"]`). Desktop shells link this crate; they never re-implement it.
 
+The phase instruction applies only to a validated audio-only clip replacement in the same graph
+fence as the map. Prove the prior loop, material owner and callback fence before pushing. A
+structural exclusion keeps ordinary frame behavior; stale authority refuses and uncertain admission
+requires reconciliation. Test deliberate locates and moved loops beside same-beat shortening.
+
 ## Shell independence
 
 - Nothing here may name a shell: no Tauri or Electron types, no IPC transport type. A body that
@@ -28,7 +33,7 @@ The native audio, DSP and plugin-hosting bodies, plus the Node addon that expose
 
 ## Real-time invariants (hard)
 
-- The audio path is the render callback in `crates/daw-engine/src/audio_thread.rs`, whichever
+- The audio path is the render callback in `crates/daw-engine/src/audio_thread/`, whichever
   platform stream the device seam (`crate::device`) drives it from: **no heap allocation, no locks,
   no IPC**, scratch buffers preallocated (`host/native_bridge.rs`).
 - No host seam may be called from the audio callback. Every one allocates, serializes, or reaches

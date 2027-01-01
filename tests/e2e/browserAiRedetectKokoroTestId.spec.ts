@@ -2,6 +2,7 @@ import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
+import { open_inspector_row } from './helpers/inspectorRows';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -27,6 +28,7 @@ async function addMidiTrackAndClip(page: Page): Promise<void> {
     await canvas.click({ button: 'right', position: { x: 300, y: 30 } });
     await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
     const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
+    await open_inspector_row(page, 'Clips');
     await expect(
         inspector.getByRole('button', { name: 'Select or drag New midi clip as groove source', exact: true })
     ).toBeVisible();

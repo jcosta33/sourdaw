@@ -2,6 +2,8 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext } from '../../models/ProjectContext';
 
+import { formatContextTrackName } from './formatContextTrackName';
+
 export function describeGluedClips(action: Extract<AppAction, { type: 'glueClips' }>, context: ProjectContext): string {
     const sources = action.payload.clipIds.flatMap((clipId) => {
         for (const track of context.tracks) {
@@ -9,7 +11,7 @@ export function describeGluedClips(action: Extract<AppAction, { type: 'glueClips
             if (clip) {
                 return [
                     {
-                        description: `"${clip.name}" (${clip.id}, beats ${String(clip.startBeat)}–${String(clip.endBeat)})`,
+                        description: `"${clip.name}" (beats ${String(clip.startBeat)}–${String(clip.endBeat)})`,
                         track,
                     },
                 ];
@@ -23,7 +25,8 @@ export function describeGluedClips(action: Extract<AppAction, { type: 'glueClips
         sourceTrack &&
         sources.every((source) => source.track.id === sourceTrack.id)
     ) {
-        return `Glue MIDI clips ${sources.map((source) => source.description).join(' and ')} on MIDI track "${sourceTrack.name}" (${sourceTrack.id})`;
+        const sourceTrackName = formatContextTrackName(sourceTrack.id, context) ?? sourceTrack.name;
+        return `Glue MIDI clips ${sources.map((source) => source.description).join(' and ')} on MIDI track "${sourceTrackName}"`;
     }
     return 'Glue MIDI clips';
 }

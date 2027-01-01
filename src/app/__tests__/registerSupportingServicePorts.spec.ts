@@ -50,6 +50,7 @@ async function loadFreshModules() {
         sampleLibraryStores,
         app,
         sessionLauncherStores,
+        setlistStores,
         transport,
         transportPorts,
     ] = await Promise.all([
@@ -73,12 +74,14 @@ async function loadFreshModules() {
         import('#/modules/SampleLibrary/stores'),
         import('../registerSupportingServicePorts'),
         import('#/modules/SessionLauncher/stores'),
+        import('#/modules/Setlist/stores'),
         import('#/modules/Transport/useCases'),
         import('#/modules/Transport/ports'),
     ]);
     return {
         aiRuntimePorts,
         sessionLauncherStores,
+        setlistStores,
         transport,
         transportPorts,
         arrangement,
@@ -126,6 +129,7 @@ describe('registerSupportingServicePorts before registration', () => {
             ['transferCaller', () => arrangement.collaborationAssetTransfer.read('transferCaller')],
             ['learnCaller', () => midi.midiLearnRouting.read('learnCaller')],
             ['projectionCaller', () => project.midiLearnProjection.read('projectionCaller')],
+            ['setlistCaller', () => modules.projectPorts.setlistProjection.read('setlistCaller')],
             ['cvGateCaller', () => project.cvGateProjection.read('cvGateCaller')],
             ['noteEditCaller', () => browserAi.midiNoteEditSource.read('noteEditCaller')],
             ['tourCaller', () => commandInterface.onboardingTourLauncher.read('tourCaller')],
@@ -227,6 +231,22 @@ describe('registerSupportingServicePorts after registration', () => {
         expect(projection.readMidiLearn()).toBe(learned);
         controlSurfaceStores.midiLearnStore.set(null);
         expect(projection.readMidiLearn()).toBeNull();
+    });
+
+    it("saves Setlist's live state", () => {
+        const { projectPorts, setlistStores } = modules;
+        const projection = projectPorts.setlistProjection.read('spec');
+        const initial = setlistStores.setlistStore.value;
+        if (!initial) {
+            throw new Error('the setlist store starts with its initial state');
+        }
+
+        expect(projection.readSetlist()).toBe(initial);
+        const renamed = { ...initial, name: 'Tour Set' };
+        setlistStores.setlistStore.set(renamed);
+        expect(projection.readSetlist()).toBe(renamed);
+        setlistStores.setlistStore.set(null);
+        expect(projection.readSetlist()).toBeNull();
     });
 
     it("saves CvGate's live CV/gate state", () => {
@@ -360,10 +380,11 @@ describe('registerSupportingServicePorts after registration', () => {
     });
 
     it('treats a repeated registration as a no-op', () => {
-        const { arrangement, browserAi, commandInterface, midi, project, app } = modules;
+        const { arrangement, browserAi, commandInterface, midi, project, projectPorts, app } = modules;
         const transfer = arrangement.collaborationAssetTransfer.read('spec');
         const routing = midi.midiLearnRouting.read('spec');
         const projection = project.midiLearnProjection.read('spec');
+        const setlistProj = projectPorts.setlistProjection.read('spec');
         const cvGate = project.cvGateProjection.read('spec');
         const noteEdits = browserAi.midiNoteEditSource.read('spec');
         const tour = commandInterface.onboardingTourLauncher.read('spec');
@@ -374,6 +395,7 @@ describe('registerSupportingServicePorts after registration', () => {
         expect(arrangement.collaborationAssetTransfer.read('spec')).toBe(transfer);
         expect(midi.midiLearnRouting.read('spec')).toBe(routing);
         expect(project.midiLearnProjection.read('spec')).toBe(projection);
+        expect(projectPorts.setlistProjection.read('spec')).toBe(setlistProj);
         expect(project.cvGateProjection.read('spec')).toBe(cvGate);
         expect(browserAi.midiNoteEditSource.read('spec')).toBe(noteEdits);
         expect(commandInterface.onboardingTourLauncher.read('spec')).toBe(tour);
@@ -381,10 +403,11 @@ describe('registerSupportingServicePorts after registration', () => {
     });
 
     it('refuses a registration that differs from the registered one', () => {
-        const { arrangement, browserAi, commandInterface, midi, project } = modules;
+        const { arrangement, browserAi, commandInterface, midi, project, projectPorts } = modules;
         const transfer = arrangement.collaborationAssetTransfer.read('spec');
         const routing = midi.midiLearnRouting.read('spec');
         const projection = project.midiLearnProjection.read('spec');
+        const setlistProj = projectPorts.setlistProjection.read('spec');
         const cvGate = project.cvGateProjection.read('spec');
         const noteEdits = browserAi.midiNoteEditSource.read('spec');
         const tour = commandInterface.onboardingTourLauncher.read('spec');
@@ -398,6 +421,9 @@ describe('registerSupportingServicePorts after registration', () => {
         );
         expect(() => project.midiLearnProjection.configure({ readMidiLearn: () => null })).toThrow(
             /midiLearnProjection\.configure: .*differs/
+        );
+        expect(() => projectPorts.setlistProjection.configure({ readSetlist: () => null })).toThrow(
+            /setlistProjection\.configure: .*differs/
         );
         expect(() => project.cvGateProjection.configure({ readCvGate: () => null })).toThrow(
             /cvGateProjection\.configure: .*differs/
@@ -415,6 +441,7 @@ describe('registerSupportingServicePorts after registration', () => {
         expect(arrangement.collaborationAssetTransfer.read('spec')).toBe(transfer);
         expect(midi.midiLearnRouting.read('spec')).toBe(routing);
         expect(project.midiLearnProjection.read('spec')).toBe(projection);
+        expect(projectPorts.setlistProjection.read('spec')).toBe(setlistProj);
         expect(project.cvGateProjection.read('spec')).toBe(cvGate);
         expect(browserAi.midiNoteEditSource.read('spec')).toBe(noteEdits);
         expect(commandInterface.onboardingTourLauncher.read('spec')).toBe(tour);

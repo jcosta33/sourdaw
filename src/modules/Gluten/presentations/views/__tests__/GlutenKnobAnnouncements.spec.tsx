@@ -67,8 +67,10 @@ describe('a fine key step', () => {
 
         const before = read();
         fireEvent.keyDown(knob, { key: 'ArrowUp', shiftKey: true });
+        fireEvent.keyUp(knob, { key: 'ArrowUp', shiftKey: true });
         const first = read();
         fireEvent.keyDown(knob, { key: 'ArrowUp', shiftKey: true });
+        fireEvent.keyUp(knob, { key: 'ArrowUp', shiftKey: true });
         const second = read();
 
         expect(first.value).toBeGreaterThan(before.value);

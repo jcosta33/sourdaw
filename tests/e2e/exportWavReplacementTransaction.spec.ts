@@ -184,6 +184,14 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
             const trackId = crypto.randomUUID();
             await command.executeAppAction({ type: 'setTempo', payload: { bpm: 120 } });
             await command.executeAppAction({ type: 'setMasterGain', payload: { gain: 1 } });
+            const masterTrack = arrangement.trackStore.value?.tracks.find((candidate) => candidate.kind === 'master');
+            if (!masterTrack) {
+                throw new Error('Replacement fixture master track was not created');
+            }
+            await command.executeAppAction({
+                type: 'setTrackGain',
+                payload: { trackId: masterTrack.id, gain: 1, expectedGain: masterTrack.gain },
+            });
             await command.executeAppAction({
                 type: 'addTrack',
                 payload: { id: trackId, name: 'Replacement windows', kind: 'audio' },
@@ -247,9 +255,21 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
             }
             await command.executeAppAction({ type: 'setLoopRegion', payload: { startBeat: 0, endBeat: 1 } });
             crdt.settlePendingProjectWritesAndCaptureRevision();
-            return { bpm: transport.transportStore.value?.tempo };
+            const committedTrack = arrangement.trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+            const committedMasterTrack = arrangement.trackStore.value?.tracks.find(
+                (candidate) => candidate.id === masterTrack.id
+            );
+            return {
+                bpm: transport.transportStore.value?.tempo,
+                masterGain: transport.transportStore.value?.masterGain,
+                masterTrackGain: committedMasterTrack?.gain,
+                trackGain: committedTrack?.gain,
+            };
         }, entry);
         expect(fixture.bpm).toBe(120);
+        expect(fixture.masterGain).toBe(100);
+        expect(fixture.masterTrackGain).toBe(1);
+        expect(fixture.trackGain).toBe(1);
 
         let dialog = await configureDialog(page, 0, 1);
         await completeExport(dialog);

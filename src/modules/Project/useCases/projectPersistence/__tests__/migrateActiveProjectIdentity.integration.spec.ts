@@ -13,9 +13,11 @@ import {
     removeCrdtDoc,
 } from '#/modules/CrdtDocument/useCases';
 import { cvGateStore } from '#/modules/CvGate/stores';
+import { setlistStore } from '#/modules/Setlist/stores';
 
 import { createDefaultProductionBrief } from '../../../models/ProductionBrief';
 import { isCanonicalProjectId } from '../../../models/ProjectData';
+import { setlistProjection } from '../../../ports/setlistProjection';
 import { projectStore } from '../../../stores/projectStore';
 import { buildProjectData } from '../fileIO/buildProjectData';
 import { cvGateProjection } from '../fileIO/cvGateProjection';
@@ -84,6 +86,7 @@ function documentProjectId(): unknown {
 // stores: the registrar itself cannot load while whole module barrels are
 // mocked.
 midiLearnProjection.configure({ readMidiLearn: () => midiLearnStore.value });
+setlistProjection.configure({ readSetlist: () => setlistStore.value });
 cvGateProjection.configure({ readCvGate: () => cvGateStore.value });
 
 describe('migrateActiveProjectIdentity against a live legacy Automerge document', () => {

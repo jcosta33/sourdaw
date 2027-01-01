@@ -154,6 +154,7 @@ async function pressProofSlider(
     expect(Number(slider.getAttribute('aria-valuenow'))).toBeCloseTo(initialValue, 12);
     audioEngine.updateDeviceParam.mockClear();
     fireEvent.keyDown(slider, { key: 'ArrowUp' });
+    fireEvent.keyUp(slider, { key: 'ArrowUp' });
     await waitFor(() => {
         const observedValue = Number(slider.getAttribute('aria-valuenow'));
         expect(observedValue).toBeCloseTo(nextValue, 12);
@@ -262,6 +263,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         const before = captureUndoHistory();
 
         fireEvent.keyDown(lookahead, { key: 'End' });
+        fireEvent.keyUp(lookahead, { key: 'End' });
         await waitFor(() => expect(documentParameter('a', 'lim_lookahead')).toBe(10));
         expect(captureUndoHistory().past).toHaveLength(before.past.length + 1);
 
@@ -318,7 +320,9 @@ describe('Proof cumulative disclosure in project truth', () => {
         const before = captureUndoHistory();
 
         fireEvent.keyDown(lookahead, { key: 'End' });
+        fireEvent.keyUp(lookahead, { key: 'End' });
         fireEvent.keyDown(ceiling, { key: 'ArrowUp' });
+        fireEvent.keyUp(ceiling, { key: 'ArrowUp' });
         await waitFor(() => expect(captureUndoHistory().past).toHaveLength(before.past.length + 2));
         expect(documentParameter('a', 'lim_lookahead')).toBe(10);
         expect(documentParameter('a', 'lim_ceiling')).toBeCloseTo(-0.9);
@@ -1350,6 +1354,7 @@ describe('Proof cumulative disclosure in project truth', () => {
             const first = getProofState('a').patch.limCeiling;
             fireEvent.pointerUp(ceiling, { pointerId: 1 });
             fireEvent.keyDown(ceiling, { key: 'Home' });
+            fireEvent.keyUp(ceiling, { key: 'Home' });
             fireEvent.click(screen.getByRole('button', { name: 'EQ module' }));
             expect(projectParameter('a', 'eq_bypass')).toBeUndefined();
             expect(captureUndoHistory().past).toEqual([]);

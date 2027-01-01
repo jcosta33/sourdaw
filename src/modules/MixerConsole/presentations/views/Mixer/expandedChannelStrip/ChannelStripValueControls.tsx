@@ -104,10 +104,12 @@ function GainControl({ track, actions, width, menu, silent }: GainControlProps):
                     role="presentation"
                     className="flex flex-1 flex-col"
                     data-testid={`channel-gain-${track.id}`}
+                    onPointerDown={stepping.onPointerDown}
                     onPointerUp={actions.releaseGainAutomation}
                     onKeyUp={(event) => {
-                        stepping.onKeyUp(event);
-                        actions.releaseGainAutomation();
+                        if (stepping.onKeyUp(event)) {
+                            actions.releaseGainAutomation();
+                        }
                     }}
                     onBlur={stepping.onBlur}
                     onContextMenu={onControlContextMenu}
@@ -181,10 +183,12 @@ function PanControl({
                 role="presentation"
                 className="shrink-0"
                 data-testid={`channel-pan-${track.id}`}
+                onPointerDown={stepping.onPointerDown}
                 onPointerUp={actions.releasePanAutomation}
                 onKeyUp={(event) => {
-                    stepping.onKeyUp(event);
-                    actions.releasePanAutomation();
+                    if (stepping.onKeyUp(event)) {
+                        actions.releasePanAutomation();
+                    }
                 }}
                 onBlur={stepping.onBlur}
                 onContextMenu={onControlContextMenu}

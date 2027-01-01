@@ -1,13 +1,11 @@
 import { type ReactElement } from 'react';
 
-import { Stack } from '#/components/layout';
+import { BROWSER_SENTENCE_CLASS_NAME } from '#/components/daw/DawBrowserRow';
 
 type EmptyStateProps = {
     message: string;
 };
 
 export const EmptyState = ({ message }: EmptyStateProps): ReactElement => (
-    <Stack align="center" justify="center" className="py-10 opacity-70">
-        <span className="text-xs text-muted-foreground">{message}</span>
-    </Stack>
+    <p className={BROWSER_SENTENCE_CLASS_NAME}>{message}</p>
 );

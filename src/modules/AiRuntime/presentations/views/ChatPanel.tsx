@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { type CSSProperties, type ReactElement, type ReactNode, useEffect } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
 import { agentSectionRenderArtifactStore } from '#/modules/AudioRendering/stores';
@@ -10,6 +10,7 @@ import { selectAgentRunPendingEffectRecoveries } from '../../stores/selectAgentR
 import { selectPreparedStemImportManualRepairs } from '../../stores/selectPreparedStemImportManualRepairs';
 import { agentRunControls } from '../../useCases/getAgentRunControlProjection';
 import { isLlmAvailable } from '../../useCases/llmOrchestration/backendResolution/isLlmAvailable';
+import { retryBrowserAiCapabilityCheck } from '../../useCases/retryBrowserAiCapabilityCheck';
 import { selectRetainedSectionRenderManualReviews } from '../../useCases/selectRetainedSectionRenderManualReviews';
 
 import { ChatPanelView } from './chatPanel/ChatPanelView';
@@ -17,11 +18,11 @@ import { useChatPanelController } from './chatPanel/useChatPanelController';
 
 type ChatPanelProps = {
     style?: CSSProperties;
-    /** Names the model answering the current turn; the shell supplies it, since it owns the badge. */
-    routeBadge?: ReactNode;
+    /** The composer's model field; the shell supplies it, since it owns the model menu. */
+    modelSlot?: ReactNode;
 };
 
-export const ChatPanel = ({ style, routeBadge }: ChatPanelProps): ReactElement => {
+export const ChatPanel = ({ style, modelSlot }: ChatPanelProps): ReactElement => {
     // Backend availability reads the subscribed BrowserAi runtime state.
     'use no memo';
 
@@ -42,10 +43,16 @@ export const ChatPanel = ({ style, routeBadge }: ChatPanelProps): ReactElement =
     const isCheckingLlmAvailability = capabilityState.phase === 'idle' || capabilityState.phase === 'detecting';
     const controller = useChatPanelController({ chatState, decisionRuns });
 
+    useEffect(() => {
+        if (capabilityStore.value?.phase === 'timed-out') {
+            void retryBrowserAiCapabilityCheck();
+        }
+    }, []);
+
     return (
         <ChatPanelView
             style={style}
-            routeBadge={routeBadge}
+            modelSlot={modelSlot}
             chatState={chatState}
             controller={controller}
             decisionRuns={decisionRuns}

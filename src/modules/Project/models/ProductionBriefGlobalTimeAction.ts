@@ -318,6 +318,7 @@ export const globalTimeMutatesTrackByActionType: { readonly [Type in AppActionTy
     completeMidiLearn: false,
     removeMidiMapping: false,
     restoreMidiLearnMappings: false,
+    setSetlist: false,
     toggleScratchPad: false,
     captureScratchPad: false,
     commitScratchPad: false,

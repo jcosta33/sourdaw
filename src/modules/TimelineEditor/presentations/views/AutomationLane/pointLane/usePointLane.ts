@@ -4,6 +4,7 @@ import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
 
+import { resolveClipBeatOriginForTracks } from '../../../helpers/audibleNoteWindow';
 import { POINT_LANE_LEAD } from '../../../helpers/pianoRollConstants';
 import { type LaneCanvasHandle, useLaneCanvas } from '../../../hooks/useLaneCanvas';
 import {
@@ -34,6 +35,7 @@ type PointLaneOptions = {
 type PointLane = Omit<LaneCanvasHandle, 'width'> & {
     /** The clip's note line colour, readable on the lane. */
     color: string;
+    originBeat: number;
 };
 
 // The palette reads theme tokens: taking the revision keeps a theme change from reusing the old colour.
@@ -48,6 +50,7 @@ const clipScrolledLead = (scroller: HTMLElement): void => {
 /** The ground, measured size and colour of a lane that draws a clip's points. */
 export const usePointLane = ({ clipId, scrollRef, beatWidth, midValue }: PointLaneOptions): PointLane => {
     const trackState = useStore<NotePropertyTrackState>(trackStore, DEFAULT_NOTE_PROPERTY_TRACK_STATE);
+    const originBeat = resolveClipBeatOriginForTracks(clipId, trackState.tracks);
     // This paint runs on mount and on every scroll, so the clip is in place before and after the first one.
     const paintGround = (target: LaneCanvasTarget): void => {
         if (target.scrollElement) {
@@ -56,7 +59,7 @@ export const usePointLane = ({ clipId, scrollRef, beatWidth, midValue }: PointLa
         const surface = prepareLaneCanvas({ ...target, lead: POINT_LANE_LEAD });
         if (surface) {
             const midY = laneYForValue(midValue, surface.height, POINT_LANE_BOTTOM_PAD);
-            drawLaneGround({ ...surface, beatWidth, midY });
+            drawLaneGround({ ...surface, beatWidth, midY, originBeat });
         }
     };
     // Without a clip the lane shows a notice in place of its container.
@@ -73,5 +76,5 @@ export const usePointLane = ({ clipId, scrollRef, beatWidth, midValue }: PointLa
     const clipColor = colorForClipInTracks(trackState, clipId ?? '');
     const color = readPointColor(clipColor, useThemeRevision());
 
-    return { canvasRef, containerRef, height: height || UNMEASURED_LANE_HEIGHT, color };
+    return { canvasRef, containerRef, height: height || UNMEASURED_LANE_HEIGHT, color, originBeat };
 };

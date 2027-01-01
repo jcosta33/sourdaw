@@ -11,6 +11,7 @@ import { windowChromeControls } from '../../useCases/windowChrome';
 import { TITLEBAR_NO_DRAG_SELECTOR } from '../helpers/titlebarDragRegion';
 import { readTransportLayout } from '../helpers/transportLayout';
 import { useAudioRecordingState } from '../hooks/useAudioRecordingState';
+import { useAutoSaveHealth } from '../hooks/useAutoSaveHealth';
 import { useProjectState } from '../hooks/useProjectState';
 import { useTransportState } from '../hooks/useTransportState';
 import { useUndoAvailability } from '../hooks/useUndoState';
@@ -75,6 +76,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
     const audioState = useAudioRecordingState();
     const undoState = useUndoAvailability();
     const project = useProjectState();
+    const autoSaveHealth = useAutoSaveHealth();
 
     // The bar shows only these three facts about the tracks, so a clip edit that changes none of
     // them must not render it again.
@@ -230,7 +232,13 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                     onDoubleClick={toggleMaximizeOnTitlebarDoubleClick}
                 >
                     <Row gap={2} className="transport-bar__title-project">
-                        <ProjectName name={project.name} dirty={project.dirty}>
+                        <ProjectName
+                            name={project.name}
+                            dirty={project.dirty}
+                            autoSaveFailing={
+                                project.initialized && !project.loading && autoSaveHealth.status === 'failing'
+                            }
+                        >
                             <MissingMediaPanel />
                         </ProjectName>
                         <UndoRedoButtons canUndo={undoState.canUndo} canRedo={undoState.canRedo} />

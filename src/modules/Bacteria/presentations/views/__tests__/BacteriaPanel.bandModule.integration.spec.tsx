@@ -394,6 +394,7 @@ describe('Bacteria chosen module', () => {
         expect(bias).not.toHaveAttribute('aria-disabled', 'true');
 
         fireEvent.keyDown(bias, { key: 'ArrowUp' });
+        fireEvent.keyUp(bias, { key: 'ArrowUp' });
 
         await waitFor(() => expect(savedValues()).toHaveProperty('band0_tubeBias', 0.51));
     });
@@ -414,13 +415,17 @@ describe('Bacteria chosen module', () => {
     it('keeps one Bits and one Rate divide between Drive and Lo-Fi', async () => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
 
-        fireEvent.keyDown(moduleKnob('Band 1 Drive', 'Bits'), { key: 'ArrowDown' });
+        const driveBits = moduleKnob('Band 1 Drive', 'Bits');
+        fireEvent.keyDown(driveBits, { key: 'ArrowDown' });
+        fireEvent.keyUp(driveBits, { key: 'ArrowDown' });
         await waitFor(() => expect(savedValues()).toHaveProperty('band0_bitDepth', 15));
         act(() => setBacteriaActiveModule(DEVICE_ID, 'lofi'));
 
         expect(moduleKnob('Band 1 Lo-Fi', 'Bits')).toHaveAttribute('aria-valuenow', '15');
 
-        fireEvent.keyDown(moduleKnob('Band 1 Lo-Fi', 'Rate divide'), { key: 'ArrowUp' });
+        const lofiRateDivide = moduleKnob('Band 1 Lo-Fi', 'Rate divide');
+        fireEvent.keyDown(lofiRateDivide, { key: 'ArrowUp' });
+        fireEvent.keyUp(lofiRateDivide, { key: 'ArrowUp' });
         await waitFor(() => expect(savedValues()).toHaveProperty('band0_sampleRateReduce', 2));
         act(() => setBacteriaActiveModule(DEVICE_ID, 'distortion'));
 
@@ -828,6 +833,7 @@ describe('Bacteria chosen module', () => {
         expect(savedValues()).toEqual({ band0_bitDepth: 15.9, band0_distortionMode: 4 });
 
         fireEvent.keyDown(bits, { key: 'ArrowUp', shiftKey: true });
+        fireEvent.keyUp(bits, { key: 'ArrowUp', shiftKey: true });
 
         await waitFor(() => expect(savedValues()).toHaveProperty('band0_bitDepth', 16));
         expect(undoDepth()).toBe(1);

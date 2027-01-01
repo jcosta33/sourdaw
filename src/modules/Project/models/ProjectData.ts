@@ -11,6 +11,7 @@ import { type AppAction } from '#/utils/handlerContract';
 import { type CommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { type ProductionBrief } from './ProductionBrief';
+import { type ProjectSetlistState } from './ProjectSetlistData';
 
 type StableClapAuxReturn = NonNullable<Extract<AppAction, { type: 'setClapAuxReturn' }>['payload']['route']>;
 export type ProjectClapAuxReturn = StableClapAuxReturn | readonly [StableClapAuxReturn, StableClapAuxReturn];
@@ -161,6 +162,7 @@ export type ProjectData = {
      * to an empty table.
      */
     midiLearn?: ProjectMidiLearnState;
+    setlist?: ProjectSetlistState;
     loopStation?: CommittedLoopStation;
     arrangements?: ProjectArrangementSnapshot[];
     activeArrangementId?: string;

@@ -65,6 +65,7 @@ import {
     SIZE_CEILINGS_PATH,
     type SizeCeilingViolation,
 } from '../lintSizeCeilings';
+import { findRecordedRustSizeCeilingFindings, readRustSizeCeilings } from '../rustSizeCeilings';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const sizeBaselineFiles = readNativeSizeBaseline(repoRoot);
@@ -1119,7 +1120,12 @@ describe('size baseline check against the merge base', { timeout: CASE_TIMEOUT_M
 
         function runCli(env?: NodeJS.ProcessEnv): { status: number; stdout: string; stderr: string } {
             mkdirSync(join(dir, 'scripts'), { recursive: true });
-            for (const name of ['checkSizeBaselineShrinks.ts', 'lintSizeCeilings.ts', 'lintQualityBudget.ts']) {
+            for (const name of [
+                'checkSizeBaselineShrinks.ts',
+                'lintSizeCeilings.ts',
+                'lintQualityBudget.ts',
+                'rustSizeCeilings.ts',
+            ]) {
                 copyFileSync(resolve(__dirname, '..', name), join(dir, 'scripts', name));
             }
             writeFileSync(join(dir, 'oxlint-quality-baseline.json'), '{}\n');
@@ -1376,5 +1382,13 @@ describe('native size warning reader', () => {
         JSON.stringify({ rules: {}, overrides: [], extends: './other.json' }),
     ])('rejects unsupported or ambiguous warning scope', (text) => {
         expect(() => parseNativeSizeBaseline(text)).toThrow();
+    });
+});
+
+describe('live Rust size-ceiling ledger', () => {
+    it('has zero findings on the repository and baselines parameter_registry.rs', { timeout: 30_000 }, () => {
+        expect(findRecordedRustSizeCeilingFindings(repoRoot)).toEqual([]);
+        const ceilings = readRustSizeCeilings(repoRoot);
+        expect(ceilings['crates/daw-dsp/src/proof/parameter_registry.rs']).toBeGreaterThan(600);
     });
 });

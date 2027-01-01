@@ -2,6 +2,11 @@ import { basename, resolve } from 'node:path';
 
 import { type ReleaseInventory } from '../checkReleaseInventory.ts';
 import { type ElectronRuntimeContract } from '../electronRuntimeContract.ts';
+import {
+    DesktopDmgCleanupError,
+    assertDesktopPairTree,
+    type ReleaseProofDmgMount,
+} from '../releaseProofDesktopPair.ts';
 
 import {
     expectedDesktopArtifactName,
@@ -19,11 +24,13 @@ import {
 } from './contracts.ts';
 import { validateDesktopArchiveContents } from './desktop-contents.ts';
 import { expectedDesktopMaterial, validateBuildMaterial } from './desktop-material.ts';
+import { desktopDmgTree, desktopSnapshot, type DesktopSnapshot } from './desktop-runtime.ts';
 import { candidatePath } from './paths.ts';
 import { sameValue } from './primitives.ts';
 
 type VerifiedDesktopFiles = {
     artifactPath?: VerifiedCandidateFile;
+    dmgPath?: VerifiedCandidateFile;
     contentsManifestPath?: VerifiedCandidateFile;
     runtimeManifestPath?: VerifiedCandidateFile;
     electronArchive?: VerifiedCandidateFile;
@@ -48,7 +55,9 @@ function validateDesktopCanonicalPaths(
     expectedArtifactName: string | undefined,
     errors: string[]
 ): boolean {
+    const expectedDmg = expectedArtifactName?.replace('-arm64-mac.zip', '-arm64.dmg');
     const canonicalPaths = [
+        [desktop.dmgPath, expectedDmg === undefined ? undefined : `desktop/${expectedDmg}`],
         [desktop.artifactPath, expectedArtifactName === undefined ? undefined : `desktop/${expectedArtifactName}`],
         [desktop.contentsManifestPath, 'desktop/desktop-contents-manifest.json'],
         [desktop.runtimeManifestPath, 'desktop/ELECTRON-SOURCES.json'],
@@ -85,7 +94,7 @@ function verifyDesktopManifestFiles(
     context: DesktopFileVerification,
     desktop: JsonRecord,
     expectedArtifactName: string | undefined
-): Pick<VerifiedDesktopFiles, 'artifactPath' | 'contentsManifestPath' | 'runtimeManifestPath'> {
+): Pick<VerifiedDesktopFiles, 'artifactPath' | 'dmgPath' | 'contentsManifestPath' | 'runtimeManifestPath'> {
     const artifactPath = verifyFileHash(
         context.candidate,
         desktop.artifactPath,
@@ -100,6 +109,17 @@ function verifyDesktopManifestFiles(
     if (artifactPath !== undefined && basename(artifactPath.candidatePath) !== expectedArtifactName) {
         context.errors.push('desktop artifact must preserve the exact Sourdaw version-arm64-mac ZIP filename');
     }
+    const dmgPath = verifyFileHash(
+        context.candidate,
+        desktop.dmgPath,
+        desktop.dmgSha256,
+        'desktop DMG',
+        RELEASE_PROOF_ARCHIVE_LIMITS.candidateFileBytes,
+        context.errors,
+        context.snapshotRoot,
+        context.snapshotBudget,
+        context.fileReader
+    );
     const contentsManifestPath = verifyFileHash(
         context.candidate,
         desktop.contentsManifestPath,
@@ -122,7 +142,7 @@ function verifyDesktopManifestFiles(
         context.snapshotBudget,
         context.fileReader
     );
-    return { artifactPath, contentsManifestPath, runtimeManifestPath };
+    return { artifactPath, dmgPath, contentsManifestPath, runtimeManifestPath };
 }
 
 function verifyDesktopSourceFiles(
@@ -254,6 +274,61 @@ function validateDesktopRuntimeProvenance(
     }
 }
 
+function validateDesktopManifestAndPair(
+    root: string,
+    desktop: JsonRecord,
+    files: VerifiedDesktopFiles,
+    manifest: JsonRecord,
+    expectedRevision: string,
+    runtimeContract: ElectronRuntimeContract,
+    releaseInventory: ReleaseInventory,
+    dmgMount: ReleaseProofDmgMount,
+    errors: string[]
+): void {
+    if (manifest.sourceRevision !== expectedRevision) {
+        errors.push('desktop contents manifest revision does not match candidate revision');
+    }
+    let snapshot: DesktopSnapshot | undefined;
+    if (files.artifactPath !== undefined) {
+        try {
+            snapshot = desktopSnapshot(files.artifactPath.snapshotPath, root, runtimeContract);
+        } catch (error) {
+            errors.push(error instanceof Error ? error.message : String(error));
+        }
+    }
+    if (files.dmgPath !== undefined && snapshot !== undefined) {
+        try {
+            if (manifest.dmgSha256 !== desktop.dmgSha256) {
+                errors.push('DMG stored container identity does not match');
+            }
+            if (!Array.isArray(manifest.appTree)) {
+                throw new TypeError('desktop pair appTree census is missing');
+            }
+            assertDesktopPairTree(
+                snapshot.appTree,
+                desktopDmgTree(files.dmgPath.snapshotPath, dmgMount),
+                manifest.appTree
+            );
+        } catch (error) {
+            if (error instanceof DesktopDmgCleanupError) {
+                throw error;
+            }
+            errors.push(error instanceof Error ? error.message : String(error));
+        }
+    }
+    if (files.artifactPath !== undefined && snapshot !== undefined) {
+        validateDesktopArchiveContents(
+            root,
+            desktop.artifactSha256,
+            manifest,
+            runtimeContract,
+            errors,
+            releaseInventory,
+            snapshot
+        );
+    }
+}
+
 export async function validateDesktop(
     root: string,
     candidate: string,
@@ -264,7 +339,8 @@ export async function validateDesktop(
     releaseInventory: ReleaseInventory,
     snapshotRoot: string,
     snapshotBudget: CandidateSnapshotBudget,
-    fileReader: ReleaseProofFileReader
+    fileReader: ReleaseProofFileReader,
+    dmgMount: ReleaseProofDmgMount
 ): Promise<Record<string, string> | undefined> {
     const desktop = requiredRecord(proof, 'desktop', 'release proof', errors);
     if (desktop === undefined) {
@@ -298,20 +374,17 @@ export async function validateDesktop(
         errors
     );
     if (manifest !== undefined) {
-        if (manifest.sourceRevision !== expectedRevision) {
-            errors.push('desktop contents manifest revision does not match candidate revision');
-        }
-        if (files.artifactPath !== undefined) {
-            validateDesktopArchiveContents(
-                root,
-                files.artifactPath.snapshotPath,
-                desktop.artifactSha256,
-                manifest,
-                runtimeContract,
-                errors,
-                releaseInventory
-            );
-        }
+        validateDesktopManifestAndPair(
+            root,
+            desktop,
+            files,
+            manifest,
+            expectedRevision,
+            runtimeContract,
+            releaseInventory,
+            dmgMount,
+            errors
+        );
     }
     validateDesktopRuntimeProvenance(root, snapshotRoot, files.runtimeManifestPath, runtimeContract, errors);
     return await validateBuildMaterial(

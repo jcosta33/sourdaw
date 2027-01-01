@@ -229,6 +229,7 @@ describe('Bacteria Breakdown Depth retirement', () => {
         const drive = await screen.findByRole('slider', { name: 'Drive' });
         expect(drive).toHaveAttribute('aria-valuenow', '28');
         fireEvent.keyDown(drive, { key: 'ArrowUp' });
+        fireEvent.keyUp(drive, { key: 'ArrowUp' });
         await waitFor(() => expect(getBacteriaState(DEVICE_ID).patch.bands[0]?.drive).toBe(29));
         await waitFor(() => expect(rawParameterValues().band0_drive).toBe(29));
         expect(getBacteriaState(DEVICE_ID).patch.bands[0]?.distortionMode).toBe('breakdown');

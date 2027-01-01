@@ -146,7 +146,10 @@ function checkGuardStart(config: GuardRunConfig, session: ResourceSession): Guar
     }
     if (config.baseProcessHost.processTable() === undefined) {
         releaseResourceSession(session);
-        return earlyGuardedResult(config.maxRssBytes, 'monitor', 'process memory monitoring is unavailable');
+        return {
+            ...earlyGuardedResult(config.maxRssBytes, 'monitor', 'process memory monitoring is unavailable'),
+            monitorStop: { source: 'admission-process-table' },
+        };
     }
     return undefined;
 }
@@ -218,6 +221,9 @@ async function checkAdmissionDisk(
     );
     if (admissionDiskFailure.reason === 'pressure' && removed) {
         diskResult.refusedBeforeStart = true;
+    }
+    if (admissionDiskFailure.reason === 'monitor') {
+        diskResult.monitorStop = { source: 'admission-disk' };
     }
     return diskResult;
 }

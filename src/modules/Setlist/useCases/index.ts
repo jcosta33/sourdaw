@@ -12,6 +12,7 @@ export { previousItem } from './setlist/previousItem';
 export { removeSetlistItem } from './setlist/removeSetlistItem';
 export { renameSetlist } from './setlist/renameSetlist';
 export { reorderSetlistItems } from './setlist/reorderSetlistItems';
+export { restoreSetlistSnapshot } from './restoreSetlistSnapshot';
 export { setCountIn } from './setlist/setCountIn';
 export { toggleAutoAdvance } from './setlist/toggleAutoAdvance';
 export { updateSetlistItem } from './setlist/updateSetlistItem';
