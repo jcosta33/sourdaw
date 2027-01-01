@@ -7,7 +7,7 @@ type TrackedSource = {
     ended: boolean;
 };
 
-export async function installAuditionHandoffControl(page: Page) {
+export function installAuditionHandoffControl(page: Page) {
     return page.evaluateHandle(async () => {
         const audio: typeof import('../../src/modules/AudioEngine/useCases') =
             await import('/src/modules/AudioEngine/useCases/index.ts');
@@ -23,13 +23,9 @@ export async function installAuditionHandoffControl(page: Page) {
 
         context.createBufferSource = new Proxy(originalFactory, {
             apply(factory, receiver: unknown, factoryArgs: Parameters<typeof originalFactory>): AudioBufferSourceNode {
-                const source = Reflect.apply(factory, receiver, factoryArgs) as AudioBufferSourceNode;
+                const source = Reflect.apply(factory, receiver, factoryArgs);
                 source.start = new Proxy(source.start, {
-                    apply(
-                        start,
-                        node: unknown,
-                        startArgs: Parameters<AudioBufferSourceNode['start']>
-                    ): undefined {
+                    apply(start, node: unknown, startArgs: Parameters<AudioBufferSourceNode['start']>): undefined {
                         let side: 'baseline' | 'preview' | null = null;
                         if (source.buffer === baseline) {
                             side = 'baseline';
