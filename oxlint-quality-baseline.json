@@ -5640,11 +5640,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/useCases/loadTrackTemplate.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/useCases/marker/markerOperations/addMarker.ts": {
         "eslint/max-params": {
             "count": 1
@@ -5828,11 +5823,6 @@
     },
     "src/modules/Arrangement/useCases/runtimeGraphTopology.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/useCases/saveTrackAsTemplate.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
         }
     },
