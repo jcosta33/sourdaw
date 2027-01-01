@@ -54,9 +54,10 @@ function makeStubTransport(): NativeGraphTransport {
     };
 }
 
-function makeRecordingBackend(
-    applyImpl?: (batch: AudioGraphCommandBatch) => Promise<AudioGraphApplyResult>
-): { backend: AudioGraphBackend; batches: AudioGraphCommandBatch[] } {
+function makeRecordingBackend(applyImpl?: (batch: AudioGraphCommandBatch) => Promise<AudioGraphApplyResult>): {
+    backend: AudioGraphBackend;
+    batches: AudioGraphCommandBatch[];
+} {
     const batches: AudioGraphCommandBatch[] = [];
     const backend: AudioGraphBackend = {
         backendId: 'test-native-live',

@@ -230,20 +230,28 @@ function readStripValues(stripTracks: readonly Track[]): LiveAutomationWriterPas
     return new Map(
         currentStripTracks(stripTracks).map((track) => {
             const activeVca = findActiveVcaTrack(track.vcaGroupId, project);
-            const directOutputMuted = directOutputMutedTrackIds.has(track.id);
-            return [
-                track.id,
-                {
-                    multiplier: 1,
-                    gain: track.gain,
-                    muted: track.disabled || track.muted,
-                    soloGated: soloGatedTrackIds.has(track.id),
-                    ...(directOutputMuted ? { directOutputMuted: true } : {}),
-                    soloed: !track.disabled && track.soloed,
-                    soloSafe: track.kind === 'master' || track.soloSafe,
-                    vcaId: activeVca ? activeVca.id : null,
-                },
-            ];
+            const entry: {
+                multiplier: number;
+                gain: number;
+                muted: boolean;
+                soloGated: boolean;
+                directOutputMuted?: boolean;
+                soloed?: boolean;
+                soloSafe?: boolean;
+                vcaId?: string | null;
+            } = {
+                multiplier: 1,
+                gain: track.gain,
+                muted: track.disabled || track.muted,
+                soloGated: soloGatedTrackIds.has(track.id),
+                soloed: !track.disabled && track.soloed,
+                soloSafe: track.kind === 'master' || track.soloSafe,
+                vcaId: activeVca ? activeVca.id : null,
+            };
+            if (directOutputMutedTrackIds.has(track.id)) {
+                entry.directOutputMuted = true;
+            }
+            return [track.id, entry];
         })
     );
 }
@@ -358,6 +366,44 @@ function seekCanceledSendTargets(
 
 type WriterInputs = LiveAutomationWriterPass['inputs'];
 
+function hasPendingSeedControls(
+    inheritedHolds: WriterInputs['inheritedHolds'],
+    inheritedStripControls: NonNullable<WriterInputs['inheritedStripControls']>,
+    inheritedVcaControls: NonNullable<WriterInputs['inheritedVcaControls']>,
+    inheritedSendSoloGates: NonNullable<WriterInputs['inheritedSendSoloGates']>
+): boolean {
+    return (
+        inheritedHolds.length > 0 ||
+        inheritedStripControls.length > 0 ||
+        inheritedVcaControls.length > 0 ||
+        inheritedSendSoloGates.length > 0
+    );
+}
+
+function seedRebasedInputs(
+    inputs: WriterInputs,
+    stripTracks: readonly Track[],
+    installedSends: readonly AudioGraphAddSendCommand[],
+    hasPending: boolean
+): Pick<WriterInputs, 'revision' | 'strips' | 'vcas' | 'sendLevels' | 'sendSoloGates'> {
+    if (inputs.revision !== inputs.acceptedRevision) {
+        return {
+            revision: 1,
+            strips: inputs.strips,
+            vcas: inputs.vcas ?? readVcaValues(stripTracks),
+            sendLevels: inputs.sendLevels,
+            sendSoloGates: inputs.sendSoloGates ?? readSendSoloGates(stripTracks, installedSends),
+        };
+    }
+    return {
+        revision: hasPending ? 1 : 0,
+        strips: readStripValues(stripTracks),
+        vcas: readVcaValues(stripTracks),
+        sendLevels: inputs.sendLevels,
+        sendSoloGates: readSendSoloGates(stripTracks, installedSends),
+    };
+}
+
 function seedInputBaselines({
     previous,
     stripTracks,
@@ -375,31 +421,22 @@ function seedInputBaselines({
     inheritedVcaControls: NonNullable<WriterInputs['inheritedVcaControls']>;
     inheritedSendSoloGates: NonNullable<WriterInputs['inheritedSendSoloGates']>;
 }>): Pick<WriterInputs, 'revision' | 'strips' | 'vcas' | 'sendLevels' | 'sendSoloGates'> {
-    const hasPendingControls =
-        inheritedHolds.length > 0 ||
-        inheritedStripControls.length > 0 ||
-        inheritedVcaControls.length > 0 ||
-        inheritedSendSoloGates.length > 0;
+    const hasPending = hasPendingSeedControls(
+        inheritedHolds,
+        inheritedStripControls,
+        inheritedVcaControls,
+        inheritedSendSoloGates
+    );
     if (!previous) {
         return {
-            revision: hasPendingControls || installedSends.length > 0 ? 1 : 0,
+            revision: hasPending || installedSends.length > 0 ? 1 : 0,
             strips: readStripValues(stripTracks),
             vcas: readVcaValues(stripTracks),
             sendLevels: new Map(installedSends.map((send) => [send, send.level])),
             sendSoloGates: new Map(installedSends.map((send) => [send, send.soloGated ?? false])),
         };
     }
-    const { inputs } = previous;
-    const refreshUnaccepted = inputs.revision !== inputs.acceptedRevision;
-    return {
-        revision: hasPendingControls || refreshUnaccepted ? 1 : 0,
-        strips: refreshUnaccepted ? inputs.strips : readStripValues(stripTracks),
-        vcas: refreshUnaccepted ? (inputs.vcas ?? readVcaValues(stripTracks)) : readVcaValues(stripTracks),
-        sendLevels: inputs.sendLevels,
-        sendSoloGates: refreshUnaccepted
-            ? (inputs.sendSoloGates ?? readSendSoloGates(stripTracks, installedSends))
-            : readSendSoloGates(stripTracks, installedSends),
-    };
+    return seedRebasedInputs(previous.inputs, stripTracks, installedSends, hasPending);
 }
 
 function observeInputs(pass: LiveAutomationWriterPass): void {

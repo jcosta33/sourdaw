@@ -40,10 +40,11 @@ function hasAutomationTargets(pass: NonNullable<typeof nativeLiveAutomationWrite
     );
 }
 
-function hasPendingAutomationTargets(
-    inputs: NonNullable<typeof nativeLiveAutomationWriter.pass>['inputs'],
-    pending: NonNullable<NonNullable<typeof nativeLiveAutomationWriter.pass>['inputs']['pending']>
-): boolean {
+type WriterInputs = NonNullable<typeof nativeLiveAutomationWriter.pass>['inputs'];
+type PendingProjection = NonNullable<WriterInputs['pending']>;
+type StripValue = WriterInputs['strips'] extends ReadonlyMap<string, infer V> ? V : never;
+
+function hasPendingAutomationTargets(inputs: WriterInputs, pending: PendingProjection): boolean {
     return (
         pending.reference.length > 0 ||
         (pending.loop?.length ?? 0) > 0 ||
@@ -53,23 +54,17 @@ function hasPendingAutomationTargets(
     );
 }
 
-function pendingAutomationChanged(
-    inputs: NonNullable<typeof nativeLiveAutomationWriter.pass>['inputs'],
-    pending: NonNullable<NonNullable<typeof nativeLiveAutomationWriter.pass>['inputs']['pending']>
-): boolean {
-    for (const [id, value] of pending.strips) {
-        const previous = inputs.strips.get(id);
-        if (
-            !previous ||
-            previous.multiplier !== value.multiplier ||
-            previous.gain !== value.gain ||
-            previous.muted !== value.muted ||
-            previous.soloGated !== value.soloGated ||
-            Boolean(previous.directOutputMuted) !== Boolean(value.directOutputMuted)
-        ) {
-            return true;
-        }
-    }
+function stripValuesDiffer(previous: StripValue, value: StripValue): boolean {
+    return (
+        previous.multiplier !== value.multiplier ||
+        previous.gain !== value.gain ||
+        previous.muted !== value.muted ||
+        previous.soloGated !== value.soloGated ||
+        Boolean(previous.directOutputMuted) !== Boolean(value.directOutputMuted)
+    );
+}
+
+function pendingSendsChanged(inputs: WriterInputs, pending: PendingProjection): boolean {
     for (const [send, level] of pending.sendLevels) {
         if (inputs.sendLevels.get(send) !== level) {
             return true;
@@ -81,6 +76,16 @@ function pendingAutomationChanged(
         }
     }
     return false;
+}
+
+function pendingAutomationChanged(inputs: WriterInputs, pending: PendingProjection): boolean {
+    for (const [id, value] of pending.strips) {
+        const previous = inputs.strips.get(id);
+        if (!previous || stripValuesDiffer(previous, value)) {
+            return true;
+        }
+    }
+    return pendingSendsChanged(inputs, pending);
 }
 
 function hasNativeAudioCarrier(tracks: readonly Track[]): boolean {

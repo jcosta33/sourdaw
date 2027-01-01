@@ -393,6 +393,18 @@ type GroupLedger = Readonly<{
 /** One slot's next candidate write, paired with the slot that owes it. */
 type DueWrite = Readonly<{ draft: SlotDraft; write: AudioGraphParameterWrite }>;
 
+function isZeroCostWrite(target: AudioGraphParameterTarget, write: AudioGraphParameterWrite): boolean {
+    if (target.kind === 'device-parameter') {
+        return write.shape === 'hold';
+    }
+    return (
+        target.kind === 'track-solo-gate' ||
+        target.kind === 'track-direct-output-gate' ||
+        target.kind === 'track-send-solo-gate' ||
+        target.kind === 'track-mute-gate'
+    );
+}
+
 /**
  * Charge one write to its group's ledger, or refuse it for want of room.
  *
@@ -414,14 +426,7 @@ function admitSlotWrite(input: {
     // What the group holds once this slot's own cancellations are taken: the
     // other slots' depths, plus what survives here.
     const groupDepth = (ledger.depths.get(ledger.group) ?? 0) - draft.queued.length + surviving.length;
-    const cost =
-        (draft.slot.target.kind === 'device-parameter' && write.shape === 'hold') ||
-        draft.slot.target.kind === 'track-solo-gate' ||
-        draft.slot.target.kind === 'track-direct-output-gate' ||
-        draft.slot.target.kind === 'track-send-solo-gate' ||
-        draft.slot.target.kind === 'track-mute-gate'
-            ? 0
-            : 1;
+    const cost = isZeroCostWrite(draft.slot.target, write) ? 0 : 1;
     if (cost > 0 && groupDepth >= ledger.ceiling) {
         return false;
     }
@@ -807,6 +812,40 @@ function releaseFlightAndFollowBusy(pass: LiveAutomationWriterPass, backend: Aud
     void pumpNativeLiveAutomationWriter(pending.input);
 }
 
+function isPassActive(pass: LiveAutomationWriterPass, backend: AudioGraphBackend, epoch: number): boolean {
+    return (
+        nativeLiveAutomationWriter.epoch === epoch &&
+        nativeLiveAutomationWriter.pass === pass &&
+        nativeLiveGraphSession.backend === backend
+    );
+}
+
+function recordAppliedPassResult(
+    pass: LiveAutomationWriterPass,
+    refresh: Refresh | null,
+    admissions: readonly Admission[],
+    result: AudioGraphApplyResult
+): void {
+    // A pass writes parameters and edits no chain, but its reports are still
+    // the engine's own account of the strips it touched — folding them in
+    // keeps the chain record answering to the newest observation there is.
+    recordNativeChains(result.reports);
+    for (const { slot, cursorAdvance, queued, newStamps } of admissions) {
+        slot.cursor += cursorAdvance;
+        // Only newly charged stamps learn this fence. Device Hold and
+        // immediate gates own no slot, and old survivors keep their fence:
+        // `admitted_batch` is the number the engine gave this admission,
+        // and the seam anchor waits for a snapshot that has drained it.
+        for (const stamp of newStamps) {
+            stamp.admittedBatch = result.admittedBatch ?? null;
+        }
+        slot.queued = [...queued];
+    }
+    if (refresh) {
+        commitProjection(pass, refresh, admissions);
+    }
+}
+
 export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutomationWriterInput): Promise<void> {
     const pass = nativeLiveAutomationWriter.pass;
     const backend = nativeLiveGraphSession.backend;
@@ -839,11 +878,7 @@ export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutoma
             // The pass can end while this work waits its turn — a seek
             // queued ahead of it re-arms, and these writes then describe a
             // region the engine has already been moved out of.
-            if (
-                nativeLiveAutomationWriter.epoch !== epoch ||
-                nativeLiveAutomationWriter.pass !== pass ||
-                nativeLiveGraphSession.backend !== backend
-            ) {
+            if (!isPassActive(pass, backend, epoch)) {
                 return null;
             }
             refresh = prepareRefresh(pass, input.positionSeconds);
@@ -883,12 +918,7 @@ export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutoma
             }
             return applyResult;
         });
-        if (
-            result === null ||
-            nativeLiveAutomationWriter.epoch !== epoch ||
-            nativeLiveAutomationWriter.pass !== pass ||
-            nativeLiveGraphSession.backend !== backend
-        ) {
+        if (result === null || !isPassActive(pass, backend, epoch)) {
             return;
         }
         reportAttachedPlugins(result);
@@ -899,24 +929,7 @@ export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutoma
             reportRefusal(pass, result.reason);
             return;
         }
-        // A pass writes parameters and edits no chain, but its reports are still
-        // the engine's own account of the strips it touched — folding them in
-        // keeps the chain record answering to the newest observation there is.
-        recordNativeChains(result.reports);
-        for (const { slot, cursorAdvance, queued, newStamps } of admissions) {
-            slot.cursor += cursorAdvance;
-            // Only newly charged stamps learn this fence. Device Hold and
-            // immediate gates own no slot, and old survivors keep their fence:
-            // `admitted_batch` is the number the engine gave this admission,
-            // and the seam anchor waits for a snapshot that has drained it.
-            for (const stamp of newStamps) {
-                stamp.admittedBatch = result.admittedBatch ?? null;
-            }
-            slot.queued = [...queued];
-        }
-        if (refresh) {
-            commitProjection(pass, refresh, admissions);
-        }
+        recordAppliedPassResult(pass, refresh, admissions, result);
     } catch (error) {
         // A thrown apply is a bridge fault, not a decision about the writes:
         // the cursors stay where they are and the next tick tries again.

@@ -34,15 +34,12 @@ export function resolveNativeLiveSoloState({
         stripTracks
             .filter(
                 (track) =>
-                    (soloGatedByTrackId.get(track.id) ?? false) &&
-                    !sendAudition.ungatedFeederTrackIds.has(track.id)
+                    (soloGatedByTrackId.get(track.id) ?? false) && !sendAudition.ungatedFeederTrackIds.has(track.id)
             )
             .map((track) => track.id)
     );
     const directOutputMutedTrackIds = new Set(
-        stripTracks
-            .filter((track) => sendAudition.directOutputMutedTrackIds.has(track.id))
-            .map((track) => track.id)
+        stripTracks.filter((track) => sendAudition.directOutputMutedTrackIds.has(track.id)).map((track) => track.id)
     );
     return {
         soloGatedTrackIds,
