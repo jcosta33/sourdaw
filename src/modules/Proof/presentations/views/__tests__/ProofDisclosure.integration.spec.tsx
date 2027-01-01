@@ -799,10 +799,21 @@ describe('Proof cumulative disclosure in project truth', () => {
             'Limiter stage',
         ]);
         for (const stage of ['Exciter', 'Dynamics', 'Imager', 'EQ', 'Limiter']) {
-            const group = within(macros).getByRole('group', { name: `${stage} stage` });
-            expect(within(group).getByLabelText(`After ${stage} peak left`)).toBeVisible();
-            expect(within(group).getByLabelText(`After ${stage} peak right`)).toBeVisible();
+            expect(within(macros).getByLabelText(`After ${stage} peak left`)).toBeVisible();
+            expect(within(macros).getByLabelText(`After ${stage} peak right`)).toBeVisible();
         }
+        const orderedMeters = within(macros)
+            .getAllByRole('meter')
+            .filter((meter) => meter.getAttribute('aria-label')?.endsWith(' peak left'))
+            .map((meter) => meter.getAttribute('aria-label'));
+        expect(orderedMeters).toEqual([
+            'In peak left',
+            'After Exciter peak left',
+            'After Dynamics peak left',
+            'After Imager peak left',
+            'After EQ peak left',
+            'After Limiter peak left',
+        ]);
         for (const [stage, slider] of [
             ['Exciter', 'Exciter Drive'],
             ['Dynamics', 'Dynamics Threshold'],
@@ -815,7 +826,7 @@ describe('Proof cumulative disclosure in project truth', () => {
             );
             expect(within(group).getByRole('slider', { name: slider })).toBeVisible();
         }
-        expect(screen.getByText('Maximum true peak since reset')).toBeVisible();
+        expect(within(macros).getByText('dBTP peak')).toBeVisible();
         expect(screen.getByRole('slider', { name: 'Master limiter ceiling' })).toBeVisible();
     });
 
@@ -954,6 +965,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         });
         const history = captureUndoHistory();
         render(<ProofPanel deviceId="a" />);
+        selectSection('EQ');
         const desk = within(screen.getByRole('region', { name: 'Listening comparison' }));
         const compareGroup = screen.getByRole('radiogroup', { name: 'A/B compare' });
         expect(compareGroup).toBeVisible();
@@ -1329,11 +1341,14 @@ describe('Proof cumulative disclosure in project truth', () => {
         await act(() => undo());
         expect(documentParameter('a', 'lim_ceiling')).toBeUndefined();
         expect(projectParameter('a', 'lim_ceiling')).toBeUndefined();
-        expect(ceiling).toHaveAttribute('aria-valuenow', '-1');
+        expect(screen.getByRole('slider', { name: 'Master limiter ceiling' })).toHaveAttribute('aria-valuenow', '-1');
         await act(() => redo());
         expect(documentParameter('a', 'lim_ceiling')).toBe(preview);
         expect(projectParameter('a', 'lim_ceiling')).toBe(preview);
-        expect(Number(ceiling.getAttribute('aria-valuenow'))).toBe(preview);
+        expect(screen.getByRole('slider', { name: 'Master limiter ceiling' })).toHaveAttribute(
+            'aria-valuenow',
+            String(preview)
+        );
     });
 
     it('retires an old ceiling drag when a registered Proof bridge is replaced', async () => {

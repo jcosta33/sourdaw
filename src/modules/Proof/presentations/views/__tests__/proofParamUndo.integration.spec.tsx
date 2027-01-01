@@ -629,7 +629,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 3));
         for (let band = 0; band < 4; band++) {
             expect(rawParameter('a', `dyn_band${band}_threshold`)).toBeCloseTo(
-                DEFAULT_PATCH.dynBands[band]!.threshold + (band === 0 ? 0.6 : 0.1),
+                DEFAULT_PATCH.dynBands[band]!.threshold + (band === 0 ? 1.0 : 0.5),
                 10
             );
         }
@@ -668,8 +668,8 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         fireEvent.keyDown(macroImager, { key: 'ArrowUp' });
         fireEvent.keyUp(macroImager, { key: 'ArrowUp' });
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 2));
-        expect(rawParameter('a', 'img_width2')).toBeCloseTo(1.1, 10);
-        expect(rawParameter('a', 'img_width3')).toBeCloseTo(1.4, 10);
+        expect(rawParameter('a', 'img_width2')).toBeCloseTo(1.01, 10);
+        expect(rawParameter('a', 'img_width3')).toBeCloseTo(1.31, 10);
 
         await act(() => undo());
         expect(rawParameter('a', 'img_width2')).toBeUndefined();
@@ -677,8 +677,8 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         expect(getProofState('a').patch.imgBandWidth).toEqual([0, 0.81, 1, 1.3]);
 
         await act(() => redo());
-        expect(rawParameter('a', 'img_width2')).toBeCloseTo(1.1, 10);
-        expect(rawParameter('a', 'img_width3')).toBeCloseTo(1.4, 10);
+        expect(rawParameter('a', 'img_width2')).toBeCloseTo(1.01, 10);
+        expect(rawParameter('a', 'img_width3')).toBeCloseTo(1.31, 10);
     });
 
     it('undoes and redoes Exciter band controls and Macro Drive (4 bands + enabling when all off in one step)', async () => {
@@ -694,7 +694,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         for (let band = 0; band < 4; band++) {
             expect(rawParameter('a', `exc_band${band}_enabled`)).toBe(1);
             expect(rawParameter('a', `exc_band${band}_drive`)).toBeCloseTo(
-                DEFAULT_PATCH.excBands[band]!.drive + 0.1,
+                DEFAULT_PATCH.excBands[band]!.drive + 0.01,
                 10
             );
         }
@@ -727,10 +727,10 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         fireEvent.keyDown(subDrive, { key: 'ArrowUp' });
         fireEvent.keyUp(subDrive, { key: 'ArrowUp' });
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 4));
-        expect(rawParameter('a', 'exc_band0_drive')).toBeCloseTo(0.31, 10);
+        expect(rawParameter('a', 'exc_band0_drive')).toBeCloseTo(0.22, 10);
 
         await act(() => undo());
-        expect(rawParameter('a', 'exc_band0_drive')).toBeCloseTo(0.3, 10);
+        expect(rawParameter('a', 'exc_band0_drive')).toBeCloseTo(0.21, 10);
         await act(() => undo());
         expect(rawParameter('a', 'exc_band0_type')).toBeUndefined();
         await act(() => undo());
@@ -1307,5 +1307,71 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         expect(getProofState('a').patch.inputGain).toBe(0);
         expect(getProofState('a').patch.limCeiling).toBe(-2.5);
         expect(getProofState('a').patch.limLookahead).toBe(8);
+    });
+
+    it('undoes and redoes Chain shelf, mono below, release knobs, and module toggles', async () => {
+        await addProofDevice('a');
+        render(<ProofPanel deviceId="a" />);
+        selectSection('Chain');
+        const chain = within(screen.getByRole('region', { name: 'Chain controls' }));
+        const baseHistory = historyLength();
+
+        const lowShelf = chain.getByRole('slider', { name: 'Low shelf' });
+        fireEvent.keyDown(lowShelf, { key: 'ArrowUp' });
+        fireEvent.keyUp(lowShelf, { key: 'ArrowUp' });
+        await waitFor(() => expect(historyLength()).toBe(baseHistory + 1));
+        expect(rawParameter('a', 'eq_band1_gain')).toBe(0.5);
+        expect(enginePlays('a', 'eq_band1_gain')).toBe(0.5);
+
+        const highShelf = chain.getByRole('slider', { name: 'High shelf' });
+        fireEvent.keyDown(highShelf, { key: 'ArrowDown' });
+        fireEvent.keyUp(highShelf, { key: 'ArrowDown' });
+        await waitFor(() => expect(historyLength()).toBe(baseHistory + 2));
+        expect(rawParameter('a', 'eq_band6_gain')).toBe(-0.5);
+        expect(enginePlays('a', 'eq_band6_gain')).toBe(-0.5);
+
+        const monoBelow = chain.getByRole('slider', { name: 'Mono below' });
+        fireEvent.keyDown(monoBelow, { key: 'ArrowUp' });
+        fireEvent.keyUp(monoBelow, { key: 'ArrowUp' });
+        await waitFor(() => expect(historyLength()).toBe(baseHistory + 3));
+        expect(rawParameter('a', 'img_mono_bass_freq')).toBe(81);
+        expect(enginePlays('a', 'img_mono_bass_freq')).toBe(81);
+
+        const release = chain.getByRole('slider', { name: 'Limiter Release' });
+        fireEvent.keyDown(release, { key: 'ArrowUp' });
+        fireEvent.keyUp(release, { key: 'ArrowUp' });
+        await waitFor(() => expect(historyLength()).toBe(baseHistory + 4));
+        expect(rawParameter('a', 'lim_release')).toBe(101);
+        expect(enginePlays('a', 'lim_release')).toBe(101);
+
+        const eqToggle = chain.getByRole('button', { name: 'EQ module' });
+        fireEvent.click(eqToggle);
+        await waitFor(() => expect(historyLength()).toBe(baseHistory + 5));
+        expect(rawParameter('a', 'eq_bypass')).toBe(1);
+        expect(eqToggle).toHaveAttribute('aria-pressed', 'false');
+
+        await act(() => undo());
+        expect(rawParameter('a', 'eq_bypass')).toBeUndefined();
+        expect(eqToggle).toHaveAttribute('aria-pressed', 'true');
+
+        await act(() => undo());
+        expect(rawParameter('a', 'lim_release')).toBeUndefined();
+        expect(getProofState('a').patch.limRelease).toBe(100);
+
+        await act(() => undo());
+        expect(rawParameter('a', 'img_mono_bass_freq')).toBeUndefined();
+        expect(getProofState('a').patch.imgMonoBassFreq).toBe(80);
+
+        await act(() => undo());
+        expect(rawParameter('a', 'eq_band6_gain')).toBeUndefined();
+        expect(getProofState('a').patch.eqBands[6]?.gain).toBe(0);
+
+        await act(() => undo());
+        expect(rawParameter('a', 'eq_band1_gain')).toBeUndefined();
+        expect(getProofState('a').patch.eqBands[1]?.gain).toBe(0);
+
+        await act(() => redo());
+        expect(rawParameter('a', 'eq_band1_gain')).toBe(0.5);
+        expect(getProofState('a').patch.eqBands[1]?.gain).toBe(0.5);
     });
 });

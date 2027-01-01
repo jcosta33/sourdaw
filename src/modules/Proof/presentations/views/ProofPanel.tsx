@@ -166,21 +166,24 @@ const ProofPanelBody = ({
     onSelectTarget,
     children,
 }: ProofPanelBodyProps): ReactElement => {
-    const isChain = section === 'Chain';
-    const stackClassName = isChain ? 'device-window-content min-w-0 pb-3' : 'device-window-content min-w-0 py-3';
+    if (section === 'Chain') {
+        return (
+            <div className="min-w-0 pb-4">
+                <div className="device-window-content">
+                    <ProofChainLoudness deviceId={deviceId} patch={patch} onSelectTarget={onSelectTarget} />
+                </div>
+                <div className="proof-hr" />
+                <div id={panelId} role="tabpanel" aria-labelledby={getDawTabId(tabsId, section)}>
+                    {children}
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="min-w-0">
-            {isChain ? (
-                <>
-                    <div className="device-window-content">
-                        <ProofChainLoudness deviceId={deviceId} patch={patch} onSelectTarget={onSelectTarget} />
-                    </div>
-                    <div className="proof-hr" />
-                </>
-            ) : null}
-            <Stack gap={3} className={stackClassName}>
-                {isChain ? null : <ProofLegacyTargetControls patch={patch} onSelectTarget={onSelectTarget} />}
+            <Stack gap={3} className="device-window-content min-w-0 py-3">
+                <ProofLegacyTargetControls patch={patch} onSelectTarget={onSelectTarget} />
                 <ProofLegacyComparisonSection
                     deviceId={deviceId}
                     patch={patch}
@@ -188,7 +191,7 @@ const ProofPanelBody = ({
                     gestureAuthority={gestureAuthority}
                     onPatchChange={onPatchChange}
                 />
-                {isChain ? null : <ProofNormalizationAlert deviceId={deviceId} patch={patch} />}
+                <ProofNormalizationAlert deviceId={deviceId} patch={patch} />
                 <div id={panelId} role="tabpanel" aria-labelledby={getDawTabId(tabsId, section)}>
                     {children}
                 </div>

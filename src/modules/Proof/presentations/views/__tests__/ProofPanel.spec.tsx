@@ -1029,8 +1029,8 @@ describe('ProofPanel', () => {
 
         const { container } = renderProofPanel();
         const knobs = knobsForSelectedSection(container);
-        expect(knobs).toHaveLength(5);
-        const exciterKnob = knobs[2]!;
+        expect(knobs).toHaveLength(10);
+        const exciterKnob = screen.getByRole('slider', { name: 'Exciter Drive' });
 
         fireEvent.pointerDown(exciterKnob, { button: 0, pointerId: 7, clientY: 100 });
         fireEvent.pointerMove(exciterKnob, { pointerId: 7, clientY: 90 });
@@ -1056,8 +1056,8 @@ describe('ProofPanel', () => {
 
         const { container, unmount } = renderProofPanel();
         const knobs = knobsForSelectedSection(container);
-        expect(knobs).toHaveLength(5);
-        const exciterKnob = knobs[2]!;
+        expect(knobs).toHaveLength(10);
+        const exciterKnob = screen.getByRole('slider', { name: 'Exciter Drive' });
 
         fireEvent.pointerDown(exciterKnob, { button: 0, pointerId: 8, clientY: 100 });
         fireEvent.pointerMove(exciterKnob, { pointerId: 8, clientY: 80 });
@@ -1561,8 +1561,8 @@ describe('ProofPanel', () => {
         renderProofPanel();
 
         // 480 samples / 48000 Hz = 10.0 ms. At the old hard-coded 44100 it would read 10.9 ms.
-        expect(screen.getByText(/\(10\.0ms\)/)).toBeInTheDocument();
-        expect(screen.queryByText(/\(10\.9ms\)/)).not.toBeInTheDocument();
+        expect(screen.getByText('480 samples, 10.0 ms')).toBeInTheDocument();
+        expect(screen.queryByText(/10\.9 ms/)).not.toBeInTheDocument();
     });
 
     // ── Fix 6: accessibility — reorder controls and a live order announcement ──
@@ -1816,8 +1816,8 @@ describe('ProofPanel', () => {
         }
         seedState({ uiLevel: 2, patch: edm.patch });
 
-        const { container } = renderProofPanel();
-        const imagerKnob = knobsForSelectedSection(container)[1]!;
+        renderProofPanel();
+        const imagerKnob = screen.getByRole('slider', { name: 'Imager Width' });
 
         fireEvent.pointerDown(imagerKnob, { button: 0, pointerId: 71, clientY: 100 });
         fireEvent.pointerMove(imagerKnob, { pointerId: 71, clientY: 80 });
@@ -1840,8 +1840,8 @@ describe('ProofPanel', () => {
         }
         seedState({ uiLevel: 2, patch: warm.patch });
 
-        const { container } = renderProofPanel();
-        const exciterKnob = knobsForSelectedSection(container)[2]!;
+        renderProofPanel();
+        const exciterKnob = screen.getByRole('slider', { name: 'Exciter Drive' });
 
         fireEvent.pointerDown(exciterKnob, { button: 0, pointerId: 72, clientY: 100 });
         fireEvent.pointerMove(exciterKnob, { pointerId: 72, clientY: 80 });
@@ -1867,8 +1867,8 @@ describe('ProofPanel', () => {
         }
         seedState({ uiLevel: 2, patch: edm.patch });
 
-        const { container } = renderProofPanel();
-        const dynamicsKnob = knobsForSelectedSection(container)[0]!;
+        renderProofPanel();
+        const dynamicsKnob = screen.getByRole('slider', { name: 'Dynamics Threshold' });
 
         fireEvent.pointerDown(dynamicsKnob, { button: 0, pointerId: 73, clientY: 100 });
         fireEvent.pointerMove(dynamicsKnob, { pointerId: 73, clientY: 80 });
@@ -1961,8 +1961,39 @@ describe('ProofPanel', () => {
 
     it('lets the readout grid shrink inside the scroll region', () => {
         renderProofPanel();
+        selectSection('EQ');
         const comparison = screen.getByRole('region', { name: 'Listening comparison' });
         const grid = comparison.querySelector<HTMLElement>('.grid');
         expect(grid).toHaveClass('min-w-0');
+    });
+
+    it('renders Chain module screens, % width, disabled Mono below tooltip, and bypassed stage state', () => {
+        const warm = PROOF_PRESETS.find((preset) => preset.id === 'warm');
+        if (!warm) {
+            throw new TypeError('Expected Warm Master factory preset');
+        }
+        seedState({
+            patch: {
+                ...warm.patch,
+                excBypassed: true,
+                imgAutoMonoBass: false,
+            },
+            truePeakDb: -0.4,
+        });
+
+        renderProofPanel();
+        const chainControls = screen.getByRole('region', { name: 'Chain controls' });
+
+        expect(within(chainControls).getByRole('slider', { name: 'Imager Width' })).toHaveAttribute(
+            'aria-valuetext',
+            '100%'
+        );
+        expect(within(chainControls).getByRole('slider', { name: 'Mono below' })).toHaveAttribute(
+            'title',
+            'Auto mono bass is off — turn it on in Imager to apply this frequency'
+        );
+        expect(within(chainControls).getByRole('group', { name: 'Exciter stage' })).toHaveClass('proof-stage-off');
+        expect(within(chainControls).getByRole('group', { name: 'EQ stage' })).not.toHaveClass('proof-stage-off');
+        expect(within(chainControls).getByText('−0.4').className).toContain('proof-chain-level-danger');
     });
 });
