@@ -217,12 +217,14 @@ can change processing latency. **Target**, **Style**, **Algorithm**, saturation 
 **Stereo / Mid/Side**, **High-pass** on/off, **Dither**, and bit depth do not appear as lanes.
 
 Numeric control gestures create one undo entry when the settled value changes, including Push,
-Ceiling, timing, links, Drive, Mix, Frequency, oversampling and bit depth. Immediate choices and switches,
-including Auto, True peak, Style, Algorithm, routing and dither choices, are not individually
-undoable. A factory preset load is a grouped undo/redo step that restores numeric settings and
-preset name, and loudness target. A named Target sets Ceiling. When it changes Ceiling, only that
-numeric change adds an undo entry. Custom leaves Ceiling unchanged. Numeric settings, the Target choice and factory
-preset name persist in the project. Direct Target choice changes are not themselves undoable.
+Ceiling, timing, links, Drive, Mix, Frequency, oversampling and bit depth. Each switch and choice on
+both tabs — including Auto, True peak, High-pass, Saturation, saturation type, Delta, A=B,
+Algorithm, Style, Bands, Stereo, and Dither — creates one undo entry when it changes, and choosing
+a Style updates its matching Algorithm in the same undo step. A factory preset load is a grouped
+undo/redo step that restores numeric settings and preset name, and loudness target. A named Target
+sets Ceiling. When it changes Ceiling, only that numeric change adds an undo entry. Custom leaves
+Ceiling unchanged. Numeric settings, the Target choice and factory preset name persist in the
+project. Direct Target choice changes are not themselves undoable.
 
 ## See also
 

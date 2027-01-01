@@ -234,35 +234,46 @@ describe('Crust switches and choices through real Command and CRDT', () => {
         expect(truePeak).toHaveAttribute('aria-pressed', String(after));
     });
 
-    it.each<{ record: string; saved: Record<string, number>; before: CrustPatch['dither']; engineBefore: number }>([
-        { record: 'no saved value', saved: {}, before: 'off', engineBefore: 0 },
-        { record: 'a saved value', saved: { dither: 1 }, before: 'tpdf16', engineBefore: 1 },
-    ])('undoes and redoes a Dither choice over $record', async ({ saved, before, engineBefore }) => {
+    it.each<{
+        record: string;
+        saved: Record<string, number>;
+        before: CrustPatch['dither'];
+        beforeLabel: string;
+        engineBefore: number;
+    }>([
+        { record: 'no saved value', saved: {}, before: 'off', beforeLabel: 'Off', engineBefore: 0 },
+        {
+            record: 'a saved value',
+            saved: { dither: 1 },
+            before: 'tpdf16',
+            beforeLabel: 'TPDF 16-bit',
+            engineBefore: 1,
+        },
+    ])('undoes and redoes a Dither choice over $record', async ({ saved, before, beforeLabel, engineBefore }) => {
         openPanel({ ...BASE_VALUES, ...saved });
         const recordBefore = savedValues();
         selectView('Routing');
-        const dither = screen.getByRole('combobox', { name: 'Dither mode' });
-        expect(dither).toHaveValue(before);
+        expect(choice('Dither mode', beforeLabel)).toHaveAttribute('aria-pressed', 'true');
 
-        await act(async () => {
-            fireEvent.change(dither, { target: { value: 'powr2' } });
-            await Promise.resolve();
-        });
+        await click(choice('Dither mode', 'POW-R 2'));
         await expectHistoryLength(1);
         expect(savedValues()).toEqual({ ...recordBefore, dither: 4 });
         expect(enginePlays('dither')).toBe(4);
-        expect(dither).toHaveValue('powr2');
+        expect(choice('Dither mode', 'POW-R 2')).toHaveAttribute('aria-pressed', 'true');
+        expect(choice('Dither mode', beforeLabel)).toHaveAttribute('aria-pressed', 'false');
 
         await act(() => undo());
         expect(savedValues()).toEqual(recordBefore);
         expect(enginePlays('dither')).toBe(engineBefore);
         expect(getCrustState(DEVICE).patch.dither).toBe(before);
-        expect(dither).toHaveValue(before);
+        expect(choice('Dither mode', beforeLabel)).toHaveAttribute('aria-pressed', 'true');
+        expect(choice('Dither mode', 'POW-R 2')).toHaveAttribute('aria-pressed', 'false');
 
         await act(() => redo());
         expect(savedValues()).toEqual({ ...recordBefore, dither: 4 });
         expect(enginePlays('dither')).toBe(4);
-        expect(dither).toHaveValue('powr2');
+        expect(choice('Dither mode', 'POW-R 2')).toHaveAttribute('aria-pressed', 'true');
+        expect(choice('Dither mode', beforeLabel)).toHaveAttribute('aria-pressed', 'false');
     });
 
     it.each([
