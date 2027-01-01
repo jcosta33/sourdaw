@@ -174,6 +174,78 @@ describe('addTrack default names', () => {
         expect(replayedRaw?.tracks.tracks).toEqual(trackStore.value?.tracks);
     });
 
+    it('numbers overlapping nameless bus additions after both wait at a real snapshot transaction', async () => {
+        automergeStorage.flushAutomergeStorageWrites();
+        const entered = Promise.withResolvers<void>();
+        const held = Promise.withResolvers<void>();
+        const firstWaiting = Promise.withResolvers<void>();
+        const secondWaiting = Promise.withResolvers<void>();
+        const waitForSnapshot = automergeStorage.waitForAutomergeSnapshotTransaction;
+        let admissions = 0;
+        const waitSpy = vi
+            .spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction')
+            .mockImplementation((transaction) => {
+                admissions += 1;
+                if (admissions === 1) {
+                    firstWaiting.resolve();
+                } else if (admissions === 2) {
+                    secondWaiting.resolve();
+                }
+                return waitForSnapshot(transaction);
+            });
+        const snapshotTransaction = transactSnapshot(async () => {
+            entered.resolve();
+            await held.promise;
+        });
+        await entered.promise;
+        let commands: Promise<void>[] = [];
+        try {
+            commands = [
+                executeUserAppAction({ type: 'addTrack', payload: { kind: 'bus' } }),
+                executeUserAppAction({ type: 'addTrack', payload: { kind: 'bus' } }),
+            ];
+            await Promise.all([firstWaiting.promise, secondWaiting.promise]);
+        } finally {
+            held.resolve();
+            await Promise.allSettled([snapshotTransaction, ...commands]);
+            waitSpy.mockRestore();
+        }
+        await snapshotTransaction;
+        await Promise.all(commands);
+
+        const created = trackStore.value?.tracks.slice(2) ?? [];
+        expect(created).toHaveLength(2);
+        expect(new Set(created.map((track) => track.id)).size).toBe(2);
+        const raw = getCrdtDoc<{ tracks: Pick<NonNullable<typeof trackStore.value>, 'tracks'> }>('root');
+        expect(raw?.tracks.tracks).toEqual(trackStore.value?.tracks);
+        const history = captureUndoHistory();
+        expect(history.past).toHaveLength(2);
+        expect(history.future).toEqual([]);
+        const recorded = history.past.map((entry) => {
+            if (entry.kind !== 'action' || entry.action.type !== 'addTrack') {
+                throw new Error('Expected an actual addTrack history entry for each UI request');
+            }
+            return { id: entry.action.payload.id, name: entry.action.payload.name };
+        });
+        expect(recorded).toEqual(created.map(({ id, name }) => ({ id, name })));
+        expect(created.map((track) => track.name)).toEqual(['Bus 1', 'Bus 2']);
+        expect(created.map((track) => track.outputId)).toEqual(['master', 'master']);
+
+        const committedTracks = structuredClone(trackStore.value?.tracks ?? []);
+        await undo();
+        expect(trackStore.value?.tracks).toEqual(committedTracks.slice(0, 3));
+        await undo();
+        expect(trackStore.value?.tracks).toEqual(committedTracks.slice(0, 2));
+        await redo();
+        expect(trackStore.value?.tracks).toEqual(committedTracks.slice(0, 3));
+        await redo();
+        expect(trackStore.value?.tracks).toEqual(committedTracks);
+        await undo();
+        expect(trackStore.value?.tracks).toEqual(committedTracks.slice(0, 3));
+        const replayedRaw = getCrdtDoc<{ tracks: Pick<NonNullable<typeof trackStore.value>, 'tracks'> }>('root');
+        expect(replayedRaw?.tracks.tracks).toEqual(trackStore.value?.tracks);
+    });
+
     it('continues from the highest default number of the kind, counting a bare label as 1', async () => {
         seedTracks([
             createTrack({ id: 't-bare', name: 'MIDI', kind: 'midi' }),
