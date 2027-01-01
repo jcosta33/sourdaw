@@ -170,10 +170,7 @@ function buildPanelViewModel(state: CollaborationState, joinAnswer: string) {
         people = deriveWirePeople(state);
     }
     const showGuestAnswer =
-        state.isEnabled &&
-        !state.isHost &&
-        state.connectionStatus === 'connecting' &&
-        joinAnswer.length > 0;
+        state.isEnabled && !state.isHost && state.connectionStatus === 'connecting' && joinAnswer.length > 0;
     const quarantinedNotice = formatQuarantinedNotice(state);
     let inlineError: string | null = null;
     if (state.error !== null && !guestLost) {

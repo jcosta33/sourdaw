@@ -1,10 +1,28 @@
 import { type ReactElement, useState } from 'react';
 
 import { Button } from '#/components/ui/button';
-import { cn } from '#/utils/Styles/cn';
 
 import { type WirePerson } from './collaborationDisplayTypes';
 import { PeerPresenceRow } from './PeerPresenceRow';
+
+type RemovePeerPromptProps = {
+    name: string;
+    isRemoving: boolean;
+    onCancel: () => void;
+    onConfirm: () => void;
+};
+
+const RemovePeerPrompt = ({ name, isRemoving, onCancel, onConfirm }: RemovePeerPromptProps): ReactElement => (
+    <div className="mx-4 mt-2 rounded-[4px] border border-border-soft bg-recess/60 p-2.5 text-[11px] leading-[15px]">
+        <p className="text-pretty text-text-secondary">
+            Remove {name} from this session? Their past edits and their local copy of the project will remain.
+        </p>
+        <div className="mt-2 flex justify-end gap-1.5">
+            <Button variant="ghost" size="xs" onClick={onCancel} disabled={isRemoving}>Cancel</Button>
+            <Button variant="destructive" size="xs" onClick={onConfirm} disabled={isRemoving}>Remove</Button>
+        </div>
+    </div>
+);
 
 type PeerListBlockProps = {
     people: readonly WirePerson[];
@@ -41,35 +59,12 @@ export const PeerListBlock = ({ people, isHost, onRemovePeer }: PeerListBlockPro
     let removalPrompt: ReactElement | null = null;
     if (activePendingRemoval) {
         removalPrompt = (
-            <div
-                className={cn(
-                    'mx-4 mt-2 rounded-[4px] border border-border-soft bg-recess/60 p-2.5',
-                    'text-[11px] leading-[15px]'
-                )}
-            >
-                <p className="text-pretty text-text-secondary">
-                    Remove {activePendingRemoval.name} from this session? Their past edits and their local copy of the
-                    project will remain.
-                </p>
-                <div className="mt-2 flex justify-end gap-1.5">
-                    <Button
-                        variant="ghost"
-                        size="xs"
-                        onClick={() => setPeerPendingRemoval(null)}
-                        disabled={isRemovingPeer}
-                    >
-                        Cancel
-                    </Button>
-                    <Button
-                        variant="destructive"
-                        size="xs"
-                        onClick={handleConfirmRemovePeer}
-                        disabled={isRemovingPeer}
-                    >
-                        Remove
-                    </Button>
-                </div>
-            </div>
+            <RemovePeerPrompt
+                name={activePendingRemoval.name}
+                isRemoving={isRemovingPeer}
+                onCancel={() => setPeerPendingRemoval(null)}
+                onConfirm={handleConfirmRemovePeer}
+            />
         );
     }
 
