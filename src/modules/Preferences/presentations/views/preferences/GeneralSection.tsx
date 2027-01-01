@@ -241,34 +241,38 @@ const AutoBackupRow = ({ prefs, update }: SectionProps): ReactElement => {
     );
 };
 
-const MetronomeRow = ({ prefs, update }: SectionProps): ReactElement => (
-    <SettingRow label="Metronome">
-        <Switch
-            checked={prefs.metronomeEnabled}
-            onCheckedChange={(metronomeEnabled) => update({ metronomeEnabled })}
-            aria-label="Metronome"
-        />
-        {prefs.metronomeEnabled ? (
-            <>
-                <Slider
-                    value={[prefs.metronomeVolume * 100]}
-                    onValueChange={([value]) => {
-                        if (value !== undefined) {
-                            update({ metronomeVolume: value / 100 });
-                        }
-                    }}
-                    max={100}
-                    step={1}
-                    className="min-w-0 flex-1"
-                    aria-label="Metronome volume"
-                />
-                <span className="w-10 shrink-0 text-right text-xs text-text-primary tabular-nums">
-                    {Math.round(prefs.metronomeVolume * 100)}%
-                </span>
-            </>
-        ) : null}
-    </SettingRow>
-);
+const MetronomeRow = ({ prefs, update }: SectionProps): ReactElement => {
+    const percent = Math.round(prefs.metronomeVolume * 100);
+
+    return (
+        <SettingRow label="Metronome">
+            <Switch
+                checked={prefs.metronomeEnabled}
+                onCheckedChange={(metronomeEnabled) => update({ metronomeEnabled })}
+                aria-label="Metronome"
+            />
+            {prefs.metronomeEnabled ? (
+                <>
+                    <Slider
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={[percent]}
+                        onValueChange={([value]) => {
+                            if (value !== undefined) {
+                                update({ metronomeVolume: value / 100 });
+                            }
+                        }}
+                        className="min-w-0 flex-1"
+                        aria-label="Metronome volume"
+                        aria-valuetext={`${percent}%`}
+                    />
+                    <span className="w-10 shrink-0 text-right text-xs text-text-primary tabular-nums">{percent}%</span>
+                </>
+            ) : null}
+        </SettingRow>
+    );
+};
 
 const RecordingRows = ({ prefs, update }: SectionProps): ReactElement => {
     const countInUnitId = useId();

@@ -1347,7 +1347,12 @@ describe('TransportBar', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Playback options' }));
         const options = within(screen.getByRole('dialog', { name: 'Playback options' }));
         expect(options.getByRole('button', { name: 'Overdub' })).toBeInTheDocument();
-        expect(options.getByLabelText('Metronome volume: 50%')).toBeInTheDocument();
+        const volume = options.getByRole('slider', { name: 'Metronome volume' });
+        expect(volume).toHaveAttribute('aria-label', 'Metronome volume');
+        expect(volume).toHaveAttribute('aria-valuemin', '0');
+        expect(volume).toHaveAttribute('aria-valuemax', '100');
+        expect(volume).toHaveAttribute('aria-valuenow', '50');
+        expect(volume).toHaveAttribute('aria-valuetext', '50%');
         expect(options.getByRole('radiogroup', { name: 'Count-in bars' })).toBeInTheDocument();
         expect(options.getByRole('group', { name: 'Punch recording controls' })).toBeInTheDocument();
         expect(options.getByRole('radiogroup', { name: 'Solo mode' })).toBeInTheDocument();

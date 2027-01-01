@@ -403,7 +403,7 @@ describe('TransportControls', () => {
             fireEvent.click(options.getByRole('button', { name: 'Metronome' }));
             fireEvent.click(options.getByRole('button', { name: 'Punch' }));
             fireEvent.click(options.getByRole('button', { name: 'Count-in' }));
-            const volume = options.getByLabelText('Metronome volume: 80%');
+            const volume = options.getByRole('slider', { name: 'Metronome volume' });
             expect(volume).toBeInTheDocument();
             fireEvent.keyDown(volume, { key: 'ArrowRight' });
             fireEvent.click(options.getByRole('radio', { name: '4' }));
@@ -450,14 +450,21 @@ describe('TransportControls', () => {
         it('shows the volume and its percentage while the metronome is off', () => {
             renderWithTooltip(<TransportControls {...defaultProps} metronomeEnabled={false} metronomeVolume={0.75} />);
             openPlaybackOptions();
-            expect(screen.getByLabelText('Metronome volume: 75%')).toBeInTheDocument();
+            const slider = screen.getByRole('slider', { name: 'Metronome volume' });
+            expect(slider).toHaveAttribute('aria-label', 'Metronome volume');
+            expect(slider).toHaveAttribute('aria-valuemin', '0');
+            expect(slider).toHaveAttribute('aria-valuemax', '100');
+            expect(slider).toHaveAttribute('aria-valuenow', '75');
+            expect(slider).toHaveAttribute('aria-valuetext', '75%');
             expect(screen.getByText('75%')).toBeInTheDocument();
         });
 
         it('routes volume changes to setMetronomeVolume', () => {
             renderWithTooltip(<TransportControls {...defaultProps} metronomeEnabled={true} metronomeVolume={0.5} />);
             openPlaybackOptions();
-            const slider = screen.getByLabelText('Metronome volume: 50%');
+            const slider = screen.getByRole('slider', { name: 'Metronome volume' });
+            expect(slider).toHaveAttribute('aria-valuenow', '50');
+            expect(slider).toHaveAttribute('aria-valuetext', '50%');
             fireEvent.keyDown(slider, { key: 'ArrowRight' });
             expect(mocks.setMetronomeVolume).toHaveBeenCalledWith(0.51);
         });
@@ -465,7 +472,9 @@ describe('TransportControls', () => {
         it('opens with the displayed percentage and commits typed percentages as normalized volume', () => {
             renderWithTooltip(<TransportControls {...defaultProps} />);
             openPlaybackOptions();
-            const slider = screen.getByRole('slider', { name: 'Metronome volume: 80%' });
+            const slider = screen.getByRole('slider', { name: 'Metronome volume' });
+            expect(slider).toHaveAttribute('aria-valuenow', '80');
+            expect(slider).toHaveAttribute('aria-valuetext', '80%');
 
             fireEvent.doubleClick(slider);
             const entry = within(slider).getByRole('textbox');
