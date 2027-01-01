@@ -2,7 +2,14 @@ import { realpathSync } from 'node:fs';
 
 import { readCustomLaneId } from '../customLanePath.ts';
 import { AUTHOR_LOCK_REASON, removalLockPid } from '../githubAppIdentity.ts';
-import { canonicalPath, containsPath, fail, isLaneBranch, nativeGitWorktreePath, parseLaneBranch } from '../prContract.ts';
+import {
+    canonicalPath,
+    containsPath,
+    fail,
+    isLaneBranch,
+    nativeGitWorktreePath,
+    parseLaneBranch,
+} from '../prContract.ts';
 import { executePullRequestReadyTransition } from '../pullRequestReadiness.ts';
 
 import { objectStoreRewritesRefusal } from './authorship.ts';

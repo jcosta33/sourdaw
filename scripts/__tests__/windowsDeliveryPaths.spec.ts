@@ -97,7 +97,7 @@ describe('delivery Git paths', () => {
     it('converts only worktree path fields while retaining lock and branch state', () => {
         const raw = 'C:/Users/example/../lane';
         const expected = process.platform === 'win32' ? 'C:\\Users\\example\\..\\lane' : raw;
-        const record = 'worktree ' + raw + '\0HEAD abc\0branch refs/heads/feat/work\0locked shared\0\0';
+        const record = `worktree ${raw}\0HEAD abc\0branch refs/heads/feat/work\0locked shared\0\0`;
         expect(parseWorktrees(record)[0]).toMatchObject({
             path: expected,
             head: 'abc',
@@ -134,14 +134,15 @@ describe('isolated object directory links', () => {
                 },
             };
             let isolated = '';
+            const expectedFailure = fail ? new Error('fixture failure') : undefined;
             const inspect = (transport: GitRunner) => {
                 isolated = transport.capture(['rev-parse', '--absolute-git-dir']);
                 const link = join(isolated, 'objects');
                 expect(lstatSync(link).isSymbolicLink()).toBe(true);
                 expect(realpathSync(link)).toBe(realpathSync(objects));
                 expect(transport.capture(['cat-file', '-t', head])).toBe('commit');
-                if (fail) {
-                    throw new Error('fixture failure');
+                if (expectedFailure !== undefined) {
+                    throw expectedFailure;
                 }
             };
             const invoke = () => {
@@ -150,11 +151,16 @@ describe('isolated object directory links', () => {
                 }
                 return withIsolatedReadGitTransport(runner, inspect);
             };
-            if (fail) {
-                expect(invoke).toThrow('fixture failure');
-            } else {
-                expect(invoke).not.toThrow();
+            let caught: unknown;
+            let didThrow = false;
+            try {
+                invoke();
+            } catch (error) {
+                didThrow = true;
+                caught = error;
             }
+            expect(didThrow).toBe(fail);
+            expect(caught).toBe(expectedFailure);
             expect(isolated).not.toBe('');
             expect(existsSync(isolated)).toBe(false);
             expect(readFileSync(sentinel, 'utf8')).toBe('preserve');
@@ -169,6 +175,7 @@ describe('isolated object directory links', () => {
             writeFileSync(sentinel, 'preserve');
             for (const fail of [false, true]) {
                 let isolated = '';
+                const expectedFailure = fail ? new Error('fixture failure') : undefined;
                 const run = (_command: string, args: string[]) => {
                     const dir = args.find((arg) => arg.startsWith('--git-dir='))?.slice('--git-dir='.length);
                     if (!dir) {
@@ -178,18 +185,23 @@ describe('isolated object directory links', () => {
                     const link = join(dir, 'objects');
                     expect(lstatSync(link).isSymbolicLink()).toBe(true);
                     expect(realpathSync(link)).toBe(realpathSync(objects));
-                    if (fail) {
-                        throw new Error('fixture failure');
+                    if (expectedFailure !== undefined) {
+                        throw expectedFailure;
                     }
-                    git(['--git-dir=' + dir, 'update-ref', 'refs/heads/dependabot-pr', head]);
+                    git([`--git-dir=${dir}`, 'update-ref', 'refs/heads/dependabot-pr', head]);
                 };
                 const port = relandShellPort(spawnCapture, run, root);
                 const invoke = () => port.fetchPullRequestHead(root, 1, head);
-                if (fail) {
-                    expect(invoke).toThrow('fixture failure');
-                } else {
-                    expect(invoke).not.toThrow();
+                let caught: unknown;
+                let didThrow = false;
+                try {
+                    invoke();
+                } catch (error) {
+                    didThrow = true;
+                    caught = error;
                 }
+                expect(didThrow).toBe(fail);
+                expect(caught).toBe(expectedFailure);
                 expect(isolated).not.toBe('');
                 expect(existsSync(isolated)).toBe(false);
                 expect(readFileSync(sentinel, 'utf8')).toBe('preserve');
