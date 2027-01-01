@@ -117,11 +117,16 @@ describe('projectClipFields', () => {
         projectClipFields({ type: 'trimClipStart', payload: { clipId: 'recorded', newStartBeat: 4 } }, projected, {
             replaysRecordedHistory: true,
         });
-        expect(recorded).toMatchObject({ startBeat: 4, loopEnabled: true });
-        expect(Object.hasOwn(recorded, 'loopOriginBeat')).toBe(false);
+        const recordedClip = projected.clips.find((clip) => clip.id === 'recorded');
+        if (!recordedClip) {
+            throw new Error('Expected projected recorded clip');
+        }
+        expect(recordedClip).toMatchObject({ startBeat: 4, loopEnabled: true });
+        expect(Object.hasOwn(recordedClip, 'loopOriginBeat')).toBe(false);
 
         projectClipFields({ type: 'trimClipStart', payload: { clipId: 'fresh', newStartBeat: 4 } }, projected);
-        expect(fresh.loopOriginBeat).toBe(6);
+        const freshClip = projected.clips.find((clip) => clip.id === 'fresh');
+        expect(freshClip).toMatchObject({ startBeat: 4, loopOriginBeat: 6 });
     });
 
     it('projects a nudge with its anchors and drops an anchor the plan no longer carries', () => {
