@@ -302,11 +302,11 @@ describe('CommandPalette', () => {
 
         const groups = screen.getAllByRole('group');
         expect(groups.map((group) => group.getAttribute('aria-labelledby'))).toEqual([
-            'command-palette-listbox-group-category-Tools',
-            'command-palette-listbox-group-category-Automation',
-            'command-palette-listbox-group-category-View',
-            'command-palette-listbox-group-category-AI',
-            'command-palette-listbox-group-ask-agent',
+            'command-palette-listbox-group-0',
+            'command-palette-listbox-group-1',
+            'command-palette-listbox-group-2',
+            'command-palette-listbox-group-3',
+            'command-palette-listbox-group-4',
         ]);
         expect(screen.getByRole('group', { name: 'Tools' })).toBeInTheDocument();
         expect(screen.getByRole('group', { name: 'Automation' })).toBeInTheDocument();
@@ -327,13 +327,33 @@ describe('CommandPalette', () => {
         });
     });
 
-    it('renders the voice button and invokes toggleVoiceInput on click', () => {
+    it('uses whitespace-free aria-labelledby ids for multi-word category names', () => {
         render(<CommandPalette />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Voice command (hold V)' }));
+        fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Search Sample Library' } });
+
+        const soundLibraryGroup = screen.getByRole('group', { name: 'Sound Library' });
+        expect(soundLibraryGroup.getAttribute('aria-labelledby')).toMatch(/^\S+$/);
+    });
+
+    it('admits voice clicks and calls toggleVoiceInput before closing the palette', () => {
+        const callOrder: string[] = [];
+        vi.mocked(toggleVoiceInput).mockImplementation(() => {
+            callOrder.push('toggleVoiceInput');
+        });
+        closeHook.onClose = () => {
+            callOrder.push('closeCommandPalette');
+        };
+        render(<CommandPalette />);
+
+        const voiceButton = screen.getByRole('button', { name: 'Voice command (hold V)' });
+        expect(voiceButton).toHaveAttribute('data-voice-command-control', 'true');
+
+        fireEvent.click(voiceButton);
 
         expect(toggleVoiceInput).toHaveBeenCalledTimes(1);
         expect(toggleVoiceInput).toHaveBeenCalledWith(expect.any(Event));
+        expect(callOrder).toEqual(['toggleVoiceInput', 'closeCommandPalette']);
     });
 
     it('stops Delete and Backspace keydown propagation while open', () => {

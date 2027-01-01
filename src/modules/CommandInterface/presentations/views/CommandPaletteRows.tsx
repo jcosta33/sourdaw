@@ -160,6 +160,7 @@ export function CommandSearchField({
                 type="button"
                 aria-label="Voice command (hold V)"
                 title="Voice command (hold V)"
+                data-voice-command-control="true"
                 onClick={onVoiceClick}
                 className="grid h-[22px] w-[26px] shrink-0 place-items-center rounded-sm text-text-tertiary hover:text-text-primary focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
             >
@@ -297,7 +298,7 @@ export function CommandListbox({ id, groups, activeIndex, onSelect, onHover }: C
     return (
         <div id={id} role="listbox" aria-label="Commands" className="max-h-[420px] overflow-y-auto px-1.5 py-2">
             {indexedGroups.map((group, groupIndex) => {
-                const headingId = `${id}-group-${group.id}`;
+                const headingId = `${id}-group-${groupIndex}`;
                 return (
                     <section
                         key={group.id}

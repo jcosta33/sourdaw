@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactElement, type RefObject, useRef, useState } from 'react';
+import { type KeyboardEvent, type MouseEvent, type ReactElement, type RefObject, useRef, useState } from 'react';
 
 import { Dialog, DialogContent, DialogTitle } from '#/components/ui/dialog';
 import { useModalSurface } from '#/components/ui/useModalSurface';
@@ -53,6 +53,11 @@ function handleDialogKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     if (event.key === 'Delete' || event.key === 'Backspace') {
         event.stopPropagation();
     }
+}
+
+function handleVoiceButtonClick(event: MouseEvent<HTMLButtonElement>): void {
+    toggleVoiceInput(event.nativeEvent);
+    closeCommandPalette();
 }
 
 function executePaletteItem({
@@ -204,7 +209,7 @@ function CommandPaletteDialog({
                     query={query}
                     onQueryChange={onQueryChange}
                     onKeyDown={onInputKeyDown}
-                    onVoiceClick={(event) => toggleVoiceInput(event.nativeEvent)}
+                    onVoiceClick={handleVoiceButtonClick}
                 />
                 <CommandListbox
                     id={LISTBOX_ID}
