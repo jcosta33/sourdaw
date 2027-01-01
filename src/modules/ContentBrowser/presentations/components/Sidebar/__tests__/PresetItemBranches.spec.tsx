@@ -119,8 +119,7 @@ describe('PresetItem — category', () => {
 });
 
 describe('PresetItem — star slot', () => {
-    const starSlot = (name: string): Element | null =>
-        screen.getByRole('button', { name }).querySelector('.-ml-1\\.5');
+    const starSlot = (name: string): Element | null => screen.getByRole('button', { name }).querySelector('.-ml-1\\.5');
 
     it('reserves the star slot on a favorite row', () => {
         renderItem({ favorites: new Set(['p1']) });
