@@ -833,10 +833,10 @@ describe('desktop start first window synchronization (#9048)', () => {
         const mapSeconds = 0.08;
         let firstSourceAt = 0;
         const captureStarts = vi.mocked(audioEngine.startAudioRecording);
-        const modelSubmission = (kind: string, maps: boolean) => {
+        function modelSubmission(kind: string, maps: boolean): void {
             submissions.push(kind);
             ctxTime.now += bridgeSeconds + (maps ? mapSeconds : 0);
-        };
+        }
         desktop.onApply = (batch) => {
             const commands = (batch.commands as Array<Record<string, unknown>> | undefined) ?? [];
             const maps = commands.some((command) => command.kind === 'set-transport-maps');
