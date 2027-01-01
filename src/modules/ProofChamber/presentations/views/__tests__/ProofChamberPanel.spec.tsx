@@ -807,4 +807,17 @@ describe('ProofChamberPanel', () => {
         expect(within(tail).queryByRole('slider')).not.toBeInTheDocument();
         expect(within(tail).getByRole('button', { name: 'Decay EQ' })).toHaveAccessibleDescription(/Freeze/);
     });
+
+    it('draws the First reflections picture with twelve reflections on Plate and without them on Reverse', () => {
+        const { rerender } = render(<ProofChamberPanel deviceId="test-device" />);
+
+        expect(
+            screen.getByRole('img', { name: 'Dry sound, twelve reflections and the start of the tail, in time' })
+        ).toBeInTheDocument();
+
+        showEngineState({ algorithm: 'reverse' });
+        rerender(<ProofChamberPanel deviceId="test-device" />);
+
+        expect(screen.getByRole('img', { name: 'Dry sound and the start of the tail, in time' })).toBeInTheDocument();
+    });
 });
