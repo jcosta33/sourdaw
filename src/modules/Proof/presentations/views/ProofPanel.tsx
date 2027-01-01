@@ -15,6 +15,7 @@ import { resetIntegratedMeters } from '../../useCases/proofParamBridge/resetInte
 import { setProofParamWithPatch } from '../../useCases/proofParamBridge/setProofParamWithPatch';
 import { useProofCeilingSettlement } from '../hooks/useProofCeilingSettlement';
 
+import { ProofChainLoudness } from './ProofChainLoudness';
 import { formatLufs, ProofDeskMetrics, ProofQuickReadMeters } from './ProofComparisonMeters';
 import { ProofNormalizationAlert } from './ProofMeterLeaves';
 import { ProofPanelHeader } from './ProofPanelHeader';
@@ -29,6 +30,194 @@ import { useProofPanelPatch } from './useProofPanelPatch';
 const TARGET_OPTIONS: { value: ProofTarget; label: string }[] = (
     ['streaming', 'cd', 'club', 'broadcast', 'podcast'] as const
 ).map((value) => ({ value, label: TARGET_LABELS[value] }));
+
+type ProofLegacyComparisonProps = {
+    deviceId: string;
+    patch: ProofPatch;
+    gestureOwner: number;
+    gestureAuthority: GestureAuthority;
+    onPatchChange: ProofPatchChange;
+};
+
+const ProofLegacyTargetControls = ({
+    patch,
+    onSelectTarget,
+}: {
+    patch: ProofPatch;
+    onSelectTarget: (target: ProofTarget) => void;
+}): ReactElement => (
+    <div className="flex min-w-0 flex-wrap items-end gap-2">
+        <label className="flex min-w-0 flex-col gap-1 text-xs">
+            Target
+            <DawCompactSelect
+                className="max-w-full"
+                aria-label="Target"
+                value={patch.target}
+                onChange={(event) => {
+                    const option = TARGET_OPTIONS.find(({ value }) => value === event.target.value);
+                    if (option) {
+                        onSelectTarget(option.value);
+                    }
+                }}
+            >
+                {patch.target === 'custom' ? (
+                    <option value="custom" disabled>
+                        Custom
+                    </option>
+                ) : null}
+                {TARGET_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                        {option.label}
+                    </option>
+                ))}
+            </DawCompactSelect>
+        </label>
+        <output aria-label="Target loudness" className="text-xs tabular-nums">
+            {formatLufs(patch.targetLufs)} LUFS
+        </output>
+        <DawPluginChip
+            type="button"
+            tone="mint"
+            size="sm"
+            disabled={patch.target === 'custom'}
+            onClick={() => onSelectTarget(patch.target)}
+        >
+            Apply target
+        </DawPluginChip>
+    </div>
+);
+
+const ProofLegacyComparisonSection = ({
+    deviceId,
+    patch,
+    gestureOwner,
+    gestureAuthority,
+    onPatchChange,
+}: ProofLegacyComparisonProps): ReactElement => (
+    <section aria-label="Listening comparison" className="proof-window min-w-0 space-y-1 p-2">
+        <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs">
+                With Proof enabled: A dry at chain input, input and output gain bypassed · B wet
+            </span>
+            <DawPluginChip
+                type="button"
+                tone="mint"
+                size="sm"
+                aria-label="Reset meters (Integrated, Peak and LRA)"
+                onClick={() => resetIntegratedMeters(deviceId)}
+            >
+                Reset meters
+            </DawPluginChip>
+            <div className="flex shrink-0 items-center gap-2 @md:ml-auto">
+                <RotaryKnob
+                    value={patch.limCeiling}
+                    aria-label="Master limiter ceiling"
+                    onChange={(value, isTransient) => onPatchChange({ key: 'limCeiling', value, isTransient })}
+                    gestureOwner={gestureOwner}
+                    gestureAuthority={gestureAuthority}
+                    min={-12}
+                    max={0}
+                    step={0.1}
+                    defaultValue={-1}
+                    size="md"
+                    tone="cyan"
+                />
+                <span className="text-xs">Ceiling {patch.limCeiling.toFixed(1)} dBTP</span>
+            </div>
+        </div>
+        <ProofDeskMetrics deviceId={deviceId} />
+        <p className="text-xs">
+            Reset clears Integrated, Peak and LRA. In A, Integrated, LRA and downstream stage readings hold.
+        </p>
+        <div className="grid min-w-0 grid-cols-2 gap-1 @xl:grid-cols-4">
+            <ProofQuickReadMeters deviceId={deviceId} />
+        </div>
+    </section>
+);
+
+type ProofPanelBodyProps = {
+    section: ProofSection;
+    deviceId: string;
+    patch: ProofPatch;
+    tabsId: string;
+    panelId: string;
+    gestureOwner: number;
+    gestureAuthority: GestureAuthority;
+    onPatchChange: ProofPatchChange;
+    onSelectTarget: (target: ProofTarget) => void;
+    onLookaheadCancel: () => void;
+    onChainReorder: (order: ProofPatch['chainOrder']) => void;
+};
+
+const ProofPanelBody = ({
+    section,
+    deviceId,
+    patch,
+    tabsId,
+    panelId,
+    gestureOwner,
+    gestureAuthority,
+    onPatchChange,
+    onSelectTarget,
+    onLookaheadCancel,
+    onChainReorder,
+}: ProofPanelBodyProps): ReactElement => {
+    if (section === 'Chain') {
+        return (
+            <div id={panelId} role="tabpanel" aria-labelledby={getDawTabId(tabsId, section)} className="min-w-0">
+                <div className="device-window-content">
+                    <ProofChainLoudness deviceId={deviceId} patch={patch} onSelectTarget={onSelectTarget} />
+                </div>
+                <div className="proof-hr" />
+                <Stack gap={3} className="device-window-content min-w-0 pb-3">
+                    <ProofLegacyComparisonSection
+                        deviceId={deviceId}
+                        patch={patch}
+                        gestureOwner={gestureOwner}
+                        gestureAuthority={gestureAuthority}
+                        onPatchChange={onPatchChange}
+                    />
+                    <ProofSectionContent
+                        section={section}
+                        patch={patch}
+                        deviceId={deviceId}
+                        gestureOwner={gestureOwner}
+                        gestureAuthority={gestureAuthority}
+                        onPatchChange={onPatchChange}
+                        onLookaheadCancel={onLookaheadCancel}
+                        onChainReorder={onChainReorder}
+                    />
+                </Stack>
+            </div>
+        );
+    }
+
+    return (
+        <Stack gap={3} className="device-window-content min-w-0 py-3">
+            <ProofLegacyTargetControls patch={patch} onSelectTarget={onSelectTarget} />
+            <ProofLegacyComparisonSection
+                deviceId={deviceId}
+                patch={patch}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={onPatchChange}
+            />
+            <ProofNormalizationAlert deviceId={deviceId} patch={patch} />
+            <div id={panelId} role="tabpanel" aria-labelledby={getDawTabId(tabsId, section)}>
+                <ProofSectionContent
+                    section={section}
+                    patch={patch}
+                    deviceId={deviceId}
+                    gestureOwner={gestureOwner}
+                    gestureAuthority={gestureAuthority}
+                    onPatchChange={onPatchChange}
+                    onLookaheadCancel={onLookaheadCancel}
+                    onChainReorder={onChainReorder}
+                />
+            </div>
+        </Stack>
+    );
+};
 
 // ── Component ────────────────────────────────────────────────────────────────
 
@@ -213,101 +402,19 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                 onSelectSection={(nextSection) => setSelection({ deviceId, section: nextSection })}
                 onPatchChange={handlePatchChange}
             />
-            <Stack gap={3} className="device-window-content min-w-0 py-3">
-                <div className="flex min-w-0 flex-wrap items-end gap-2">
-                    <label className="flex min-w-0 flex-col gap-1 text-xs">
-                        Target
-                        <DawCompactSelect
-                            className="max-w-full"
-                            aria-label="Target"
-                            value={patch.target}
-                            onChange={(event) => {
-                                const option = TARGET_OPTIONS.find(({ value }) => value === event.target.value);
-                                if (option) {
-                                    handleTargetSelection(option.value);
-                                }
-                            }}
-                        >
-                            {patch.target === 'custom' ? (
-                                <option value="custom" disabled>
-                                    Custom
-                                </option>
-                            ) : null}
-                            {TARGET_OPTIONS.map((option) => (
-                                <option key={option.value} value={option.value}>
-                                    {option.label}
-                                </option>
-                            ))}
-                        </DawCompactSelect>
-                    </label>
-                    <output aria-label="Target loudness" className="text-xs tabular-nums">
-                        {formatLufs(patch.targetLufs)} LUFS
-                    </output>
-                    <DawPluginChip
-                        type="button"
-                        tone="mint"
-                        size="sm"
-                        disabled={patch.target === 'custom'}
-                        onClick={() => handleTargetSelection(patch.target)}
-                    >
-                        Apply target
-                    </DawPluginChip>
-                </div>
-                <section aria-label="Listening comparison" className="proof-window min-w-0 space-y-1 p-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs">
-                            With Proof enabled: A dry at chain input, input and output gain bypassed · B wet
-                        </span>
-                        <DawPluginChip
-                            type="button"
-                            tone="mint"
-                            size="sm"
-                            aria-label="Reset meters (Integrated, Peak and LRA)"
-                            onClick={() => resetIntegratedMeters(deviceId)}
-                        >
-                            Reset meters
-                        </DawPluginChip>
-                        <div className="flex shrink-0 items-center gap-2 @md:ml-auto">
-                            <RotaryKnob
-                                value={patch.limCeiling}
-                                aria-label="Master limiter ceiling"
-                                onChange={(value, isTransient) =>
-                                    handlePatchChange({ key: 'limCeiling', value, isTransient })
-                                }
-                                gestureOwner={gestureOwner}
-                                gestureAuthority={gestureAuthority}
-                                min={-12}
-                                max={0}
-                                step={0.1}
-                                defaultValue={-1}
-                                size="md"
-                                tone="cyan"
-                            />
-                            <span className="text-xs">Ceiling {patch.limCeiling.toFixed(1)} dBTP</span>
-                        </div>
-                    </div>
-                    <ProofDeskMetrics deviceId={deviceId} />
-                    <p className="text-xs">
-                        Reset clears Integrated, Peak and LRA. In A, Integrated, LRA and downstream stage readings hold.
-                    </p>
-                    <div className="grid min-w-0 grid-cols-2 gap-1 @xl:grid-cols-4">
-                        <ProofQuickReadMeters deviceId={deviceId} />
-                    </div>
-                </section>
-                <ProofNormalizationAlert deviceId={deviceId} patch={patch} />
-                <div id={panelId} role="tabpanel" aria-labelledby={getDawTabId(tabsId, section)}>
-                    <ProofSectionContent
-                        section={section}
-                        patch={patch}
-                        deviceId={deviceId}
-                        gestureOwner={gestureOwner}
-                        gestureAuthority={gestureAuthority}
-                        onPatchChange={handlePatchChange}
-                        onLookaheadCancel={invalidateGesture}
-                        onChainReorder={handleChainReorder}
-                    />
-                </div>
-            </Stack>
+            <ProofPanelBody
+                section={section}
+                deviceId={deviceId}
+                patch={patch}
+                tabsId={tabsId}
+                panelId={panelId}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onPatchChange={handlePatchChange}
+                onSelectTarget={handleTargetSelection}
+                onLookaheadCancel={invalidateGesture}
+                onChainReorder={handleChainReorder}
+            />
         </Stack>
     );
 };
