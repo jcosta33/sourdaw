@@ -1270,6 +1270,7 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Proof/presentations/components/ProofChainStageKnobs.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/components/ProofDynSection.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/components/ProofEqSection.tsx', readable: 0 },
+    { file: 'src/modules/Proof/presentations/components/ProofEqTabInspector.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/components/ProofExciterSection.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/components/ProofImagerSection.tsx', readable: 0 },
     { file: 'src/modules/Proof/presentations/components/ProofLimiterSection.tsx', readable: 0 },
