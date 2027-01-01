@@ -75,6 +75,11 @@ function makeAudioTrack(id: string, name: string): Track {
         soloSafe: false,
         notes: '',
         inputId: null,
+        activeAlternativeId: 'alt-1',
+        alternatives: [],
+        vcaGroupId: null,
+        midiOutputTrackId: null,
+        followChordTrack: false,
     };
 }
 

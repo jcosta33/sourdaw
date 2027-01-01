@@ -109,6 +109,11 @@ function makeAudioTrack(id: string, name = 'Vocal'): Track {
         soloSafe: false,
         notes: '',
         inputId: null,
+        activeAlternativeId: 'alt-1',
+        alternatives: [],
+        vcaGroupId: null,
+        midiOutputTrackId: null,
+        followChordTrack: false,
     };
 }
 
@@ -133,15 +138,15 @@ function makeDecodedBuffer(durationSeconds = 2): AudioBuffer {
 }
 
 describe('recoverCrashedRecording and tracking', () => {
-    let retainMock: ReturnType<typeof vi.fn>;
-    let releaseHoldMock: ReturnType<typeof vi.fn>;
-    let releaseDurabilityMock: ReturnType<typeof vi.fn>;
+    let retainMock: ReturnType<typeof vi.fn<(id: string) => void>>;
+    let releaseHoldMock: ReturnType<typeof vi.fn<() => void>>;
+    let releaseDurabilityMock: ReturnType<typeof vi.fn<() => void>>;
 
     beforeEach(() => {
         vi.clearAllMocks();
-        retainMock = vi.fn();
-        releaseHoldMock = vi.fn();
-        releaseDurabilityMock = vi.fn();
+        retainMock = vi.fn<(id: string) => void>();
+        releaseHoldMock = vi.fn<() => void>();
+        releaseDurabilityMock = vi.fn<() => void>();
         vi.mocked(openCachedAudioBufferHold).mockReturnValue({
             retain: retainMock,
             release: releaseHoldMock,
