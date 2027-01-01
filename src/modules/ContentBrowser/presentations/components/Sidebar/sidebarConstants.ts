@@ -63,5 +63,8 @@ export const CATEGORY_COLORS: Record<SoundPresetCategory, string> = {
 };
 
 export function formatCategoryLabel(category: SoundPresetCategory): string {
-    return category === 'fx' ? 'FX' : category.charAt(0).toUpperCase() + category.slice(1);
+    if (category === 'fx') {
+        return 'FX';
+    }
+    return category.charAt(0).toUpperCase() + category.slice(1);
 }
