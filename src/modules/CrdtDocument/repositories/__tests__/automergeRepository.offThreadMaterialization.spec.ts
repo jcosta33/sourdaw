@@ -43,7 +43,7 @@ import {
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 
-import { type ActionHistoryEntry } from '../../models/ActionHistoryState';
+import { type ActionHistoryEntry, type ActionHistoryState } from '../../models/ActionHistoryState';
 import { type DocumentBundle } from '../../models/CrdtDocumentTypes';
 import {
     type ProspectiveMutationWorkerRequest,
@@ -1458,7 +1458,13 @@ describe('repository canonical Worker candidate adoption', () => {
             });
 
             configureAutomergeStoragePort(null);
-            actionHistoryStore.set({ entries: [] });
+            const seededStorage = createAutomergeStorage<ActionHistoryState>('root', 'actionHistory', {
+                hydrateMissing: () => ({ entries: [] }),
+            });
+            const seededStore = createStore<ActionHistoryState>({
+                storage: seededStorage,
+                initialData: { entries: [] },
+            });
             expect(countPendingAutomergeStorageWrites()).toBe(1);
             expect(scheduledFrames.size).toBe(1);
 
@@ -1481,7 +1487,9 @@ describe('repository canonical Worker candidate adoption', () => {
             const original = from({ slot: { count: 0 }, actionHistory: { entries } }, { actor });
             repository.insertDoc('root', original);
             registerCrdtStorageRuntime();
+            seededStore.hydrate();
             actionHistoryStore.hydrate();
+            expect(seededStore.value).toEqual({ entries });
             expect(actionHistoryStore.value).toEqual({ entries });
 
             const storage = createAutomergeStorage<{ count: number }>('root', 'slot');
