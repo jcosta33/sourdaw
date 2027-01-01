@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
 import { type CapabilityReport } from '../../../models/CapabilityReport';
 import { capabilityStore } from '../../../stores/capabilityStore';
@@ -37,6 +39,13 @@ describe('CapabilityReportPanel', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         capabilityStore.set({ phase: 'idle' });
+        transportStore.set({ ...defaultTransportState });
+        recordingStartStore.set(false);
+    });
+
+    afterEach(() => {
+        transportStore.set({ ...defaultTransportState });
+        recordingStartStore.set(false);
     });
 
     it('should render the idle empty state and trigger a forced refresh on click', () => {
@@ -78,9 +87,35 @@ describe('CapabilityReportPanel', () => {
         expect(screen.getByText('Graphics Card Check Timed Out')).toBeInTheDocument();
         expect(screen.getByText("Couldn't check the graphics card yet.")).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+        const checkAgainButton = screen.getByRole('button', { name: 'Check again' });
+        expect(checkAgainButton).toBeEnabled();
+        expect(checkAgainButton).toHaveAttribute('title', 'Check graphics card availability again');
+
+        fireEvent.click(checkAgainButton);
 
         expect(mocks.detectCapabilities).toHaveBeenCalledWith({ forceRefresh: true, measureInference: false });
+    });
+
+    it.each([
+        ['playback', () => transportStore.set({ ...defaultTransportState, isPlaying: true })],
+        ['recording', () => transportStore.set({ ...defaultTransportState, isRecording: true })],
+        ['recording start', () => recordingStartStore.set(true)],
+    ])('should disable Check again and skip retry during %s', (_label, enterBusyState) => {
+        capabilityStore.set({ phase: 'timed-out' });
+        enterBusyState();
+
+        render(<CapabilityReportPanel />);
+
+        const checkAgainButton = screen.getByRole('button', { name: 'Check again' });
+        expect(checkAgainButton).toBeDisabled();
+        expect(checkAgainButton).toHaveAttribute(
+            'title',
+            'Stop playback or recording before checking the graphics card'
+        );
+
+        fireEvent.click(checkAgainButton);
+
+        expect(mocks.detectCapabilities).not.toHaveBeenCalled();
     });
 
     it.each([
