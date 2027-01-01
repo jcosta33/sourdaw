@@ -147,7 +147,7 @@
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
                 "sha256:406da997a173a463040bcbdedbc49e69217e1e53bdce26bbf3b697d377072b6e:NOTICE",
-                "sha256:a455f31508d04a965b7e4fa345d98271d10d1d91fb2070b58cd6db0f08199d1f:public/legal/DEPENDENCY-LICENSES.txt",
+                "sha256:7c96f3231a5e4ef737181b0ce0325afe1398efe1989977369e3c8a7e494a4fea:public/legal/DEPENDENCY-LICENSES.txt",
                 "sha256:4e2e066a17c4982eb2ba13c1ec0b11cbd5641ddcfd33b4532131cfaa3f10b24b:@curated-packages:release/dependency-license-proofs.json"
             ],
             "licenses": [
@@ -266,7 +266,7 @@
                 "exact pnpm lock graph"
             ],
             "digests": [
-                "sha256:1e4beae4a9133cdc8289df3f47f79d76456053fbf15edb33be242d4b0a0a1888",
+                "sha256:6d28bdca7281fbae5b86690f8cf200a8cbca4bf8784b197217e5e555edaa0cf5",
                 "sha256:da20539796075e22f2ad7f835eb6f1be13a6b540a503d633a85173c02c2aa5c7:public/legal/MLC-WEB-NOTICES.txt",
                 "sha256:012e527786348eb754c18fc674453d44acc945a1b1090e9ac838fec28974713b:public/legal/THIRD-PARTY-NOTICES.md"
             ],
@@ -1911,7 +1911,7 @@
         },
         {
             "path": "pnpm-lock.yaml",
-            "sha256": "1e4beae4a9133cdc8289df3f47f79d76456053fbf15edb33be242d4b0a0a1888"
+            "sha256": "6d28bdca7281fbae5b86690f8cf200a8cbca4bf8784b197217e5e555edaa0cf5"
         },
         {
             "path": "Cargo.toml",
