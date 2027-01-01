@@ -67,37 +67,66 @@ const ColumnReading = ({ trackId, silent }: { trackId: string | null; silent?: S
     return <LevelMeter trackId={trackId} />;
 };
 
+const meterHitWidthClass = ({ isMaster, narrow }: { isMaster: boolean; narrow: boolean }): string => {
+    return narrow && !isMaster ? 'w-[18px]' : 'w-6';
+};
+
+const resetHitClassName = ({ isMaster, narrow }: { isMaster: boolean; narrow: boolean }): string => {
+    const width = meterHitWidthClass({ isMaster, narrow });
+    const left = isMaster ? 'left-[calc(50%+9.5px)]' : 'left-[calc(50%+13px)]';
+    return cn(
+        'absolute inset-y-0 cursor-pointer outline-none focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid forced-colors:focus-visible:outline-[CanvasText]',
+        width,
+        left
+    );
+};
+
 type PeakMeterColumnProps = {
     trackId: string | null;
     channelName: string;
     silent?: SilentWord;
     clipDb: number | null;
+    narrow: boolean;
     onClearClip: () => void;
 };
 
 /** The meter or its word, with the clip mark over either. */
-const PeakMeterColumn = ({ trackId, channelName, silent, clipDb, onClearClip }: PeakMeterColumnProps): ReactElement => {
+const PeakMeterColumn = ({
+    trackId,
+    channelName,
+    silent,
+    clipDb,
+    narrow,
+    onClearClip,
+}: PeakMeterColumnProps): ReactElement => {
     const isMaster = trackId === null;
+    let clipButton: ReactElement | null = null;
+    if (clipDb !== null) {
+        clipButton = (
+            <button
+                type="button"
+                aria-label={`Clear clipping on ${channelName}`}
+                onClick={onClearClip}
+                className={cn(
+                    'group absolute top-0 -left-1 z-10 h-6 cursor-pointer outline-none',
+                    meterHitWidthClass({ isMaster, narrow })
+                )}
+            >
+                <span
+                    aria-hidden="true"
+                    className={cn(
+                        'absolute top-0 size-[7px] border border-(--color-bg-well) bg-(--color-meter-clip-mark) group-focus-visible:outline-1 group-focus-visible:outline-offset-1 group-focus-visible:outline-ring forced-colors:border-0 forced-colors:bg-[CanvasText] forced-colors:forced-color-adjust-none forced-colors:group-focus-visible:outline-[CanvasText]',
+                        isMaster ? 'left-[6.5px]' : 'left-[3px]'
+                    )}
+                />
+            </button>
+        );
+    }
 
     return (
         <Stack className={cn('relative', isMaster ? 'w-3' : 'w-[5px]')}>
             <ColumnReading trackId={trackId} silent={silent} />
-            {clipDb === null ? null : (
-                <button
-                    type="button"
-                    aria-label={`Clear clipping on ${channelName}`}
-                    onClick={onClearClip}
-                    className={cn(
-                        'group absolute top-0 z-10 size-6 cursor-pointer outline-none',
-                        isMaster ? '-left-[5.5px]' : '-left-[9px]'
-                    )}
-                >
-                    <span
-                        aria-hidden="true"
-                        className="absolute top-0 left-2 size-[7px] border border-(--color-bg-well) bg-(--color-meter-clip-mark) group-focus-visible:outline-1 group-focus-visible:outline-offset-1 group-focus-visible:outline-ring forced-colors:border-0 forced-colors:bg-[CanvasText] forced-colors:forced-color-adjust-none forced-colors:group-focus-visible:outline-[CanvasText]"
-                    />
-                </button>
-            )}
+            {clipButton}
             {/* The text stays the same while the over climbs, so it is announced once. */}
             <span role="status" className="sr-only">
                 {clipDb === null ? '' : `${channelName} clipped`}
@@ -184,11 +213,13 @@ export const MixerLevelReadout = ({
                     channelName={channelName}
                     silent={silent}
                     clipDb={clipDb}
+                    narrow={narrow}
                     onClearClip={clearClipping}
                 />
-                {/* The centered control-and-meter group puts the meter's 24px hit area right of
-                    center: 8px for one bar, 7.5px for the master bus's pair. This transparent
-                    control covers it without changing the visuals. */}
+                {/* Start 1px right of the centered 34px fader column (13px for one bar, 9.5px for the
+                    master bus's pair) so neither meter target overlaps the fader root or cap. Narrow
+                    regular strips clamp the width to 18px to stay inside their 63px column and clear
+                    of the side column. */}
                 <button
                     ref={peakRef}
                     type="button"
@@ -196,10 +227,7 @@ export const MixerLevelReadout = ({
                     aria-describedby={peakDescriptionId}
                     title={UNMEASURED_TITLE}
                     onClick={reset}
-                    className={cn(
-                        'absolute inset-y-0 w-6 cursor-pointer outline-none focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid forced-colors:focus-visible:outline-[CanvasText]',
-                        trackId === null ? 'left-[calc(50%+7.5px)]' : 'left-[calc(50%+8px)]'
-                    )}
+                    className={resetHitClassName({ isMaster: trackId === null, narrow })}
                 />
                 <span ref={peakDescriptionRef} id={peakDescriptionId} className="sr-only">
                     {UNMEASURED_TITLE}

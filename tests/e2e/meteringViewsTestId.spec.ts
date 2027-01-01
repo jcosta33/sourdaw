@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_from_template, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import { launch_from_template, select_dock_tab, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
 
 /**
  * Metering views — on-screen state change.
@@ -44,7 +44,7 @@ test.describe('Metering views — analysis tab + meter readout state', () => {
         // and the meter cards mount.
         const analysisTab = page.locator('#bottom-dock-tab-analysis');
         await expect(analysisTab).toHaveAttribute('aria-selected', 'false');
-        await analysisTab.click();
+        await select_dock_tab(page, 'Analysis');
         await expect(analysisTab).toHaveAttribute('aria-selected', 'true');
 
         await expect(spectrumCardHeading).toBeVisible();
@@ -66,7 +66,7 @@ test.describe('Metering views — analysis tab + meter readout state', () => {
         await expect(page.getByRole('heading', { name: 'LUFS' })).toHaveCount(0);
 
         const analysisTab = page.locator('#bottom-dock-tab-analysis');
-        await analysisTab.click();
+        await select_dock_tab(page, 'Analysis');
         await expect(analysisTab).toHaveAttribute('aria-selected', 'true');
         await expect(page.getByRole('heading', { name: 'LUFS' })).toBeVisible();
         // The card's description is the meter view's own copy, not the tab label.

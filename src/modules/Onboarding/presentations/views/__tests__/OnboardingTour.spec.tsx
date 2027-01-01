@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
@@ -368,7 +368,7 @@ describe('OnboardingTour', () => {
                 step: 4,
                 lit: 'dock-tabs',
                 beside: ['mixer-button'],
-                words: 'Scroll these dock tabs with their arrows to reach Mixer, then press it. It shows every track strip with faders and meters.',
+                words: 'Open the "more" list beside the dock tabs and choose Mixer. It shows every track strip with faders and meters.',
             },
             {
                 step: 4,
@@ -411,7 +411,7 @@ describe('OnboardingTour', () => {
                 step: 6,
                 lit: 'dock-tabs',
                 beside: ['mixer-button'],
-                words: 'Scroll these dock tabs with their arrows to reach Loop Station, then press it. Record loops into clip slots and fire them live with the QWERTY grid.',
+                words: 'Open the "more" list beside the dock tabs and choose Loop Station. Record loops into clip slots and fire them live with the QWERTY grid.',
             },
             {
                 step: 6,
@@ -430,7 +430,7 @@ describe('OnboardingTour', () => {
                 step: 7,
                 lit: 'dock-tabs',
                 beside: ['mixer-button'],
-                words: 'Scroll these dock tabs with their arrows to reach Setlist, then press it. A cue list of sections and songs to reorder and trigger on stage.',
+                words: 'Open the "more" list beside the dock tabs and choose Setlist. A cue list of sections and songs to reorder and trigger on stage.',
             },
             {
                 step: 7,
@@ -449,7 +449,7 @@ describe('OnboardingTour', () => {
                 step: 8,
                 lit: 'dock-tabs',
                 beside: ['mixer-button'],
-                words: 'Scroll these dock tabs with their arrows to reach Modulation, then press it. Route LFO and Step modulators to any device parameter.',
+                words: 'Open the "more" list beside the dock tabs and choose Modulation. Route LFO and Step modulators to any device parameter.',
             },
             {
                 step: 8,
@@ -497,7 +497,7 @@ describe('OnboardingTour', () => {
             render(<OnboardingTour />);
 
             expect(getRing()).toHaveAttribute('x', '94.5');
-            expect(screen.getByText(/^Scroll these dock tabs/)).toHaveTextContent('to reach Setlist');
+            expect(screen.getByText(/^Open the "more" list beside the dock tabs/)).toHaveTextContent('choose Setlist');
             expect(screen.queryByText(/Press Mixer/)).toBeNull();
         });
 
@@ -674,6 +674,42 @@ describe('OnboardingTour', () => {
 
             expect(getTourCard()).toHaveStyle({ top: '16px', left: '560px' });
         });
+    });
+
+    it('follows a target that moves after a resize, once the second frame after the measure has run', () => {
+        storeState.stepIndex = 3;
+        const anchor = addAnchor('mixer-button', new DOMRect(96, 16, 24, 24));
+        const frames: FrameRequestCallback[] = [];
+        const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            frames.push(callback);
+            return frames.length;
+        });
+        const cancelFrame = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+        // Runs the callbacks queued so far, as the next frame would.
+        const runFrame = (): void => {
+            for (const callback of frames.splice(0)) {
+                act(() => callback(0));
+            }
+        };
+
+        try {
+            render(<OnboardingTour />);
+            runFrame();
+
+            act(() => {
+                window.dispatchEvent(new Event('resize'));
+            });
+            // The dock's observer moves the target after this frame's measure and before the next one.
+            runFrame();
+            anchor.getBoundingClientRect = () => new DOMRect(200, 16, 24, 24);
+            runFrame();
+
+            expect(screen.getByTestId('onboarding-spotlight-ring')).toHaveAttribute('x', '194.5');
+        } finally {
+            requestFrame.mockRestore();
+            cancelFrame.mockRestore();
+            anchor.remove();
+        }
     });
 
     it('should advance on ArrowRight', async () => {

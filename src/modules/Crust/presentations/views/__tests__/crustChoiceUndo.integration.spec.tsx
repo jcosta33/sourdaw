@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
+import * as automergeStorage from '#/infra/store/storage/createAutomergeStorage';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -56,7 +57,7 @@ beforeEach(() => {
 });
 
 const audio = vi.hoisted(() => ({
-    updateDeviceParam: vi.fn<(trackId: string, deviceId: string, paramId: string, value: number) => void>(),
+    updateDeviceParam: vi.fn<typeof import('#/modules/AudioEngine/useCases').updateDeviceParam>(),
 }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
@@ -72,19 +73,19 @@ const ENGINE_ALGORITHM_OF_STYLE = [0, 1, 7];
 
 let notices: NotifyPayload[] = [];
 
-function rawDevice() {
+function rawDevice(deviceId = DEVICE) {
     const root = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root');
     const device = root?.tracks.tracks
         .find((track) => track.id === TRACK)
-        ?.devices.find((candidate) => candidate.id === DEVICE);
+        ?.devices.find((candidate) => candidate.id === deviceId);
     if (!device) {
         throw new Error('Crust device is missing from raw authority');
     }
     return device;
 }
 
-function savedValues(): Record<string, number> {
-    return structuredClone(rawDevice().parameterValues);
+function savedValues(deviceId = DEVICE): Record<string, number> {
+    return structuredClone(rawDevice(deviceId).parameterValues);
 }
 
 function historyLength(): number {
@@ -472,5 +473,124 @@ describe('Crust switches and choices through real Command and CRDT', () => {
             algorithm: encodeCrustValue('algorithm', algorithmOfStyle(style)),
         });
         expect(ENGINE_ALGORITHM_OF_STYLE[styleIndex]).toBe(encodeCrustValue('algorithm', algorithmOfStyle(style)));
+    });
+
+    it('keeps edits on two Crust devices as separate undo steps without coalescing', async () => {
+        trackStore.set({
+            tracks: [
+                {
+                    ...createTrack({ id: TRACK, name: 'Crust', kind: 'audio' }),
+                    color: '#123456',
+                    devices: [
+                        {
+                            id: 'crust-a',
+                            type: 'crust',
+                            name: 'Crust A',
+                            bypassed: false,
+                            parameterValues: BASE_VALUES,
+                        },
+                        {
+                            id: 'crust-b',
+                            type: 'crust',
+                            name: 'Crust B',
+                            bypassed: false,
+                            parameterValues: BASE_VALUES,
+                        },
+                    ],
+                },
+            ],
+            selectedTrackId: TRACK,
+            ghostClips: [],
+        });
+        crustStore.set({});
+        flushAutomergeStorageWrites();
+        render(
+            <>
+                <div data-testid="crust-a-panel">
+                    <CrustPanel deviceId="crust-a" />
+                </div>
+                <div data-testid="crust-b-panel">
+                    <CrustPanel deviceId="crust-b" />
+                </div>
+            </>
+        );
+        audio.updateDeviceParam.mockClear();
+
+        const panelA = screen.getByTestId('crust-a-panel');
+        const panelB = screen.getByTestId('crust-b-panel');
+        const truePeakA = within(panelA).getByRole('button', { name: 'True peak' });
+        const deltaB = within(panelB).getByRole('button', { name: 'Delta' });
+
+        await click(truePeakA);
+        await expectHistoryLength(1);
+        expect(audio.updateDeviceParam).toHaveBeenCalledWith(TRACK, 'crust-a', 'truePeak', 0, expect.any(Symbol));
+        await click(deltaB);
+        await expectHistoryLength(2);
+        expect(audio.updateDeviceParam).toHaveBeenCalledWith(TRACK, 'crust-b', 'deltaListen', 1, expect.any(Symbol));
+
+        expect(savedValues('crust-a')).toEqual({ ...BASE_VALUES, truePeak: 0 });
+        expect(savedValues('crust-b')).toEqual({ ...BASE_VALUES, deltaListen: 1 });
+        expect(truePeakA).toHaveAttribute('aria-pressed', 'false');
+        expect(deltaB).toHaveAttribute('aria-pressed', 'true');
+
+        await act(() => undo());
+        expect(savedValues('crust-b')).toEqual(BASE_VALUES);
+        expect(savedValues('crust-a')).toEqual({ ...BASE_VALUES, truePeak: 0 });
+        expect(getCrustState('crust-b').patch.deltaListen).toBe(false);
+        expect(deltaB).toHaveAttribute('aria-pressed', 'false');
+        expect(truePeakA).toHaveAttribute('aria-pressed', 'false');
+        expect(audio.updateDeviceParam).toHaveBeenCalledWith(TRACK, 'crust-b', 'deltaListen', 0);
+
+        await act(() => undo());
+        expect(savedValues('crust-a')).toEqual(BASE_VALUES);
+        expect(getCrustState('crust-a').patch.truePeak).toBe(true);
+        expect(truePeakA).toHaveAttribute('aria-pressed', 'true');
+        expect(audio.updateDeviceParam).toHaveBeenCalledWith(TRACK, 'crust-a', 'truePeak', 1);
+    });
+
+    it('serializes rapid back-to-back style and algorithm clicks into two undo steps', async () => {
+        openPanel(BASE_VALUES);
+        selectView('Routing');
+        const loud = choice('Limiter style', 'Loud');
+        const originalWait = automergeStorage.waitForAutomergeSnapshotTransaction;
+        const firstStarted = Promise.withResolvers<void>();
+        const releaseFirst = Promise.withResolvers<void>();
+        const waitSpy = vi
+            .spyOn(automergeStorage, 'waitForAutomergeSnapshotTransaction')
+            .mockImplementationOnce(async (transaction) => {
+                firstStarted.resolve();
+                await releaseFirst.promise;
+                return originalWait(transaction);
+            });
+
+        try {
+            fireEvent.click(loud);
+            await firstStarted.promise;
+            selectView('Limiter');
+            fireEvent.click(choice('Limiter algorithm', 'Punchy'));
+            releaseFirst.resolve();
+
+            await expectHistoryLength(2);
+            expect(waitSpy).toHaveBeenCalledTimes(2);
+            expect(savedValues()).toEqual({ ...BASE_VALUES, style: 2, algorithm: 1 });
+            expect(getCrustState(DEVICE).patch).toMatchObject({ style: 'loud', algorithm: 'punchy' });
+            expect(choice('Limiter algorithm', 'Punchy')).toHaveAttribute('aria-pressed', 'true');
+            expect(engineAlgorithm()).toBe(1);
+
+            await act(() => undo());
+            expect(savedValues()).toEqual({ ...BASE_VALUES, style: 2, algorithm: 7 });
+            expect(getCrustState(DEVICE).patch).toMatchObject({ style: 'loud', algorithm: 'wall' });
+            expect(choice('Limiter algorithm', 'Wall')).toHaveAttribute('aria-pressed', 'true');
+            expect(enginePlays('algorithm')).toBe(7);
+
+            await act(() => undo());
+            expect(savedValues()).toEqual(BASE_VALUES);
+            expect(getCrustState(DEVICE).patch).toMatchObject({ style: 'transparent', algorithm: 'transparent' });
+            expect(choice('Limiter algorithm', 'Transparent')).toHaveAttribute('aria-pressed', 'true');
+            expect(engineAlgorithm()).toBe(0);
+        } finally {
+            releaseFirst.resolve();
+            waitSpy.mockRestore();
+        }
     });
 });
