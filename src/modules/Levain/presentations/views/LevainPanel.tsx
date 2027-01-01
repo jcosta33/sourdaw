@@ -292,6 +292,9 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     void loadInstrument(deviceId, id, name);
                 }}
                 instrumentId={patch.instrumentId}
+                sampleLoadProgress={state.sampleLoadProgress}
+                loadedMicPositions={state.loadedMicPositions}
+                loadFailure={shownLoadFailure(state)}
                 tab={tab}
                 tabsId={tabsId}
                 panelId={panelId}
