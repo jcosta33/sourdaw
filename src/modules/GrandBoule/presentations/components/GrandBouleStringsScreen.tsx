@@ -292,6 +292,7 @@ const StringsViewContent = ({ keyboardHandlers, ...svgProps }: StringsViewConten
             role="slider"
             tabIndex={0}
             aria-label="Piano keyboard"
+            aria-orientation="vertical"
             aria-valuemin={1}
             aria-valuemax={88}
             aria-valuenow={svgProps.focusedKey}

@@ -114,11 +114,6 @@ function beginPointerPreview(refs: HoldRefs, svg: SVGSVGElement | null, event: R
     if (refs.pointerGestures.has(event.pointerId) || svg === null) {
         return;
     }
-    try {
-        event.currentTarget.setPointerCapture(event.pointerId);
-    } catch (error) {
-        void error;
-    }
     const point = clientToSvgPoint(svg, event.clientX, event.clientY);
     if (point === null) {
         return;
@@ -126,6 +121,11 @@ function beginPointerPreview(refs: HoldRefs, svg: SVGSVGElement | null, event: R
     const midi = hitTestVerticalKeyboard(point[0], point[1]);
     if (midi === null) {
         return;
+    }
+    try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+    } catch (error) {
+        void error;
     }
     const release = refs.onPreviewNote(midi, 0.8);
     refs.pointerGestures.set(event.pointerId, release);
@@ -159,73 +159,9 @@ function handleKeybedKeyDown(
     syncHoldChange(refs);
 }
 
-type BuildPreviewHandlersOptions = {
-    holdRefs: RefObject<HoldRefs>;
-    svgRef: RefObject<SVGSVGElement | null>;
-    focusedKey: number;
-    setFocusedKey: (key: number) => void;
-    setKeyboardFocused: (focused: boolean) => void;
-};
-
-function buildPreviewHandlers({
-    holdRefs,
-    svgRef,
-    focusedKey,
-    setFocusedKey,
-    setKeyboardFocused,
-}: BuildPreviewHandlersOptions): Pick<VerticalKeyboardPreviewResult, 'pointerHandlers' | 'keyboardHandlers'> {
-    const onPointerEnd = (event: ReactPointerEvent<SVGSVGElement>): void => {
-        releasePointerGesture(holdRefs.current, event.pointerId);
-    };
-
-    return {
-        pointerHandlers: {
-            onPointerDown: (event) => beginPointerPreview(holdRefs.current, svgRef.current, event),
-            onPointerUp: onPointerEnd,
-            onPointerCancel: onPointerEnd,
-            onPointerLeave: onPointerEnd,
-            onLostPointerCapture: onPointerEnd,
-        },
-        keyboardHandlers: {
-            onFocus: () => setKeyboardFocused(true),
-            onBlur: () => {
-                setKeyboardFocused(false);
-                releaseKeyboardHold(holdRefs.current);
-            },
-            onKeyDown: (event) => handleKeybedKeyDown(holdRefs.current, focusedKey, setFocusedKey, event),
-            onKeyUp: (event) => {
-                if (event.key === ' ' || event.key === 'Enter') {
-                    releaseKeyboardHold(holdRefs.current);
-                }
-            },
-        },
-    };
-}
-
-export function useVerticalKeyboardPreview({
-    deviceId,
-    svgRef,
-    onPreviewNote,
-    onPreviewHoldChange,
-    active,
-}: VerticalKeyboardPreviewOptions): VerticalKeyboardPreviewResult {
-    const [focusedKey, setFocusedKey] = useState(40);
-    const [keyboardFocused, setKeyboardFocused] = useState(false);
-
-    const holdRefs = useRef<HoldRefs>({
-        pointerGestures: new Map(),
-        keyboardHold: { active: false, release: undefined },
-        onPreviewNote,
-        onPreviewHoldChange,
-    });
-
+function usePreviewHoldLifecycle(holdRef: RefObject<HoldRefs>, active: boolean, deviceId: string): void {
     useEffect(() => {
-        holdRefs.current.onPreviewNote = onPreviewNote;
-        holdRefs.current.onPreviewHoldChange = onPreviewHoldChange;
-    }, [onPreviewNote, onPreviewHoldChange]);
-
-    useEffect(() => {
-        const refs = holdRefs.current;
+        const refs = holdRef.current;
         const onWindowPointerEnd = (event: PointerEvent): void => {
             releasePointerGesture(refs, event.pointerId);
         };
@@ -241,22 +177,72 @@ export function useVerticalKeyboardPreview({
             window.removeEventListener('blur', onWindowBlur);
             releaseAllHolds(refs);
         };
-    }, []);
+    }, [holdRef]);
 
     useEffect(() => {
         if (!active) {
-            releaseAllHolds(holdRefs.current);
+            releaseAllHolds(holdRef.current);
         }
-    }, [active]);
+    }, [active, holdRef]);
 
     useEffect(() => {
-        const refs = holdRefs.current;
+        const refs = holdRef.current;
         return () => {
             releaseAllHolds(refs);
         };
-    }, [deviceId]);
+    }, [deviceId, holdRef]);
+}
 
-    const handlers = buildPreviewHandlers({ holdRefs, svgRef, focusedKey, setFocusedKey, setKeyboardFocused });
+export function useVerticalKeyboardPreview({
+    deviceId,
+    svgRef,
+    onPreviewNote,
+    onPreviewHoldChange,
+    active,
+}: VerticalKeyboardPreviewOptions): VerticalKeyboardPreviewResult {
+    const [focusedKey, setFocusedKey] = useState(40);
+    const [keyboardFocused, setKeyboardFocused] = useState(false);
 
-    return { focusedKey, keyboardFocused, ...handlers };
+    const holdRef = useRef<HoldRefs>({
+        pointerGestures: new Map(),
+        keyboardHold: { active: false, release: undefined },
+        onPreviewNote,
+        onPreviewHoldChange,
+    });
+
+    useEffect(() => {
+        holdRef.current.onPreviewNote = onPreviewNote;
+        holdRef.current.onPreviewHoldChange = onPreviewHoldChange;
+    }, [onPreviewNote, onPreviewHoldChange]);
+
+    usePreviewHoldLifecycle(holdRef, active, deviceId);
+
+    const onPointerEnd = (event: ReactPointerEvent<SVGSVGElement>): void => {
+        releasePointerGesture(holdRef.current, event.pointerId);
+    };
+
+    return {
+        focusedKey,
+        keyboardFocused,
+        pointerHandlers: {
+            onPointerDown: (event) => beginPointerPreview(holdRef.current, svgRef.current, event),
+            onPointerUp: onPointerEnd,
+            onPointerCancel: onPointerEnd,
+            onPointerLeave: onPointerEnd,
+            onLostPointerCapture: onPointerEnd,
+        },
+        keyboardHandlers: {
+            onFocus: () => setKeyboardFocused(true),
+            onBlur: () => {
+                setKeyboardFocused(false);
+                releaseKeyboardHold(holdRef.current);
+            },
+            onKeyDown: (event) => handleKeybedKeyDown(holdRef.current, focusedKey, setFocusedKey, event),
+            onKeyUp: (event) => {
+                if (event.key === ' ' || event.key === 'Enter') {
+                    releaseKeyboardHold(holdRef.current);
+                }
+            },
+        },
+    };
 }
