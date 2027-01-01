@@ -29,7 +29,7 @@ const mockLayout = () => {
             if (this.getAttribute('role') === 'tab') {
                 return TAB_WIDTH;
             }
-            const count = /^(\d+) more$/.exec(this.textContent ?? '')?.[1];
+            const count = /^(\d+) more$/.exec(this.textContent)?.[1];
             if (count === undefined) {
                 return 0;
             }
