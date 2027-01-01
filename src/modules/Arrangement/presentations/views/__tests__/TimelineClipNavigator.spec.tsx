@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
-import { getFinalFeatureHandlers } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import * as commandUseCases from '#/modules/Command/useCases';
 import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import { ElasticEditorPanel } from '#/modules/ElasticAudio/presentations/views';
 import { elasticAudioStore } from '#/modules/ElasticAudio/stores';
+import { getElasticAudioHandlers } from '#/modules/ElasticAudio/useCases';
 import { defaultProjectStoreState, projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
 import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { type ActionHandler } from '#/utils/handlerContract';
@@ -427,7 +427,7 @@ describe('TimelineClipNavigator', () => {
     it('keeps an Elastic marker intact when Delete is pressed in the timeline listbox', async () => {
         const audioClip: Clip = { ...clip('one', 'voice', 0), type: 'audio' };
         act(() => trackStore.set({ ...defaultTrackState, tracks: [track('voice', 'Voice', [audioClip])] }));
-        registerHandlerMap(getFinalFeatureHandlers());
+        registerHandlerMap(getElasticAudioHandlers());
         registerHandlerMap(getArrangementHandlers());
         await act(async () => {
             await commandUseCases.executeAppAction({ type: 'openElasticEditor', payload: { clipId: 'one' } });

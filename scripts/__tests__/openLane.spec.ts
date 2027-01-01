@@ -11,7 +11,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -972,6 +972,7 @@ describe('lane open', () => {
         expect(closure).toContain('scripts/laneStackForkMarkers.ts');
         mkdirSync(join(f.root, 'scripts'));
         for (const path of closure) {
+            mkdirSync(dirname(join(f.root, path)), { recursive: true });
             writeFileSync(join(f.root, path), readFileSync(join(repositoryRoot, path)));
         }
         f.git('add', 'scripts');

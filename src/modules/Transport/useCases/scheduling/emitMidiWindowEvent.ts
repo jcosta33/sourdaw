@@ -29,6 +29,7 @@ export type EmitMidiWindowEventInput = {
     voice: BuiltinSynthVoicePort;
     synthAutomation: SynthAutomationWindow;
     track: SchedulerTrack;
+    instrumentTrack: SchedulerTrack;
     expression: MidiNoteExpressionWindow;
     strip: SchedulerTrackStrip;
 };
@@ -109,13 +110,10 @@ function emitWorkletNote(event: PlannedWorkletSynthNote, input: EmitMidiWindowEv
     if (worklet.entry.controlsKey === 'levainControls' && worklet.node.levainControls) {
         const levainControls = worklet.node.levainControls;
         posts.add('on', event.sampleFrame, () =>
-            levainControls.noteOn(
-                event.pitch,
-                event.scaledVelocity,
-                event.sampleFrame,
-                event.noteChannel,
-                event.articulationId ?? undefined
-            )
+            levainControls.noteOn(event.pitch, event.scaledVelocity, event.sampleFrame, {
+                channel: event.noteChannel,
+                articulationId: event.articulationId ?? undefined,
+            })
         );
     } else {
         posts.add('on', event.sampleFrame, () =>
@@ -127,7 +125,7 @@ function emitWorkletNote(event: PlannedWorkletSynthNote, input: EmitMidiWindowEv
     // the voice this noteOn just started.
     input.expression.postNoteExpression({
         posts,
-        trackId: input.track.id,
+        trackId: input.instrumentTrack.id,
         pitch: event.pitch,
         channel: event.noteChannel,
         sampleFrame: event.sampleFrame,
@@ -179,7 +177,7 @@ function emitFaustNote(event: PlannedFaustNote, track: SchedulerTrack): boolean 
 
 function emitBuiltinNote(event: PlannedBuiltinNote, input: EmitMidiWindowEventInput): boolean {
     const synthVoice = input.synthAutomation.startNote({
-        track: input.track,
+        track: input.instrumentTrack,
         startBeat: event.noteStartBeat,
         endBeat: event.noteEndBeat,
         ctx: getAudioContext(),
@@ -216,7 +214,7 @@ export function emitMidiWindowEvent(input: EmitMidiWindowEventInput): boolean {
         case 'workletSynth':
             return emitWorkletNote(event, input);
         case 'faust':
-            return emitFaustNote(event, input.track);
+            return emitFaustNote(event, input.instrumentTrack);
         case 'builtin':
             return emitBuiltinNote(event, input);
     }

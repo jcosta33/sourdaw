@@ -12,6 +12,8 @@ import { dirname, resolve } from 'node:path';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
+import { readStylesheet } from '../testing/readStylesheet';
+
 // Every `daw-*` utility in main.css, with what a colour class on the same element may change.
 const surfaces = [
     // A caller may recolour the fill or the shadow of these, for a selected tab say.
@@ -52,10 +54,9 @@ const surfaces = [
     ['daw-brass-hover', 'shadowOnly'],
     ['daw-brass-pressed', 'shadowOnly'],
     ['daw-knob-cap', 'shadowOnly'],
-    // The lamp line is an image over whatever fill the key has, which a fill class therefore keeps.
-    ['daw-lamp-line', 'shadowOnly'],
     // The fader draws these itself: a cap and marks painted as images, and a slot with a floor of its own.
     ['daw-fader-cap', 'shadowOnly'],
+    ['daw-fader-cap-lying', 'shadowOnly'],
     ['daw-fader-slot', 'recolouredBorderless'],
     ['daw-fader-tick', 'fullyRecoloured'],
     ['daw-fader-mark', 'fullyRecoloured'],
@@ -86,18 +87,12 @@ const rules: Record<(typeof surfaces)[number][1], Expected> = {
 };
 
 // These only set a value for another rule to paint with, so they win or lose against no colour class.
-const layerDefinitions = ['daw-lamp-tone', 'daw-cap-line-lying'];
+const layerDefinitions = ['daw-lamp-tone', 'daw-lamp-icon', 'daw-cap-line-lying'];
 
 // These draw only under forced colours, where no colour class of a theme applies.
 const forcedColourMarks = ['daw-forced-on'];
 
-const drawnOverAnalysisCard = [
-    'daw-header-band',
-    'daw-control-strip',
-    'bacteria-faceplate',
-    'crust-faceplate',
-    'crumbs-faceplate',
-];
+const drawnOverAnalysisCard = ['daw-header-band', 'daw-control-strip'];
 
 const probes = {
     background: 'bg-[var(--probe)]',
@@ -108,7 +103,7 @@ const probes = {
 
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
-const mainStylesheet = readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8');
+const mainStylesheet = readStylesheet('src/styles/main.css');
 
 const compiler = await compile(mainStylesheet, {
     base: stylesDirectory,

@@ -195,7 +195,7 @@ export function readApplicationToolReceiptFields(value: unknown): ApplicationToo
 }
 
 export function isThreadCommitStanding(value: unknown): value is ThreadCommitStanding {
-    return THREAD_COMMIT_STANDINGS.some((standing) => standing === value);
+    return typeof value === 'string' && (THREAD_COMMIT_STANDINGS as readonly string[]).includes(value);
 }
 
 /** A recorded standing, `null` for a thread with no commit, or `undefined` when the value is neither. */

@@ -1,6 +1,5 @@
 //! `clap.gui`, X11 and embedded only: the editor is one blank child window
-//! inside the host's window. The packaged smoke opens it to prove that the
-//! handle the host passed is a window a plugin can really embed into.
+//! inside the host's window.
 //!
 //! libxcb is loaded at run time so that building this crate needs no X11
 //! development files. Every editor has its own connection, and requests whose
@@ -17,9 +16,8 @@ use libloading::Library;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{self, NonNull};
 
-/// The size the packaged smoke expects back. It differs from the shell's
-/// 800x600 placeholder, so reading it proves the answer came from this
-/// editor.
+mod gesture_window;
+
 const EDITOR_WIDTH: u16 = 640;
 const EDITOR_HEIGHT: u16 = 360;
 
@@ -169,6 +167,7 @@ pub(crate) struct Editor {
     xcb: Xcb,
     connection: NonNull<c_void>,
     window: Option<u32>,
+    gesture: Option<gesture_window::GestureWindow>,
 }
 
 // SAFETY: an `xcb_connection_t` may be used and released from any thread, and
@@ -189,6 +188,7 @@ impl Editor {
             xcb,
             connection,
             window: None,
+            gesture: None,
         };
         // SAFETY: `connection` came from `xcb_connect` and is still open.
         let code = unsafe { (editor.xcb.connection_has_error)(connection.as_ptr()) };
@@ -240,7 +240,7 @@ impl Editor {
 
     /// Create and map the editor's window inside `parent`, then confirm with
     /// the server that it is really there.
-    fn embed(parent: u32) -> Result<Self, String> {
+    fn embed(parent: u32, gesture: bool) -> Result<Self, String> {
         let mut editor = Self::connect()?;
         // SAFETY: the connection is open.
         let window = unsafe { (editor.xcb.generate_id)(editor.connection.as_ptr()) };
@@ -265,6 +265,9 @@ impl Editor {
         };
         editor.check("to create the window", created)?;
         editor.window = Some(window);
+        if gesture {
+            editor.gesture = Some(gesture_window::GestureWindow::new(&editor)?);
+        }
         // SAFETY: the connection is open.
         let mapped = unsafe { (editor.xcb.map_window_checked)(editor.connection.as_ptr(), window) };
         editor.check("to map the window", mapped)?;
@@ -281,6 +284,9 @@ impl Editor {
 
 impl Drop for Editor {
     fn drop(&mut self) {
+        if let Some(gesture) = self.gesture.take() {
+            gesture.release(self);
+        }
         if let Some(window) = self.window {
             // SAFETY: the connection is open. Unchecked: if the host already
             // destroyed the parent, the window is gone and the error is moot.
@@ -358,6 +364,8 @@ unsafe extern "C" fn create(
 }
 
 unsafe extern "C" fn destroy(plugin: *const clap_plugin) {
+    // SAFETY: the host calls GUI destruction on the main thread of a live instance.
+    unsafe { crate::gesture::close(plugin, false) };
     // SAFETY: the host calls this on a live instance.
     unsafe { store_editor(plugin, None) };
 }
@@ -425,18 +433,33 @@ unsafe extern "C" fn set_parent(plugin: *const clap_plugin, window: *const clap_
     }
     // SAFETY: the API is x11 (checked above), so `x11` is the union's field.
     let handle = unsafe { window.specific.x11 };
+    // SAFETY: the host calls set_parent on a live plugin instance.
+    let Some(instance) = (unsafe { instance_from_plugin(plugin) }) else {
+        return false;
+    };
+    if instance.gesture.is_some() {
+        // SAFETY: retire old registrations before replacing their XCB connection.
+        unsafe { crate::gesture::close(plugin, false) };
+    }
     let embedded = u32::try_from(handle)
         .map_err(|_| "the parent is not an X11 window id".to_string())
-        .and_then(Editor::embed);
+        .and_then(|parent| Editor::embed(parent, instance.gesture.is_some()));
     match embedded {
         Ok(editor) => {
+            let fd = editor.gesture.as_ref().map(|window| window.fd(&editor));
             // SAFETY: the host calls this on a live instance.
-            let stored = unsafe { store_editor(plugin, Some(editor)) };
-            if stored {
-                // The packaged smoke waits for this exact line.
-                report(format_args!("editor embedded in parent {handle:#x}"));
+            if !unsafe { store_editor(plugin, Some(editor)) } {
+                return false;
             }
-            stored
+            if let Some(gesture) = &instance.gesture {
+                if !fd.is_some_and(|fd| gesture.attach(fd)) {
+                    // SAFETY: rollback leaves no registered fd pointing at disposed XCB state.
+                    unsafe { crate::gesture::close(plugin, false) };
+                    return false;
+                }
+            }
+            report(format_args!("editor embedded in parent {handle:#x}"));
+            true
         }
         Err(reason) => {
             report(format_args!(
@@ -487,3 +510,23 @@ pub(crate) static GUI: clap_plugin_gui = clap_plugin_gui {
     show: Some(show),
     hide: Some(hide),
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn get_size_reports_the_editor_dimensions() {
+        let mut width = 0;
+        let mut height = 0;
+        // SAFETY: `width` and `height` are live writable out-parameters, and
+        // `get_size` ignores the plugin pointer.
+        let reported = unsafe { get_size(ptr::null(), &mut width, &mut height) };
+
+        assert!(reported);
+        assert_eq!(
+            (width, height),
+            (u32::from(EDITOR_WIDTH), u32::from(EDITOR_HEIGHT))
+        );
+    }
+}

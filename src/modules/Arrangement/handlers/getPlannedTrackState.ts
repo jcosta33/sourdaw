@@ -490,6 +490,7 @@ export const plannedTrackByActionType: {
     searchSamples: noPlannedTrack,
     createCompGroup: noPlannedTrack,
     togglePunchRecording: noPlannedTrack,
+    editLoopStationSlot: noPlannedTrack,
     toggleLoopRecord: noPlannedTrack,
     triggerScene: noPlannedTrack,
     nextSetlistItem: noPlannedTrack,

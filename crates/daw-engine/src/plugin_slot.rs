@@ -32,6 +32,12 @@ pub struct MidiNoteEvent {
     /// and a release addresses the key rather than choosing between sounds. An
     /// instrument with no per-note articulation surface ignores it.
     pub articulation_id: Option<u16>,
+    /// Source-owned voice identity for a live note whose destination allocates
+    /// voices beyond the MIDI channel/pitch pair. `None` for stored events, a
+    /// channel message, and any destination that addresses voices by MIDI
+    /// channel alone. An explicit `Some(0)` asks a destination that reads this
+    /// field to release every voice at the addressed key.
+    pub voice_id: Option<u32>,
     /// What this event says to the instrument: a key, or a channel message.
     ///
     /// A channel message rides the note path so it shares the store, the
@@ -67,6 +73,7 @@ impl MidiNoteEvent {
             event_id_hash: 0,
             absolute_occurrence_index: 0,
             articulation_id: None,
+            voice_id: None,
             message,
         }
     }

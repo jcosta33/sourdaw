@@ -10,7 +10,6 @@ import { closeScratchPad } from '../panelToggles/closeScratchPad';
 import { closeUndoHistory } from '../panelToggles/closeUndoHistory';
 import { openInspector } from '../panelToggles/openInspector';
 import { openMixer } from '../panelToggles/openMixer';
-import { openVirtualKeyboard } from '../panelToggles/openVirtualKeyboard';
 import { setChannelStripWidth } from '../panelToggles/setChannelStripWidth';
 import { setTrackListWidth } from '../panelToggles/setTrackListWidth';
 import { setVirtualKeyboardOctave } from '../panelToggles/setVirtualKeyboardOctave';
@@ -40,7 +39,6 @@ vi.mock('#/modules/WorkspaceShell/repositories/updateWorkspaceState', () => ({
 describe('panelToggles', () => {
     describe('functions that only call updateWorkspaceState', () => {
         it.each([
-            ['openVirtualKeyboard', openVirtualKeyboard, () => openVirtualKeyboard(), { virtualKeyboardOpen: true }],
             [
                 'setVirtualKeyboardOctave',
                 setVirtualKeyboardOctave,

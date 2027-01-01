@@ -7,6 +7,7 @@ test.describe('Toaster kit selection', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await open_browser_instrument({ page, instrument: 'Toaster' });
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
     });
 
     test('Trap Dough remaps Kick to Deep 808 and Blank Flour restores exclusive select', async ({ page }) => {

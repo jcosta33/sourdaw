@@ -15,7 +15,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 function subgraph(): OfflineRenderSubgraph {
     const target = TrackDummy.create({ id: 'track-1' });
     const upstream = TrackDummy.create({ id: 'up-1', outputId: 'track-1' });
-    return { renderTracks: [target, upstream], printTrackIds: [] };
+    return { renderTracks: [target, upstream], printTrackIds: [], midiOnlyTrackIds: [] };
 }
 
 describe('renderAgentMeasurementTarget', () => {
@@ -42,6 +42,7 @@ describe('renderAgentMeasurementTarget', () => {
             targetTrackId: 'track-1',
             renderTracks: graph.renderTracks,
             printTrackIds: graph.printTrackIds,
+            midiOnlyTrackIds: graph.midiOnlyTrackIds,
             startBeat: 16,
             endBeat: 32,
             tailSeconds: 0,

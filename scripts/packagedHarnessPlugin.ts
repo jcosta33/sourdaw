@@ -9,7 +9,7 @@ import { step, type DesktopWindow } from './packagedAppSession.ts';
 export const PLUGIN_DESCRIPTOR = 'com.sourdaw.harness-tone';
 const SCAN_TIMEOUT_MS = 60_000;
 /** The size the harness plugin states for its editor. */
-const HARNESS_EDITOR_SIZE = { width: 640, height: 360 };
+export const HARNESS_EDITOR_SIZE = { width: 640, height: 360 };
 const HARNESS_INSTANCE_ID = 'package-smoke-editor';
 const EMBEDDING_TIMEOUT_MS = 5_000;
 

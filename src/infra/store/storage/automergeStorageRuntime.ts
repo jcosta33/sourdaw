@@ -266,6 +266,8 @@ export function runWithAutomergeStorageTransaction<Result>(
                 beforeMutationValidators
             );
         },
+        hasProjectWrites: () =>
+            [...runtimeState.pendingWrites].some((pending) => pending.commitOwner === transaction.commitOwner),
         validateCommit(validator): void {
             assertAutomergeStorageTransactionOpen(transaction);
             commitValidators.push(validator);

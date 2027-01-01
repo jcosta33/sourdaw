@@ -411,6 +411,7 @@ const runtimeActionMembershipByActionType = {
     bypassMidiFx: false,
     updateMidiFxParam: false,
     removeOverdubControllers: false,
+    editLoopStationSlot: false,
 } as const satisfies { readonly [Type in AppActionType]: boolean };
 
 export type RuntimeActionType = {

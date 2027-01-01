@@ -6,6 +6,7 @@ import { compile } from 'tailwindcss';
 import { describe, it, expect, vi } from 'vitest';
 
 import { parseStylesheet } from '#/styles/testing/mainStylesheetRules';
+import { readStylesheet } from '#/styles/testing/readStylesheet';
 
 import { Input } from '../input';
 
@@ -118,7 +119,7 @@ describe('Input', () => {
     it('draws a dashed box on a focused inline input under forced colours, after the rule that drops it', async () => {
         const stylesDirectory = resolve(process.cwd(), 'src/styles');
         const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
-        const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8'), {
+        const compiler = await compile(readStylesheet('src/styles/main.css'), {
             base: stylesDirectory,
             loadStylesheet: (id, base) => {
                 const path = id === 'tailwindcss' ? tailwindStylesheet : resolve(base, id);

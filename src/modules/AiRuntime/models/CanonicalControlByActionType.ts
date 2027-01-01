@@ -361,6 +361,7 @@ export const canonicalControlByActionType: { readonly [Type in AppActionType]: C
     searchSamples: ownControl,
     createCompGroup: ownControl,
     togglePunchRecording: ownControl,
+    editLoopStationSlot: ownControl,
     toggleLoopRecord: ownControl,
     triggerScene: ownControl,
     nextSetlistItem: ownControl,

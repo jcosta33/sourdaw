@@ -50,9 +50,7 @@ const MicNameControl = ({ name, selected, onSelect }: MicNameControlProps): Reac
             {name}
         </DawPluginChip>
     ) : (
-        <span className="text-nano text-muted-foreground/60 uppercase tracking-wider leading-tight text-center">
-            {name}
-        </span>
+        <span className="text-nano text-muted-foreground/60 leading-tight text-center">{name}</span>
     );
 
 /** Full mic mixer: one Fader/toggle/pan strip per loaded mic position. */
@@ -64,7 +62,6 @@ const FullMicMixer = ({
     onSelectMic,
 }: Omit<MicBlendSliderProps, 'showFull'>): ReactElement => (
     <Stack gap={3} className="max-w-[400px]">
-        <DawPluginSectionHeader title="Mic Positions" titleClassName="text-muted-foreground" />
         <Row align="end" gap={3}>
             {micPositions.map(
                 (mic, i) =>
@@ -197,8 +194,8 @@ export const MicBlendSlider = ({
                     size="md"
                 />
                 <Row align="stretch" justify="between" className="w-full px-1">
-                    <span className="text-[6px] text-muted-foreground/40">Close</span>
-                    <span className="text-[6px] text-muted-foreground/40">Room</span>
+                    <span className="text-caption text-muted-foreground/40">Close</span>
+                    <span className="text-caption text-muted-foreground/40">Room</span>
                 </Row>
             </Stack>
         </Stack>

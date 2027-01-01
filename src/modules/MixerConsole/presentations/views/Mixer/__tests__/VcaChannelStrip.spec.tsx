@@ -1,10 +1,12 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
 import { trackStore, type Track as ProjectTrack } from '#/modules/Arrangement/stores';
+import { readThemeToken } from '#/styles/testing/themeTokens';
 
+import { stripNameColor, stripNameSize } from '../../../../__tests__/stripNamePaint';
 import { VcaChannelStrip } from '../VcaChannelStrip';
 
 import type { Track } from '../../../../models/TrackViewTypes';
@@ -100,7 +102,7 @@ describe('VcaChannelStrip', () => {
         vi.restoreAllMocks();
     });
 
-    it('renders color, name, VCA label, mute/solo, unity fader with dB readout, and empty assigned list', () => {
+    it('renders name, "No tracks" as plain text, mute/solo and a unity fader with its dB readout', () => {
         const vca = makeTrack();
         trackStore.set({ tracks: [vca], selectedTrackId: null, ghostClips: [] });
 
@@ -111,17 +113,13 @@ describe('VcaChannelStrip', () => {
         expect(strip).toHaveClass('w-19');
         expect(strip).not.toHaveClass('w-[184px]');
         expect(screen.getByText('Drums VCA')).toBeInTheDocument();
-        expect(screen.getByText('VCA')).toBeInTheDocument();
+        expect(screen.getByText('No tracks')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /moved by/ })).not.toBeInTheDocument();
         expect(screen.getByTestId('channel-mute-vca-1')).toBeInTheDocument();
         expect(screen.getByTestId('channel-solo-vca-1')).toBeInTheDocument();
         expect(screen.getByTestId('channel-gain-vca-1')).toBeInTheDocument();
         expect(screen.getByRole('slider', { name: 'Drums VCA gain' })).toBeInTheDocument();
         expect(screen.getByText('0.0')).toBeInTheDocument();
-
-        const assignedList = screen.getByTestId('vca-assigned-tracks-vca-1');
-        expect(assignedList).toHaveAttribute('role', 'list');
-        expect(screen.getByRole('region', { name: 'Assigned tracks' })).not.toHaveAttribute('tabindex');
-        expect(assignedList).toHaveTextContent('None');
 
         // Forbidden audio/channel controls must not render on a VCA strip.
         expect(screen.queryByRole('meter')).not.toBeInTheDocument();
@@ -149,6 +147,21 @@ describe('VcaChannelStrip', () => {
         expect(strip.matches('.mixer-strip-ground[data-selected]')).toBe(true);
     });
 
+    it.each([
+        { state: 'resting', selected: false, dark: '--color-text-secondary' },
+        { state: 'selected', selected: true, dark: '--color-text-primary' },
+    ])('draws the name of a $state strip small, in its tone', ({ selected, dark }) => {
+        const vca = makeTrack();
+        trackStore.set({ tracks: [vca], selectedTrackId: selected ? vca.id : null, ghostClips: [] });
+
+        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={selected} width="normal" />);
+        const name = screen.getByText('Drums VCA');
+
+        expect(stripNameColor('dark', name)).toBe(readThemeToken('dark', dark));
+        expect(stripNameColor('light', name)).toBe(readThemeToken('light', '--color-text-primary'));
+        expect(stripNameSize(name)).toEqual(['text-[10px]', 'leading-[13px]']);
+    });
+
     it.each([true, false])('draws mute and solo as latch keys lit by their meaning (on: %s)', (on) => {
         const vca = makeTrack({ muted: on, soloed: on });
         trackStore.set({ tracks: [vca], selectedTrackId: null, ghostClips: [] });
@@ -163,7 +176,7 @@ describe('VcaChannelStrip', () => {
         );
     });
 
-    it('lists assigned member tracks by name', () => {
+    it('counts its tracks and lists their names on request, without selecting the strip', async () => {
         const vca = makeTrack({ id: 'vca-1', name: 'Drums VCA' });
         const kick = makeTrack({ id: 'kick', name: 'Kick', kind: 'audio', color: '#ff5555', vcaGroupId: 'vca-1' });
         const snare = makeTrack({ id: 'snare', name: 'Snare', kind: 'audio', color: '#55ff55', vcaGroupId: 'vca-1' });
@@ -173,42 +186,99 @@ describe('VcaChannelStrip', () => {
             selectedTrackId: null,
             ghostClips: [],
         });
-
         renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} width="normal" />);
+        const count = screen.getByRole('button', { name: '2 tracks moved by Drums VCA' });
+        expect(count).toHaveTextContent('2 tracks');
+        expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+        count.focus();
 
-        const items = screen.getAllByRole('listitem');
-        expect(items.map((item) => item.textContent)).toEqual(['Kick', 'Snare']);
-        expect(screen.queryByText('Bass')).not.toBeInTheDocument();
+        fireEvent.click(count);
+
+        const list = screen.getByTestId('vca-assigned-tracks-vca-1');
+        expect(screen.getByRole('list')).toBe(list);
+        expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Kick', 'Snare']);
+        fireEvent.click(list);
+        expect(mocks.selectTrack).not.toHaveBeenCalled();
+        fireEvent.keyDown(list, { key: 'Escape' });
+        expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+        // The popover hands the focus back a task after it closes.
+        await waitFor(() => expect(count).toHaveFocus());
     });
 
-    it('keeps assigned rows unshrunk and makes the assigned list keyboard-scrollable with 22 tracks', () => {
+    it('opens a long list of names in a focused, scrolling panel', async () => {
         const vca = makeTrack({ id: 'vca-1', name: 'Drums VCA' });
         const members = Array.from({ length: 22 }, (_, index) =>
-            makeTrack({
-                id: `track-${index + 1}`,
-                name: `Track ${index + 1}`,
-                kind: 'audio',
-                vcaGroupId: 'vca-1',
-            })
+            makeTrack({ id: `track-${index + 1}`, name: `Track ${index + 1}`, kind: 'audio', vcaGroupId: 'vca-1' })
         );
-        trackStore.set({
-            tracks: [vca, ...members] as ProjectTrack[],
-            selectedTrackId: null,
-            ghostClips: [],
-        });
+        trackStore.set({ tracks: [vca, ...members] as ProjectTrack[], selectedTrackId: null, ghostClips: [] });
+        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} width="normal" />);
+
+        fireEvent.click(screen.getByRole('button', { name: '22 tracks moved by Drums VCA' }));
+
+        const panel = screen.getByRole('dialog', { name: 'Tracks moved by Drums VCA' });
+        expect(panel).toHaveClass('overflow-auto');
+        expect(screen.getAllByRole('listitem')).toHaveLength(22);
+        // With the focus on the panel, the arrow keys scroll it.
+        await waitFor(() => expect(panel).toHaveFocus());
+    });
+
+    it('counts a single track in the singular', () => {
+        const vca = makeTrack({ id: 'vca-1', name: 'Drums VCA' });
+        const kick = makeTrack({ id: 'kick', name: 'Kick', kind: 'audio', vcaGroupId: 'vca-1' });
+        trackStore.set({ tracks: [vca, kick] as ProjectTrack[], selectedTrackId: null, ghostClips: [] });
 
         renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} width="normal" />);
 
-        const scrollRegion = screen.getByRole('region', { name: 'Assigned tracks' });
-        expect(scrollRegion).toHaveClass('overflow-y-auto', 'max-h-24', 'overscroll-contain');
-        expect(scrollRegion).toHaveAttribute('tabindex', '0');
-        expect(screen.getByTestId('vca-assigned-tracks-vca-1')).toHaveAttribute('role', 'list');
+        expect(screen.getByRole('button', { name: '1 track moved by Drums VCA' })).toHaveTextContent('1 track');
+    });
 
-        const items = screen.getAllByRole('listitem');
-        expect(items).toHaveLength(22);
-        for (const item of items) {
-            expect(item).toHaveClass('shrink-0');
-        }
+    const renderVcaMovingKick = () => {
+        const vca = makeTrack({ id: 'vca-1', name: 'Drums VCA' });
+        const kick = makeTrack({ id: 'kick', name: 'Kick', kind: 'audio', vcaGroupId: 'vca-1' });
+        trackStore.set({ tracks: [vca, kick] as ProjectTrack[], selectedTrackId: null, ghostClips: [] });
+        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} width="normal" />);
+
+        return {
+            strip: screen.getByRole('row', { name: 'Drums VCA VCA channel' }),
+            count: screen.getByRole('button', { name: '1 track moved by Drums VCA' }),
+            removeKick: () => {
+                act(() => {
+                    trackStore.set({ tracks: [vca] as ProjectTrack[], selectedTrackId: null, ghostClips: [] });
+                });
+            },
+        };
+    };
+
+    it('hands the focus to the strip when the last track leaves while the count holds it', () => {
+        const { strip, count, removeKick } = renderVcaMovingKick();
+        count.focus();
+
+        removeKick();
+
+        expect(screen.getByText('No tracks')).toBeInTheDocument();
+        expect(strip).toHaveFocus();
+    });
+
+    it('hands the focus to the strip when the last track leaves while the list of names holds it', async () => {
+        const { strip, count, removeKick } = renderVcaMovingKick();
+        count.focus();
+        fireEvent.click(count);
+        const panel = screen.getByRole('dialog', { name: 'Tracks moved by Drums VCA' });
+        await waitFor(() => expect(panel).toHaveFocus());
+
+        removeKick();
+
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        await waitFor(() => expect(strip).toHaveFocus());
+    });
+
+    it('opens no other menu from a right-click inside the list of names', () => {
+        const { count } = renderVcaMovingKick();
+        fireEvent.click(count);
+
+        // A default left standing would open the browser's own menu.
+        expect(fireEvent.contextMenu(screen.getByRole('listitem'))).toBe(false);
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
     it('supports inline rename, mute/solo toggles, and minimal context menu without Arm or VCA assignment', async () => {

@@ -24,6 +24,7 @@ import { midiFxNotesProjectionByActionType, noNotesProjection } from './midiFxNo
 import { projectArpeggiateNotes } from './projectArpeggiateNotes';
 import { projectMidiNoteWrite } from './projectMidiNoteWrite';
 import { projectShortMidiOverlapRemoval } from './projectShortMidiOverlapRemoval';
+import { sessionLauncherNotesProjectionByActionType } from './sessionLauncherNotesProjectionByActionType';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
@@ -67,11 +68,11 @@ function projectScaleVelocities(action: ActionOf<'scaleVelocities'>, notesByClip
 /** A humanize whose seed is not yet minted draws unpredictably, so it projects no change; its describe mints the seed first. */
 function projectHumanizeNotes(action: ActionOf<'humanizeNotes'>, notesByClipId: Record<string, MidiNote[]>): void {
     const notes = notesByClipId[action.payload.clipId];
-    const { amount, velocityAmount = amount, seed } = action.payload;
+    const { amount: timingAmount, velocityAmount = timingAmount, seed, noteIds } = action.payload;
     if (!notes || seed === undefined) {
         return;
     }
-    notesByClipId[action.payload.clipId] = humanizeMidiNotes(notes, amount, velocityAmount, seed);
+    notesByClipId[action.payload.clipId] = humanizeMidiNotes({ notes, timingAmount, velocityAmount, seed, noteIds });
 }
 
 function projectTransposeNotes(action: ActionOf<'transposeNotes'>, notesByClipId: Record<string, MidiNote[]>): void {
@@ -563,8 +564,7 @@ const notesProjectionByActionType: {
     searchSamples: noNotesProjection,
     createCompGroup: noNotesProjection,
     togglePunchRecording: noNotesProjection,
-    toggleLoopRecord: noNotesProjection,
-    triggerScene: noNotesProjection,
+    ...sessionLauncherNotesProjectionByActionType,
     nextSetlistItem: noNotesProjection,
     previousSetlistItem: noNotesProjection,
     createAdjustmentLayer: noNotesProjection,

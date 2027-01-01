@@ -10,17 +10,14 @@ use std::f32::consts::TAU;
 // this engine needs it as a stretch factor for the loaded IR.
 use crate::decay_curve::{decay_to_ir_stretch, MAX_IR_STRETCH, MIN_IR_STRETCH};
 
-//
-//
-//
-
+// Radix-2 FFT.
 fn fft(re: &mut [f32], im: &mut [f32], inverse: bool) {
     let n = re.len();
     if !n.is_power_of_two() || n < 2 {
         return;
     }
 
-    //
+    // Bit-reversal permutation.
     let mut j = 0;
     for i in 0..n {
         if i < j {
@@ -88,10 +85,6 @@ fn next_power_of_2(n: usize) -> usize {
     v |= v >> 16;
     v + 1
 }
-
-//
-//
-//
 
 /// Simple ring-buffer delay line (zero-length = passthrough).
 struct DelayLine {
@@ -255,10 +248,6 @@ impl ConvStage {
     }
 }
 
-//
-//
-//
-
 /// Auto-trim IR at -60 dB below peak.
 fn auto_trim(ir: &[f32]) -> &[f32] {
     let peak = ir.iter().map(|s| s.abs()).fold(0.0_f32, f32::max);
@@ -296,11 +285,9 @@ fn apply_ir_eq(ir: &mut [f32], eq_gains: &[f32; 6], sample_rate: f32) {
 
     fft(&mut re, &mut im, false);
 
-    //
     let band_freqs = [100.0, 400.0, 1200.0, 3500.0, 8000.0, 12000.0];
     for k in 0..fft_size / 2 {
         let freq = k as f32 * sample_rate / fft_size as f32;
-        //
         let mut gain_db = 0.0_f32;
         for b in 0..6 {
             let dist = ((freq - band_freqs[b]).abs() / band_freqs[b]).min(2.0);
@@ -319,10 +306,6 @@ fn apply_ir_eq(ir: &mut [f32], eq_gains: &[f32; 6], sample_rate: f32) {
     fft(&mut re, &mut im, true);
     ir.copy_from_slice(&re[..ir.len()]);
 }
-
-//
-//
-//
 
 const MAX_IR_SAMPLES: usize = 288000;
 const HEAD_SIZE: usize = 128;
@@ -356,7 +339,6 @@ pub struct ConvolutionEngine {
     dry_delay_l: DelayLine,
     dry_delay_r: DelayLine,
 
-    //
     stages: Vec<ConvStage>,
 
     // True stereo (second channel for RL→RR path)
@@ -366,7 +348,6 @@ pub struct ConvolutionEngine {
 
     // IR EQ (applied at load time)
     ir_eq: [f32; 6],
-    //
     decay_stretch: f32,
 
     pub mix: f32,
@@ -407,29 +388,24 @@ impl ConvolutionEngine {
         // Extract left channel (or LL for true stereo)
         let mut left_ir: Vec<f32> = (0..frame_count).map(|i| ir_data[i * channels]).collect();
 
-        //
         let trim_len = {
             let trimmed = auto_trim(&left_ir);
             trimmed.len().min(MAX_IR_SAMPLES)
         };
         left_ir.truncate(trim_len);
 
-        //
         if self.decay_stretch != 1.0 {
             stretch_ir_decay(&mut left_ir, self.decay_stretch);
         }
 
-        //
         apply_ir_eq(&mut left_ir, &self.ir_eq, self.sample_rate);
 
-        //
         let head_len = HEAD_SIZE.min(left_ir.len());
         self.head_ir = left_ir[..head_len].to_vec();
         self.head_len = head_len;
         self.input_history = vec![0.0; head_len + 1];
         self.input_pos = 0;
 
-        //
         let tail = &left_ir[head_len..];
         self.stages = build_stages(tail);
 
@@ -461,9 +437,6 @@ impl ConvolutionEngine {
         self.loaded = true;
     }
 
-    // The shared DSP parameter layer owns this wire vocabulary and this crate
-    // cannot depend on it, so the names are repeated here; keep them in step
-    // with that owner and the host.
     pub fn set_param(&mut self, name: &str, value: f32) {
         match name {
             "mix" => self.mix = value.clamp(0.0, 1.0),
@@ -495,7 +468,6 @@ impl ConvolutionEngine {
             let dry_r = right[i];
             let mono = (dry_l + dry_r) * 0.5;
 
-            //
             self.input_history[self.input_pos] = mono;
             let mut head_out = 0.0_f32;
             for k in 0..self.head_len {
@@ -505,7 +477,6 @@ impl ConvolutionEngine {
             }
             self.input_pos = (self.input_pos + 1) % self.input_history.len();
 
-            //
             let mut tail_out = 0.0_f32;
             for stage in self.stages.iter_mut() {
                 tail_out += stage.process_sample(mono);
@@ -513,7 +484,6 @@ impl ConvolutionEngine {
 
             let wet_l = self.head_delay.push(head_out) + tail_out;
 
-            //
             let wet_r = if self.has_true_stereo {
                 let mut stereo_head = 0.0_f32;
                 for k in 0..self.stereo_head_ir.len() {
@@ -588,7 +558,6 @@ fn build_stages(tail: &[f32]) -> Vec<ConvStage> {
         offset = end;
     }
 
-    //
     if offset < tail.len() {
         let largest = STAGE_SIZES[STAGE_SIZES.len() - 1];
         let delay = (HEAD_SIZE + offset + GLOBAL_LATENCY).saturating_sub(largest);
@@ -597,10 +566,6 @@ fn build_stages(tail: &[f32]) -> Vec<ConvStage> {
 
     stages
 }
-
-//
-//
-//
 
 #[cfg(test)]
 mod tests {

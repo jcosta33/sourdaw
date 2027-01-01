@@ -18,9 +18,6 @@ import {
  * fired every event through the immediate setters *before* calling `process()`,
  * so every scheduled note landed on the 128-frame block boundary. These tests
  * measure the delivered onset frame against the requested one.
- *
- * The queue's *window* decisions (which block a note belongs to) are covered
- * elsewhere; these tests cover its *offset within* that block.
  */
 
 type AppliedEvent = {

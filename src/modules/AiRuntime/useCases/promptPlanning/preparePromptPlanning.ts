@@ -1,12 +1,15 @@
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
-import { getPluginById } from '#/modules/Arrangement/useCases';
-import { SHORTCUT_PREFERENCES_LABELS } from '#/modules/Preferences/useCases';
+import { getPluginById, TRACK_OUTPUT_ROUTING_LABELS } from '#/modules/Arrangement/useCases';
+import { AUDIO_EXPORT_LABELS } from '#/modules/AudioRendering/useCases';
+import { AUDIO_PROCESSING_PROFILE_GUIDANCE, SHORTCUT_PREFERENCES_LABELS } from '#/modules/Preferences/useCases';
 import { SAVED_PROJECT_NAVIGATION_LABELS } from '#/modules/Project/useCases';
 
 import { type IntentResult } from '../../models/IntentResult';
 import { READONLY_ANSWER_TERMINAL_NAMES } from '../../models/PlanningProfile';
 import { WORKFLOW_ACTION_TOOL_NAMES, WORKFLOW_CAPABILITY_TOOL_NAME } from '../../models/WorkflowCapability';
+import { commandPaletteLabelsPort } from '../../ports/commandPaletteLabelsPort';
 import { buildPlanningSystemPrompt } from '../../transformers/buildPlanningSystemPrompt';
+import { buildReadonlyAnswerSystemPrompt } from '../../transformers/buildReadonlyAnswerSystemPrompt';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import {
     ANALYSIS_COMPARE_REFERENCE_TOOL_NAME,
@@ -25,6 +28,7 @@ import { getPlanningProviderToolSchemas } from '../getPlanningProviderToolSchema
 import { isBriefWritingRequest } from '../isBriefWritingRequest';
 import { projectDeclarativeTransformSnapshot } from '../projectDeclarativeTransformSnapshot';
 import { projectPlanningProviderToolSchemas } from '../projectPlanningProviderToolSchemas';
+import { readExplainVcaAssignments } from '../readExplainVcaAssignments';
 import { getArticulationTransferPromptScope } from '../workflowScopes/getArticulationTransferPromptScope';
 import { getBackingVocalPlatePromptScope } from '../workflowScopes/getBackingVocalPlatePromptScope';
 import { getBassProcessingCopyPromptScope } from '../workflowScopes/getBassProcessingCopyPromptScope';
@@ -144,11 +148,14 @@ function preparePromptCatalogs(input: PromptPlanningInput, readonly: boolean) {
 
 function createPlanningSystemPromptGetter(input: PromptPlanningInput, readonly: boolean): () => string {
     return () => {
-        const baseSystemPrompt = buildPlanningSystemPrompt(input.profile);
-        const systemPrompt = readonly ? `${baseSystemPrompt}\n${SAVED_PROJECT_NAVIGATION_POLICY}` : baseSystemPrompt;
         if (readonly) {
-            return `${systemPrompt}\nUsers can inspect and change keyboard shortcuts in ${SHORTCUT_PREFERENCES_LABELS.dialog} → ${SHORTCUT_PREFERENCES_LABELS.section}. A current binding may differ from its default.`;
+            const systemPrompt = buildReadonlyAnswerSystemPrompt({
+                commandPalette: commandPaletteLabelsPort.read('preparePromptPlanning'),
+                audioExport: AUDIO_EXPORT_LABELS,
+            });
+            return `${systemPrompt}\n${SAVED_PROJECT_NAVIGATION_POLICY}\nUsers can inspect and change keyboard shortcuts in ${SHORTCUT_PREFERENCES_LABELS.dialog} → ${SHORTCUT_PREFERENCES_LABELS.section}. A current binding may differ from its default.`;
         }
+        const systemPrompt = buildPlanningSystemPrompt();
         if (input.streamIdentity) {
             const resume = agentRunLifecycle.get(input.streamIdentity.runId)?.resume ?? null;
             if (resume !== null) {
@@ -165,8 +172,9 @@ function createPlanningContextBuilder(state: {
     scopes: ReturnType<typeof preparePromptScopes>;
     providerToolSchemas: ReturnType<typeof preparePromptCatalogs>['providerToolSchemas'];
     getPlanningSystemPrompt: () => string;
+    vcaAssignments: ReturnType<typeof readExplainVcaAssignments> | undefined;
 }): (receiptContext: string | null) => ReturnType<typeof buildAgentContext> {
-    const { input, readonly, scopes, providerToolSchemas, getPlanningSystemPrompt } = state;
+    const { input, readonly, scopes, providerToolSchemas, getPlanningSystemPrompt, vcaAssignments } = state;
     let crustUsage: Parameters<typeof buildAgentContext>[0]['crustUsage'];
     if (readonly && input.context.availableDeviceTypes?.some((device) => device.id === 'crust')) {
         const crust = getPluginById('crust');
@@ -223,6 +231,7 @@ function createPlanningContextBuilder(state: {
             capabilitySchemas,
             capabilityData,
             crustUsage,
+            vcaAssignments,
             crumbsBrowserAvailability,
             validationFailures: agentRun?.errors.map((error) => ({ code: error.code })),
             rejectionEvidence: input.correction?.rejectionEvidence,
@@ -336,13 +345,26 @@ export function preparePromptPlanning(
     const readonly = input.profile === 'readonly-answer';
     const scopes = preparePromptScopes(input, readonly);
     const catalogs = preparePromptCatalogs(input, readonly);
-    const getPlanningSystemPrompt = createPlanningSystemPromptGetter(input, readonly);
+
+    const basePlanningSystemPrompt = createPlanningSystemPromptGetter(input, readonly);
+    let getPlanningSystemPrompt = basePlanningSystemPrompt;
+    let vcaAssignments: ReturnType<typeof readExplainVcaAssignments> | undefined;
+    if (readonly) {
+        vcaAssignments = readExplainVcaAssignments(input.context);
+        const outputRoutingGuidance = `In the channel strip, use Mixer ${TRACK_OUTPUT_ROUTING_LABELS.section} → ${TRACK_OUTPUT_ROUTING_LABELS.output} to choose ${TRACK_OUTPUT_ROUTING_LABELS.master} or one of the eligible existing buses in the ${TRACK_OUTPUT_ROUTING_LABELS.menu} menu.`;
+        const trackPanModeGuidance =
+            'The Mixer track strip has one pan value control (L/C/R). It does not offer selectable track pan modes.';
+        getPlanningSystemPrompt = () =>
+            `${basePlanningSystemPrompt()}\nIn the browser, use Preferences → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.section} → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.field}. ${AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice}\n${outputRoutingGuidance}\n${trackPanModeGuidance}`;
+    }
+
     const buildPlanningContext = createPlanningContextBuilder({
         input,
         readonly,
         scopes,
         providerToolSchemas: catalogs.providerToolSchemas,
         getPlanningSystemPrompt,
+        vcaAssignments,
     });
     const initialPlanningContext = buildPlanningContext(null);
     if (!initialPlanningContext.authorityComplete) {

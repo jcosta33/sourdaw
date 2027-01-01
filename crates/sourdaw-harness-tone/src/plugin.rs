@@ -16,6 +16,7 @@ use clap_sys::ext::audio_ports::CLAP_EXT_AUDIO_PORTS;
 #[cfg(target_os = "linux")]
 use clap_sys::ext::gui::CLAP_EXT_GUI;
 use clap_sys::ext::params::CLAP_EXT_PARAMS;
+use clap_sys::ext::state::CLAP_EXT_STATE;
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{
     clap_process, clap_process_status, CLAP_PROCESS_CONTINUE, CLAP_PROCESS_ERROR,
@@ -86,8 +87,12 @@ pub(crate) unsafe extern "C" fn destroy(plugin: *const clap_plugin) {
     if plugin.is_null() {
         return;
     }
-    // SAFETY: `plugin` is non-null (checked above) and, per this function's
-    // `# Safety` contract, a live `clap_plugin` from `factory::create_plugin`.
+    #[cfg(target_os = "linux")]
+    // SAFETY: destruction has exclusive access to this live instance.
+    unsafe {
+        crate::gesture::close(plugin, true)
+    };
+    // SAFETY: the non-null plugin is live until this unique destruction completes.
     let data = unsafe { (*plugin).plugin_data };
     if !data.is_null() {
         // SAFETY: a non-null `plugin_data` is the pointer
@@ -153,16 +158,25 @@ pub(crate) unsafe extern "C" fn reset(plugin: *const clap_plugin) {
     }
 }
 
-/// No main-thread work queued by this plugin, so there is nothing to react
-/// to when the host invites it to run some.
-pub(crate) unsafe extern "C" fn on_main_thread(_plugin: *const clap_plugin) {}
+pub(crate) unsafe extern "C" fn on_main_thread(plugin: *const clap_plugin) {
+    #[cfg(target_os = "linux")]
+    // SAFETY: the host delivers this notification on a live plugin's main thread.
+    if let Some(instance) = unsafe { instance_from_plugin(plugin) } {
+        if let Some(gesture) = &instance.gesture {
+            gesture.on_main_thread();
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = plugin;
+}
 
 /// # Safety
+/// `plugin` must point to a live instance created by this factory.
 /// `extension_id`, when non-null, must point to a NUL-terminated C string
 /// that stays live and unmodified for the call, as the CLAP plugin interface
 /// requires of the host's `get_extension` argument.
 pub(crate) unsafe extern "C" fn get_extension(
-    _plugin: *const clap_plugin,
+    plugin: *const clap_plugin,
     extension_id: *const c_char,
 ) -> *const c_void {
     if extension_id.is_null() {
@@ -178,10 +192,25 @@ pub(crate) unsafe extern "C" fn get_extension(
     if id == CLAP_EXT_PARAMS {
         return &raw const PARAMS as *const c_void;
     }
+    if id == CLAP_EXT_STATE {
+        // SAFETY: the host queries extensions on a live plugin instance.
+        let state_witness = unsafe { instance_from_plugin(plugin) }
+            .is_some_and(|instance| instance.transport_observations.is_some());
+        if !state_witness {
+            return ptr::null();
+        }
+        return &raw const crate::state::STATE as *const c_void;
+    }
     #[cfg(target_os = "linux")]
     if id == CLAP_EXT_GUI {
         return &raw const GUI as *const c_void;
     }
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: extension queries carry a live plugin instance.
+        unsafe { crate::gesture::extension(plugin, id) }
+    }
+    #[cfg(not(target_os = "linux"))]
     ptr::null()
 }
 
@@ -199,17 +228,25 @@ pub(crate) unsafe extern "C" fn process(
         return CLAP_PROCESS_ERROR;
     }
     // SAFETY: this function's `# Safety` contract passes on
-    // `tone_from_plugin`'s requirement on `plugin` unchanged.
-    let Some(tone) = (unsafe { tone_from_plugin(plugin) }) else {
+    // `instance_from_plugin`'s requirement on `plugin` unchanged.
+    let Some(instance) = (unsafe { instance_from_plugin(plugin) }) else {
         return CLAP_PROCESS_ERROR;
     };
+    let tone = &instance.tone;
     // SAFETY: `process` is non-null (checked above) and, per this function's
     // `# Safety` contract, points to a `clap_process` live for the call; the
     // plugin never writes through it, so a shared reference is sound.
     let process_ref = unsafe { &*process };
+    // SAFETY: the process transport is null or live for this callback.
+    unsafe { crate::state::observe_transport(instance, process_ref.transport) };
     // SAFETY: this function's `# Safety` contract guarantees `in_events`
     // satisfies `apply_parameter_events`'s requirement.
     unsafe { apply_parameter_events(tone, process_ref.in_events) };
+    #[cfg(target_os = "linux")]
+    if let Some(gesture) = &instance.gesture {
+        // SAFETY: the host provides the output list for this process call.
+        unsafe { gesture.drain(tone, process_ref.out_events) };
+    }
     // SAFETY: this function's `# Safety` contract guarantees the buffers
     // satisfy `render_block`'s requirement.
     unsafe { render_block(tone, process_ref) };

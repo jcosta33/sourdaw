@@ -117,7 +117,7 @@ export type PluginTailChange = {
 /**
  * Payload of the `plugin-service-changed` event: the native host took a hosted
  * instance out of service or put it back. Mirrors the Rust struct
- * `PluginServiceChanged` in `host/service_watcher.rs`.
+ * `PluginServiceChanged`.
  */
 export type PluginServiceChange = {
     instance_id: string;
@@ -238,7 +238,7 @@ export type ScanResult = {
      */
     notices: string[];
     scan_duration_ms: number;
-    /** Candidates the scan skipped because a prior helper crash or hang quarantined them (#2911). */
+    /** Candidates the scan skipped because a prior helper crash or hang quarantined them. */
     quarantined: QuarantinedPlugin[];
     /** Whether the walk reached every candidate under every authorized root. */
     complete: boolean;

@@ -20,7 +20,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { MENU_MARGIN_SLOT_CLASS_NAME } from '#/utils/Styles/menuShape';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
-import { CLIP_COLOR_OPTIONS } from '../../models/ColorPalette';
+import { CLIP_COLOR_NAMES, CLIP_COLOR_OPTIONS } from '../../models/ColorPalette';
 import { clipSelectionStore, defaultClipSelectionState } from '../../stores/clipSelectionStore';
 import { trackStore, defaultTrackState } from '../../stores/trackStore';
 import { deleteClips } from '../../useCases/clip/deleteClips';
@@ -30,11 +30,18 @@ import { toggleInlineEditing } from '../../useCases/clipEditing/toggleInlineEdit
 import { selectClip } from '../../useCases/clipSelection/selectClip';
 import { exportMidiClip } from '../../useCases/exportMidiClip';
 
+const getClipChipLabel = (color: (typeof CLIP_COLOR_OPTIONS)[number]): string => {
+    if (color === '') {
+        return CLIP_COLOR_NAMES[color];
+    }
+    return `Set color ${CLIP_COLOR_NAMES[color]}`;
+};
+
 /** A clip with no colour of its own is stored as `''`, which paints nothing, so that chip names its paint. */
 const CLIP_SWATCHES = CLIP_COLOR_OPTIONS.map((color) => ({
     value: color,
-    label: color || 'Default color',
-    paint: color ? undefined : 'var(--color-muted)',
+    label: getClipChipLabel(color),
+    paint: color ? undefined : 'var(--color-text-secondary)',
 }));
 
 const readClipColor = (clip: { color: string } | undefined): string | undefined => clip?.color;
@@ -177,9 +184,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             </DawMenuButton>
             <DawMenuSeparator />
             <DawMenuMutedRow tone="strong">
-                <span className={MENU_MARGIN_SLOT_CLASS_NAME}>
-                    <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-cyan)]/60" />
-                </span>
+                <span className={MENU_MARGIN_SLOT_CLASS_NAME} />
                 AI
             </DawMenuMutedRow>
             <DawMenuButton
@@ -302,9 +307,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             </span>
             <DawMenuSeparator />
             <DawMenuMutedRow tone="strong">
-                <span className={MENU_MARGIN_SLOT_CLASS_NAME}>
-                    <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-cyan)]/60" />
-                </span>
+                <span className={MENU_MARGIN_SLOT_CLASS_NAME} />
                 AI
             </DawMenuMutedRow>
             <DawMenuButton
@@ -322,7 +325,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                     );
                 })}
             >
-                Continue MIDI…
+                Continue MIDI
             </DawMenuButton>
             <DawMenuButton
                 role="menuitem"
@@ -388,7 +391,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             onClose={onClose}
             x={x}
             y={y}
-            xClampOffset={200}
+            xClampOffset={260}
             yClampOffset={400}
             className="max-h-[80vh] min-w-[180px] overflow-y-auto"
             role="menu"
@@ -432,7 +435,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                             setNewName(clip?.name ?? '');
                         }}
                     >
-                        Rename Clip
+                        Rename Clip…
                     </DawMenuButton>
 
                     <DawMenuButton

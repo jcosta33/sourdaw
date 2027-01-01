@@ -9,10 +9,9 @@ async function add_track(page: import('@playwright/test').Page, kind: string): P
     await page.getByRole('option', { name: `Add ${kind} Track` }).click();
 }
 
-// Bacteria cultures search: the preset rail's "Search cultures" input filters
-// BACTERIA_PRESETS by name/category (case-insensitive substring) and the rail
-// header LED reports "<filtered> shown". "Tube" matches only "Tube Crunch".
-test.describe('Bacteria cultures search — narrows list, clear restores', () => {
+// The Presets list filters by name or category, case-insensitively, and counts
+// what is left. "Tube" matches only "Tube Crunch".
+test.describe('Bacteria preset search — narrows list, clear restores', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
         await setupWorkspace(page);
@@ -22,31 +21,28 @@ test.describe('Bacteria cultures search — narrows list, clear restores', () =>
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
         await inspector.getByRole('button', { name: 'Add device' }).click();
         await page.getByRole('menuitem', { name: /^Bacteria$/ }).click();
-        await page.waitForTimeout(800);
         await expect(inspector.getByRole('button', { name: /^Bypass Bacteria/i })).toBeVisible();
         await inspector.getByText('Bacteria', { exact: false }).first().click();
-        await page.waitForTimeout(800);
-        await expect(page.getByPlaceholder('Search cultures')).toBeVisible();
+        await page.getByRole('button', { name: 'Presets', exact: true }).click();
+        await expect(page.getByRole('dialog', { name: 'Bacteria presets' })).toBeVisible();
     });
 
     test('filling a narrow query drops the shown count; clearing restores it', async ({ page }) => {
-        const search = page.getByPlaceholder('Search cultures');
-        const shown = page.getByText(/^\d+ shown$/);
+        const list = page.getByRole('dialog', { name: 'Bacteria presets' });
+        const search = list.getByRole('searchbox', { name: 'Search Bacteria presets' });
+        const shown = list.getByText(/^\d+ presets?$/);
 
-        await search.focus();
+        // Baseline: every factory preset is listed.
+        await expect(shown).toHaveText('15 presets');
 
-        // Baseline: every culture is listed (BACTERIA_PRESETS has 15 entries).
-        const baseline = Number.parseInt((await shown.innerText()).trim(), 10);
-        expect(baseline).toBeGreaterThanOrEqual(2);
-
-        // Narrow: "Tube" matches only the "Tube Crunch" culture.
+        // Narrow: "Tube" matches only the "Tube Crunch" preset.
         await search.fill('Tube');
-        await expect(shown).toHaveText('1 shown');
-        await expect(page.getByRole('button', { name: /Tube Crunch/i })).toBeVisible();
+        await expect(shown).toHaveText('1 preset');
+        await expect(list.getByRole('button', { name: 'Tube Crunch', exact: true })).toBeVisible();
 
         // Clear: the full list is restored.
         await search.fill('');
-        await expect(shown).toHaveText(`${baseline} shown`);
-        await expect(page.getByRole('button', { name: /Tube Crunch/i })).toBeVisible();
+        await expect(shown).toHaveText('15 presets');
+        await expect(list.getByRole('button', { name: 'Tube Crunch', exact: true })).toBeVisible();
     });
 });

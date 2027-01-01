@@ -8,12 +8,12 @@ import { encodePatchValue, NON_MORPHED_BAND_KEYS, NON_SCALAR_GLOBAL_KEYS } from 
  * DSP parameters.
  *
  * Non-scalar keys (the patch name, the band array, morph metadata, the morph
- * position itself) have no numeric encoding. Factory presets include body
- * choices. Morph corners leave bodies out because their indices are discrete.
+ * position itself) have no numeric encoding. Factory presets include every
+ * band key. Morph corners leave out the ones that cannot be interpolated.
  */
 export function flattenPatchParams(
     patch: BacteriaPatch,
-    options: { includeBodies?: boolean } = {}
+    options: { includeUnmorphed?: boolean } = {}
 ): Record<string, number> {
     const values: Record<string, number> = {};
 
@@ -34,7 +34,7 @@ export function flattenPatchParams(
             continue;
         }
         for (const key of Object.keys(band) as Array<keyof BacteriaBand>) {
-            if (!options.includeBodies && NON_MORPHED_BAND_KEYS.has(key)) {
+            if (!options.includeUnmorphed && NON_MORPHED_BAND_KEYS.has(key)) {
                 continue;
             }
             const encodedValue = encodePatchValue(key, band[key]);

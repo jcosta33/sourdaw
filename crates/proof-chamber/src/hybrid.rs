@@ -11,8 +11,11 @@ use crate::proof_chamber::ProofChamber;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum HybridMode {
+    /// Runs only the algorithmic engine; convolution is bypassed.
     Off,
+    /// Both engines process the input, and their outputs are blended.
     Parallel,
+    /// Convolution runs first, then the algorithmic engine.
     Series,
 }
 
@@ -49,11 +52,8 @@ impl HybridReverb {
             }
             "hybrid_blend" => self.blend = value.clamp(0.0, 1.0),
             // `conv_mix` is the wire alias for the convolution engine's `mix`.
-            // The shared DSP parameter layer owns this vocabulary and this crate
-            // cannot depend on it, so both names are repeated here; keep them in step with that owner and the host.
             "conv_mix" => self.convolution.set_param("mix", value),
             n => {
-                //
                 self.algorithmic.set_param(n, value);
                 self.convolution.set_param(n, value);
             }
@@ -65,26 +65,21 @@ impl HybridReverb {
 
         match self.mode {
             HybridMode::Off => {
-                //
                 self.algorithmic.process(left, right);
             }
             HybridMode::Parallel => {
-                //
                 if self.scratch_l.len() < len {
                     self.scratch_l.resize(len, 0.0);
                     self.scratch_r.resize(len, 0.0);
                 }
 
-                //
                 self.scratch_l[..len].copy_from_slice(&left[..len]);
                 self.scratch_r[..len].copy_from_slice(&right[..len]);
 
-                //
                 self.algorithmic.process(left, right);
                 self.convolution
                     .process(&mut self.scratch_l[..len], &mut self.scratch_r[..len]);
 
-                //
                 let angle = self.blend * std::f32::consts::FRAC_PI_2;
                 let w_algo = angle.sin();
                 let w_conv = angle.cos();
@@ -95,7 +90,6 @@ impl HybridReverb {
                 }
             }
             HybridMode::Series => {
-                //
                 self.convolution.process(left, right);
                 self.algorithmic.process(left, right);
             }

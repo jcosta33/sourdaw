@@ -234,6 +234,7 @@ const frozenBuffer = vi.hoisted(() => ({ duration: 8 }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         findPadOutputHost: actual.findPadOutputHost,

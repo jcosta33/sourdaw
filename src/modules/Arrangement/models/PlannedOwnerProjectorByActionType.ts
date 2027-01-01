@@ -372,6 +372,7 @@ export const plannedOwnerProjectorByActionType: {
     searchSamples: projectEveryOwner,
     createCompGroup: projectEveryOwner,
     togglePunchRecording: projectEveryOwner,
+    editLoopStationSlot: projectEveryOwner,
     toggleLoopRecord: projectEveryOwner,
     triggerScene: projectEveryOwner,
     nextSetlistItem: projectEveryOwner,

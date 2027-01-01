@@ -10,6 +10,8 @@ export { createTrack } from './createTrack';
 export { normalizeTrack } from './normalizeTrack';
 export { nextDefaultTrackName } from './nextDefaultTrackName';
 export { removeTrack } from './removeTrack';
+export { describeTrackFlatten } from './describeTrackFlatten';
+export { describeTrackRemoval } from './describeTrackRemoval';
 export { renameTrack } from './renameTrack';
 export { reserveNextTrackColorForCommand } from './reserveNextTrackColorForCommand';
 export { getDeviceContractVersionForCommand } from './getDeviceContractVersionForCommand';
@@ -21,6 +23,7 @@ export { runtimeGraphTopology } from './runtimeGraphTopology';
 export { getTrackById } from './getTrackById';
 export { getSynthParamsForTrack } from './getSynthParamsForTrack';
 export { getTrackStoreState } from './getTrackStoreState';
+export { readAudioClipDuplicatePreview } from './clip/readAudioClipDuplicatePreview';
 export { getAutomationDeviceDescriptor } from './getAutomationDeviceDescriptor';
 export { getAutomationParameterUnavailableReason } from './getAutomationParameterUnavailableReason';
 export { getDeviceAutomationUnavailableReason } from './getDeviceAutomationUnavailableReason';
@@ -59,6 +62,7 @@ export { getLegacyTrimInverseReplayFailure } from './getLegacyTrimInverseReplayF
 export { setTrackGain } from './setTrackGainPan/setTrackGain';
 export { clampTrackGain } from './setTrackGainPan/clampTrackGain';
 export { setTrackPan } from './setTrackGainPan/setTrackPan';
+export { trackPanPayloadValidators } from './setTrackGainPan/trackPanPayloadValidators';
 export { setTrackColor } from './setTrackGainPan/setTrackColor';
 export { setTrackNotes } from './setTrackGainPan/setTrackNotes';
 
@@ -271,6 +275,7 @@ export { selectTrack } from './toggleTrackState/selectTrack';
 export { setAutomationMode } from './toggleTrackState/setAutomationMode';
 export { commitTrackOutput } from './toggleTrackState/commitTrackOutput';
 export { listTrackOutputDestinations } from './toggleTrackState/listTrackOutputDestinations';
+export { TRACK_OUTPUT_ROUTING_LABELS } from './toggleTrackState/trackOutputRoutingLabels';
 export { soloTrack } from './toggleTrackState/soloTrack';
 export { soloTrackExclusive } from './toggleTrackState/soloTrackExclusive';
 export { toggleChordTrackFollow } from './toggleTrackState/toggleChordTrackFollow';
@@ -282,6 +287,7 @@ export { toggleVariationLanes } from './toggleTrackState/toggleVariationLanes';
 
 export { setSoloMode } from './soloMode/setSoloMode';
 export { syncSoloModePreference } from './soloMode/syncSoloModePreference';
+export { readSilentReasons } from './readSilentReasons';
 
 // ── Timeline Editing ──────────────────────────────────────────────────────────
 
@@ -292,6 +298,7 @@ export { setShowHiddenTracks } from './timelineEditing/setShowHiddenTracks';
 export { getInlineAutomationLaneIds } from './getInlineAutomationLaneIds';
 export { getTracksShownInViews } from './getTracksShownInViews';
 export { getHiddenTrackIds } from './getHiddenTrackIds';
+export { getOutermostCollapsedFolderIds } from './getOutermostCollapsedFolderIds';
 export { selectTrackRevealingHidden } from './toggleTrackState/selectTrackRevealingHidden';
 
 // ── Track View / Zoom ─────────────────────────────────────────────────────────
@@ -344,6 +351,7 @@ export { isReverbDeviceType } from './isReverbDeviceType';
 export { clampDeviceParameterValue } from './clampDeviceParameterValue';
 export { quantiseDeviceParameterValue } from './quantiseDeviceParameterValue';
 export { derivedDeviceParameterValue } from './derivedDeviceParameterValue';
+export { getValueWhenDeviceParameterIsAbsent } from './getValueWhenDeviceParameterIsAbsent';
 export { linkedDeviceParameterValues } from './linkedDeviceParameterValues';
 export { keptLinkedDeviceParameterValues } from './keptLinkedDeviceParameterValues';
 export { isDeviceParameterAutomatable } from './isDeviceParameterAutomatable';
@@ -365,6 +373,9 @@ export { isImportedStemSetApplied } from './stemImport/isImportedStemSetApplied'
 
 export { hasAutomaticRecordingMidiCapture } from './recording/hasAutomaticRecordingMidiCapture';
 export { changesTrackOutsideDevicePlan } from './device/changesTrackOutsideDevicePlan';
+
+export { trackLoopOwnership } from './trackLoopOwnership';
+
 export { setDeviceStateCopiers } from './device/deviceStateCopiers';
 export { setDeviceStateFactories } from './device/deviceCreationState';
 

@@ -90,8 +90,8 @@ describe('theme prepaint', () => {
 
         expect(startup.classes).toEqual(new Set(['light']));
         expect(startup.colorScheme).toBe('light');
-        expect(startup.themeColor).toBe('#d8d1c7');
-        expect(indexHtml).toContain('--entry-startup-background: #d8d1c7;');
+        expect(startup.themeColor).toBe('#bdb8b1');
+        expect(indexHtml).toContain('--entry-startup-background: #d7d3cd;');
     });
 
     it('reveals the root only after synchronously applying every theme channel', () => {
@@ -102,7 +102,7 @@ describe('theme prepaint', () => {
             'class:dark:false',
             'class:light:true',
             'colorScheme:light',
-            'meta:content:#d8d1c7',
+            'meta:content:#bdb8b1',
             'visibility:visible',
         ]);
     });
@@ -126,7 +126,7 @@ describe('theme prepaint', () => {
             'class:dark:false',
             'class:light:true',
             'colorScheme:light',
-            'meta:content:#d8d1c7',
+            'meta:content:#bdb8b1',
         ]);
         mutation();
         expect(operations).not.toContain('visibility:visible');
@@ -357,7 +357,7 @@ describe('theme prepaint', () => {
         expect(runStartupTheme(stored)).toEqual({
             classes: new Set([validatedTheme]),
             colorScheme: validatedTheme,
-            themeColor: validatedTheme === 'light' ? '#d8d1c7' : '#000000',
+            themeColor: validatedTheme === 'light' ? '#bdb8b1' : '#000000',
         });
     });
 });

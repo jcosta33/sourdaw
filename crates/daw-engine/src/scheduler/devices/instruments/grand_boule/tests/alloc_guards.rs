@@ -47,6 +47,7 @@ fn a_grand_boule_note_on_and_render_allocate_nothing() {
         frame_offset: 0,
         articulation_id: None,
         message: MidiChannelMessage::Note,
+        voice_id: None,
     };
     let release = MidiNoteEvent {
         is_note_on: false,
@@ -185,6 +186,7 @@ fn a_grand_boule_control_change_allocates_nothing() {
         frame_offset: 0,
         articulation_id: None,
         message: MidiChannelMessage::Note,
+        voice_id: None,
     };
     let release = MidiNoteEvent {
         is_note_on: false,
@@ -288,6 +290,7 @@ fn a_grand_boule_scheduled_controller_allocates_nothing() {
         frame_offset: 0,
         message: MidiChannelMessage::Note,
         articulation_id: None,
+        voice_id: None,
     };
     let release = MidiNoteEvent {
         is_note_on: false,

@@ -1,13 +1,17 @@
 /**
- * Time-domain warp controls + Audio-rate modulation.
+ * Time-domain warp and audio-rate modulation.
  */
 import { type ReactElement } from 'react';
 
-import { DawPluginChip } from '#/components/daw/DawPluginChip';
-import { RotaryKnob } from '#/components/daw/RotaryKnob';
-import { Row, Stack } from '#/components/layout';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
+import { Button } from '#/components/ui/button';
 
-import { WARP_MODE_NAMES, AUDIO_MOD_TARGET_NAMES } from '../../models/FermenterPatch';
+import { AUDIO_MOD_TARGET_NAMES, WARP_MODE_NAMES } from '../../models/FermenterPatch';
+
+import { formatPercent, speakPercent } from './knobValueText';
+import { namedKnob } from './namedKnob';
+import { PartName } from './PartName';
+import { ReasonKnob } from './ReasonKnob';
 
 type WarpSectionProps = {
     warpMode: number;
@@ -18,14 +22,92 @@ type WarpSectionProps = {
     onParam: (key: string, value: number) => void;
 };
 
+const WARP_OFF_REASON = 'No effect while Warp is off.';
+const NO_TARGET_REASON = 'No effect while no target is chosen.';
+const NO_DEPTH_REASON = 'No effect while Depth is 0%.';
+const NO_RATE_REASON = 'No effect while Rate is 0 Hz.';
+
+/** The engine modulates only above this depth (`has_audio_mod` in `voice.rs`). */
+const DEPTH_WITHOUT_EFFECT = 0.001;
+
+/** Why Rate and Depth have no effect, each null while it has one. */
+function audioModReasons(target: number, rate: number, depth: number): { rate: string | null; depth: string | null } {
+    if (target === 0) {
+        return { rate: NO_TARGET_REASON, depth: NO_TARGET_REASON };
+    }
+    return {
+        rate: depth <= DEPTH_WITHOUT_EFFECT ? NO_DEPTH_REASON : null,
+        // At a rate of 0 the modulator of a new note never leaves zero.
+        depth: rate <= 0 ? NO_RATE_REASON : null,
+    };
+}
+
+/** The printed names, where they are shorter than the accessible ones. */
+const SHORT_TARGET_NAMES: Partial<Record<string, string>> = { 'Pitch (FM)': 'Pitch', 'Amp (AM)': 'Amp' };
+
+// The printed name is short, and the accessible name says which part of the sound it belongs to.
+const WarpAmountKnob = namedKnob('Warp amount');
+const RateKnob = namedKnob('Audio-rate modulation rate');
+const DepthKnob = namedKnob('Audio-rate modulation depth');
+
 const formatAudioModRate = (rate: number): string => {
     if (rate < 20) {
-        return `${rate.toFixed(1)}Hz`;
+        return `${rate.toFixed(1)} Hz`;
     }
     if (rate < 1000) {
-        return `${Math.round(rate)}Hz`;
+        return `${Math.round(rate)} Hz`;
     }
-    return `${(rate / 1000).toFixed(1)}kHz`;
+    return `${(rate / 1000).toFixed(1)} kHz`;
+};
+
+// What the knob says where a rate printed in kHz rounds a step away.
+const speakAudioModRate = (rate: number): string =>
+    rate < 20 ? formatAudioModRate(rate) : `${Number(rate.toFixed(1))} Hz`;
+
+type WarpControlsProps = Pick<WarpSectionProps, 'warpMode' | 'warpAmount' | 'onParam'>;
+
+const WarpControls = ({ warpMode, warpAmount, onParam }: WarpControlsProps): ReactElement => {
+    const reason = warpMode === 0 ? WARP_OFF_REASON : null;
+
+    return (
+        <div className="flex min-w-0 flex-col gap-[11px] @min-[44rem]/inspector:flex-1">
+            <PartName>Warp</PartName>
+            <div className="flex items-center gap-3.5">
+                <div className="flex w-[76px] shrink-0 justify-center">
+                    <ReasonKnob
+                        reason={reason}
+                        rotaryKnob={WarpAmountKnob}
+                        paramId="warpAmount"
+                        name="Amount"
+                        valueText={formatPercent(warpAmount)}
+                        spokenText={speakPercent(warpAmount)}
+                        value={warpAmount}
+                        onChange={(value) => onParam('warpAmount', value)}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        defaultValue={0}
+                    />
+                </div>
+                <div className="min-w-0 flex-1">
+                    <DawKeySlot size="panel" columns={{ most: 4, minWidth: 72 }} role="group" aria-label="Warp mode">
+                        {WARP_MODE_NAMES.map((name, index) => (
+                            <Button
+                                key={name}
+                                type="button"
+                                variant="segment"
+                                size="panel-segment"
+                                aria-pressed={warpMode === index}
+                                onClick={() => onParam('warpMode', index)}
+                            >
+                                {name}
+                            </Button>
+                        ))}
+                    </DawKeySlot>
+                </div>
+            </div>
+        </div>
+    );
 };
 
 type AudioModControlsProps = Pick<WarpSectionProps, 'audioModRate' | 'audioModDepth' | 'audioModTarget' | 'onParam'>;
@@ -35,59 +117,74 @@ const AudioModControls = ({
     audioModDepth,
     audioModTarget,
     onParam,
-}: AudioModControlsProps): ReactElement => (
-    <Stack gap={0.5}>
-        <div className="text-[8px] text-muted-foreground/70 px-1">Audio-Rate Mod</div>
-        <Row align="stretch" gap={0.5} className="px-1">
-            {AUDIO_MOD_TARGET_NAMES.map((name, i) => (
-                <DawPluginChip
-                    key={name}
-                    active={audioModTarget === i}
-                    tone="mint"
-                    size="xs"
-                    onClick={() => onParam('audioModTarget', i)}
-                >
-                    {name}
-                </DawPluginChip>
-            ))}
-        </Row>
-        {audioModTarget > 0 ? (
-            <Row align="end" gap={2} className="px-1">
-                <Stack align="center" gap={0.5}>
-                    <RotaryKnob
-                        aria-label="Audio-rate modulation rate"
-                        value={audioModRate}
-                        onChange={(v) => onParam('audioModRate', v)}
-                        min={0}
-                        max={5000}
-                        step={1}
-                        defaultValue={0}
-                        size="lg"
-                        tone="sage"
-                    />
-                    <span className="text-[7px] text-muted-foreground">Rate</span>
-                    <span className="text-[6px] text-muted-foreground/50 font-mono">
-                        {formatAudioModRate(audioModRate)}
-                    </span>
-                </Stack>
-                <Stack align="center" gap={0.5}>
-                    <RotaryKnob
-                        aria-label="Audio-rate modulation depth"
-                        value={audioModDepth}
-                        onChange={(v) => onParam('audioModDepth', v)}
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        defaultValue={0}
-                        size="lg"
-                        tone="sage"
-                    />
-                    <span className="text-[7px] text-muted-foreground">Depth</span>
-                </Stack>
-            </Row>
-        ) : null}
-    </Stack>
-);
+}: AudioModControlsProps): ReactElement => {
+    const reasons = audioModReasons(audioModTarget, audioModRate, audioModDepth);
+
+    return (
+        <div className="flex min-w-0 flex-col gap-[11px]">
+            <PartName>Audio-rate modulation</PartName>
+            <div className="flex flex-wrap items-center gap-2">
+                <div className="w-[134px] shrink-0">
+                    <DawKeySlot
+                        size="panel"
+                        columns={{ most: 2, minWidth: 60 }}
+                        role="group"
+                        aria-label="Audio-rate target"
+                    >
+                        {AUDIO_MOD_TARGET_NAMES.map((name, index) => (
+                            <Button
+                                key={name}
+                                type="button"
+                                variant="segment"
+                                size="panel-segment"
+                                aria-label={name}
+                                aria-pressed={audioModTarget === index}
+                                onClick={() => onParam('audioModTarget', index)}
+                            >
+                                {SHORT_TARGET_NAMES[name] ?? name}
+                            </Button>
+                        ))}
+                    </DawKeySlot>
+                </div>
+                {/* One flex item, so that a narrow window never leaves one knob alone on a line. */}
+                <div className="flex gap-2">
+                    <div className="flex w-[58px] justify-center">
+                        <ReasonKnob
+                            reason={reasons.rate}
+                            rotaryKnob={RateKnob}
+                            paramId="audioModRate"
+                            name="Rate"
+                            valueText={formatAudioModRate(audioModRate)}
+                            spokenText={speakAudioModRate(audioModRate)}
+                            value={audioModRate}
+                            onChange={(value) => onParam('audioModRate', value)}
+                            min={0}
+                            max={5000}
+                            step={1}
+                            defaultValue={0}
+                        />
+                    </div>
+                    <div className="flex w-[58px] justify-center">
+                        <ReasonKnob
+                            reason={reasons.depth}
+                            rotaryKnob={DepthKnob}
+                            paramId="audioModDepth"
+                            name="Depth"
+                            valueText={formatPercent(audioModDepth)}
+                            spokenText={speakPercent(audioModDepth)}
+                            value={audioModDepth}
+                            onChange={(value) => onParam('audioModDepth', value)}
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            defaultValue={0}
+                        />
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+};
 
 export const WarpSection = ({
     warpMode,
@@ -97,50 +194,17 @@ export const WarpSection = ({
     audioModTarget,
     onParam,
 }: WarpSectionProps): ReactElement => (
-    <Stack gap={2}>
-        <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider px-1">Warp / Mod</div>
-
-        {/* Warp mode selector */}
-        <Stack gap={0.5}>
-            <div className="text-[8px] text-muted-foreground/70 px-1">Time-Domain Warp</div>
-            <Row align="stretch" wrap gap={0.5} className="px-1">
-                {WARP_MODE_NAMES.map((name, i) => (
-                    <DawPluginChip
-                        key={name}
-                        active={warpMode === i}
-                        tone="peach"
-                        size="xs"
-                        onClick={() => onParam('warpMode', i)}
-                    >
-                        {name}
-                    </DawPluginChip>
-                ))}
-            </Row>
-            {warpMode > 0 ? (
-                <Row align="end" gap={2} className="px-1">
-                    <Stack align="center" gap={0.5}>
-                        <RotaryKnob
-                            aria-label="Warp amount"
-                            value={warpAmount}
-                            onChange={(v) => onParam('warpAmount', v)}
-                            min={0}
-                            max={1}
-                            step={0.01}
-                            defaultValue={0}
-                            size="lg"
-                            tone="sage"
-                        />
-                        <span className="text-[7px] text-muted-foreground">Amount</span>
-                    </Stack>
-                </Row>
-            ) : null}
-        </Stack>
-
+    <div className="flex min-w-0 flex-col gap-3.5 @min-[44rem]/inspector:flex-row @min-[44rem]/inspector:gap-[18px]">
+        <WarpControls warpMode={warpMode} warpAmount={warpAmount} onParam={onParam} />
+        <div
+            aria-hidden="true"
+            className="daw-groove-x h-0.5 shrink-0 @min-[44rem]/inspector:daw-groove-y @min-[44rem]/inspector:h-auto @min-[44rem]/inspector:w-0.5"
+        />
         <AudioModControls
             audioModRate={audioModRate}
             audioModDepth={audioModDepth}
             audioModTarget={audioModTarget}
             onParam={onParam}
         />
-    </Stack>
+    </div>
 );

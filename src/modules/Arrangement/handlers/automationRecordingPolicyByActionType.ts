@@ -367,6 +367,7 @@ export const automationRecordingPolicyByActionType: {
     searchSamples: noPolicy,
     createCompGroup: noPolicy,
     togglePunchRecording: noPolicy,
+    editLoopStationSlot: noPolicy,
     toggleLoopRecord: noPolicy,
     triggerScene: noPolicy,
     nextSetlistItem: noPolicy,

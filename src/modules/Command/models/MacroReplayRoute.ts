@@ -42,6 +42,12 @@ const auditionOutputRefusal: MacroReplayRoute = {
     precedence: 4,
 };
 
+const loopSlotEditRefusal: MacroReplayRoute = {
+    kind: 'refuse',
+    reason: 'Loop slots belong to the open project.',
+    precedence: 5,
+};
+
 const mixerSnapshotRefusal: MacroReplayRoute = {
     kind: 'refuse',
     reason: 'Mixer snapshots belong to the current project.',
@@ -411,6 +417,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     searchSamples: replayRoute,
     createCompGroup: replayRoute,
     togglePunchRecording: replayRoute,
+    editLoopStationSlot: loopSlotEditRefusal,
     toggleLoopRecord: replayRoute,
     triggerScene: replayRoute,
     nextSetlistItem: replayRoute,

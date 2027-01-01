@@ -728,6 +728,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await open_browser_instrument({ page, instrument: 'Toaster' });
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
     });
 
     test('loading Sourdough 808 selects that kit and remaps Closed HH to CH', async ({ page }) => {
@@ -930,31 +931,30 @@ test.describe('Toaster kit shelf and sequencer', () => {
     }
 
     test('keeps performance columns aligned as kit results and sections change', async ({ page }) => {
-        const row = page.getByTestId('toaster-performance-row');
-        const task = page.getByTestId('toaster-task-pane');
+        const toaster = page.getByRole('dialog', { name: 'Toaster', exact: true });
+        const pads = toaster.getByRole('region', { name: 'Pads', exact: true });
+        const sequence = toaster.getByRole('region', { name: 'Sequence', exact: true });
+        const footer = toaster.locator('footer');
         const assertAlignment = async () => {
             await expect
-                .poll(async () =>
-                    row.evaluate((element) => {
-                        const pad = element.children.item(0);
-                        const performance = element.children.item(1);
-                        const pane = element.nextElementSibling;
-                        if (!pad || !performance || !pane) {
-                            return false;
-                        }
-                        const left = pad.getBoundingClientRect();
-                        const right = performance.getBoundingClientRect();
-                        const taskBounds = pane.getBoundingClientRect();
-                        return (
-                            right.left >= left.right &&
-                            Math.abs(left.top - right.top) <= 1 &&
-                            Math.abs(left.bottom - right.bottom) <= 1 &&
-                            taskBounds.top >= Math.max(left.bottom, right.bottom)
-                        );
-                    })
-                )
+                .poll(async () => {
+                    const left = await pads.boundingBox();
+                    const right = await sequence.boundingBox();
+                    const below = await footer.boundingBox();
+                    if (!left || !right || !below) {
+                        return false;
+                    }
+                    const leftBottom = left.y + left.height;
+                    const rightBottom = right.y + right.height;
+                    return (
+                        right.x >= left.x + left.width &&
+                        Math.abs(left.y - right.y) <= 1 &&
+                        Math.abs(leftBottom - rightBottom) <= 1 &&
+                        below.y >= Math.max(leftBottom, rightBottom)
+                    );
+                })
                 .toBe(true);
-            await expect(task).toBeVisible();
+            await expect(footer).toBeVisible();
         };
 
         await assertAlignment();
@@ -967,13 +967,14 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await kit.click();
         await expect(kit).toHaveAttribute('aria-pressed', 'true');
         await assertAlignment();
-        await page.getByRole('button', { name: 'Pattern', exact: true }).click();
+        await toaster.getByRole('tab', { name: 'Pattern', exact: true }).click();
         await expect(page.getByTestId('toaster-step-0-0')).toBeVisible();
         await assertAlignment();
     });
 
     test('Kick step 1 toggles on and Close dismisses Toaster', async ({ page }) => {
-        await page.getByRole('button', { name: 'Pattern', exact: true }).click();
+        const toaster = page.getByRole('dialog', { name: 'Toaster', exact: true });
+        await toaster.getByRole('tab', { name: 'Pattern', exact: true }).click();
 
         const off = page.getByRole('checkbox', { name: 'Kick step 1, off', exact: true });
         await expect(off).toHaveAttribute('aria-checked', 'false');
@@ -994,7 +995,8 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await restoreLegacyAbsentToasterState(page, second.trackId, second.deviceId);
         const selection = { trackId: second.trackId };
         const readTarget = () => readToasterProject(page, selection);
-        await page.getByRole('button', { name: 'Pattern', exact: true }).click();
+        const toaster = page.getByRole('dialog', { name: 'Toaster', exact: true });
+        await toaster.getByRole('tab', { name: 'Pattern', exact: true }).click();
         const snare = page.getByRole('button', { name: 'Trigger Snare', exact: true });
         await snare.click();
         await expect(snare).toHaveAttribute('aria-pressed', 'true');
@@ -1026,11 +1028,11 @@ test.describe('Toaster kit shelf and sequencer', () => {
             },
             { entryPath: ENTRY, trackId: second.trackId, deviceId: second.deviceId }
         );
-        const transport = page.locator('section').filter({ has: page.getByText('Transport', { exact: true }) });
+        const transport = page.getByRole('region', { name: 'Sequence', exact: true });
         await transport.getByRole('button', { name: 'Play', exact: true }).click();
         const stop = transport.getByRole('button', { name: 'Stop', exact: true });
         await expect(stop).toBeVisible();
-        const cursor = page.getByText('Playback cursor', { exact: true }).locator('xpath=..');
+        const cursor = page.getByTestId('toaster-step-readout');
         const readStep = async () => Number((await cursor.innerText()).match(/Step\s+(\d+)/i)?.[1]);
         await expect.poll(readStep).toBeGreaterThan(1);
         const before = await requireToasterProject(page, selection);
@@ -1302,6 +1304,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
 
         const before = await requireToasterProject(page, selection);
         const { history: beforeHistory, ...beforeProject } = before;
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
         const latin = page.getByRole('button', { name: 'Load kit Latin Loaf', exact: true });
         const undo = page.getByRole('button', { name: 'Undo', exact: true });
         const redo = page.getByRole('button', { name: 'Redo', exact: true });
@@ -1470,6 +1473,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         const selection = { trackId: toaster.trackId };
         const readTarget = () => readToasterProject(page, selection);
         const before = await requireToasterProject(page, selection);
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
         const rye = page.getByRole('button', { name: 'Load kit Rye 909', exact: true });
         const undo = page.getByRole('button', { name: 'Undo', exact: true });
         const redo = page.getByRole('button', { name: 'Redo', exact: true });
@@ -1556,6 +1560,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await open_browser_instrument({ page, instrument: 'Toaster' });
         const target = await requireToasterProject(page, { excludeTrackId: missing.trackId });
         const jazz = page.getByRole('button', { name: 'Load kit Jazz Crouton', exact: true });
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
         await jazz.click();
         await expect(jazz).toHaveAttribute('aria-pressed', 'true');
 
@@ -1653,6 +1658,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
             expect(Math.abs(reopened.lateShare - original.lateShare)).toBeLessThan(0.12);
         }
 
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
         await jazz.click();
         await expect
             .poll(async () => (await readToasterRuntime(page, target.deviceId)).state.kit.pads[4]?.engineType)

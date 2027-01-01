@@ -1,6 +1,8 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
+
 import {
     DawMenuSectionLabel,
     DawMenuSeparator,
@@ -55,6 +57,56 @@ describe('DawMenuParts', () => {
         expect(screen.getByRole('button', { name: 'Other' })).not.toHaveClass('daw-forced-on');
     });
 
+    it('writes a DawMenuButton at rest in the secondary colour and in the primary one while it is acted on', () => {
+        render(<DawMenuButton>Save</DawMenuButton>);
+        const row = screen.getByRole('button', { name: 'Save' });
+        expect(row).toHaveClass(
+            'text-text-secondary',
+            'hover:text-text-primary',
+            'focus-visible:text-text-primary',
+            'data-[state=open]:text-text-primary'
+        );
+        expect(row).not.toHaveClass('text-text-primary');
+    });
+
+    it.each([
+        ['aria-checked', true],
+        ['aria-checked', 'true'],
+        ['aria-pressed', true],
+    ])('writes a DawMenuButton with %s=%s in the primary colour at rest and on focus', (attribute, value) => {
+        render(<DawMenuButton {...{ [attribute]: value }}>Mute</DawMenuButton>);
+        const row = screen.getByRole('button', { name: 'Mute' });
+        expect(row).toHaveClass('text-text-primary', 'hover:text-text-primary');
+        expect(row).not.toHaveClass('text-text-secondary');
+    });
+
+    it('leaves an unchecked DawMenuButton quiet at rest', () => {
+        render(<DawMenuButton aria-checked={false}>Mute</DawMenuButton>);
+        expect(screen.getByRole('button', { name: 'Mute' })).toHaveClass('text-text-secondary');
+    });
+
+    it('keeps a lit DawMenuButton lit at rest and on focus, and primary under the pointer', () => {
+        render(
+            <DawMenuButton active aria-checked>
+                Auto
+            </DawMenuButton>
+        );
+        const row = screen.getByRole('button', { name: 'Auto' });
+        expect(row).toHaveClass('text-lit', 'hover:text-text-primary');
+        expect(row).not.toHaveClass('text-text-primary', 'focus-visible:text-text-primary');
+    });
+
+    it('keeps a destructive DawMenuButton in its own tone at rest and when acted on', () => {
+        render(<DawMenuButton tone="danger">Delete</DawMenuButton>);
+        const row = screen.getByRole('button', { name: 'Delete' });
+        expect(row).toHaveClass('text-destructive');
+        expect(row).not.toHaveClass(
+            'text-text-secondary',
+            'hover:text-text-primary',
+            'focus-visible:text-text-primary'
+        );
+    });
+
     it('turns a disabled DawMenuButton quiet by its label colour, never by opacity', () => {
         render(<DawMenuButton disabled>Save</DawMenuButton>);
         const button = screen.getByRole('button', { name: /Save/ });
@@ -91,6 +143,24 @@ describe('DawMenuParts', () => {
             'forced-colors:[&_*]:text-[GrayText]'
         );
         expect(shortcut).not.toHaveClass('text-text-tertiary');
+    });
+
+    it('keeps a reason inside a disabled entry out of the unavailable colour, which the label takes', () => {
+        render(
+            <DawMenuButton
+                disabled
+                trailingContent={<span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Arm a track first</span>}
+            >
+                Overdub
+            </DawMenuButton>
+        );
+        const reason = screen.getByText('Arm a track first');
+
+        expect(screen.getByRole('button', { name: /Overdub/ })).toHaveClass('disabled:text-label-unavailable');
+        // Important, so that the wrapper's colour for every descendant cannot repaint it.
+        expect(reason).toHaveClass('text-text-secondary!', 'forced-colors:text-[CanvasText]!');
+        expect(reason).not.toHaveClass('text-label-unavailable');
+        expect(reason.parentElement).toHaveClass('[&_*]:text-label-unavailable');
     });
 
     it('turns a disabled menu row quiet by its label colour, never by opacity', () => {

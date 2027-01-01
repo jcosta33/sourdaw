@@ -298,7 +298,7 @@ export const transportTimelineStrategyRegistry = createLlmActionStrategyRegistry
 >(transportTimelineStrategyDefinitions, transportTimelineActionNames);
 
 function isTransportTimelineCallName(value: string): value is TransportTimelineCallName {
-    return transportTimelineActionNames.some((actionName) => actionName === value);
+    return (transportTimelineActionNames as readonly string[]).includes(value);
 }
 
 export function bridgeTransportTimelineToolCall(

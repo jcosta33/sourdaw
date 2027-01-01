@@ -64,10 +64,6 @@ fn init_panic_hook() {
     console_error_panic_hook::set_once();
 }
 
-//
-//
-//
-
 // Wire values of the `algorithm` parameter.
 // This dispatch is a wire format — the value is written into
 // project files and replayed verbatim, and the TypeScript side
@@ -141,18 +137,10 @@ pub enum UnexposedEngine {
     Hybrid,
 }
 
-//
-//
-//
-
 /// Longest parameter name the cache stores, in bytes.
 ///
-/// The longest name any engine answers to is `saturation_type` (15), so this
-/// is roughly double the requirement. A longer name is not cached rather than
-/// truncated — a truncated key would collide with a real one and replay the
-/// wrong value into the wrong arm. It is still forwarded live, so the cached
-/// set is a subset of the forwarded set rather than equal to it; the bound is
-/// what keeps that subset total in practice.
+/// A longer name is forwarded live but not cached: truncating it could collide
+/// with a real name and replay the wrong value into the wrong arm.
 const MAX_CACHED_NAME_LEN: usize = 32;
 
 /// How many distinct forwarded names the cache holds.
@@ -174,8 +162,7 @@ const PARAMETER_CACHE_CAPACITY: usize = 64;
 ///
 /// The name is stored inline rather than as a `String` because `set_param` is
 /// reached from the audio thread: `String::from(name)` would allocate on the
-/// first write of every name. The allocation guards therefore pin this path
-/// silent.
+/// first write of every name.
 #[derive(Clone, Copy)]
 struct CachedParameter {
     name: [u8; MAX_CACHED_NAME_LEN],
@@ -206,75 +193,22 @@ impl CachedParameter {
     }
 }
 
-/// Every parameter write that has been forwarded to an engine, in
-/// most-recent-write order, so a newly selected engine can be handed the
-/// state its predecessor was running with.
+/// The parameter values remembered for replay, in most-recent-write order, so
+/// a newly selected engine can be handed the state its predecessor was running
+/// with.
 ///
-/// # Why this lives in the instance and not at the action layer
+/// Names that reach an engine are remembered, including names the active engine
+/// ignores, because a later engine may read them. `algorithm` and `vintage`
+/// are instance state and are not replayed.
 ///
-/// `set_param("algorithm", n)` puts the engine it selects back to its
-/// constructor state. Something has to re-tell that engine what the user had
-/// set, and the obvious place to do it looked like the write path: after
-/// dispatching the algorithm change, re-dispatch every other parameter.
+/// Replay follows write order because some parameters derive others: the last
+/// write of `diffusion` or `dispersion` decides the allpass coefficients. A
+/// `Vec` preserves that order; a map would not.
 ///
-/// That layer cannot host it. The replay has to be sourced from project truth
-/// (`Device.parameterValues`) rather than a panel store, or it writes stale
-/// values back into the CRDT and out to peers. But `handleSetDeviceParameter`
-/// reports `isNoop` when the incoming value already equals the stored one, and
-/// `executeAppActionBatch` skips every action whose handler reports it — so
-/// sourcing the replay from truth makes every replayed action a no-op by
-/// construction. The two requirements contradict each other.
-///
-/// The category error is treating a resync as a state change. Nothing about
-/// project state changed when the algorithm did; the *engine* lost its state,
-/// and `executeAppAction`'s no-op filter is correct for the job it actually
-/// has. So the resync belongs where the loss happens, which is here.
-///
-/// The layer also decides the blast radius. `set_param` is the one choke point
-/// every writer passes through — the device panel, the space tiles, the
-/// generic Inspector fallback, MIDI learn, automation, undo, remote peers and
-/// the `projectTrackToLiveStrip` projection — so a writer that has never heard
-/// of the cache cannot bypass it. A replay bolted onto any one of those
-/// writers would fix that writer only.
-///
-/// # What is cached
-///
-/// Exactly the names that reach an engine, which is enforced structurally:
-/// `record` is called immediately before the forward, after `algorithm` and
-/// `vintage` have already returned. Those two are instance state, not engine
-/// state — `algorithm` *is* the selection and `vintage` lives on a
-/// processor that survives it — so replaying either into an engine would be
-/// wrong.
-///
-/// Everything else is cached, **including names the current engine drops**.
-/// `gravity` means nothing to the spring and `matrix` means nothing to the
-/// plate, but a cache that only remembered what the selected engine reads
-/// would forget them while passing through, and the destination engine that
-/// does read them would come back to defaults. That is the recurring shape of
-/// this defect, one level down.
-///
-/// # Ordering
-///
-/// Entries replay in most-recent-write order, which is why this is a `Vec` and
-/// not a map: map iteration order is unspecified, and some arms are
-/// order-sensitive. `set_param` forwards `diffusion` to the spring and then
-/// derives `dispersion` from it, so whichever of the two was written last
-/// decides the allpass coefficients. Replaying in first-insertion order would
-/// invert that pair whenever the earlier-introduced name was rewritten later.
-/// A guard that compares round trips discriminates the two.
-///
-/// # Cached values, not write history
-///
-/// This is a cache of values, not a log of writes, so a latch fired by a value
-/// that was later overwritten is not reproduced. `freeze` must not switch
-/// `shimmer.enabled` off as a side effect: that would leave shimmer silenced
-/// after `freeze` was turned off until a round trip or re-send restored it.
-///
-/// Shimmer is therefore derived at process time (`shimmer && !freeze`), exactly
-/// as `decay`, `input_gain`, and `damp` are. Both the live engine and a round
-/// trip agree with the cached parameters, and no cached value can leave a
-/// persistent latch behind. The cache stores values, so replaying them cannot
-/// recreate a side effect that only a particular write would have produced.
+/// The cache stores values, not write history. Replaying a value must not
+/// repeat a side effect that only the original write produced, so state such
+/// as shimmer enabled is derived at process time from the current values
+/// (`shimmer && !freeze`) rather than latched by a write.
 struct ParameterCache {
     entries: Vec<CachedParameter>,
 }
@@ -301,21 +235,10 @@ impl ParameterCache {
             return;
         }
 
-        // A full cache evicts its oldest entry rather than refusing the write
-        // that has just arrived. Refusing it is the worse direction by some
-        // distance: the incoming name would be forwarded live and then
-        // dropped at the next algorithm switch, silently and permanently for
-        // that name — while the entry being protected is the one nobody has
-        // touched for longest. Entries are already held in recency order, so
-        // the victim is the front.
-        //
-        // Unreachable through any writer that exists: `ProofChamberNode` sends
-        // descriptor ids, and the accepted aliases also fit under the limit. The
-        // arm is here because `handleSetDeviceParameter` does no descriptor
-        // validation and `parameterValues` is an unvalidated string-keyed CRDT
-        // map, so the limit is reachable in principle by something that invents
-        // names. The eviction keeps that invented name rather than the oldest
-        // one.
+        // A full cache evicts its oldest entry rather than refusing the write.
+        // The incoming name would otherwise be forwarded live and then lost at
+        // the next algorithm switch; entries are held in write order, so the
+        // victim is the front.
         if self.entries.len() >= PARAMETER_CACHE_CAPACITY {
             self.entries.remove(0);
         }
@@ -325,10 +248,6 @@ impl ParameterCache {
         }
     }
 }
-
-//
-//
-//
 
 /// Frames one `ProofChamberInstance::process` call can render.
 ///
@@ -402,7 +321,6 @@ impl ProofChamberInstance {
             }
         }
 
-        //
         self.vintage
             .process(&mut self.out_left[..size], &mut self.out_right[..size]);
 
@@ -442,7 +360,6 @@ impl ProofChamberInstance {
     }
 
     pub fn set_param(&mut self, name: &str, value: f32) {
-        //
         match name {
             "fdn_damping_version" => {
                 self.fdn_damping_version = match value {
@@ -511,10 +428,8 @@ impl ProofChamberInstance {
         self.forward_to_engine(name, value);
     }
 
+    /// Set a parameter by its numeric wire id; unknown ids are ignored.
     pub fn set_param_by_id(&mut self, param_id: u32, value: f32) {
-        // The numeric ids map onto the shared DSP parameter layer's wire
-        // vocabulary; this crate cannot depend on it, so the names are repeated
-        // here and must stay in step with that owner and the host.
         let name = match param_id {
             0 => "mix",
             1 => "decay",
@@ -593,9 +508,8 @@ impl ProofChamberInstance {
             ReverbEngine::Fdn8 | ReverbEngine::Fdn16 => {
                 let mut names = vec![
                     "mix",
-                    // The host-facing name is the descriptor's `decay`; `rt60`
-                    // stays accepted as the seconds-native alias but is not
-                    // advertised.
+                    // The host-facing name is `decay`; `rt60` stays accepted as
+                    // the seconds-native alias but is not advertised.
                     "decay",
                     "damping",
                     "predelay",
@@ -721,17 +635,15 @@ impl ProofChamberInstance {
     ///
     /// Every write here is a `set_param` forward and nothing more, so this runs
     /// under the same allocation contract as a live automation write: an
-    /// `algorithm` change reaches it from the render thread, and the switch
-    /// allocation guard pins that the whole path is silent to the allocator.
+    /// `algorithm` change reaches it from the render thread.
     /// The replay must not allocate, even when the cache is full.
     ///
     /// The tank is allocated once for its longest reachable delay, and the
     /// selection ahead of this resets a preallocated engine rather than building
     /// one. This is why the replay may run on the render thread: no engine
     /// construction and no delay-table rebuild happens here, and the FDN `size`
-    /// write retunes inside its existing buffer. The allocation guard therefore
-    /// pins the whole switch path, not just this function; the path must stay
-    /// silent to the allocator.
+    /// write retunes inside its existing buffer. The whole switch path, not just
+    /// this function, must stay silent to the allocator.
     fn replay_cached_parameters(&mut self) {
         for index in 0..self.params.entries.len() {
             let entry = self.params.entries[index];

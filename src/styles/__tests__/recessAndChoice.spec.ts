@@ -8,6 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
+import { readStylesheet } from '../testing/readStylesheet';
 import { surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { contrastRatio, mix, readThemeToken, THEMES } from '../testing/themeTokens';
 
@@ -37,11 +38,11 @@ describe('choice colours', () => {
         expect(ratio).toBeGreaterThanOrEqual(3);
     });
 
-    // The light mockup names both colours and they are 2.66:1 apart. The chosen key is told by its recess,
-    // whose edge is measured below, and no idle value holds 4.5:1 on the control strip and 3:1 from the chosen one.
-    it("takes light's two label colours from the mockup", () => {
+    // The two are 2.34:1 apart. The chosen key is told by its recess, whose edge is measured below, and no
+    // idle value holds 4.5:1 on the control strip and 3:1 from the chosen one.
+    it("pins light's two label colours", () => {
         expect(readThemeToken('light', '--color-choice')).toBe('#14110f');
-        expect(readThemeToken('light', '--color-choice-idle')).toBe('#5f5750');
+        expect(readThemeToken('light', '--color-choice-idle')).toBe('#574f48');
     });
 
     // The pressed-in shape carries the difference. Its two inner shadows lie over each other on the top edge.
@@ -100,7 +101,7 @@ describe('choice fill', () => {
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
 
-const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8'), {
+const compiler = await compile(readStylesheet('src/styles/main.css'), {
     base: stylesDirectory,
     loadStylesheet: (id, base) => {
         const path = id === 'tailwindcss' ? tailwindStylesheet : resolve(base, id);

@@ -58,14 +58,18 @@ test.describe('Sample Library favorites', () => {
         // The first row's favorite star starts in its "Add" state; clicking it
         // flips the same button to the "Remove" state.
         const firstRow = options.first();
-        const firstName = ((await firstRow.getAttribute('aria-label')) ?? '').replace(/^Sample /, '');
+        // The row's name also carries tempo and key, so the sample's own name is read from its Play button.
+        const playLabel = await firstRow.getByRole('button', { name: /^Play / }).getAttribute('aria-label');
+        const firstName = (playLabel ?? '').replace(/^Play /, '');
+        const rowName = (await firstRow.getAttribute('aria-label')) ?? '';
+        expect(rowName.startsWith(`Sample ${firstName}`)).toBe(true);
         const addFavorite = firstRow.getByRole('button', { name: `Add ${firstName} to favorites` });
         await expect(addFavorite).toBeVisible();
         await addFavorite.click();
         const removeFavorite = firstRow.getByRole('button', { name: `Remove ${firstName} from favorites` });
         await expect(removeFavorite).toBeVisible();
         await expect(addFavorite).toHaveCount(0);
-        await expect(firstRow).toHaveAttribute('aria-label', `Sample ${firstName}, favorite`);
+        await expect(firstRow).toHaveAttribute('aria-label', `${rowName}, favorite`);
 
         // Favorites-only filtering: pressing the toggle narrows the list to
         // exactly the one favorited row.
@@ -129,7 +133,7 @@ test.describe('Sample Library favorites', () => {
 
         await search.fill('zzz-no-such-sample');
         await expect(sampleRow).toHaveCount(0);
-        await expect(browserPanel.getByText('0 samples')).toBeVisible();
+        await expect(browserPanel.getByText('0 samples')).toHaveCount(0);
     });
 
     test('Instruments preset favorite toggle flips its label', async ({ page }) => {

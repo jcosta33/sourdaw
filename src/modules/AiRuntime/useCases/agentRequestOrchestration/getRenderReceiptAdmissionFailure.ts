@@ -368,6 +368,7 @@ const renderReceiptGateByActionType: GateLookup = {
     searchSamples: notRenderReceiptGated,
     createCompGroup: notRenderReceiptGated,
     togglePunchRecording: notRenderReceiptGated,
+    editLoopStationSlot: notRenderReceiptGated,
     toggleLoopRecord: notRenderReceiptGated,
     triggerScene: notRenderReceiptGated,
     nextSetlistItem: notRenderReceiptGated,

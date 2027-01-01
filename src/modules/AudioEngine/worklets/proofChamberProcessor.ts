@@ -150,8 +150,8 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
         this._instance = new ProofChamberInstance(sampleRate);
         this._ready = true;
         // Include the aligned convolution latency (GLOBAL_LATENCY = 128) so
-        // the device registry can report it for host PDC — mirrors the shared
-        // handshake pattern the sibling effect processors use.
+        // the device registry can report it for host PDC — mirrors the ready
+        // handshake GlutenProcessor, BacteriaProcessor and ProofProcessor use.
         this.port.postMessage({ type: 'ready', latency: this._instance.get_latency() });
     }
 

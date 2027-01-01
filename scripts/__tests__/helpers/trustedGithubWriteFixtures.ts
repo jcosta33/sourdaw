@@ -280,6 +280,7 @@ export function withNativeSupersession(
             export const REQUIRED_BASE_BRANCH = 'main';
             export const isAuthorBotNodeId = value => value === AUTHOR_BOT_NODE_ID;
             export const assertTrustedExecutingBlob = () => undefined;
+            export const assertTrustedImportClosure = () => undefined;
             export const originMainBlob = () => 'controlled-source-port';
             export const resolvePrimaryRoot = () => process.cwd();
             export const assertRequiredRepository = value => {
@@ -457,6 +458,7 @@ function writeNativeRetirementPorts(root: string, mode: 'admission' | 'rollback'
         export const REQUIRED_BASE_BRANCH = 'main';
         export const isAuthorBotNodeId = value => value === AUTHOR_BOT_NODE_ID;
         export const assertTrustedExecutingBlob = () => undefined;
+        export const assertTrustedImportClosure = () => undefined;
         export const originMainBlob = () => 'controlled-source-port';
         export const resolvePrimaryRoot = () => process.cwd();
         export const assertRequiredRepository = value => { if (value !== REQUIRED_REPOSITORY) throw new Error('wrong repository'); };

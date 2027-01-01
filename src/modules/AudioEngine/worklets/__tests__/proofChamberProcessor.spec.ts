@@ -37,10 +37,6 @@ vi.mock('../../worklets/proofChamberProcessor.ts?worker&url', () => ({ default: 
 /** Ordinals the shared table declares, ascending — never a list written here. */
 const declaredProofChamberOrdinals = Object.values(PROOF_CHAMBER_AUTOMATION_PARAM_IDS).sort((a, b) => a - b);
 
-// ProofChamberProcessor message handling, automation scheduling, and process
-// passthrough/guard paths. WASM-view growth is covered separately; this drives
-// the state machine.
-
 type ProofChamberProcessorLike = {
     port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: ReturnType<typeof vi.fn> };
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;

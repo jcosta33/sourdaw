@@ -92,7 +92,6 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     hasCrdtDoc: vi.fn(),
     getCrdtDocIds: vi.fn().mockReturnValue([]),
     // Every exchange here is between copies of one document.
-    // Refusing a sync between unrelated projects is covered elsewhere.
     readDocumentOrigins: () => [],
     persistCrdtProject: crdt_mocks.persist_project,
     runCrdtPersistenceBarrier: vi.fn(

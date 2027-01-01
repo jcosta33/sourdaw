@@ -1,76 +1,61 @@
 import { type ReactElement } from 'react';
 
-import { Row, Stack } from '#/components/layout';
-import { type KneadClipState } from '#/modules/Knead/stores';
+import { PITCH_RAIL_WIDTH, TOTAL_ROWS } from '../../../helpers/pianoRollConstants';
+import { type PianoRollPointedSignal } from '../../../helpers/pianoRollPointedSignal';
+import { PianoRollKeyRail } from '../pianoRoll/PianoRollKeyRail';
 
-import {
-    KNEAD_PITCH_RAIL_WIDTH,
-    KNEAD_TIME_RULER_HEIGHT,
-    getKneadPitchRailLanes,
-    getKneadTimeTicks,
-    resolveKneadContourAverageCents,
-} from './kneadEditorModel';
+import { KNEAD_STRIP_HEIGHT } from './kneadEditorModel';
 
-const KNEAD_TIME_LABEL_FIT_PX = 48;
+const PITCHES_FROM_TOP = Array.from({ length: TOTAL_ROWS }, (_, row) => TOTAL_ROWS - 1 - row);
 
-export const KneadPitchRail = ({ kneadState }: { kneadState: KneadClipState | undefined }): ReactElement => {
-    const lanes = getKneadPitchRailLanes(resolveKneadContourAverageCents(kneadState));
+type KneadKeyColumnProps = {
+    hasNotes: boolean;
+    rowHeight: number;
+    contentHeight: number;
+    keyRoot: number;
+    scaleName: string;
+    pointed: PianoRollPointedSignal;
+};
 
+/** The piano roll's keys beside the rows, or only their ground while there are no notes. */
+export function KneadKeyColumn({
+    hasNotes,
+    rowHeight,
+    contentHeight,
+    keyRoot,
+    scaleName,
+    pointed,
+}: KneadKeyColumnProps): ReactElement {
+    if (!hasNotes) {
+        return (
+            <div
+                className="sticky left-0 z-10 shrink-0 bg-[var(--color-piano-roll-rail)]"
+                style={{ width: PITCH_RAIL_WIDTH, height: contentHeight }}
+            />
+        );
+    }
     return (
-        <Stack
-            shrink={false}
-            className="sticky left-0 z-10 border-r border-border bg-surface-base"
-            style={{ width: KNEAD_PITCH_RAIL_WIDTH }}
-        >
-            <Row
-                align="center"
-                className="shrink-0 border-b border-border px-1.5 text-[10px] font-medium leading-none text-muted-foreground"
-                style={{ height: KNEAD_TIME_RULER_HEIGHT }}
-            >
-                Clip time
-            </Row>
-            <div className="relative min-h-0 flex-1 overflow-hidden">
-                {lanes.map((lane) => (
-                    <span
-                        key={lane.midiNote}
-                        className="absolute right-1.5 -translate-y-1/2 text-[10px] leading-none tabular-nums text-muted-foreground"
-                        style={{ top: `calc(50% + ${lane.offsetY}px)` }}
-                    >
-                        {lane.label}
-                    </span>
-                ))}
-            </div>
-        </Stack>
+        <PianoRollKeyRail
+            visiblePitches={PITCHES_FROM_TOP}
+            rowHeight={rowHeight}
+            contentHeight={contentHeight}
+            scaleName={scaleName}
+            scaleRoot={keyRoot}
+            pointed={pointed}
+        />
     );
-};
+}
 
-type KneadTimeRulerProps = {
-    durationSeconds: number;
-    pixelsPerSecond: number;
-    width: number;
-};
-
-export const KneadTimeRuler = ({ durationSeconds, pixelsPerSecond, width }: KneadTimeRulerProps): ReactElement => {
-    const ticks = getKneadTimeTicks(durationSeconds, pixelsPerSecond);
-
+/** Names the strip under the keys. */
+export function KneadStripLabel({ top }: { top: number }): ReactElement {
     return (
         <div
-            className="relative shrink-0 overflow-hidden border-b border-border bg-surface-base"
-            style={{ width, height: KNEAD_TIME_RULER_HEIGHT }}
+            aria-hidden="true"
+            className="pointer-events-none absolute left-0 z-20 flex flex-col justify-center whitespace-nowrap bg-[var(--color-piano-roll-rail)] px-1 text-caption leading-4 text-[var(--color-text-secondary)]"
+            style={{ top, width: PITCH_RAIL_WIDTH, height: KNEAD_STRIP_HEIGHT }}
         >
-            {ticks.map((tick) => {
-                const x = tick.seconds * pixelsPerSecond;
-                return (
-                    <div key={tick.seconds} className="absolute inset-y-0" style={{ left: x }}>
-                        <span aria-hidden="true" className="absolute bottom-0 left-0 h-1 w-px bg-border" />
-                        {x + KNEAD_TIME_LABEL_FIT_PX <= width ? (
-                            <span className="absolute left-0 top-1 whitespace-nowrap pl-1 text-[10px] leading-none tabular-nums text-muted-foreground">
-                                {tick.label}
-                            </span>
-                        ) : null}
-                    </div>
-                );
-            })}
+            <span>Out of tune</span>
+            <span>cents</span>
         </div>
     );
-};
+}

@@ -1,5 +1,9 @@
 import { validateLintLedgerCrossing } from '../deliverLedgerMeasurement.ts';
-import { type DeliveryReceiptPayload } from '../deliveryReceipt.ts';
+import {
+    assertManualTestReportForHead,
+    type DeliveryReceiptPayload,
+    type ManualTestReport,
+} from '../deliveryReceipt.ts';
 import { observeDeliveryPair, type DeliveryPair } from '../deliveryRemoteInspection.ts';
 import { fail, PR_STATE } from '../prContract.ts';
 
@@ -64,6 +68,7 @@ type OpenDeliveryPreparation = {
     dependents: StackedPullRequest[];
     finalFetchArmedAuthority: CurrentPersistedPreparedDeliveryReceiptAuthority;
     initialTrackerTarget: number | undefined;
+    manualTestReport: ManualTestReport | undefined;
     preparedPostMergeValidation: PersistedPreparedPostMergeValidation;
     pair: DeliveryPair;
     receipt: DeliveryReceiptComment;
@@ -292,7 +297,8 @@ function prepareOpenDelivery(
     number: number,
     initial: PullRequestSnapshot,
     port: DeliveryPort,
-    ciAdmissionMode: CiAdmissionMode
+    ciAdmissionMode: CiAdmissionMode,
+    manualTestReport?: ManualTestReport
 ): OpenDeliveryPreparation {
     validateBaseBranch(initial);
     const initialTrackerTarget = trackerCompletionTarget(initial);
@@ -300,6 +306,7 @@ function prepareOpenDelivery(
     const initialReview = port.reviewState(number, initial.headRefOid);
     validateReview(number, initialReview);
     validateDeliveryAuthorization(initial, initialReview, port);
+    assertManualTestReportForHead(manualTestReport, initial.headRefOid);
     releaseStaleFrozenDeliveryReceiptAuthorityBeforeOpenRetry(initial, port);
     // After the review checks: a dispatch runs the approved head's code in main's scope.
     let pair = observeDeliveryPair(number, initial.headRefOid, port);
@@ -321,7 +328,7 @@ function prepareOpenDelivery(
     }
     port.log(`review size: ${initial.changedFiles} file(s), +${initial.additions}/-${initial.deletions}`);
 
-    const receipt = ensureDeliveryReceipt(initial, initialTrackerTarget, port, ciAdmissionMode);
+    const receipt = ensureDeliveryReceipt(initial, initialTrackerTarget, port, ciAdmissionMode, manualTestReport);
     const receiptPayload = assertDeliveryReceiptForHead(receipt, initial);
     const preparedPostMergeValidation = persistedPreparedPostMergeValidation(initial, initialTrackerTarget);
     const authorityBeforeFinalFetchArming = port.readDeliveryReceiptAuthority(number);
@@ -332,6 +339,7 @@ function prepareOpenDelivery(
         dependents,
         finalFetchArmedAuthority,
         initialTrackerTarget,
+        manualTestReport,
         pair,
         preparedPostMergeValidation,
         receipt,
@@ -419,7 +427,8 @@ function prepareFinalDeliveryAfterFetch(
         validateDependent(port.pullRequest(dependent.number), dependent);
     }
 
-    const finalReceipt = ensureDeliveryReceipt(finalSnapshot, finalTrackerTarget, port, ciAdmissionMode);
+    const report = prepared.manualTestReport;
+    const finalReceipt = ensureDeliveryReceipt(finalSnapshot, finalTrackerTarget, port, ciAdmissionMode, report);
     const finalReceiptPayload = assertDeliveryReceiptForHead(finalReceipt, finalSnapshot);
     const preMergeArmedAuthority = preparedDeliveryReceiptAuthority(
         finalReceipt,
@@ -529,9 +538,10 @@ function deliverOpenPullRequest(
     port: DeliveryPort,
     tracker: TrackerCompletionPort,
     ciAdmissionMode: CiAdmissionMode,
-    markRemoteMutationKnownAbsent?: () => void
+    markRemoteMutationKnownAbsent?: () => void,
+    manualTestReport?: ManualTestReport
 ): string {
-    const prepared = prepareOpenDelivery(number, initial, port, ciAdmissionMode);
+    const prepared = prepareOpenDelivery(number, initial, port, ciAdmissionMode, manualTestReport);
     const finalSnapshot = resolveFinalSnapshotWithRestorablePreparedAuthority(
         number,
         prepared.authorityBeforeFinalFetchArming,
@@ -550,7 +560,8 @@ function deliverPullRequestWithCiAdmission(
     port: DeliveryPort,
     tracker: TrackerCompletionPort,
     ciAdmissionMode: CiAdmissionMode,
-    markRemoteMutationKnownAbsent?: () => void
+    markRemoteMutationKnownAbsent?: () => void,
+    manualTestReport?: ManualTestReport
 ): string {
     port.fetch();
     const rawInitial = port.pullRequest(number);
@@ -564,21 +575,31 @@ function deliverPullRequestWithCiAdmission(
     if (initial.state === PR_STATE.MERGED) {
         return deliverAlreadyMergedPullRequest(number, rawInitial, initial, port, tracker, ciAdmissionMode);
     }
-    return deliverOpenPullRequest(number, initial, port, tracker, ciAdmissionMode, markRemoteMutationKnownAbsent);
+    return deliverOpenPullRequest(
+        number,
+        initial,
+        port,
+        tracker,
+        ciAdmissionMode,
+        markRemoteMutationKnownAbsent,
+        manualTestReport
+    );
 }
 
 export function deliverPullRequest(
     number: number,
     port: DeliveryPort,
     tracker: TrackerCompletionPort,
-    markRemoteMutationKnownAbsent?: () => void
+    markRemoteMutationKnownAbsent?: () => void,
+    manualTestReport?: ManualTestReport
 ): string {
     return deliverPullRequestWithCiAdmission(
         number,
         port,
         tracker,
         ACTIVE_CI_ADMISSION_MODE,
-        markRemoteMutationKnownAbsent
+        markRemoteMutationKnownAbsent,
+        manualTestReport
     );
 }
 
@@ -587,7 +608,15 @@ export function deliverPullRequestWithRequiredCi(
     number: number,
     port: DeliveryPort,
     tracker: TrackerCompletionPort,
-    markRemoteMutationKnownAbsent?: () => void
+    markRemoteMutationKnownAbsent?: () => void,
+    manualTestReport?: ManualTestReport
 ): void {
-    deliverPullRequestWithCiAdmission(number, port, tracker, 'required', markRemoteMutationKnownAbsent);
+    deliverPullRequestWithCiAdmission(
+        number,
+        port,
+        tracker,
+        'required',
+        markRemoteMutationKnownAbsent,
+        manualTestReport
+    );
 }

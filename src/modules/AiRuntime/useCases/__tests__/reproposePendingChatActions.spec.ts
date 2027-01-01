@@ -58,7 +58,8 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     refreshVersionedCommandBatchForApproval: mocks.refresh,
 }));
 
-vi.mock('../../stores/chatStore', () => ({
+vi.mock('../../stores/chatStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../stores/chatStore')>()),
     appendChatMessage: mocks.appendChatMessage,
     removeChatMessage: mocks.removeChatMessage,
     updateChatMessage: mocks.updateChatMessage,

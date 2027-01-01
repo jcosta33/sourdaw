@@ -573,10 +573,10 @@ async function exportPcm(page: Page): Promise<ReturnType<typeof pcm24Wav>> {
         await page.keyboard.press(`${MOD}+Shift+E`);
         const bakery = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(bakery).toBeVisible();
-        await bakery.getByRole('button', { name: '48.0k', exact: true }).click();
-        await bakery.getByRole('button', { name: '24-bit', exact: true }).click();
-        await bakery.getByRole('button', { name: 'As mixed', exact: true }).click();
-        await bakery.getByRole('button', { name: 'Off', exact: true }).click();
+        await bakery.getByRole('radio', { name: '48.0k', exact: true }).click();
+        await bakery.getByRole('radio', { name: '24-bit', exact: true }).click();
+        await bakery.getByRole('radio', { name: 'As mixed', exact: true }).click();
+        await bakery.getByRole('radio', { name: 'Off', exact: true }).click();
         await expect(bakery.getByRole('radio', { name: 'Whole project' })).toBeChecked();
         const pickerFilename = capture.pickerFilename;
         await bakery.getByRole('button', { name: 'Export mixdown' }).click();
@@ -588,7 +588,7 @@ async function exportPcm(page: Page): Promise<ReturnType<typeof pcm24Wav>> {
         expect(capture.bytesWritten()).toBeGreaterThan(0);
         expect(capture.abortCount()).toBe(0);
         const pcm = pcm24Wav(await readFile(capture.path));
-        await bakery.getByRole('button', { name: 'Close' }).click();
+        await expect(bakery).toBeHidden({ timeout: 10_000 });
         return pcm;
     } finally {
         await capture.dispose();
@@ -829,7 +829,7 @@ async function zeroCrossingPreference(page: Page, enabled: boolean): Promise<voi
         await control.click();
     }
     await expect(control).toHaveAttribute('aria-checked', String(enabled));
-    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(dialog).toBeHidden();
 }
 
@@ -1446,7 +1446,26 @@ test('snaps real menu splits to source-frame zero crossings through interior tem
     await expect.poll(async () => (await readSnapshot(page)).raw.tempo.length).toBe(0);
     await page.getByTestId('transport-tempo').click();
     state = await interiorMap(page, await readSnapshot(page));
+    await zeroCrossingPreference(page, false);
+    const beforeUnsnapped = state;
+    const unsnapped = await splitAtPointer(page, onlyClip(state), 1.5);
+    const unsnappedParts = [...unsnapped.raw.clips].sort((a, b) => a.startBeat - b.startBeat);
+    expect(unsnappedParts[0]?.endBeat).toBe(1.5);
+    expect(unsnappedParts[1]?.startBeat).toBe(1.5);
+    expect(unsnappedParts[1]?.audioOffsetSeconds).toBe(42_000 / SAMPLE_RATE);
+    page = await saveAndReopen(page, info, unsnapped);
     await zeroCrossingPreference(page, true);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(async () => (await readSnapshot(page)).raw.clips.length).toBe(1);
+    state = await readSnapshot(page);
+    expect(state.raw).toEqual(beforeUnsnapped.raw);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect.poll(async () => (await readSnapshot(page)).raw.clips.length).toBe(2);
+    expect((await readSnapshot(page)).raw).toEqual(unsnapped.raw);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(async () => (await readSnapshot(page)).raw.clips.length).toBe(1);
+    state = await readSnapshot(page);
+    expect(state.raw).toEqual(beforeUnsnapped.raw);
 
     const controls = [
         {

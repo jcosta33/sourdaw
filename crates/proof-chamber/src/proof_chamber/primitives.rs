@@ -2,10 +2,6 @@
 
 use super::chamber::REF_RATE;
 
-//
-//
-//
-
 pub(super) struct DelayLine {
     buffer: Vec<f32>,
     write_pos: usize,
@@ -134,10 +130,6 @@ impl DelayLine {
     }
 }
 
-//
-//
-//
-
 pub(super) struct Allpass {
     delay: DelayLine,
     pub(super) gain: f32,
@@ -174,10 +166,6 @@ impl Allpass {
     }
 }
 
-//
-//
-//
-
 pub(super) struct OnePole {
     state: f32,
     pub(super) coeff: f32, // 0 = pass-all, approaching 1 = heavy lowpass
@@ -194,14 +182,6 @@ impl OnePole {
         self.state
     }
 }
-
-//
-//
-//
-
-//
-//
-//
 
 pub(super) fn scale_delay(ref_delay: usize, sample_rate: f32) -> usize {
     ((ref_delay as f32 * sample_rate / REF_RATE) + 0.5) as usize

@@ -1358,22 +1358,94 @@ describe('affected unit plan classification', () => {
         expect(calls.affected).toEqual([[notCollected]]);
     });
 
-    it('omits changed-spec-selected when a changed spec is excluded by the bounded subset', async () => {
+    it('fails closed when a changed spec is omitted by the bounded subset', async () => {
         const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
         const source = 'src/modules/AiRuntime/models/changed-spec-budget.ts';
         const { content, calls } = await planFor([change(expensive), change(source)], {
             unitSpecs: [expensive, SPEC_A],
-            selectedByPath: { [source]: [SPEC_A] },
+            selectedByPath: {},
             combined: [SPEC_A],
         });
-        expect(content.outcome).toBe('partial');
+        expect(content.outcome).toBe('error');
         expect(content.affectedCount).toBe(2);
-        expect(content.selectedSpecs).toEqual([SPEC_A]);
-        expect(content.selectedCount).toBe(1);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
         expect(content.reasons).toContainEqual(expect.objectContaining({ code: 'budget-estimated-cost' }));
-        expect(content.reasons).toContainEqual({ code: 'graph-affected', path: source });
+        expect(content.reasons).toContainEqual({ code: 'changed-spec-budget-omitted', path: expensive });
+        expect(content.reasons).toContainEqual({ code: 'no-covering-spec', path: source });
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-subset-empty' }));
         expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'changed-spec-selected' }));
         expect(calls.affected).toEqual([[expensive, source].sort()]);
+    });
+
+    it('fails closed with the omitted changed spec when no affected spec fits the budget', async () => {
+        const expensive = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+        const { content, calls } = await planFor([change(expensive)], {
+            unitSpecs: [expensive],
+            selectedByPath: { [expensive]: [expensive] },
+            combined: [expensive],
+        });
+        expect(content.outcome).toBe('error');
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(content.affectedCount).toBe(1);
+        expect(content.reasons).toContainEqual(expect.objectContaining({ code: 'budget-estimated-cost' }));
+        expect(content.reasons).toContainEqual({ code: 'changed-spec-budget-omitted', path: expensive });
+        expect(content.reasons).toContainEqual({ code: 'budget-subset-empty' });
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-spec-count' }));
+        expect(calls.affected).toEqual([[expensive]]);
+    });
+
+    it('selects a changed spec that sorts after the path-sorted budget fill', async () => {
+        const changedSpec = 'src/budget/__tests__/zz-changed.spec.ts';
+        const defaultSpecs = Array.from(
+            { length: Math.floor(MAX_SELECTED_UNIT_ESTIMATED_MS / BASE_UNIT_SPEC_COST_MS) },
+            (_, index) => `src/budget/__tests__/spec${String(index).padStart(3, '0')}.spec.ts`
+        );
+        const specs = [...defaultSpecs, changedSpec];
+        expect([...specs].sort()).toEqual(specs);
+        const source = 'src/budget/source.ts';
+        const { content, calls } = await planFor([change(source), change(changedSpec, 'M')], {
+            unitSpecs: specs,
+            selectedByPath: { [source]: specs },
+            combined: specs,
+        });
+        expect(content.outcome).toBe('partial');
+        expect(content.affectedCount).toBe(specs.length);
+        expect(content.selectedSpecs).toContain(changedSpec);
+        expect(content.selectedSpecs).toEqual([...content.selectedSpecs].sort());
+        expect(content.selectedSpecs.length).toBeLessThanOrEqual(MAX_SELECTED_UNIT_SPECS);
+        expect(estimateAffectedUnitCostMs(content.selectedSpecs)).toBeLessThanOrEqual(MAX_SELECTED_UNIT_ESTIMATED_MS);
+        expect(content.reasons).toContainEqual({ code: 'changed-spec-selected', path: changedSpec });
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-subset-empty' }));
+        const completeAffected = new Set(specs);
+        expect(content.selectedSpecs.every((spec) => completeAffected.has(spec))).toBe(true);
+        expect(calls.affected).toEqual([[source, changedSpec].sort()]);
+    });
+
+    it('fails closed when more changed v1 specs than the count cap are all affected', async () => {
+        const defaultCostCapacity = Math.floor(MAX_SELECTED_UNIT_ESTIMATED_MS / BASE_UNIT_SPEC_COST_MS);
+        const specs = Array.from(
+            { length: MAX_SELECTED_UNIT_SPECS + 1 },
+            (_, index) => `src/budget/__tests__/changed${String(index).padStart(3, '0')}.spec.ts`
+        );
+        const { content, calls } = await planFor(
+            specs.map((spec) => change(spec)),
+            {
+                unitSpecs: specs,
+                combined: specs,
+            }
+        );
+        expect(content.outcome).toBe('error');
+        expect(content.affectedCount).toBe(MAX_SELECTED_UNIT_SPECS + 1);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(content.reasons).toContainEqual(expect.objectContaining({ code: 'budget-spec-count' }));
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-subset-empty' }));
+        expect(content.reasons.filter((reason) => reason.code === 'changed-spec-budget-omitted')).toEqual(
+            specs.slice(defaultCostCapacity).map((path) => ({ code: 'changed-spec-budget-omitted', path }))
+        );
+        expect(calls.affected).toEqual([[...specs].sort()]);
     });
 
     it('produces a deterministic plan content and digest for the same inputs', async () => {
@@ -1590,6 +1662,28 @@ describe('affected unit budget bounds', () => {
         expect(result.affectedCount).toBe(1);
         expect(result.reasons).toEqual([expect.objectContaining({ code: 'budget-estimated-cost' })]);
         expect(result.reasons).not.toContainEqual(expect.objectContaining({ code: 'budget-spec-count' }));
+    });
+
+    it('prioritizes a changed spec that sorts last when the affected set exceeds the cost cap', () => {
+        const changedSpec = 'src/budget/__tests__/zz-changed.spec.ts';
+        const affectedSpecs = [
+            ...Array.from(
+                { length: Math.floor(MAX_SELECTED_UNIT_ESTIMATED_MS / BASE_UNIT_SPEC_COST_MS) },
+                (_, index) => `src/budget/__tests__/spec${String(index).padStart(3, '0')}.spec.ts`
+            ),
+            changedSpec,
+        ];
+        expect([...affectedSpecs].sort()).toEqual(affectedSpecs);
+
+        const result = boundAffectedUnitSelection(affectedSpecs, [changedSpec]);
+        expect(result.affectedCount).toBe(affectedSpecs.length);
+        expect(result.selectedSpecs).toContain(changedSpec);
+        expect(result.selectedSpecs).toEqual([...result.selectedSpecs].sort());
+        expect(result.selectedSpecs.length).toBeLessThanOrEqual(MAX_SELECTED_UNIT_SPECS);
+        expect(estimateAffectedUnitCostMs(result.selectedSpecs)).toBeLessThanOrEqual(MAX_SELECTED_UNIT_ESTIMATED_MS);
+        expect(result.reasons).toEqual([expect.objectContaining({ code: 'budget-estimated-cost' })]);
+        expect(boundAffectedUnitSelection(affectedSpecs).selectedSpecs).not.toContain(changedSpec);
+        expect(boundAffectedUnitSelection(affectedSpecs, [changedSpec])).toEqual(result);
     });
 });
 

@@ -103,11 +103,11 @@ export function forwardTrustedSnapshotSignal(
 }
 
 /**
- * The snapshot's own module-type boundary (#5466). The copied closure is ES module source, as the
+ * The snapshot's own module-type boundary. The copied closure is ES module source, as the
  * repository's `"type": "module"` declares, but it lands under the temp directory, whose nearest
- * package.json is whatever encloses it — the guard's typeless `{}` boundary in an agent session —
- * so Node would reparse every module and warn on stderr. Only the type crosses; nothing else of the
- * repository manifest does.
+ * package manifest is whatever encloses it — the guard's typeless `{}` boundary in an agent
+ * session — so Node would reparse every module and warn on stderr. Only the type crosses; nothing
+ * else of the repository manifest does.
  */
 export const TRUSTED_SNAPSHOT_PACKAGE_JSON = '{ "type": "module" }\n';
 

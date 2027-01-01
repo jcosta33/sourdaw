@@ -5,15 +5,10 @@ const NOTE_NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
 
-// The 12-TET grid is restated because this crate
-// cannot depend on its owner: the shared Rust tuning
-// constants and the TypeScript tuning anchor carry
-// the same values. Every copy must stay equal, and a
-// change to one is a change to all of them. The owner
-// holds the A4 anchor, the concert-A MIDI note number
-// and the semitones per octave; those three values
-// define the 12-TET grid every copy must reproduce.
-
+// The TypeScript tuning utilities define `STANDARD_A4_HZ = 440`,
+// `A4_MIDI_NOTE = 69`, and `SEMITONES_PER_OCTAVE = 12`; keep these copies
+// equal. Project tuning repeats the A4 anchor as MIDI note
+// `STANDARD_A4_ROOT_NOTE = 69` and frequency `STANDARD_A4_ROOT_FREQ = 440` Hz.
 /// Concert-A reference frequency the 12-TET grid is anchored to. The tuner's
 /// `a4_hz` control starts here and the user may retune it (400–490 Hz).
 pub(crate) const STANDARD_A4_HZ: f32 = 440.0;
@@ -21,6 +16,10 @@ pub(crate) const STANDARD_A4_HZ: f32 = 440.0;
 pub(crate) const A4_MIDI_NOTE: f32 = 69.0;
 /// Semitones per octave in twelve-tone equal temperament.
 pub(crate) const SEMITONES_PER_OCTAVE: f32 = 12.0;
+/// Note-name index of A in `NOTE_NAMES`.
+const A4_NOTE_INDEX: usize = 9;
+/// Octave of concert A (A4).
+const A4_OCTAVE: i32 = 4;
 
 pub struct TuningSystem {
     pub a4_hz: f32,
@@ -43,23 +42,21 @@ impl TuningSystem {
     /// Given a detected frequency, return (midi_note, note_name_index, octave, cents_deviation).
     pub fn map_frequency(&self, freq: f32) -> (i32, usize, i32, f32) {
         if !freq.is_finite() || freq <= 0.0 {
-            return (A4_MIDI_NOTE as i32, 9, 4, 0.0);
+            return (A4_MIDI_NOTE as i32, A4_NOTE_INDEX, A4_OCTAVE, 0.0);
         }
 
         let ratio = freq / self.a4_hz;
         if !ratio.is_finite() || ratio <= 0.0 {
-            return (A4_MIDI_NOTE as i32, 9, 4, 0.0);
+            return (A4_MIDI_NOTE as i32, A4_NOTE_INDEX, A4_OCTAVE, 0.0);
         }
 
-        //
         let semitones_from_a4 = SEMITONES_PER_OCTAVE * ratio.log2();
         let midi_continuous = A4_MIDI_NOTE + semitones_from_a4;
 
-        //
         let adjusted =
             midi_continuous - self.transpose_semitones as f32 - self.capo_semitones as f32;
         if !adjusted.is_finite() {
-            return (A4_MIDI_NOTE as i32, 9, 4, 0.0);
+            return (A4_MIDI_NOTE as i32, A4_NOTE_INDEX, A4_OCTAVE, 0.0);
         }
 
         // Nearest note on the *tempered* grid. Rounding `adjusted` alone picks

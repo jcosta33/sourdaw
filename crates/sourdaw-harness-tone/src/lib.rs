@@ -16,11 +16,14 @@ mod audio_ports;
 mod descriptor;
 mod factory;
 #[cfg(target_os = "linux")]
+mod gesture;
+#[cfg(target_os = "linux")]
 mod gui;
 mod instance;
 mod params;
 mod plugin;
 mod report;
+mod state;
 mod tone;
 
 use clap_sys::entry::clap_plugin_entry;

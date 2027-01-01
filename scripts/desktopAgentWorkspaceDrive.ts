@@ -9,11 +9,6 @@
  * preload exposes no test hook, so provider admission goes through the
  * Preferences form — the same `configureCloudProvider` call the browser E2E
  * makes, reached the way a user reaches it.
- *
- * Split from the CLI to keep it under the repository's per-file line budget;
- * this file drives a live `Page`, so it is not unit-testable without Playwright.
- * The pure parts the CLI owns — argument parsing, the verdict, the record — are
- * tested separately.
  */
 
 import { type Locator, type Page } from 'playwright';
@@ -132,7 +127,7 @@ async function admitProviderThroughPreferences(page: Page, provider: LoopbackOpe
     await configured.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
 
     await dialog.getByLabel('AI execution backend').selectOption('cloud');
-    await dialog.getByRole('button', { name: 'Done', exact: true }).click({ timeout: STEP_TIMEOUT_MS });
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click({ timeout: STEP_TIMEOUT_MS });
     await dialog.waitFor({ state: 'detached', timeout: STEP_TIMEOUT_MS });
 
     return `cloud backend on ${provider.baseUrl} with model ${provider.model}`;

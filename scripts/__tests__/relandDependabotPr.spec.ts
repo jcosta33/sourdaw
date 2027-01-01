@@ -1274,7 +1274,6 @@ describe('real local git repository integration', () => {
         gitAt(primary, ['commit', '-m', 'chore: initial base']);
         gitAt(primary, ['push', 'origin', 'main']);
 
-        // Dependabot branches from base commit and bumps pnpm-lock.yaml; pushed as refs/pull/5432/head on remote.
         execFileSync('git', ['clone', remote, dependabotWork], { env: gitEnv });
         gitAt(dependabotWork, ['checkout', '-b', 'dependabot/npm_and_yarn/lodash-4.17.21']);
         writeFixtureFile(dependabotWork, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\n# bumped lodash 4.17.21\n');
@@ -1324,8 +1323,6 @@ describe('real local git repository integration', () => {
                 ...baseShellPort.openLanePort,
                 fetchMain: () => {
                     baseShellPort.openLanePort.fetchMain();
-                    // Place a sentinel FETCH_HEAD in primary after openLane's main fetch to verify
-                    // fetchPullRequestHead's isolated fetch never mutates or clears it.
                     writeFileSync(primaryFetchHeadPath, 'sentinel-fetch-head\n');
                 },
                 log: (msg) => logs.push(msg),
@@ -1372,7 +1369,6 @@ describe('real local git repository integration', () => {
             '{"lock":"bumped"}\n'
         );
 
-        // FETCH_HEAD was not touched in primary or created in the lane's git dir.
         expect(readFileSync(primaryFetchHeadPath, 'utf8')).toBe('sentinel-fetch-head\n');
         const laneGitDir = gitAt(result.lanePath, ['rev-parse', '--absolute-git-dir']);
         expect(existsSync(join(laneGitDir, 'FETCH_HEAD'))).toBe(false);
@@ -1439,7 +1435,6 @@ describe('real local git repository integration', () => {
         gitAt(primary, ['commit', '-m', 'chore: base']);
         gitAt(primary, ['push', 'origin', 'main']);
 
-        // 1. Symlink added at Cargo.lock
         execFileSync('git', ['clone', remote, badSymlinkWork], { env: gitEnv });
         symlinkSync('/etc/passwd', join(badSymlinkWork, 'Cargo.lock'));
         gitAt(badSymlinkWork, ['add', 'Cargo.lock']);
@@ -1447,7 +1442,6 @@ describe('real local git repository integration', () => {
         const symlinkSha = gitAt(badSymlinkWork, ['rev-parse', 'HEAD']);
         gitAt(badSymlinkWork, ['push', 'origin', 'HEAD:refs/pull/5501/head']);
 
-        // 2. Executable bit on pnpm-lock.yaml
         execFileSync('git', ['clone', remote, badExecWork], { env: gitEnv });
         writeFixtureFile(badExecWork, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\n# exec\n');
         chmodSync(join(badExecWork, 'pnpm-lock.yaml'), 0o755);
@@ -1456,7 +1450,6 @@ describe('real local git repository integration', () => {
         const execSha = gitAt(badExecWork, ['rev-parse', 'HEAD']);
         gitAt(badExecWork, ['push', 'origin', 'HEAD:refs/pull/5502/head']);
 
-        // 3. Disallowed package.json scripts.postinstall edit
         execFileSync('git', ['clone', remote, badPkgWork], { env: gitEnv });
         writeFixtureFile(
             badPkgWork,
@@ -1468,7 +1461,6 @@ describe('real local git repository integration', () => {
         const badPkgSha = gitAt(badPkgWork, ['rev-parse', 'HEAD']);
         gitAt(badPkgWork, ['push', 'origin', 'HEAD:refs/pull/5503/head']);
 
-        // 4. Disallowed Cargo.toml [package].build edit
         execFileSync('git', ['clone', remote, badCargoWork], { env: gitEnv });
         writeFixtureFile(
             badCargoWork,
@@ -1557,7 +1549,6 @@ describe('real local git repository integration', () => {
         gitAt(primary, ['commit', '-m', 'chore: base']);
         gitAt(primary, ['push', 'origin', 'main']);
 
-        // Dependabot PR has 2 commits; commit 1 conflicts with main, leaving .git/sequencer during cherry-pick.
         execFileSync('git', ['clone', remote, dependabotWork], { env: gitEnv });
         writeFixtureFile(dependabotWork, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\nline: dependabot-1\n');
         gitAt(dependabotWork, ['add', 'pnpm-lock.yaml']);
@@ -1665,7 +1656,6 @@ describe('real local git repository integration', () => {
         const headSha = gitAt(dependabotWork, ['rev-parse', 'HEAD']);
         gitAt(dependabotWork, ['push', 'origin', 'HEAD:refs/pull/5600/head']);
 
-        // Poisoned repository and global gitconfig with broken insteadOf and failing credential helper.
         execFileSync('git', ['init', '-b', 'main', poisonedRepo], { env: cleanEnv });
         writeFixtureFile(poisonedRepo, 'POISONED.txt', 'poisoned\n');
         gitAt(poisonedRepo, ['add', 'POISONED.txt']);

@@ -43,8 +43,17 @@ vi.mock('../../../../repositories/project/downloadProjectFile', () => ({
 }));
 vi.mock('../../../arrangement/syncCurrentArrangementToStore', () => ({ syncCurrentArrangementToStore: vi.fn() }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+function rejectLoopStationRuntime(): never {
+    throw new Error('Unexpected Loop Station playback or capture in the Project export fixture');
+}
+
 // The save reads the settled-take count with its snapshot; no take is recorded here.
-vi.mock('#/modules/Transport/useCases', () => ({ countSettledTakes: () => 0 }));
+vi.mock('#/modules/Transport/useCases', () => ({
+    beatAtSecondsFromAnchor: vi.fn(rejectLoopStationRuntime),
+    countSettledTakes: () => 0,
+    createMusicalPositionProjector: vi.fn(rejectLoopStationRuntime),
+    secondsBetweenBeats: vi.fn(rejectLoopStationRuntime),
+}));
 vi.mock('#/modules/Routing/useCases', () => ({
     addSidechainRouteSnapshot: vi.fn(),
     ensureBusStrip: vi.fn(),
@@ -129,6 +138,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         readAudioEngine: vi.fn(),
         cacheAudioBuffer: vi.fn(),
         clearReportedLatency: vi.fn(),
+        createNativeRecordingCaptureClock: vi.fn(rejectLoopStationRuntime),
         createRuntimeGraphTopologyFingerprint: vi.fn(),
         decodeAudioFile: vi.fn(),
         garbageCollectCachedAudioBuffersByAge: vi.fn(),
@@ -150,6 +160,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getTrackStrip: vi.fn(),
         initializeTrackStripFromSnapshot: vi.fn(),
         matchesRuntimeDeviceChainTopology: vi.fn(),
+        playLoopStationBuffer: vi.fn(rejectLoopStationRuntime),
         removeBusStrip: vi.fn(),
         removeMidiFxFromStrip: vi.fn(),
         removeTrackStrip: vi.fn(),
@@ -163,6 +174,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         setTrackPan: vi.fn(),
         setTrackSoloGate: vi.fn(),
         startInputMonitoring: vi.fn(),
+        startLoopStationCapture: vi.fn(rejectLoopStationRuntime),
         stopInputMonitoring: vi.fn(),
         updateDeviceBypass: vi.fn(),
         updateDeviceParam: vi.fn(),

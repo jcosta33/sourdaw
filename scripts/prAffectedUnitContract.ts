@@ -25,6 +25,7 @@ export type AffectedUnitReasonCode =
     | 'budget-spec-count'
     | 'budget-estimated-cost'
     | 'budget-subset-empty'
+    | 'changed-spec-budget-omitted'
     | 'outside-v1-scope'
     | 'changed-spec-selected'
     | 'graph-affected'

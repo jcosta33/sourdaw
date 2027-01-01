@@ -2,12 +2,6 @@ import { CREDENTIAL_GLOBS, credentialShaped } from '../laneOperationProbe.ts';
 
 import type { ShellRunner } from './contracts.ts';
 
-/**
- * Regenerable output rooted at a specific worktree path rather than named anywhere in the tree —
- * `release/` itself, and files like `release/desktop-runtime-material.json`, are tracked and must
- * not match on a bare prefix of `release/desktop`. `.agents/guard-storage-fixtures` is scratch
- * written by the guard storage specs; the legacy `.agents/guard-storage` is deliberately not listed.
- */
 const DISPOSABLE_ROOT_PATHS = ['electron/out', 'release/desktop', '.agents/guard-storage-fixtures'];
 
 function underDisposableRootPath(rawPath: string): boolean {
@@ -15,31 +9,31 @@ function underDisposableRootPath(rawPath: string): boolean {
 }
 
 /**
- * Operational agent state under `.agents/` must survive removal and pruning: review bundles,
- * guard storage, lane strands and their siblings hold receipts, evidence and recording lineage,
- * and a build-product-named component inside them (`dist/x` in a review bundle) is data, not
- * output. Only the specific `.agents/` forms `disposableIgnored` admits explicitly may pass.
+ * Operational agent state must survive removal and pruning: its receipts, evidence and recording
+ * lineage are data, not output, even when a component inside it is named like a build product.
+ * Only the specific forms `disposableIgnored` admits explicitly may pass.
  */
 function underProtectedAgentState(rawPath: string): boolean {
     return rawPath === '.agents' || rawPath.startsWith('.agents/');
 }
 
-/** Files named like a credential, or under a directory named like one; `node_modules` is skipped. */
 const CREDENTIAL_PATHSPECS = [
     ...CREDENTIAL_GLOBS.flatMap((glob) => [`:(glob,icase)**/${glob}`, `:(glob,icase)**/${glob}/**`]),
     ':(exclude,glob)**/node_modules/**',
 ];
 
 /**
- * The one shared definition of ignored output that is safe to discard: regenerable build and test
- * products, nothing else. Removal refuses a lane carrying ignored data that is not this, and
- * pruning (`lane:prune`) deletes exactly what this admits — the same contract read from both ends.
- * A credential-shaped name is never admitted, even inside a build-product directory.
+ * The shared definition of ignored output safe to discard: regenerable build, test, dependency and
+ * native output, plus local test and probe scratch and OS metadata. Removal refuses a lane carrying
+ * any other ignored data; pruning deletes only what this admits, never a directory holding an entry
+ * it refuses. A credential-shaped path is never admitted directly, even inside a build-product
+ * directory.
  *
- * Git reports a wholly ignored directory as one entry, so `listIgnored` adds every ignored file
- * named like a credential beneath one. It deliberately skips `node_modules` subtrees: packages
- * routinely ship `*.pem` and `*.key` fixtures, and refusing them would strand almost every lane, so
- * a credential placed inside `node_modules` is not protected.
+ * Git reports a wholly ignored directory as one entry, so `listIgnored` separately lists ignored
+ * credential-shaped files that such an entry would otherwise hide. Dependency directories are
+ * skipped when listing credentials because packages routinely ship credential-shaped files and
+ * refusing them would strand almost every lane; a credential inside one can be disposed with that
+ * directory.
  */
 export function disposableIgnored(path: string): boolean {
     // Git's `-z` pathname output is verbatim. Its slash separators define path components; a
@@ -48,8 +42,6 @@ export function disposableIgnored(path: string): boolean {
     if (credentialShaped(rawPath)) {
         return false;
     }
-    // The explicit `.agents/` admissions run first: everything else under `.agents/` is protected
-    // agent state the component regex below must never reach (#5560).
     if (
         rawPath === '.DS_Store' ||
         rawPath.endsWith('/.DS_Store') ||

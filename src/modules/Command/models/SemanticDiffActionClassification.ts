@@ -376,6 +376,7 @@ export const semanticDiffClassificationByActionType: {
     searchSamples: NONE,
     createCompGroup: { consolidation: true },
     togglePunchRecording: NONE,
+    editLoopStationSlot: NONE,
     toggleLoopRecord: NONE,
     triggerScene: NONE,
     nextSetlistItem: NONE,

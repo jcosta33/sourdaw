@@ -265,6 +265,55 @@ describe('Fermenter Engine selection through Command', () => {
         expect(getFermenterState(DEVICE_ID).patch.macros[0]).toBe(0.84);
     });
 
+    it('puts the keyboard on the open tab’s key when Undo or Redo takes away the focused knob', async () => {
+        renderPanel();
+        const tabKey = screen.getByRole('tab', { name: 'Oscillator' });
+
+        await choose(2, 1);
+        act(() => screen.getByRole('slider', { name: 'FM feedback' }).focus());
+        await act(() => undo());
+        await expectEngine(0, 0);
+        expect(screen.queryByRole('slider', { name: 'FM feedback' })).not.toBeInTheDocument();
+        expect(tabKey).toHaveFocus();
+
+        act(() => screen.getByRole('slider', { name: 'Detune' }).focus());
+        await act(() => redo());
+        await expectEngine(2, 1);
+        expect(screen.queryByRole('slider', { name: 'Detune' })).not.toBeInTheDocument();
+        expect(tabKey).toHaveFocus();
+    });
+
+    it('leaves focus where it is when Undo takes away a knob that no longer has it, or none', async () => {
+        renderPanel();
+        render(<button type="button">Outside the panel</button>);
+        const outside = screen.getByRole('button', { name: 'Outside the panel' });
+        const staying = screen.getByRole('button', { name: 'Wavetable' });
+
+        await choose(2, 1);
+        act(() => screen.getByRole('slider', { name: 'FM feedback' }).focus());
+        act(() => outside.focus());
+        await act(() => undo());
+        await expectEngine(0, 0);
+        expect(outside).toHaveFocus();
+
+        await act(() => redo());
+        await expectEngine(2, 1);
+        const knob = screen.getByRole('slider', { name: 'FM feedback' });
+        act(() => knob.focus());
+        // As a click on the page itself, or the window losing focus, leaves it.
+        act(() => knob.blur());
+        await act(() => undo());
+        await expectEngine(0, 0);
+        expect(document.body).toHaveFocus();
+
+        await act(() => redo());
+        await expectEngine(2, 1);
+        act(() => staying.focus());
+        await act(() => undo());
+        await expectEngine(0, 0);
+        expect(staying).toHaveFocus();
+    });
+
     it('keeps two settled Engine selections as separate Undo entries', async () => {
         renderPanel();
         await choose(2, 1);

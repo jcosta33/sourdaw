@@ -18,8 +18,8 @@ use daw_plugin_host::{
 };
 use sourdaw_harness_fx::state::{decode, RecordedState, MODE_NEVER_SET};
 use sourdaw_harness_fx::{
-    CLAP_HARD_REALTIME_PLUGIN_ID, CLAP_PLUGIN_ID, ECHO_FRAMES, GAIN_DEFAULT, GAIN_PARAM_ID,
-    LATENCY_FRAMES, VST3_CLASS_ID,
+    CLAP_HARD_REALTIME_PLUGIN_ID, CLAP_PLUGIN_ID, CLAP_VARIABLE_DELAY_PLUGIN_ID, ECHO_FRAMES,
+    GAIN_DEFAULT, GAIN_PARAM_ID, LATENCY_FRAMES, LATENCY_SELECTION_PARAM_ID, VST3_CLASS_ID,
 };
 use support::{InstalledPlugin, SAMPLE_RATE};
 use vst3::Steinberg::int32;
@@ -266,4 +266,116 @@ fn a_reactivation_for_latency_promises_a_minimum_of_one_frame() {
     let recorded = clap_recorded_state(&wrapper);
     assert_eq!(recorded.declared_min_frames, 1);
     assert_eq!(recorded.smallest_block_frames, 5);
+}
+
+#[test]
+fn a_variable_clap_delay_latches_64_128_64_only_on_restart_and_isolates_siblings() {
+    let plugin = InstalledPlugin::create("clap-variable-delay");
+    let mut variable = plugin
+        .clap(CLAP_VARIABLE_DELAY_PLUGIN_ID, ProcessMode::Realtime)
+        .unwrap();
+    let mut sibling = plugin.clap(CLAP_PLUGIN_ID, ProcessMode::Realtime).unwrap();
+    let mut other_variable = plugin
+        .clap(CLAP_VARIABLE_DELAY_PLUGIN_ID, ProcessMode::Realtime)
+        .unwrap();
+
+    let parameters = variable.get_parameters();
+    let selection = parameters
+        .iter()
+        .find(|parameter| parameter.id == LATENCY_SELECTION_PARAM_ID)
+        .expect("only the opt-in class exposes latency selection");
+    assert_eq!(selection.min_value, 0.0);
+    assert_eq!(selection.max_value, 1.0);
+    assert_eq!(selection.default_value, 0.0);
+    assert_eq!(selection.value, 0.0);
+    assert_eq!(selection.step_count, 1);
+    assert!(!sibling
+        .get_parameters()
+        .iter()
+        .any(|parameter| parameter.id == LATENCY_SELECTION_PARAM_ID));
+    assert_eq!(variable.latency_samples(), 64);
+    assert!(!variable.has_pending_latency_change());
+    assert_eq!(variable.poll_latency_change().unwrap(), None);
+
+    let (left, right) = render_impulse(&mut variable, &[]);
+    assert_variable_delay_impulse(&left, 64);
+    assert_eq!(left, right);
+
+    for (selection, active, requested) in [(1.0, 64, 128), (0.0, 128, 64)] {
+        let update = HostParameterUpdate {
+            param_id: LATENCY_SELECTION_PARAM_ID,
+            value: selection,
+            sample_offset: 0,
+        };
+        let (left, right) = if selection == 1.0 {
+            render_impulse(&mut variable, &[update])
+        } else {
+            variable.set_parameter(LATENCY_SELECTION_PARAM_ID, selection);
+            render_impulse(&mut variable, &[])
+        };
+        assert_variable_delay_impulse(&left, active);
+        assert_eq!(left, right);
+        assert_eq!(variable.latency_samples(), active as u32);
+        assert!(variable.has_pending_latency_change());
+        assert_eq!(
+            variable
+                .get_parameters()
+                .iter()
+                .find(|parameter| parameter.id == LATENCY_SELECTION_PARAM_ID)
+                .unwrap()
+                .value,
+            selection
+        );
+
+        let (left, right) = render_impulse(&mut variable, &[]);
+        assert_variable_delay_impulse(&left, active);
+        assert_eq!(left, right);
+        assert_eq!(variable.latency_samples(), active as u32);
+        assert!(variable.has_pending_latency_change());
+        assert!(!sibling.has_pending_latency_change());
+        assert!(!other_variable.has_pending_latency_change());
+
+        assert_eq!(
+            variable.poll_latency_change().unwrap(),
+            Some(requested as u32)
+        );
+        assert!(!variable.has_pending_latency_change());
+        assert_eq!(variable.poll_latency_change().unwrap(), None);
+        assert_eq!(variable.latency_samples(), requested as u32);
+        let (left, right) = render_impulse(&mut variable, &[]);
+        assert_variable_delay_impulse(&left, requested);
+        assert_eq!(left, right);
+
+        let (left, right) = render_impulse(&mut variable, &[update]);
+        assert_variable_delay_impulse(&left, requested);
+        assert_eq!(left, right);
+        assert!(!variable.has_pending_latency_change());
+
+        let (left, right) = render_impulse(&mut sibling, &[update]);
+        assert_variable_delay_impulse(&left, 64);
+        assert_eq!(left, right);
+        sibling.set_parameter(LATENCY_SELECTION_PARAM_ID, selection);
+        assert_eq!(sibling.latency_samples(), 64);
+        assert!(!sibling.has_pending_latency_change());
+        assert_eq!(sibling.poll_latency_change().unwrap(), None);
+        assert_eq!(other_variable.reactivate_for_latency().unwrap(), 64);
+        let (left, right) = render_impulse(&mut other_variable, &[]);
+        assert_variable_delay_impulse(&left, 64);
+        assert_eq!(left, right);
+        assert_eq!(other_variable.latency_samples(), 64);
+        assert!(!other_variable.has_pending_latency_change());
+    }
+}
+
+fn assert_variable_delay_impulse(channel: &[f32], latency: usize) {
+    for (frame, sample) in channel.iter().enumerate() {
+        let expected = if frame == latency {
+            0.5
+        } else if frame == latency + 480 {
+            0.25
+        } else {
+            0.0
+        };
+        assert_eq!(*sample, expected, "latency {latency}, frame {frame}");
+    }
 }

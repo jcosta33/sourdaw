@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
+import { type CommittedLoopSlot } from '#/utils/loopStationProjectData';
 
 import { createTrack, type Clip } from '../../../models/Track';
 import {
@@ -65,6 +66,57 @@ function makeTrackRestore(trackId: string, overrides: Partial<RestoreTrackPayloa
     };
 }
 
+function makeAudioLoopRestore(trackId: string): RestoreTrackPayload {
+    const track = createTrack({
+        id: trackId,
+        name: 'Loops',
+        kind: 'audio',
+        initialAlternativeId: `alt-${trackId}`,
+        withoutDefaultDevice: true,
+    });
+    const loop: CommittedLoopSlot = {
+        id: 'loop-1',
+        trackId,
+        row: 0,
+        column: 1,
+        lengthBeats: 4,
+        audioBufferId: 'pcm-loop-1',
+        layers: [
+            {
+                id: 'pcm-loop-1',
+                layerIndex: 0,
+                recordedAt: '2026-12-10T12:00:00.000Z',
+                muted: false,
+                volume: 1,
+            },
+        ],
+        volume: 1,
+        quantize: false,
+        fadeBeats: 0.25,
+    };
+    return {
+        trackId,
+        trackSnapshot: track,
+        trackName: track.name,
+        trackKind: track.kind,
+        trackGain: track.gain,
+        trackParentId: track.parentId,
+        trackIndex: 0,
+        wasSelected: false,
+        routingPatches: [],
+        automationLaneSnapshots: [],
+        clipSatellites: [],
+        midiNotesByClipId: {},
+        midiCcByClipId: {},
+        midiPitchBendByClipId: {},
+        takeLaneSnapshots: [],
+        sidechainRouteSnapshots: [],
+        ownedModulatorSnapshots: [],
+        incomingModulationMappingSnapshots: [],
+        committedLoopSlots: [loop],
+    };
+}
+
 describe('isRemoveTrackSessionEntry', () => {
     it('accepts a valid removeTrack entry with matching guards and routing patch direction', () => {
         const restore = makeTrackRestore('track-1', {
@@ -89,6 +141,18 @@ describe('isRemoveTrackSessionEntry', () => {
                 },
             },
             inverseAction: { type: 'restoreTrack', payload: restore },
+        };
+
+        expect(isRemoveTrackSessionEntry(entry)).toBe(true);
+    });
+
+    it('accepts an audio track removal entry whose inverse restores committed loop slots', () => {
+        const entry: HandlerSessionActionEntry = {
+            action: {
+                type: 'removeTrack',
+                payload: { trackId: 'track-loops', expectedKind: 'audio' },
+            },
+            inverseAction: { type: 'restoreTrack', payload: makeAudioLoopRestore('track-loops') },
         };
 
         expect(isRemoveTrackSessionEntry(entry)).toBe(true);

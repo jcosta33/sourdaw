@@ -1,10 +1,3 @@
-//! Timeline behaviour that only a rendered block can show: the command path,
-//! the playhead, the scheduler's device table, the retirement channel and the
-//! master chain. Timeline logic that stands on its own — ramp interpolation,
-//! the parameter queues, clip trim math, the chain's own guards — is tested in
-//! `timeline.rs` beside the code that defines it; the integration tests that
-//! need the whole block pipeline live here deliberately.
-
 mod channel_messages;
 mod clips;
 mod compensation;
@@ -17,6 +10,7 @@ mod dry_lines;
 mod effect_placement;
 mod hosted_params;
 mod hosted_touch;
+mod hosted_transport;
 mod loop_pass;
 mod master_fader;
 mod midi_clears;

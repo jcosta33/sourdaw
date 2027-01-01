@@ -3,6 +3,9 @@ import { type CSSProperties, type HTMLAttributes, type ReactElement, type ReactN
 import { Stack } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
+/** The `daw-panel-surface` utility draws a 1px border, so its content starts this far inside the plate. */
+export const DAW_PANEL_SURFACE_BORDER_WIDTH = 1;
+
 type DawPanelSurfaceProps = HTMLAttributes<HTMLDivElement> & {
     as?: 'div' | 'aside';
     tone?: 'base' | 'dock' | 'tray';

@@ -16,9 +16,9 @@
 //! hybrid algorithms until an IR-load path is wired; the FDN is where the fix
 //! has teeth.
 
-/// Descriptor default for `decay` — the neutral centre of the curve.
+/// Default normalised decay: the neutral centre of the curve.
 pub const DECAY_DEFAULT: f32 = 0.5;
-/// Top of the declared `decay` range.
+/// Top of the normalised decay range this curve is defined for.
 pub const DECAY_MAX: f32 = 0.999;
 
 /// Shortest RT60 the FDN's absorptive filters realise, in seconds.
@@ -49,8 +49,8 @@ pub fn decay_to_rt60_seconds(decay: f32) -> f32 {
 
 /// Convolution IR stretch factor for a normalised `decay`.
 ///
-/// Unity — the IR at its natural length — sits on the descriptor default of
-/// 0.5; a linear law would put 2.1x there.
+/// Unity — the IR at its natural length — sits on `DECAY_DEFAULT` (0.5); a
+/// linear law would put 2.1x there.
 pub fn decay_to_ir_stretch(decay: f32) -> f32 {
     map_decay(decay, MIN_IR_STRETCH, MAX_IR_STRETCH)
 }

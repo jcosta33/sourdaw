@@ -60,7 +60,7 @@ function BrowserSnapshots({
 
     return (
         <div className="rounded-[18px] border border-white/8 bg-black/20 p-3">
-            <div className="text-dense uppercase tracking-[0.22em] text-[var(--color-accent-cyan)]">Snapshots</div>
+            <div className="text-dense uppercase tracking-[0.22em] text-[var(--color-cyan-on-shade)]">Snapshots</div>
             <Row align="stretch" wrap gap={2} className="mt-2">
                 {patch.snapshots.map((snapshot, index) => (
                     <DawPluginToggle
@@ -69,7 +69,6 @@ function BrowserSnapshots({
                         pressed={appliedSnapshot === index}
                         tone="cyan"
                         size="sm"
-                        caps={false}
                         onClick={() => recallGrinderSnapshotWithAudio(deviceId, index)}
                     >
                         {snapshot.name}

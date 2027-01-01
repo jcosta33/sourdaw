@@ -1552,13 +1552,18 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         });
         // Rack B is active and holds the processor at the value the edit expects, so a bound redo would land there.
         setActiveYeastDevice(DEVICE_B);
+        const rackABefore = structuredClone(readYeastRack(DEVICE_A));
+        const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+        const historyBefore = structuredClone(undoHistoryStore.value);
         const materialized: AppAction[] = [];
 
-        await executeAppAction(redoAction, {
-            skipUndo: true,
-            skipMacroRecording: true,
-            observeMaterializedAction: (action) => materialized.push(action),
-        });
+        await expect(
+            executeAppAction(redoAction, {
+                skipUndo: true,
+                skipMacroRecording: true,
+                observeMaterializedAction: (action) => materialized.push(action),
+            })
+        ).rejects.toSatisfy(isAppActionConflictError);
         flushAutomergeStorageWrites();
 
         // Materialization names no device for it: binding is only for a fresh request, never a recorded redo.
@@ -1567,6 +1572,9 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
             throw new Error('Expected the redo to reach materialization');
         }
         expect(seen.payload.deviceId).toBeUndefined();
+        expect(readYeastRack(DEVICE_A)).toEqual(rackABefore);
+        expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+        expect(undoHistoryStore.value).toEqual(historyBefore);
     });
 
     it('refuses a legacy inverse naming no device in a project with two Yeast devices although one rack holds its processor', async () => {

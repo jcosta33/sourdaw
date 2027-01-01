@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { decodeTempoMapRowPlan, type TempoMapRowPlan } from '../tempoMapRowPlan';
+import { decodeTempoMapRowPlan, observeTempoMapRowPlan, type TempoMapRowPlan } from '../tempoMapRowPlan';
 
 const row = { id: 'new', beat: 4, tempo: 120, curve: 'instant' as const };
 const plan: TempoMapRowPlan = {
@@ -42,6 +42,28 @@ describe('tempo-map row plan structural codec', () => {
         { operation: 'update', before: [row], after: [row], order: [] },
     ])('rejects malformed or incoherent paired data %j', (value) => {
         expect(decodeTempoMapRowPlan(value)).toBeNull();
+    });
+
+    it('admits only an anchored initial pair and rejects peer rows on either side', () => {
+        const anchor = { id: 'anchor', beat: 0, tempo: 132, curve: 'instant' as const };
+        const pair: TempoMapRowPlan = {
+            ...plan,
+            after: [anchor, row],
+            order: [{ beat: 0, before: [], after: ['anchor'] }, ...plan.order],
+        };
+        expect(decodeTempoMapRowPlan(pair)).toEqual(pair);
+        expect(decodeTempoMapRowPlan({ ...pair, after: [{ ...anchor, curve: 'linear' }, row] })).toBeNull();
+        expect(observeTempoMapRowPlan({ tempoMap: { changes: [] } }, { plan: pair, direction: 'apply' })).toBe('from');
+        expect(
+            observeTempoMapRowPlan({ tempoMap: { changes: [anchor, row] } }, { plan: pair, direction: 'restore' })
+        ).toBe('from');
+        const peer = { ...row, id: 'peer', beat: 10 };
+        expect(
+            observeTempoMapRowPlan({ tempoMap: { changes: [peer] } }, { plan: pair, direction: 'apply' })
+        ).toBeNull();
+        expect(
+            observeTempoMapRowPlan({ tempoMap: { changes: [anchor, row, peer] } }, { plan: pair, direction: 'restore' })
+        ).toBeNull();
     });
 
     it('rejects duplicate owned IDs, sparse arrays and accessor data without reading getters', () => {

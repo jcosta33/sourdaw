@@ -145,20 +145,26 @@ async function expectScrolledIntoDialog(control: Locator, dialogBox: Box, label:
 }
 
 async function expectPreferencesUsable(app: FrameLocator, dialog: Locator, scale: number): Promise<void> {
-    await dialog.getByRole('button', { name: 'General', exact: true }).click();
+    // At 200% the dialog is narrow enough that one select stands in for the index rows.
+    if (scale === 2) {
+        await dialog.getByRole('combobox', { name: 'Preferences section' }).selectOption('general');
+    } else {
+        await dialog.getByRole('button', { name: 'General', exact: true }).click();
+    }
     await waitForDialogGeometry(dialog);
     const dialogBox = requireBox(await dialog.boundingBox(), 'Preferences dialog');
     expectInsideViewport(dialogBox);
 
-    const lastContentControl = dialog.getByRole('button', { name: /Click to change — hold to activate voice input/i });
+    const lastContentControl = dialog.getByRole('button', { name: /Voice command key .+ — Click to change/i });
     await expectScrolledIntoDialog(lastContentControl, dialogBox, 'last Preferences control');
 
-    const done = dialog.getByRole('button', { name: 'Done', exact: true });
-    await expectScrolledIntoDialog(done, dialogBox, 'Preferences footer');
-
+    const reset = dialog.getByRole('button', { name: 'Reset Defaults', exact: true });
+    await expectScrolledIntoDialog(reset, dialogBox, 'Reset Defaults');
     await expectScrollableAncestor(lastContentControl, scale === 2);
-    await expectScrollableAncestor(done, scale === 2);
-    await done.click();
+
+    const close = dialog.getByRole('button', { name: 'Close', exact: true });
+    await expectScrolledIntoDialog(close, dialogBox, 'Close key');
+    await close.click();
     await expect(app.getByRole('dialog').filter({ hasText: /Preferences/i })).toHaveCount(0);
 }
 
@@ -419,7 +425,7 @@ test('browser display scale preserves viewport geometry and interactions at 50%,
 
     const dragPreferences = await setDisplayScale(app, frame, 1);
     await expectUiScaleDragKeepsGeometryUntilCommit(page, frame, dragPreferences);
-    await dragPreferences.getByRole('button', { name: 'Done', exact: true }).click();
+    await dragPreferences.getByRole('button', { name: 'Close', exact: true }).click();
 
     for (const scale of [0.5, 1, 1.25, 2]) {
         const preferences = await setDisplayScale(app, frame, scale);

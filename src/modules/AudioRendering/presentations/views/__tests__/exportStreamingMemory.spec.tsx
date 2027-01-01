@@ -441,9 +441,6 @@ type ExportDialogMocks = {
     >;
     exportStems: ReturnType<typeof vi.fn>;
     selectNativeAudioExportDirectory: ReturnType<typeof vi.fn>;
-    writeNativeAudioStemFile: ReturnType<
-        typeof vi.fn<(input: { bytes: Uint8Array; directoryPath: string; fileName: string }) => Promise<void>>
-    >;
 };
 
 const mocks = vi.hoisted((): ExportDialogMocks => {
@@ -486,13 +483,13 @@ const mocks = vi.hoisted((): ExportDialogMocks => {
         writeNativeAudioMixdownFile: vi.fn(),
         exportStems: vi.fn(),
         selectNativeAudioExportDirectory: vi.fn(),
-        writeNativeAudioStemFile:
-            vi.fn<(input: { bytes: Uint8Array; directoryPath: string; fileName: string }) => Promise<void>>(),
     };
 });
 
 vi.mock('#/components/ui/dialog', () => ({
     Dialog: ({ open, children }: { open?: boolean; children?: ReactNode }) => (open ? <div>{children}</div> : null),
+    // The corner close belongs to the real dialog; here only the footer's keys are under test.
+    DialogClose: () => null,
     DialogContent: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
     DialogHeader: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
     DialogTitle: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
@@ -740,10 +737,6 @@ vi.mock('../../../useCases/audioExport/selectNativeAudioExportFile', () => ({
 
 vi.mock('../../../useCases/audioExport/writeNativeAudioMixdownFile', () => ({
     writeNativeAudioMixdownFile: mocks.writeNativeAudioMixdownFile,
-}));
-
-vi.mock('../../../useCases/audioExport/writeNativeAudioStemFile', () => ({
-    writeNativeAudioStemFile: mocks.writeNativeAudioStemFile,
 }));
 
 vi.mock('../../../useCases/renderToClip', () => ({
@@ -1104,8 +1097,8 @@ describe('connected stem export output ownership', () => {
             fireEvent.click(screen.getByTestId('export-mode-stems'));
             fireEvent.click(screen.getByRole('checkbox', { name: 'Export Apple Music stereo master' }));
             fireEvent.click(screen.getByRole('checkbox', { name: 'Export Game Audio PCM' }));
-            fireEvent.change(screen.getByRole('combobox', { name: 'Output channels' }), { target: { value: '1' } });
-            fireEvent.click(screen.getByRole('button', { name: /^Off$/ }));
+            fireEvent.click(screen.getByRole('radio', { name: 'Mono' }));
+            fireEvent.click(screen.getByRole('radio', { name: /^Off$/ }));
             const start = screen.getByTestId('export-start');
             exportStarted = true;
             fireEvent.click(start);

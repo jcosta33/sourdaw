@@ -9,7 +9,15 @@ describe('RailBackBar', () => {
         const onBack = vi.fn();
         render(<RailBackBar title="Presets" onBack={onBack} icon={Piano} />);
         expect(screen.getByText('Presets')).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Presets, back' }));
         expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('draws the key in the name tone at rest and in the primary tone under the pointer', () => {
+        render(<RailBackBar title="Presets" onBack={vi.fn()} />);
+        const key = screen.getByRole('button', { name: 'Presets, back' });
+
+        expect(key).toHaveClass('text-text-name', 'hover:text-text-primary');
+        expect(key).not.toHaveClass('text-foreground');
     });
 });

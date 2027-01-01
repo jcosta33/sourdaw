@@ -7,7 +7,7 @@ import { spy } from '#/infra/di/testing/spy';
 import { type Device, trackStore } from '#/modules/Arrangement/stores';
 import { normalizeTrack } from '#/modules/Arrangement/useCases';
 
-import { bacteriaStore } from '../../../stores/bacteriaStore';
+import { bacteriaStore, getBacteriaState } from '../../../stores/bacteriaStore';
 import { bacteriaParamBridgeDependencies } from '../../../useCases/bacteriaParamBridge/bacteriaParamBridgeDependencies';
 import { paramBatcher } from '../../../useCases/bacteriaParamBridge/helpers';
 import { setBacteriaParamWithAudio } from '../../../useCases/bacteriaParamBridge/setBacteriaParamWithAudio';
@@ -45,12 +45,10 @@ function renderPanels() {
     };
 }
 
-function bandControls(panel: ReturnType<typeof within>, bandNumber: number) {
-    const row = panel.getByText(`Band ${bandNumber}`, { selector: 'span' }).parentElement;
-    if (!row) {
-        throw new Error(`Band ${bandNumber} has no routing controls`);
-    }
-    return within(row);
+/** Chooses a band in the signal path and returns its routing choice. */
+function bandRouting(panel: ReturnType<typeof renderPanels>['bass'], bandNumber: number) {
+    fireEvent.click(panel.getByRole('button', { name: `Band ${bandNumber}` }));
+    return within(panel.getByRole('group', { name: `Band ${bandNumber} routing` }));
 }
 
 async function flushScheduledWrites(): Promise<void> {
@@ -60,7 +58,7 @@ async function flushScheduledWrites(): Promise<void> {
     });
 }
 
-describe('Bacteria crossover and band routing', () => {
+describe('Bacteria band routing', () => {
     beforeEach(() => {
         ports.updateDeviceParam.mockClear();
         ports.persistDeviceParam.mockClear();
@@ -92,52 +90,40 @@ describe('Bacteria crossover and band routing', () => {
         trackStore.set(null);
     });
 
-    it('switches Build from LR4 to Linear and back on the panel’s own track and device', async () => {
+    it('changes only the chosen band’s routing and sends its zero-based parameter to the engine', async () => {
         const { bass, guitar } = renderPanels();
-        fireEvent.click(bass.getByRole('button', { name: 'Split' }));
-        fireEvent.click(guitar.getByRole('button', { name: 'Split' }));
-        const lr4 = bass.getByRole('button', { name: 'LR4', pressed: true });
-        const linear = bass.getByRole('button', { name: 'Linear', pressed: false });
-
-        fireEvent.click(linear);
-
-        expect(linear).toHaveAttribute('aria-pressed', 'true');
-        expect(lr4).toHaveAttribute('aria-pressed', 'false');
-        expect(guitar.getByRole('button', { name: 'LR4' })).toHaveAttribute('aria-pressed', 'true');
-        await flushScheduledWrites();
-        expect(ports.updateDeviceParam.mock.calls).toEqual([[TRACK_ID, DEVICE_ID, 'crossoverMode', 1]]);
-
-        fireEvent.click(lr4);
-
-        expect(lr4).toHaveAttribute('aria-pressed', 'true');
-        expect(linear).toHaveAttribute('aria-pressed', 'false');
-        await flushScheduledWrites();
-        expect(ports.updateDeviceParam.mock.calls).toEqual([
-            [TRACK_ID, DEVICE_ID, 'crossoverMode', 1],
-            [TRACK_ID, DEVICE_ID, 'crossoverMode', 0],
-        ]);
-    });
-
-    it('changes only the chosen band’s Route override and sends its zero-based parameter to the engine', async () => {
-        const { bass, guitar } = renderPanels();
-        fireEvent.click(bass.getByRole('button', { name: 'Route' }));
-        fireEvent.click(guitar.getByRole('button', { name: 'Route' }));
-        const bassBand = bandControls(bass, 2);
-        const serial = bassBand.getByRole('button', { name: 'serial', pressed: true });
-        const midSide = bassBand.getByRole('button', { name: 'M/S', pressed: false });
+        const bassBand = bandRouting(bass, 2);
+        const serial = bassBand.getByRole('button', { name: 'Serial', pressed: true });
+        const midSide = bassBand.getByRole('button', { name: 'Mid/side', pressed: false });
 
         fireEvent.click(midSide);
 
         expect(midSide).toHaveAttribute('aria-pressed', 'true');
         expect(serial).toHaveAttribute('aria-pressed', 'false');
-        expect(bandControls(bass, 1).getByRole('button', { name: 'serial' })).toHaveAttribute('aria-pressed', 'true');
-        expect(bandControls(bass, 3).getByRole('button', { name: 'parallel' })).toHaveAttribute('aria-pressed', 'true');
-        expect(bandControls(guitar, 2).getByRole('button', { name: 'parallel' })).toHaveAttribute(
+        expect(bandRouting(bass, 1).getByRole('button', { name: 'Serial' })).toHaveAttribute('aria-pressed', 'true');
+        expect(bandRouting(bass, 3).getByRole('button', { name: 'Parallel' })).toHaveAttribute('aria-pressed', 'true');
+        expect(bandRouting(guitar, 2).getByRole('button', { name: 'Parallel' })).toHaveAttribute(
             'aria-pressed',
             'true'
         );
-        expect(bass.getByRole('button', { name: 'Mid/side' })).toHaveAttribute('aria-pressed', 'false');
+        const globalRouting = within(bass.getByRole('group', { name: 'Routing' }));
+        expect(globalRouting.getByRole('button', { name: 'Mid/side' })).toHaveAttribute('aria-pressed', 'false');
         await flushScheduledWrites();
         expect(ports.updateDeviceParam.mock.calls).toEqual([[TRACK_ID, DEVICE_ID, 'band1_routingMode', 2]]);
+    });
+
+    it('names the global routing keys apart from a band’s, and a band key leaves the global routing alone', async () => {
+        const { bass } = renderPanels();
+        const global = within(bass.getByRole('group', { name: 'Routing' }));
+        const band1 = within(bass.getByRole('group', { name: 'Band 1 routing' }));
+
+        expect(global.getAllByRole('button', { name: 'Serial' })).toHaveLength(1);
+
+        fireEvent.click(band1.getByRole('button', { name: 'Parallel' }));
+
+        expect(getBacteriaState(DEVICE_ID).patch.bands[0]?.routingMode).toBe('parallel');
+        expect(getBacteriaState(DEVICE_ID).patch.globalRouting).toBe('serial');
+        await flushScheduledWrites();
+        expect(ports.updateDeviceParam.mock.calls).toEqual([[TRACK_ID, DEVICE_ID, 'band0_routingMode', 1]]);
     });
 });

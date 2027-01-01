@@ -54,7 +54,6 @@ test.describe('Chord track with template', () => {
         test.setTimeout(60000);
         await setupWorkspace(page);
         await page.getByLabel('Sourdaw — start a project').waitFor({ state: 'visible' });
-        await page.locator('#launch-from-template').click();
         await page.getByRole('button', { name: 'Pop Song' }).click();
         await wait_for_workspace_ready(page);
     });
@@ -301,7 +300,7 @@ test.describe('Adjustment layer interactions', () => {
         // The strip appears with the first layer, which the track list's add menu creates.
         const strip = page.getByRole('region', { name: 'Adjustment layers' });
         await page.getByRole('button', { name: 'Add track' }).click();
-        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
+        await page.getByRole('menuitem', { name: 'Add Adjustment Layer' }).click();
         await page.getByRole('menuitem', { name: 'Volume', exact: true }).click();
 
         await expect(strip.getByText(/Volume Layer/i)).toBeVisible();

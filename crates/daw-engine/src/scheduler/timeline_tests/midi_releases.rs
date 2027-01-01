@@ -314,7 +314,10 @@ fn an_audio_only_block_still_carries_the_current_transport() {
     harness.send(GraphCommand::SetTransport(sent[3]));
     harness.render(BLOCK);
 
-    let expected: Vec<RecordedTransport> = sent.iter().map(RecordedTransport::of).collect();
+    let expected: Vec<RecordedTransport> = sent
+        .iter()
+        .map(|transport| RecordedTransport::of(transport, BLOCK))
+        .collect();
     assert_eq!(
         *chain_transports.lock().expect("the transport log"),
         expected,

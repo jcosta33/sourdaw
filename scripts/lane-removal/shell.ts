@@ -79,7 +79,9 @@ export function capture(command: string, args: string[], options?: ShellCaptureO
         throw new Error(result.stderr.trim() || `${command} failed with exit ${result.status ?? 'signal'}`);
     }
     if (inspection && result.stderr.trim() !== '') {
-        fail('open-file inspection was incomplete');
+        fail(
+            `open-file inspection was incomplete: ${command} emitted diagnostics; preserve the lane until inspection completes without diagnostics`
+        );
     }
     if (options?.onInspectorPid !== undefined) {
         if (!Number.isSafeInteger(result.pid) || result.pid <= 0) {
@@ -110,7 +112,7 @@ function parseJson(value: string, label: string): unknown {
 
 type RestPullRequestPage = {
     number: number;
-    state: string;
+    state?: unknown;
     draft: boolean;
     head: { ref: string; sha: string; repo: { full_name: string } | null };
     base?: { ref?: string | null } | null;
@@ -147,7 +149,7 @@ function isRestPullRequestPage(value: unknown): value is RestPullRequestPage {
     }
     return (
         typeof value.number === 'number' &&
-        typeof value.state === 'string' &&
+        isOptionalString(value.state) &&
         typeof value.draft === 'boolean' &&
         isRestPullRequestHead(value.head) &&
         isRestPullRequestBase(value.base)

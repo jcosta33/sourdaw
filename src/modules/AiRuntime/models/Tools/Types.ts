@@ -1,4 +1,4 @@
-/* SPDX-FileCopyrightText: Copyright Sourdaw Ltd. */
+/* SPDX-FileCopyrightText: Copyright the Sourdaw contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /** Schema for a single LLM-callable tool (Hermes function calling format). */

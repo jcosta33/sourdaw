@@ -33,6 +33,63 @@ type RunDeviceLaneInput = {
     value: number;
 };
 
+type RestoreRetiredLane = (lane: AutomationLane, track: Track) => void;
+
+function createMixerRetirement(tick: AutomationTick) {
+    let gains: Map<string, AutomationLane | null> | undefined;
+    let pans: Map<string, AutomationLane | null> | undefined;
+
+    function targets(parameterId: string, trackKind: Track['kind']): Map<string, AutomationLane | null> | undefined {
+        if (parameterId === 'gain') {
+            if (trackKind === 'vca') {
+                return undefined;
+            }
+            gains ??= new Map();
+            return gains;
+        }
+        if (parameterId === 'pan') {
+            pans ??= new Map();
+            return pans;
+        }
+        return undefined;
+    }
+
+    function retire(lane: AutomationLane, track: Track): void {
+        const pending = targets(lane.parameterId, track.kind);
+        if (!pending) {
+            restoreBaseAtTick(tick, lane, track);
+            return;
+        }
+        // Null records an actual write, including one earlier in lane order.
+        if (!pending.has(lane.trackId)) {
+            pending.set(lane.trackId, lane);
+        }
+    }
+
+    function written(lane: AutomationLane, track: Track): void {
+        targets(lane.parameterId, track.kind)?.set(lane.trackId, null);
+    }
+
+    function flushTargets(pending: Map<string, AutomationLane | null> | undefined): void {
+        if (!pending) {
+            return;
+        }
+        for (const [trackId, lane] of pending) {
+            const track = tick.trackIndex.get(trackId);
+            if (lane && track) {
+                restoreBaseAtTick(tick, lane, track);
+            }
+        }
+    }
+
+    function flush(): void {
+        flushTargets(gains);
+        flushTargets(pans);
+    }
+
+    return { retire, written, flush };
+}
+
 // A follower's material belongs to its source, resolved by the real value
 // lookup below; its own empty points do not make it silent.
 function hasAutomationMaterial(lane: AutomationLane): boolean {
@@ -106,7 +163,7 @@ function retireZeroSpanAtTick(
     });
 }
 
-function restoreVanishedDrivingLanes(tick: AutomationTick): void {
+function restoreVanishedDrivingLanes(tick: AutomationTick, restore: RestoreRetiredLane): void {
     const currentLaneIds = new Set(tick.autoState.lanes.map((lane) => lane.id));
     for (const [laneId, previousLane] of automationState.drivingLanes) {
         if (currentLaneIds.has(laneId)) {
@@ -118,7 +175,7 @@ function restoreVanishedDrivingLanes(tick: AutomationTick): void {
         if (!track) {
             continue;
         }
-        restoreBaseAtTick(tick, previousLane, track);
+        restore(previousLane, track);
     }
 }
 
@@ -173,7 +230,7 @@ function resolveClipLaneDeviceKey(tick: AutomationTick, lane: AutomationLane): s
     return `${target.device.id}::${target.paramId}`;
 }
 
-function resolveLaneTrack(tick: AutomationTick, lane: AutomationLane): Track | null {
+function resolveLaneTrack(tick: AutomationTick, lane: AutomationLane, restore: RestoreRetiredLane): Track | null {
     if (!hasAutomationMaterial(lane)) {
         retireMissingMaterial(tick, lane);
         return null;
@@ -191,7 +248,7 @@ function resolveLaneTrack(tick: AutomationTick, lane: AutomationLane): Track | n
         // from a stale smoothed value.
         if (automationState.drivingLanes.delete(lane.id)) {
             automationState.pluginParamSlew.delete(lane.id);
-            restoreBaseAtTick(tick, lane, track);
+            restore(lane, track);
         }
         return null;
     }
@@ -287,7 +344,8 @@ function runDeviceLane(input: RunDeviceLaneInput): void {
 }
 
 export function runAutomationTickLanes(tick: AutomationTick): void {
-    restoreVanishedDrivingLanes(tick);
+    const mixerRetirement = createMixerRetirement(tick);
+    restoreVanishedDrivingLanes(tick, mixerRetirement.retire);
     const clipOwnedDeviceParams = planClipOwnedDeviceParams(tick);
     // Equal-scope duplicate track lanes resolve the way every export
     // family does — a lane whose curve covers no span contributes nothing to a
@@ -295,7 +353,7 @@ export function runAutomationTickLanes(tick: AutomationTick): void {
     const zeroSpanDuplicateLaneIds = resolveZeroSpanDuplicateTrackLanes(tick.autoState.lanes, tick.trackIndex);
 
     for (const lane of tick.autoState.lanes) {
-        const track = resolveLaneTrack(tick, lane);
+        const track = resolveLaneTrack(tick, lane, mixerRetirement.retire);
         if (!track) {
             continue;
         }
@@ -364,8 +422,10 @@ export function runAutomationTickLanes(tick: AutomationTick): void {
                 gainAutomationTrackIds: tick.gainAutomationTrackIds,
             })
         ) {
+            mixerRetirement.written(lane, track);
             continue;
         }
         runDeviceLane({ tick, lane, track, clipOwnedDeviceParams, value });
     }
+    mixerRetirement.flush();
 }

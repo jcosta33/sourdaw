@@ -1,27 +1,31 @@
+import { committedLoopStationStore } from '../../stores/committedLoopStationStore';
 import { loopStationStore } from '../../stores/loopStationStore';
 
+import { executeLoopSlotGesture } from './executeLoopSlotGesture';
 import { stopLoopSlotAudio } from './stopLoopSlotAudio';
 
-export function undoLastLayer(slotId: string): void {
+export function undoLastLayer(slotId: string): Promise<void> {
     const state = loopStationStore.value;
-    const slot = state?.slots.find((candidate) => candidate.id === slotId);
-    if (!state || !slot || slot.overdubHistory || slot.layers.length === 0 || slot.layers.at(-1)?.mixedOverdub) {
-        return;
+    const pad = state?.slots.find((candidate) => candidate.id === slotId);
+    const layer = pad?.layers.at(-1);
+    if (!state || !pad || pad.overdubHistory || !layer || layer.mixedOverdub) {
+        return Promise.resolve();
     }
-    const layers = slot.layers.slice(0, -1);
-    if (layers.length > 0) {
-        loopStationStore.set({
-            ...state,
-            slots: state.slots.map((candidate) => (candidate === slot ? { ...slot, layers } : candidate)),
-        });
-        return;
+    const committed = committedLoopStationStore.value?.slots.find((candidate) => candidate.id === slotId);
+    if (committed) {
+        return executeLoopSlotGesture({ kind: 'clear', slotId, expectedBufferId: committed.audioBufferId });
     }
-    stopLoopSlotAudio(slotId, true);
-    const { audioBufferId: _bufferId, ...metadata } = slot;
+
+    // Runtime-only layers have no mixed PCM owner in the root.
+    const layers = pad.layers.slice(0, -1);
+    const { audioBufferId: _bufferId, ...metadata } = pad;
+    const next = layers.length > 0 ? { ...pad, layers } : { ...metadata, layers, state: 'empty' as const };
+    if (layers.length === 0) {
+        stopLoopSlotAudio(slotId, true);
+    }
     loopStationStore.set({
         ...state,
-        slots: state.slots.map((candidate) =>
-            candidate === slot ? { ...metadata, layers, state: 'empty' as const } : candidate
-        ),
+        slots: state.slots.map((candidate) => (candidate === pad ? next : candidate)),
     });
+    return Promise.resolve();
 }

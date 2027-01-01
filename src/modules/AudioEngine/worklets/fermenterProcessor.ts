@@ -28,17 +28,22 @@ import {
 } from '#/infra/audioWorklet/workletFrameClock';
 
 import { FERMENTER_AUTOMATION_PARAM_IDS } from '../models/FermenterAutomationParams';
-import {
-    FERMENTER_OFFLINE_NOTES_ADMITTED,
-    type AdmitFermenterOfflineNotes,
-    type FermenterOfflineNote,
-    type FermenterNoteMessage,
-} from '../models/FermenterOfflineNotes';
+import { FERMENTER_OFFLINE_NOTES_ADMITTED, type FermenterOfflineNote } from '../models/FermenterOfflineNotes';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, FermenterInstance } from '../wasm/daw_dsp.js';
 
 import { assertFermenterOfflineNotePlan } from './assertFermenterOfflineNotePlan';
-import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
+import { dispatchFermenterMessage } from './fermenterMessageDispatch';
+import { applyFermenterParamAutomation } from './fermenterParamAutomation';
+import {
+    type FermenterControlMsg,
+    type FermenterMsg,
+    type FermenterParamAutomationMsg,
+    type FermenterQueued,
+    type FermenterSchedulingMode,
+    type ParamAutomationSchedule,
+} from './fermenterProcessorMessages';
+import { FermenterTelemetryPublisher, PROCESS_LIFECYCLE_SLEEP, TELEMETRY_SLOT_FLOATS } from './fermenterTelemetry';
 import { WasmView } from './wasmView';
 
 /**
@@ -56,9 +61,7 @@ export const INIT_SAB_MESSAGE_TYPE = 'init-sab';
 // and the guard below silently dropped every offline waveform automation
 // message. Reading the table means the next ordinal cannot repeat it.
 //
-// The shared model layer is the one layer both this worklet and the engine node
-// may import — the reverse direction is forbidden — and the table is inert
-// data, so nothing app-side follows it into the worklet bundle.
+// The table is inert data, so nothing app-side follows it into the worklet bundle.
 const AUTOMATION_PARAM_COUNT = Object.keys(FERMENTER_AUTOMATION_PARAM_IDS).length;
 
 // The live transport schedules 100 ms ahead. At Web Audio's maximum valid
@@ -68,79 +71,6 @@ const AUTOMATION_PARAM_COUNT = Object.keys(FERMENTER_AUTOMATION_PARAM_IDS).lengt
 // (19,200) without allowing a malformed or hostile producer to grow the
 // AudioWorklet heap forever. Overflow is a runtime fault, never a silent drop.
 const MAX_PENDING_SCHEDULED_EVENTS = 32_768;
-
-// Fermenter telemetry SAB layout. Duplicated (not imported) on purpose —
-// worklet code stays isolated from app modules, so both sides pin the same
-// literals and the processor specs assert against them. Must match the
-// main-thread Fermenter slot layout.
-const TELEMETRY_SLOT_FLOATS = 160;
-const TELEMETRY_PEAK_L_IDX = 0;
-const TELEMETRY_PEAK_R_IDX = 1;
-const TELEMETRY_LIFECYCLE_IDX = 2;
-const TELEMETRY_ACTIVE_VOICES_IDX = 3;
-const TELEMETRY_SCOPE_BASE = 32;
-const TELEMETRY_SCOPE_SAMPLES = 128;
-const PROCESS_LIFECYCLE_SLEEP = 3;
-
-/** Publish cadence in frames (~46 ms at 44.1 kHz) — unchanged from the port era. */
-const TELEMETRY_PERIOD_FRAMES = 2048;
-
-function camelToSnake(str: string): string {
-    const snake = str.replaceAll(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
-    if (snake === 'filter_cutoff') {
-        return 'cutoff';
-    }
-    if (snake === 'filter_resonance') {
-        return 'resonance';
-    }
-    if (snake === 'filter_env_amount') {
-        return 'mod_env_to_filter';
-    }
-    if (snake === 'lfo_pitch_amount') {
-        return 'mod_lfo_to_pitch';
-    }
-    if (snake === 'osc_engine') {
-        return 'engine';
-    }
-    if (snake === 'osc_drift') {
-        return 'drift';
-    }
-    if (snake === 'portamento_time') {
-        return 'portamento';
-    }
-    return snake;
-}
-
-type ParamAutomationSegment = {
-    startFrame: number;
-    endFrame: number;
-    startValue: number;
-    endValue: number;
-};
-
-type ParamAutomationSchedule = {
-    paramId: number;
-    segments: ParamAutomationSegment[];
-    segmentIndex: number;
-    lastValue: number | undefined;
-};
-
-type FermenterControlMsg =
-    | FermenterNoteMessage
-    | { type: 'allNotesOff' }
-    | { type: 'param'; name: string; value: number }
-    | { type: 'paramAutomation'; paramId: number; segments: ParamAutomationSegment[] }
-    | { type: 'patch'; patch: Record<string, number | number[]> };
-
-type FermenterMsg =
-    | AdmitFermenterOfflineNotes
-    | { type: 'init' }
-    | { type: typeof INIT_SAB_MESSAGE_TYPE; sab: SharedArrayBuffer; byteOffset: number }
-    | { type: 'dispose' }
-    | FermenterControlMsg;
-
-type FermenterQueued = FermenterOfflineNote & { queueSequence: number };
-type FermenterSchedulingMode = 'live' | 'offline';
 
 function resolveSchedulingMode(options: unknown): FermenterSchedulingMode {
     if (options && typeof options === 'object' && 'processorOptions' in options) {
@@ -197,6 +127,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
     /** Int32 view over the same slot bytes — carries the seqlock counter. */
     _telemetrySeqView: Int32Array | null = null;
     _lastPublishedLifecycleState: number | null = null;
+    _telemetryPublisher = new FermenterTelemetryPublisher(this);
     // Cached WASM linear-memory views — reused across render quanta so process()
     // performs no per-block Float32Array allocation; each revalidates on a
     // memory.grow() buffer-identity change.
@@ -368,7 +299,10 @@ class FermenterProcessor extends AudioWorkletProcessor {
             const rightIndex = leftIndex + 1;
             const right = this._queue[rightIndex];
             const childIndex = right && queuedEventComesBefore(right, left) ? rightIndex : leftIndex;
-            const child = this._queue[childIndex]!;
+            const child = this._queue[childIndex];
+            if (!child) {
+                throw new TypeError('Fermenter scheduled-event heap child is missing');
+            }
             if (!queuedEventComesBefore(child, tail)) {
                 break;
             }
@@ -383,28 +317,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
 
     _handleMessage(msg: FermenterControlMsg): void {
         if (msg.type === 'paramAutomation') {
-            if (
-                !Number.isInteger(msg.paramId) ||
-                msg.paramId < 0 ||
-                msg.paramId >= AUTOMATION_PARAM_COUNT ||
-                msg.segments.length === 0
-            ) {
-                return;
-            }
-            const schedule: ParamAutomationSchedule = {
-                paramId: msg.paramId,
-                segments: msg.segments,
-                segmentIndex: 0,
-                lastValue: undefined,
-            };
-            const existingIndex = this._paramAutomation.findIndex(
-                (candidate) => candidate.paramId === schedule.paramId
-            );
-            if (existingIndex >= 0) {
-                this._paramAutomation[existingIndex] = schedule;
-            } else {
-                this._paramAutomation.push(schedule);
-            }
+            this._scheduleParamAutomation(msg);
             return;
         }
         if (msg.type === 'noteOn' || msg.type === 'noteOff' || msg.type === 'noteExpression') {
@@ -422,63 +335,31 @@ class FermenterProcessor extends AudioWorkletProcessor {
         this._dispatch(msg);
     }
 
-    _dispatch(msg: FermenterControlMsg | FermenterQueued): void {
-        const inst = this._instance;
-        if (!inst) {
+    _scheduleParamAutomation(msg: FermenterParamAutomationMsg): void {
+        if (
+            !Number.isInteger(msg.paramId) ||
+            msg.paramId < 0 ||
+            msg.paramId >= AUTOMATION_PARAM_COUNT ||
+            msg.segments.length === 0
+        ) {
             return;
         }
-        switch (msg.type) {
-            case 'noteOn':
-                inst.note_on_with_channel(msg.note, msg.velocity, msg.channel ?? 0);
-                break;
-            case 'noteOff':
-                // Without a channel every voice at the pitch is released —
-                // the historical behaviour channel-unaware callers rely on.
-                if (msg.channel === undefined) {
-                    inst.note_off(msg.note);
-                } else {
-                    inst.note_off_on_channel(msg.note, msg.channel);
-                }
-                break;
-            case 'noteExpression':
-                // MPE per-note expression. Scheduled expression
-                // carries the note's own start frame and is enqueued behind the
-                // noteOn at that frame, so the voice exists before it is bent.
-                inst.note_expression(msg.note, msg.channel, msg.bendSemitones, msg.pressure, msg.slide);
-                break;
-            case 'allNotesOff':
-                // Release every held voice in one message instead of the main
-                // thread fanning out 128 structured-clone note-off postMessages
-                // per device on transport stop. Drop any not-yet-dispatched
-                // scheduled notes first so a queued future noteOn cannot retrigger
-                // after the release. The 0..127 release loop runs on the audio
-                // thread but allocates nothing and is bounded.
-                this._queue.length = 0;
-                this._nextQueueSequence = 0;
-                for (let note = 0; note < 128; note++) {
-                    inst.note_off(note);
-                }
-                break;
-            case 'param': {
-                const rustName = camelToSnake(msg.name);
-                inst.set_param(rustName, msg.value);
-                break;
-            }
-            case 'paramAutomation':
-                break;
-            case 'patch': {
-                for (const [key, value] of Object.entries(msg.patch)) {
-                    if (typeof value === 'number') {
-                        inst.set_param(camelToSnake(key), value);
-                    } else if (key === 'macros' && Array.isArray(value)) {
-                        for (let index = 0; index < value.length; index++) {
-                            inst.set_param(`macro${index}`, value[index] ?? 0);
-                        }
-                    }
-                }
-                break;
-            }
+        const schedule: ParamAutomationSchedule = {
+            paramId: msg.paramId,
+            segments: msg.segments,
+            segmentIndex: 0,
+            lastValue: undefined,
+        };
+        const existingIndex = this._paramAutomation.findIndex((candidate) => candidate.paramId === schedule.paramId);
+        if (existingIndex >= 0) {
+            this._paramAutomation[existingIndex] = schedule;
+        } else {
+            this._paramAutomation.push(schedule);
         }
+    }
+
+    _dispatch(msg: FermenterControlMsg | FermenterQueued): void {
+        dispatchFermenterMessage(this, msg);
     }
 
     /**
@@ -541,31 +422,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
     }
 
     _applyParamAutomation(frame: number): void {
-        const inst = this._instance;
-        if (!inst) {
-            return;
-        }
-        for (let scheduleIndex = 0; scheduleIndex < this._paramAutomation.length; scheduleIndex++) {
-            const schedule = this._paramAutomation[scheduleIndex]!;
-            while (
-                schedule.segmentIndex < schedule.segments.length - 1 &&
-                frame >= schedule.segments[schedule.segmentIndex]!.endFrame
-            ) {
-                schedule.segmentIndex++;
-            }
-            const segment = schedule.segments[schedule.segmentIndex]!;
-            let value = segment.startValue;
-            if (segment.endFrame <= segment.startFrame || frame >= segment.endFrame) {
-                value = segment.endValue;
-            } else if (frame > segment.startFrame) {
-                const fraction = (frame - segment.startFrame) / (segment.endFrame - segment.startFrame);
-                value = segment.startValue + (segment.endValue - segment.startValue) * fraction;
-            }
-            if (value !== schedule.lastValue) {
-                inst.set_param_by_id(schedule.paramId, value);
-                schedule.lastValue = value;
-            }
-        }
+        applyFermenterParamAutomation(this, frame);
     }
 
     _publishTelemetry(
@@ -574,50 +431,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
         outR: Float32Array | null,
         lifecycleState: number
     ): void {
-        const frames = outL.length;
-        const telemetryView = this._telemetryView;
-        if (!telemetryView) {
-            return;
-        }
-        const lifecycleChanged = lifecycleState !== this._lastPublishedLifecycleState;
-        const periodicPublishDue = this._clock.frame % TELEMETRY_PERIOD_FRAMES < frames;
-        if (!lifecycleChanged && !periodicPublishDue) {
-            return;
-        }
-        // Zero means the slot has never been published; store the DSP count plus one.
-        const activeVoices = inst.active_voices() + 1;
-        if (
-            !lifecycleChanged &&
-            lifecycleState === PROCESS_LIFECYCLE_SLEEP &&
-            telemetryView[TELEMETRY_ACTIVE_VOICES_IDX] === activeVoices
-        ) {
-            return;
-        }
-        let peakL = 0;
-        let peakR = 0;
-        for (let index = 0; index < frames; index++) {
-            const absL = Math.abs(outL[index] ?? 0);
-            if (absL > peakL) {
-                peakL = absL;
-            }
-            if (outR) {
-                const absR = Math.abs(outR[index] ?? 0);
-                if (absR > peakR) {
-                    peakR = absR;
-                }
-            }
-        }
-        const step = frames / TELEMETRY_SCOPE_SAMPLES;
-        beginTelemetryPublish(this._telemetrySeqView);
-        telemetryView[TELEMETRY_PEAK_L_IDX] = peakL;
-        telemetryView[TELEMETRY_PEAK_R_IDX] = peakR;
-        telemetryView[TELEMETRY_LIFECYCLE_IDX] = lifecycleState;
-        telemetryView[TELEMETRY_ACTIVE_VOICES_IDX] = activeVoices;
-        for (let index = 0; index < TELEMETRY_SCOPE_SAMPLES; index++) {
-            telemetryView[TELEMETRY_SCOPE_BASE + index] = outL[Math.floor(index * step)] ?? 0;
-        }
-        endTelemetryPublish(this._telemetrySeqView);
-        this._lastPublishedLifecycleState = lifecycleState;
+        this._telemetryPublisher.publish(inst, outL, outR, lifecycleState);
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
@@ -630,7 +444,26 @@ class FermenterProcessor extends AudioWorkletProcessor {
             return true;
         }
 
-        const output = outputs[0];
+        try {
+            const inst = this._instance;
+            const mem = this._memory?.buffer;
+            if (!inst || !mem) {
+                return true;
+            }
+            return this._renderBlock(inst, mem, outputs[0], blockStart);
+        } catch (error) {
+            silenceOutput(outputs);
+            this._fault(error);
+            return false;
+        }
+    }
+
+    _renderBlock(
+        inst: FermenterInstance,
+        mem: ArrayBufferLike,
+        output: Float32Array[] | undefined,
+        blockStart: number
+    ): boolean {
         if (!output || output.length < 2) {
             return true;
         }
@@ -641,59 +474,46 @@ class FermenterProcessor extends AudioWorkletProcessor {
         }
         const frames = out0.length;
 
-        try {
-            const inst = this._instance;
-            const mem = this._memory?.buffer;
-            if (!inst || !mem) {
-                return true;
-            }
+        // Drained after every render guard and inside the WASM fault
+        // boundary. A declined block leaves its events queued, while a trap
+        // from an offset-carrying push faults and reports like process().
+        this._drainQueue(blockStart, blockStart + frames);
+        this._applyParamAutomation(blockStart);
+        const lifecycleState = inst.lifecycle_state();
+        const out1 = output[1] ?? null;
+        if (lifecycleState === PROCESS_LIFECYCLE_SLEEP) {
+            inst.advance_silence();
+            out0.fill(0);
+            out1?.fill(0);
+            this._publishTelemetry(inst, out0, out1, lifecycleState);
+            return true;
+        }
+        const leftPtr = inst.process(frames);
+        const rightPtr = inst.get_right_ptr();
 
-            // Drained after every render guard and inside the WASM fault
-            // boundary. A declined block leaves its events queued, while a trap
-            // from an offset-carrying push faults and reports like process().
-            this._drainQueue(blockStart, blockStart + frames);
-            this._applyParamAutomation(blockStart);
-            const lifecycleState = inst.lifecycle_state();
-            const out1 = output[1] ?? null;
-            if (lifecycleState === PROCESS_LIFECYCLE_SLEEP) {
-                inst.advance_silence();
-                out0.fill(0);
-                out1?.fill(0);
-                this._publishTelemetry(inst, out0, out1, lifecycleState);
-                return true;
-            }
-            const leftPtr = inst.process(frames);
-            const rightPtr = inst.get_right_ptr();
+        // Re-read the live buffer AFTER process(): a Rust-side allocation can
+        // grow the linear memory mid-call and detach the previous buffer, so the
+        // output views (also read below for peak/scope telemetry) must map the
+        // post-grow buffer. Steady state reuses the cached view.
+        const outMem = this._memory?.buffer ?? mem;
 
-            // Re-read the live buffer AFTER process(): a Rust-side allocation can
-            // grow the linear memory mid-call and detach the previous buffer, so the
-            // output views (also read below for peak/scope telemetry) must map the
-            // post-grow buffer. Steady state reuses the cached view.
-            const outMem = this._memory?.buffer ?? mem;
+        const outL = this._outLeftView.get(outMem, leftPtr, frames);
+        out0.set(outL);
 
-            const outL = this._outLeftView.get(outMem, leftPtr, frames);
-            out0.set(outL);
-
-            let outR: Float32Array | null = null;
-            if (out1) {
-                outR = this._outRightView.get(outMem, rightPtr, frames);
-                out1.set(outR);
-            }
-
-            // Publish telemetry (peaks + scope waveform) every 2048 frames
-            // (~46 ms at 44.1 kHz) into the SAB slot. Every store
-            // below targets the already-mapped `telemetryView`, so this branch
-            // allocates nothing and sends no port message; the two Atomics bumps
-            // bracketing it are the shared seqlock, so a main-thread poll landing
-            // mid-publish retries instead of pairing a new peak with a half-written
-            // waveform. Skipped entirely when no slot was supplied.
-            this._publishTelemetry(inst, outL, outR, lifecycleState);
-        } catch (error) {
-            silenceOutput(outputs);
-            this._fault(error);
-            return false;
+        let outR: Float32Array | null = null;
+        if (out1) {
+            outR = this._outRightView.get(outMem, rightPtr, frames);
+            out1.set(outR);
         }
 
+        // Publish telemetry (peaks + scope waveform) every 2048 frames
+        // (~46 ms at 44.1 kHz) into the SAB slot. Every store
+        // below targets the already-mapped `telemetryView`, so this branch
+        // allocates nothing and sends no port message; the two Atomics bumps
+        // bracketing it are the shared seqlock, so a main-thread poll landing
+        // mid-publish retries instead of pairing a new peak with a half-written
+        // waveform. Skipped entirely when no slot was supplied.
+        this._publishTelemetry(inst, outL, outR, lifecycleState);
         return true;
     }
 }

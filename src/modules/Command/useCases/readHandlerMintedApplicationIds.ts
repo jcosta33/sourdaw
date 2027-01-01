@@ -98,6 +98,9 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     setTempo: noHandlerMintedIds,
     restoreTempoEdit: noHandlerMintedIds,
     editTempoMap: (argumentsValue) => {
+        if (isRecord(argumentsValue.edit) && argumentsValue.edit.type === 'remove') {
+            return [];
+        }
         const plan = argumentsValue.rowPlan;
         if (!isRecord(plan) || !Array.isArray(plan.before) || !Array.isArray(plan.after)) {
             return [];
@@ -436,6 +439,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     searchSamples: noHandlerMintedIds,
     createCompGroup: noHandlerMintedIds,
     togglePunchRecording: noHandlerMintedIds,
+    editLoopStationSlot: noHandlerMintedIds,
     toggleLoopRecord: noHandlerMintedIds,
     triggerScene: noHandlerMintedIds,
     nextSetlistItem: noHandlerMintedIds,

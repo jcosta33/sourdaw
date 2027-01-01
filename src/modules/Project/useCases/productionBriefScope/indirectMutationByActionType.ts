@@ -362,6 +362,7 @@ export const indirectMutationByActionType: {
     searchSamples: indirectMutationRules.none,
     createCompGroup: indirectMutationRules.none,
     togglePunchRecording: indirectMutationRules.none,
+    editLoopStationSlot: indirectMutationRules.none,
     toggleLoopRecord: indirectMutationRules.none,
     triggerScene: indirectMutationRules.none,
     nextSetlistItem: indirectMutationRules.none,

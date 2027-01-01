@@ -7,6 +7,8 @@
 import { getAudioTime, readSoloWithheldPadIndexes } from '#/modules/AudioEngine/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 
+import { getTrackStepCount } from '../models/GetTrackStepCount';
+import { getTrackStepIndex } from '../models/GetTrackStepIndex';
 import { type Pattern } from '../models/ToasterKit';
 import { toasterStore, type ToasterState } from '../stores/toasterStore';
 
@@ -56,8 +58,8 @@ function schedulePatternStep({
         if (withheldPadIndexes.has(track.padIndex)) {
             continue;
         }
-        const trackSteps = track.stepsOverride ?? totalSteps;
-        const stepIdx = currentStep % trackSteps;
+        const trackSteps = getTrackStepCount(track, totalSteps);
+        const stepIdx = getTrackStepIndex(track, totalSteps, currentStep);
         const step = track.steps[stepIdx];
         if (!step || !shouldTriggerSequencerStep({ deviceId, step, loopIndex, deferFillCondition: true })) {
             continue;

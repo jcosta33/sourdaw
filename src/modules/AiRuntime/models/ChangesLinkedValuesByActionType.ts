@@ -358,6 +358,7 @@ export const changesLinkedValuesByActionType: { readonly [Type in AppActionType]
     searchSamples: true,
     createCompGroup: true,
     togglePunchRecording: true,
+    editLoopStationSlot: false,
     toggleLoopRecord: true,
     triggerScene: true,
     nextSetlistItem: true,

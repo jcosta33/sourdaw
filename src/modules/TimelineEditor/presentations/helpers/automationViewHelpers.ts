@@ -4,7 +4,9 @@ import {
     getAutomationDeviceDescriptor,
 } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
+import { getSendAutomationBusId } from '#/modules/Automation/useCases';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
+import { clampStairSteps, evaluateAutomationCurve, resolveBezierControls } from '#/utils/automationCurve';
 import {
     createDeviceAutomationTargetId,
     getDeviceAutomationParameterId,
@@ -13,24 +15,48 @@ import {
 
 import { type AutomationPoint } from '../../models/AutomationViewTypes';
 
+import { buildSampledCurvePath, type CurveSample } from './buildSampledCurvePath';
+
 export const LANE_HEIGHT = 100;
 
-export const getAutomationParameterOptions = (
-    trackId: string,
-    devices: { id?: string; type: string; name: string; externalInstanceId?: string }[],
-    lanes?: readonly { trackId?: string; clipId?: string; parameterId: string }[]
-): { id: string; name: string; min: number; max: number; unavailableReason?: string }[] => {
-    const params: { id: string; name: string; min: number; max: number; unavailableReason?: string }[] = [
-        // The fader's real ceiling, and the same one `addAutomationLane` writes
-        // into a new gain lane. Both of this helper's callers currently read only
-        // `id` and `name`, so the range is inert — but a stale `1` sitting in a
-        // structure named for parameter ranges hands the next reader who wires it
-        // up a unity lane on a fader with `+6 dB` of headroom.
-        { id: 'gain', name: 'Volume', min: 0, max: FADER_MAX_GAIN },
-        { id: 'pan', name: 'Pan', min: -1, max: 1 },
-    ];
+type AutomationOption = { id: string; name: string; min: number; max: number; unavailableReason?: string };
+type PickerTrack = {
+    id: string;
+    name: string;
+    kind: string;
+    sends: readonly { busId: string }[];
+    devices: readonly { id?: string; type: string; externalInstanceId?: string }[];
+};
+type PickerDevice = { id?: string; type: string; name: string; externalInstanceId?: string };
 
-    const trackDevices = trackStore.value?.tracks.find((track) => track.id === trackId)?.devices ?? [];
+function getDeviceParameterOptions(
+    deviceId: string,
+    deviceName: string,
+    plugin: NonNullable<ReturnType<typeof getAutomationDeviceDescriptor>>
+): AutomationOption[] {
+    const params: AutomationOption[] = [];
+    for (const param of plugin.parameters) {
+        if (param.automatable || param.automationUnavailableReason) {
+            const option: AutomationOption = {
+                id: createDeviceAutomationTargetId(deviceId, param.id),
+                name: `${deviceName} → ${param.name}`,
+                min: param.minValue,
+                max: param.maxValue,
+            };
+            if (getSendAutomationBusId(option.id) !== null) {
+                continue;
+            }
+            if (!param.automatable) {
+                option.unavailableReason = param.automationUnavailableReason;
+            }
+            params.push(option);
+        }
+    }
+    return params;
+}
+
+function getDeviceAutomationOptions(devices: PickerDevice[], trackDevices: PickerTrack['devices']): AutomationOption[] {
+    const params: AutomationOption[] = [];
     for (let index = 0; index < devices.length; index++) {
         const device = devices[index]!;
         const deviceId = device.id ?? trackDevices[index]?.id;
@@ -44,21 +70,44 @@ export const getAutomationParameterOptions = (
         if (!plugin) {
             continue;
         }
-        for (const param of plugin.parameters) {
-            if (param.automatable || param.automationUnavailableReason) {
-                const option: (typeof params)[number] = {
-                    id: createDeviceAutomationTargetId(deviceId, param.id),
-                    name: `${device.name} → ${param.name}`,
-                    min: param.minValue,
-                    max: param.maxValue,
-                };
-                if (!param.automatable) {
-                    option.unavailableReason = param.automationUnavailableReason;
-                }
-                params.push(option);
-            }
+        params.push(...getDeviceParameterOptions(deviceId, device.name, plugin));
+    }
+
+    return params;
+}
+
+function getSendAutomationOptions(track: PickerTrack | undefined, tracks: readonly PickerTrack[]): AutomationOption[] {
+    const options: AutomationOption[] = [];
+    for (const send of track?.sends ?? []) {
+        const bus = tracks.find((candidate) => candidate.id === send.busId && candidate.kind === 'bus');
+        if (bus) {
+            options.push({ id: `send:${bus.id}`, name: `Send: ${bus.name}`, min: 0, max: 1 });
         }
     }
+
+    return options;
+}
+
+export const getAutomationParameterOptions = (
+    trackId: string,
+    devices: PickerDevice[],
+    lanes?: readonly { trackId?: string; clipId?: string; parameterId: string }[],
+    tracks: readonly PickerTrack[] = trackStore.value?.tracks ?? []
+): { id: string; name: string; min: number; max: number; unavailableReason?: string }[] => {
+    const params: { id: string; name: string; min: number; max: number; unavailableReason?: string }[] = [
+        // The fader's real ceiling, and the same one `addAutomationLane` writes
+        // into a new gain lane. Both of this helper's callers currently read only
+        // `id` and `name`, so the range is inert — but a stale `1` sitting in a
+        // structure named for parameter ranges hands the next reader who wires it
+        // up a unity lane on a fader with `+6 dB` of headroom.
+        { id: 'gain', name: 'Volume', min: 0, max: FADER_MAX_GAIN },
+        { id: 'pan', name: 'Pan', min: -1, max: 1 },
+    ];
+
+    const track = tracks.find((candidate) => candidate.id === trackId);
+    const trackDevices = track?.devices ?? [];
+    params.push(...getSendAutomationOptions(track, tracks));
+    params.push(...getDeviceAutomationOptions(devices, trackDevices));
 
     const trackLanes = (lanes ?? automationStore.value?.lanes ?? []).filter(
         (lane) => (lane.trackId === undefined || lane.trackId === trackId) && !lane.clipId
@@ -68,10 +117,10 @@ export const getAutomationParameterOptions = (
             return true;
         }
         const exactLane = trackLanes.some((lane) => lane.parameterId === param.id);
-        if (exactLane || param.id === 'gain' || param.id === 'pan') {
+        if (exactLane || param.id === 'gain' || param.id === 'pan' || param.id.startsWith('send:')) {
             return !exactLane;
         }
-        return !findEquivalentAutomationLane(param.id, trackLanes, devices, trackId);
+        return !findEquivalentAutomationLane(param.id, trackLanes, devices, { storedDevices: trackDevices });
     });
 };
 
@@ -100,9 +149,14 @@ export function findEquivalentAutomationLane<Lane extends { parameterId: string 
     targetId: string,
     lanes: readonly Lane[],
     devices: readonly AutomationTargetDevice[],
-    trackId?: string
+    context?: string | { storedDevices: PickerTrack['devices'] }
 ): Lane | undefined {
-    const storedDevices = trackStore.value?.tracks.find((track) => track.id === trackId)?.devices ?? [];
+    let storedDevices: PickerTrack['devices'];
+    if (typeof context === 'object') {
+        storedDevices = context.storedDevices;
+    } else {
+        storedDevices = trackStore.value?.tracks.find((track) => track.id === context)?.devices ?? [];
+    }
     const candidates = devices.flatMap((device, index) => {
         const storedDevice = storedDevices[index];
         const id = device.id ?? (storedDevice?.type === device.type ? storedDevice.id : null);
@@ -123,19 +177,7 @@ export function findEquivalentAutomationLane<Lane extends { parameterId: string 
 }
 
 /**
- * Apply tension to a normalized t value using power curve.
- */
-function applyTension(time: number, tension: number): number {
-    if (Math.abs(tension) < 0.01) {
-        return time;
-    }
-    const power = 2 ** (tension * 3);
-    return Math.max(0, Math.min(1, time)) ** power;
-}
-
-/**
  * Generate SVG path for automation curve between two adjacent points.
- * Supports all six curve types: linear, step, exponential, s-curve, stairs, smooth.
  */
 export const buildCurvePath = (
     p1: AutomationPoint,
@@ -159,7 +201,7 @@ export const buildCurvePath = (
     }
 
     if (p1.curve === 'stairs') {
-        const steps = p1.stairSteps ?? 4;
+        const steps = clampStairSteps(p1.stairSteps);
         let path = '';
         for (let state = 0; state < steps; state++) {
             const t1 = state / steps;
@@ -179,61 +221,26 @@ export const buildCurvePath = (
         return path;
     }
 
-    if (p1.curve === 'smooth') {
-        // Catmull-Rom spline — subdivide into line segments
-        const v0 = prevPoint?.value ?? p1.value;
-        const v1 = p1.value;
-        const v2 = p2.value;
-        const v3 = nextPoint?.value ?? p2.value;
-
-        const segments = 20;
-        let path = '';
-        for (let index = 1; index <= segments; index++) {
-            const time = index / segments;
-            const t2 = time * time;
-            const t3 = t2 * time;
-            const interpValue =
-                0.5 *
-                (2 * v1 + (-v0 + v2) * time + (2 * v0 - 5 * v1 + 4 * v2 - v3) * t2 + (-v0 + 3 * v1 - 3 * v2 + v3) * t3);
-            const sx = x1 + (x2 - x1) * time;
-            const sy = valueToY(interpValue);
-            path += `L ${sx} ${sy}`;
-        }
-        return path;
-    }
-
     if (p1.curve === 'bezier') {
-        const dx = x2 - x1;
-        const cp1x = x1 + (p1.cp1?.x ?? 0.33) * dx;
-        const cp1y = p1.cp1?.y !== undefined ? valueToY(p1.cp1.y) : y1;
-        const cp2x = x1 + (p1.cp2?.x ?? 0.66) * dx;
-        const cp2y = p1.cp2?.y !== undefined ? valueToY(p1.cp2.y) : y2;
-        return `C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${x2} ${y2}`;
-    }
-
-    // Exponential with tension
-    if (p1.curve === 'exponential') {
-        const tension = p1.tension ?? 0;
-        const segments = 16;
-        let path = '';
-        for (let index = 1; index <= segments; index++) {
-            const time = index / segments;
-            const curved = applyTension(time, tension);
-            const sx = x1 + (x2 - x1) * time;
-            const sy = valueToY(p1.value + (p2.value - p1.value) * curved);
-            path += `L ${sx} ${sy}`;
+        // An SVG cubic is the played curve only while x never turns back on itself.
+        const { cx1, cx2, cy1, cy2 } = resolveBezierControls({ firstPoint: p1, secondPoint: p2 });
+        if (Math.min(cx1, cx2) >= 0 && Math.max(cx1, cx2) <= 1) {
+            const dx = x2 - x1;
+            return `C ${x1 + cx1 * dx} ${valueToY(cy1)}, ${x1 + cx2 * dx} ${valueToY(cy2)}, ${x2} ${y2}`;
         }
-        return path;
     }
 
-    // S-curve with tension
-    const tension = p1.tension ?? 0.5;
-    const dx = x2 - x1;
-    const cp1x = x1 + dx * Math.abs(tension);
-    const cp1y = y1;
-    const cp2x = x2 - dx * Math.abs(tension);
-    const cp2y = y2;
-    return `C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${x2} ${y2}`;
+    const sampleAt = (fraction: number): CurveSample => {
+        const value = evaluateAutomationCurve({
+            firstPoint: p1,
+            secondPoint: p2,
+            beat: p1.beat + (p2.beat - p1.beat) * fraction,
+            previousPoint: prevPoint,
+            nextPoint,
+        });
+        return { fraction, x: x1 + (x2 - x1) * fraction, y: valueToY(value) };
+    };
+    return buildSampledCurvePath({ fraction: 0, x: x1, y: y1 }, { fraction: 1, x: x2, y: y2 }, sampleAt);
 };
 
 /**
@@ -244,21 +251,21 @@ export const AUTOMATION_MODE_CONFIG = {
     read: {
         label: 'R',
         color: 'var(--color-accent-mint)',
-        textColor: 'color-mix(in oklch, var(--color-accent-mint) 70%, white)',
+        textColor: 'color-mix(in oklch, var(--color-accent-mint) var(--automation-mode-text-share), white)',
     },
     touch: {
         label: 'TCH',
         color: 'var(--color-accent-amber)',
-        textColor: 'color-mix(in oklch, var(--color-accent-amber) 70%, white)',
+        textColor: 'color-mix(in oklch, var(--color-accent-amber) var(--automation-mode-text-share), white)',
     },
     latch: {
         label: 'LCH',
         color: 'var(--color-accent-peach)',
-        textColor: 'color-mix(in oklch, var(--color-accent-peach) 70%, white)',
+        textColor: 'color-mix(in oklch, var(--color-accent-peach) var(--automation-mode-text-share), white)',
     },
     write: {
         label: 'W',
         color: 'var(--color-state-record)',
-        textColor: 'color-mix(in oklch, var(--color-state-record) 70%, white)',
+        textColor: 'color-mix(in oklch, var(--color-state-record) var(--automation-mode-text-share), white)',
     },
 } as const;

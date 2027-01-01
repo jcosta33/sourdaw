@@ -1,16 +1,11 @@
 //! Tapped delay line producing the early-reflection portion of a reverb.
 //!
-//! Shared by the FDN engines and the plate so that `early_late` means one
-//! thing across the Dutch Oven rather than one thing per engine. Without an
-//! arm for it, the Early/Late knob — which the panel drives and which
-//! reaches Rust intact — would fall through a plate's default match arm and
-//! do nothing on the *default* algorithm. Sharing the stage keeps the
-//! control consistent on every algorithm with an early-reflection stage.
+//! Shared by the FDN engines and the plate so that `early_late` has the same
+//! meaning across the Dutch Oven.
 //!
 //! RT-safe once constructed: `process` and `update_room_size` index a
 //! preallocated buffer and a fixed tap table, and neither allocates, locks nor
-//! blocks. The allocation happens in `new`, alongside every other delay line
-//! the engines build at construction time.
+//! blocks. The allocation happens in `new`.
 
 /// Number of simulated first reflections.
 ///
@@ -87,26 +82,13 @@ impl EarlyReflections {
         for &(delay, gain) in &self.taps {
             // The write above post-increments, so `write_pos - 1` holds the sample
             // that just arrived and a delay of `delay` counts back from there.
-            // Counting from `write_pos` instead would make every reflection arrive
-            // one sample early. At room size 0.5, tap 0 requests 156 samples and
-            // would deliver its first non-zero at 155; the plate's default room
-            // size 0.75 requests 222 and delivers at 221. It shifts the early
-            // pattern by one sample.
+            // Counting from `write_pos` would make every reflection arrive one
+            // sample early.
             //
-            // The shortest reflection is 0.5 ms out at Size 0 because `tap_delay`
-            // never returns 0, so this path cannot alias a zero delay to the
-            // buffer length the way the pre-delay can. It still counts from the
-            // same place as every other read so the expression has one meaning,
-            // and leaving one copy of the defective expression behind would
-            // invite the next caller to copy it.
-            //
-            // `.min(self.len - 1)` is load-bearing. Without it the subtraction
-            // can underflow for an out-of-range delay, and before this clamp the
-            // line was safe only because all production writers of `taps` route
-            // through `tap_delay`, which clamps. The clamp belongs where the read
-            // is, not in every producer of a tap position: a future caller that
-            // sets a tap directly would otherwise panic on the audio thread. The
-            // guard below sets taps directly to catch the clamp going missing.
+            // `.min(self.len - 1)` is load-bearing: without it the subtraction
+            // underflows for an out-of-range delay. The clamp belongs at the read
+            // because a caller can set a tap directly, and an underflow here
+            // would panic on the audio thread.
             let pos = (self.write_pos + self.len - 1 - delay.min(self.len - 1)) % self.len;
             sum += self.buffer[pos] * gain;
         }

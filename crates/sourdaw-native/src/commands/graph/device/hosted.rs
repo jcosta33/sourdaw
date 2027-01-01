@@ -19,10 +19,10 @@ use std::time::Duration;
 /// payload owes the caller more than the instances this call's own attach pass
 /// took — a repair rebuilds the strips over instances that were attached long
 /// before the call began, and its `retractEveryCrumbsEngineAttachment` empties
-/// the caller's mirror on the way (`repairRuntimeGraphFromProject.ts`). Nothing
-/// re-attaches those: the repair does not release the engine, so the slots stay
-/// `Attached` and no attach pass will ever mention them again. Reporting what
-/// the batch *found* is what refills the mirror.
+/// the caller's mirror on the way. Nothing re-attaches those: the repair does
+/// not release the engine, so the slots stay `Attached` and no attach pass will
+/// ever mention them again. Reporting what the batch *found* is what refills
+/// the mirror.
 ///
 /// A hit is recorded even when the strip then omits the device: a non-carried
 /// strip still names the instance, and the caller's mirror is about what the
@@ -389,11 +389,10 @@ impl HostedInstances {
 
 /// The project's device type for the Crumbs sampler.
 ///
-/// Mirrors `src/modules/Arrangement/models/PluginDescriptors/CrumbsDescriptor.ts`'s
-/// `id`, which is the value the renderer writes into every Crumbs device it
-/// creates. Not a `BuiltinEffectType` arm: the engine builds no Crumbs body,
-/// because `commands::crumbs` already owns one instance per device and the
-/// mapper borrows it.
+/// Mirrors `CRUMBS_DESCRIPTOR`'s `id`, which is the value the renderer
+/// writes into every Crumbs device it creates. Not a `BuiltinEffectType` arm:
+/// the engine builds no Crumbs body, because `commands::crumbs` already owns
+/// one instance per device and the mapper borrows it.
 pub(in crate::commands::graph) const CRUMBS_DEVICE_TYPE: &str = "builtin-crumbs";
 
 pub(in crate::commands::graph) fn detector_control_refusal(

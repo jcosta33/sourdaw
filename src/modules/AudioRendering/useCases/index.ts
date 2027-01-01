@@ -20,3 +20,4 @@ export { getAgentAuditionPair } from './getAgentAuditionPair';
 export { getAgentMeasurementArtifacts } from './getAgentMeasurementArtifacts';
 export { clearAgentMeasurementArtifacts } from './clearAgentMeasurementArtifacts';
 export { retainAgentAuditionPair } from './retainAgentAuditionPair';
+export { AUDIO_EXPORT_LABELS } from './audioExportLabels';

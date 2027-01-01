@@ -1,8 +1,12 @@
 import { type DragEvent, type ReactElement } from 'react';
 
-import { Folder, Star, Upload } from 'lucide-react';
+import { Star } from 'lucide-react';
 
-import { DawEmptyState } from '#/components/daw/DawEmptyState';
+import {
+    BROWSER_ROW_EDGE_CLASS_NAME,
+    BROWSER_ROW_HEIGHT_CLASS_NAME,
+    BROWSER_ROW_HOVER_CLASS_NAME,
+} from '#/components/daw/DawBrowserRow';
 import { LatchButton } from '#/components/daw/LatchButton';
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row, Stack } from '#/components/layout';
@@ -13,7 +17,9 @@ import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { addBrowserSample } from '../../../useCases/addBrowserSample';
+import { EmptyState } from '../../components/Sidebar/EmptyState';
 import { PreviewButton } from '../../components/Sidebar/PreviewButton';
+import { RouteGroup } from '../../components/Sidebar/RouteGroup';
 import { type SampleItem } from '../../components/Sidebar/sidebarConstants';
 import { type PreviewHandle } from '../../hooks/usePreviewAudio';
 
@@ -59,11 +65,11 @@ const writeSampleDragData = (event: DragEvent<HTMLDivElement>, sample: SampleIte
 const SampleRow = ({ sample, isFavorite, onToggleFavorite, preview }: SampleRowProps): ReactElement => (
     <div
         draggable
-        className={cn('group rounded-sm hover:bg-choice-fill-hover', FORCED_EDGE_CLASS_NAME)}
+        className={cn('group', BROWSER_ROW_EDGE_CLASS_NAME, BROWSER_ROW_HOVER_CLASS_NAME, FORCED_EDGE_CLASS_NAME)}
         onDragStart={(event) => writeSampleDragData(event, sample)}
         title="Drag to timeline or click to add"
     >
-        <Row gap={2} className="h-7 cursor-grab px-1 active:cursor-grabbing">
+        <Row gap={2} className={cn(BROWSER_ROW_HEIGHT_CLASS_NAME, 'cursor-grab active:cursor-grabbing')}>
             <PreviewButton
                 isPlaying={preview.playingId === sample.id}
                 itemName={sample.name}
@@ -75,7 +81,8 @@ const SampleRow = ({ sample, isFavorite, onToggleFavorite, preview }: SampleRowP
                 size="sm"
                 type="button"
                 className={cn(
-                    'min-w-0 flex-1 justify-start text-left text-caption focus-visible:ring-inset',
+                    'min-w-0 flex-1 justify-start pl-1 text-left text-caption focus-visible:ring-inset',
+                    'text-text-name group-hover:text-text-primary',
                     FOCUS_ROW_CLASS_NAME
                 )}
                 aria-label={`Add ${sample.name} to timeline`}
@@ -128,48 +135,46 @@ export const SamplesTab = ({
     const categories = [...new Set(samples.map((state) => state.category))];
     const onlyDefaultCategory = categories.length === 1 && categories[0] === DEFAULT_IMPORT_CATEGORY;
 
+    const renderCategoryRows = (category: string): ReactElement[] =>
+        samples
+            .filter((state) => state.category === category)
+            .map((sample) => (
+                <SampleRow
+                    key={sample.id}
+                    sample={sample}
+                    isFavorite={favorites.has(sample.id)}
+                    onToggleFavorite={onToggleFavorite}
+                    preview={preview}
+                />
+            ));
+
+    const hasSamples = samples.length > 0;
+
     return (
         <Stack gap={2} grow>
-            <Row justify="between" className="h-6 px-1">
-                <span className="text-[11px] text-muted-foreground">
-                    {samples.length} {samples.length === 1 ? 'sample' : 'samples'}
-                </span>
+            <Row justify={hasSamples ? 'between' : 'end'} className="h-6 pl-1">
+                {hasSamples ? (
+                    <span className="text-[11px] text-muted-foreground">
+                        {samples.length} {samples.length === 1 ? 'sample' : 'samples'}
+                    </span>
+                ) : null}
                 <LatchButton size="sm" className="h-7 gap-1" onClick={onImport}>
                     Import
                 </LatchButton>
             </Row>
-            <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
-                {samples.length === 0 ? (
-                    <div className="px-3 py-4">
-                        <DawEmptyState
-                            compact
-                            icon={<Upload className="size-4" />}
-                            title="No samples yet"
-                            description="Click Import above or drag audio files here."
-                        />
-                    </div>
-                ) : null}
-                {categories.map((cat) => (
-                    <div key={cat}>
-                        {onlyDefaultCategory ? null : (
-                            <Row gap={1} className="h-6 px-1">
-                                <Folder className="size-3 text-muted-foreground" />
-                                <span className="text-[10px] font-medium text-muted-foreground uppercase">{cat}</span>
-                            </Row>
-                        )}
-                        {samples
-                            .filter((state) => state.category === cat)
-                            .map((sample) => (
-                                <SampleRow
-                                    key={sample.id}
-                                    sample={sample}
-                                    isFavorite={favorites.has(sample.id)}
-                                    onToggleFavorite={onToggleFavorite}
-                                    preview={preview}
-                                />
-                            ))}
-                    </div>
-                ))}
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                {samples.length === 0 ? <EmptyState message="No samples yet" /> : null}
+                {categories.map((category) => {
+                    const rows = renderCategoryRows(category);
+                    if (onlyDefaultCategory) {
+                        return <div key={category}>{rows}</div>;
+                    }
+                    return (
+                        <RouteGroup key={category} heading={category} tone="plain" className="pt-[11px]">
+                            {rows}
+                        </RouteGroup>
+                    );
+                })}
             </div>
             <p className="px-1 pt-1 text-[11px] text-muted-foreground">Drop audio files here, or use Import.</p>
         </Stack>

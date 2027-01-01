@@ -469,6 +469,7 @@ const lowerByActionType: {
     searchSamples: cloneForReplay,
     createCompGroup: cloneForReplay,
     togglePunchRecording: cloneForReplay,
+    editLoopStationSlot: cloneForReplay,
     toggleLoopRecord: cloneForReplay,
     triggerScene: cloneForReplay,
     nextSetlistItem: cloneForReplay,

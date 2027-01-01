@@ -14,8 +14,8 @@
 //! contract and becomes `plugin-parameters-rescanned`. Between channel wakes it
 //! checks the main-thread callback hint on a short interval, and a raised hint
 //! becomes the `on_main_thread` plugin call itself, made for every engine-owned
-//! instance with an ask recorded. The hint names no instance, so the sweep asks
-//! each one.
+//! instance with an ask recorded, on the registered UI thread. The hint names
+//! no instance, so the sweep asks each one.
 //!
 //! ## What may be routed through this wake
 //!
@@ -542,43 +542,83 @@ fn cache_parameter_text(
     }
 }
 
-/// Make the `on_main_thread` calls the raised `request_callback` hint stands
-/// for.
-///
-/// The plugin raised the request precisely so this call would happen — a worker
-/// result or editor update it parked until the host's main thread could run it
-/// — so the follow-up is the call itself rather than an event. CLAP marks
-/// `on_main_thread` `[main-thread]`, and the control path behind this seam is
-/// the host's main-thread service, the same thread convention every other
-/// `[main-thread]` plugin call here follows.
-///
-/// The hint names no instance — `request_callback` is `[thread-safe]` and may
-/// be raised from the audio thread, where copying an id would allocate — so
-/// this visits every engine-owned instance and each backend answers for itself:
-/// [`AudioPlugin::service_main_thread_callback`] takes that instance's own flag
-/// and calls the plugin only when there is one. An instance retired or
-/// unloading since it asked is no longer in the map or refuses the seam, so its
-/// plugin is never called. One the seam could not reach right now keeps its
-/// flag and raises the hint again for the next interval, by the drain's own
-/// retry rule; the visit refuses rather than waits on an instance busy with a
-/// long command, so one editor opening cannot hold every other plugin's call.
+/// Carry pending CLAP callbacks to the registered UI thread. Requests share a
+/// hint because they can arrive on the audio thread without allocating an id.
 fn service_pending_main_thread_callbacks(engine_plugins: &EnginePlugins) {
-    for (instance_id, runtime) in all_engine_runtimes(engine_plugins, "main-thread callback") {
-        let serviced = runtime.try_with_control(DRAIN_CONTROL_TIMEOUT, |plugin| {
-            plugin.service_main_thread_callback();
-            Ok::<_, std::convert::Infallible>(())
-        });
+    let Some(ui) = registered_ui_thread() else {
+        signal_pending_main_thread_callback();
+        return;
+    };
 
-        if let Err(error) = &serviced {
-            retry_unreached_instance(
+    for (instance_id, runtime) in all_engine_runtimes(engine_plugins, "main-thread callback") {
+        match visit_main_thread_callback(&runtime, instance_id.clone(), engine_plugins, &ui) {
+            Ok(true) => signal_pending_main_thread_callback(),
+            Ok(false) => {}
+            Err(error) => retry_unreached_instance(
                 &runtime,
                 &instance_id,
                 "main-thread callback",
-                error,
+                &error,
                 signal_pending_main_thread_callback,
-            );
+            ),
         }
     }
+}
+
+fn visit_main_thread_callback(
+    runtime: &Arc<SharedHostedPlugin>,
+    instance_id: String,
+    engine_plugins: &EnginePlugins,
+    ui: &Arc<dyn UiThread>,
+) -> Result<bool, PluginControlError<UiThreadError>> {
+    let deadline = Instant::now() + DRAIN_CONTROL_TIMEOUT;
+    let visit = runtime.try_control_visit()?;
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let pending = visit.with_seam(remaining, |plugin| {
+        Ok::<_, UiThreadError>(plugin.has_pending_main_thread_callback())
+    })?;
+    if !pending {
+        return Ok(false);
+    }
+
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Ok(true);
+    }
+
+    let expected_ui = Arc::clone(ui);
+    let owner = Arc::clone(runtime);
+    let instances = Arc::clone(engine_plugins);
+    visit.on_ui_thread_within(ui.as_ref(), remaining, remaining, move |plugin| {
+        let callback = {
+            let Ok(registered) = UI_THREAD.try_read() else {
+                return true;
+            };
+            if !registered
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(current, &expected_ui))
+            {
+                return true;
+            }
+            let Ok(instances) = instances.try_lock() else {
+                return true;
+            };
+            match instances.get(&instance_id) {
+                Some(entry) if Arc::ptr_eq(&entry.runtime, &owner) => {}
+                Some(_) => return true,
+                None => return false,
+            }
+            if owner.ensure_public_control_allowed().is_err() {
+                return false;
+            }
+            // Unload withdraws the owner under this same registry lock.
+            plugin.claim_main_thread_callback()
+        };
+        if let Some(callback) = callback {
+            callback();
+        }
+        false
+    })
 }
 
 /// Take the plugin's state-change flag and emit it, reporting whether the
@@ -901,6 +941,7 @@ mod tests {
     use daw_engine::timeline::DeviceKind;
     use daw_plugin_host::ClapWrapper;
 
+    mod rescan_enumeration_replacement;
     mod rescan_pending_values;
 
     /// A UI thread that is never the caller's, and runs what it is handed
@@ -2170,23 +2211,32 @@ mod tests {
             .engine_owned_command_fixture_host_state()
             .mark_main_thread_callback_requested();
 
-        let runtime = Arc::new(SharedHostedPlugin::new(wrapper.into()));
-        let mut map = HashMap::new();
-        map.insert(
-            "inst-1".to_string(),
-            EnginePluginInstanceData {
-                engine_plugin_id: 11,
-                runtime: Arc::clone(&runtime),
-                name: "Callback Fixture".to_string(),
-                parameters: Vec::new(),
-                has_gui: false,
-                chain_kind: DeviceKind::Effect,
-                parameter_events: None,
-                load_resolution: crate::commands::plugins::VettedRegistryEntry::fixture(),
-            },
-        );
+        engine_plugins_for_callback_fixture(wrapper)
+    }
 
+    fn engine_plugins_for_callback_fixture(
+        wrapper: ClapWrapper,
+    ) -> (EnginePlugins, Arc<SharedHostedPlugin>) {
+        let entry = callback_fixture_entry(wrapper, 11);
+        let runtime = Arc::clone(&entry.runtime);
+        let map = HashMap::from([("inst-1".to_string(), entry)]);
         (Arc::new(Mutex::new(map)), runtime)
+    }
+
+    fn callback_fixture_entry(
+        wrapper: ClapWrapper,
+        engine_plugin_id: usize,
+    ) -> EnginePluginInstanceData {
+        EnginePluginInstanceData {
+            engine_plugin_id,
+            runtime: Arc::new(SharedHostedPlugin::new(wrapper.into())),
+            name: "Callback Fixture".to_string(),
+            parameters: Vec::new(),
+            has_gui: false,
+            chain_kind: DeviceKind::Effect,
+            parameter_events: None,
+            load_resolution: crate::commands::plugins::VettedRegistryEntry::fixture(),
+        }
     }
 
     /// Whether the fixture still holds an unserviced ask, read once every other
@@ -2214,6 +2264,9 @@ mod tests {
     #[test]
     fn a_hinted_main_thread_callback_ask_is_serviced_by_the_watcher_loop() {
         let _guard = main_thread_callback_hint_guard();
+        let _registered = registered_ui_thread_guard(Some(Arc::new(
+            crate::host::plugin_window::testing::DedicatedUiWindowHost::start(),
+        )));
         let (engine_plugins, runtime) = main_thread_callback_fixture();
         let (sender, receiver) = channel::<QueuedRequest>();
         let sink = RecordingEventSink::default();
@@ -2234,12 +2287,272 @@ mod tests {
         );
     }
 
+    #[test]
+    fn coalesced_clap_callback_requests_reach_the_registered_ui_thread() {
+        use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+        use std::thread;
+
+        let _hint_guard = main_thread_callback_hint_guard();
+        let ui = Arc::new(DedicatedUiWindowHost::start());
+        let _registered = registered_ui_thread_guard(Some(Arc::clone(&ui) as Arc<dyn UiThread>));
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Callback Fixture", vec![], false);
+        let calls = wrapper.install_engine_owned_command_fixture_callback_witness();
+        let (engine_plugins, runtime) = engine_plugins_for_callback_fixture(wrapper);
+
+        let mut sibling =
+            ClapWrapper::new_engine_owned_command_fixture("Callback Fixture", vec![], false);
+        let sibling_calls = sibling.install_engine_owned_command_fixture_callback_witness();
+        engine_plugins
+            .lock()
+            .expect("engine plugins")
+            .insert("inst-2".to_string(), callback_fixture_entry(sibling, 12));
+
+        let sink = RecordingEventSink::default();
+
+        let (watcher_id, requester_id) = thread::scope(|scope| {
+            let (sender, receiver) = channel::<QueuedRequest>();
+            drop(sender);
+
+            let (control_done, control_observed) = channel();
+            let (requests_done, requests_raised) = channel();
+            let engine_plugins = &engine_plugins;
+            let sink = &sink;
+            let watcher = thread::Builder::new()
+                .name("clap-callback-watcher".to_string())
+                .spawn_scoped(scope, move || {
+                    serve_wakes_and_hints(&receiver, engine_plugins, sink);
+                    control_done.send(()).expect("control pass observer");
+                    if requests_raised.recv().is_ok() {
+                        serve_wakes_and_hints(&receiver, engine_plugins, sink);
+                    }
+                    thread::current().id()
+                })
+                .expect("spawn callback watcher");
+
+            control_observed.recv().expect("no-request watcher pass");
+            assert!(calls.lock().expect("callback calls").is_empty());
+            assert!(sibling_calls.lock().expect("sibling calls").is_empty());
+
+            let requester = thread::Builder::new()
+                .name("clap-callback-requester".to_string())
+                .spawn_scoped(scope, || {
+                    runtime
+                        .with_control(CONTROL_TIMEOUT, |plugin| {
+                            let daw_plugin_host::HostedRuntime::Clap(wrapper) = plugin else {
+                                panic!("expected the CLAP callback fixture");
+                            };
+                            assert!(wrapper.request_engine_owned_command_fixture_callback());
+                            assert!(wrapper.request_engine_owned_command_fixture_callback());
+                            Ok::<_, std::convert::Infallible>(())
+                        })
+                        .expect("request callbacks through the CLAP host ABI");
+                    thread::current().id()
+                })
+                .expect("spawn callback requester");
+            let requester_id = requester.join().expect("callback requester completed");
+            requests_done.send(()).expect("request pass starts");
+            let watcher_id = watcher.join().expect("callback watcher completed");
+            (watcher_id, requester_id)
+        });
+
+        assert_ne!(requester_id, watcher_id);
+        assert_ne!(requester_id, ui.thread_id);
+        assert_ne!(watcher_id, ui.thread_id);
+        assert_eq!(
+            calls.lock().expect("callback calls").as_slice(),
+            &[ui.thread_id],
+            "the coalesced asks must make one CLAP on_main_thread call on the registered UI thread"
+        );
+        assert!(sibling_calls.lock().expect("sibling calls").is_empty());
+    }
+
+    #[test]
+    fn a_main_thread_callback_waits_until_a_ui_visit_can_run() {
+        use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+
+        let _hint_guard = main_thread_callback_hint_guard();
+        let _registered = registered_ui_thread_guard(None);
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Callback Fixture", vec![], false);
+        let calls = wrapper.install_engine_owned_command_fixture_callback_witness();
+        assert!(wrapper.request_engine_owned_command_fixture_callback());
+        let (engine_plugins, _) = engine_plugins_for_callback_fixture(wrapper);
+
+        assert!(take_pending_main_thread_callback_signal());
+        service_pending_main_thread_callbacks(&engine_plugins);
+        assert!(calls.lock().expect("callback calls").is_empty());
+        assert!(take_pending_main_thread_callback_signal());
+
+        use_ui_thread(Arc::new(WithdrawingUiThread));
+        service_pending_main_thread_callbacks(&engine_plugins);
+        assert!(calls.lock().expect("callback calls").is_empty());
+        assert!(take_pending_main_thread_callback_signal());
+
+        let ui = Arc::new(DedicatedUiWindowHost::start());
+        use_ui_thread(Arc::clone(&ui) as Arc<dyn UiThread>);
+        service_pending_main_thread_callbacks(&engine_plugins);
+        assert_eq!(
+            calls.lock().expect("callback calls").as_slice(),
+            &[ui.thread_id]
+        );
+        assert!(!take_pending_main_thread_callback_signal());
+    }
+
+    #[test]
+    fn an_old_callback_visit_cannot_call_a_replaced_instance() {
+        use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+
+        let _hint_guard = main_thread_callback_hint_guard();
+        let ui = Arc::new(DedicatedUiWindowHost::start());
+        let registered_ui = Arc::clone(&ui) as Arc<dyn UiThread>;
+        let _registered = registered_ui_thread_guard(Some(Arc::clone(&registered_ui)));
+        let mut old_wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Callback Fixture", vec![], false);
+        let old_calls = old_wrapper.install_engine_owned_command_fixture_callback_witness();
+        assert!(old_wrapper.request_engine_owned_command_fixture_callback());
+        let (_, old_runtime) = engine_plugins_for_callback_fixture(old_wrapper);
+
+        let mut replacement =
+            ClapWrapper::new_engine_owned_command_fixture("Callback Fixture", vec![], false);
+        let replacement_calls = replacement.install_engine_owned_command_fixture_callback_witness();
+        assert!(replacement.request_engine_owned_command_fixture_callback());
+        let (engine_plugins, _) = engine_plugins_for_callback_fixture(replacement);
+
+        assert!(take_pending_main_thread_callback_signal());
+        let retry = visit_main_thread_callback(
+            &old_runtime,
+            "inst-1".to_string(),
+            &engine_plugins,
+            &registered_ui,
+        )
+        .expect("the old visit reaches the UI owner check");
+        assert!(retry);
+        assert!(old_calls.lock().expect("old callback calls").is_empty());
+        assert!(replacement_calls
+            .lock()
+            .expect("replacement callback calls")
+            .is_empty());
+
+        service_pending_main_thread_callbacks(&engine_plugins);
+        assert!(old_calls.lock().expect("old callback calls").is_empty());
+        assert_eq!(
+            replacement_calls
+                .lock()
+                .expect("replacement callback calls")
+                .as_slice(),
+            &[ui.thread_id]
+        );
+    }
+
+    #[test]
+    fn a_callback_landing_on_a_replaced_ui_waits_for_the_new_ui() {
+        use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+
+        struct ReplaceUiBeforeLanding {
+            old: DedicatedUiWindowHost,
+            replacement: Arc<DedicatedUiWindowHost>,
+        }
+
+        impl UiThread for ReplaceUiBeforeLanding {
+            fn is_ui_thread(&self) -> bool {
+                self.old.is_ui_thread()
+            }
+
+            fn run_on_ui_thread(
+                &self,
+                task: &Arc<crate::host::ui_thread::UiThreadTask>,
+            ) -> Result<(), UiThreadError> {
+                use_ui_thread(Arc::clone(&self.replacement) as Arc<dyn UiThread>);
+                self.old.run_on_ui_thread(task)
+            }
+        }
+
+        let _hint_guard = main_thread_callback_hint_guard();
+        let old = DedicatedUiWindowHost::start();
+        let replacement = Arc::new(DedicatedUiWindowHost::start());
+        assert_ne!(old.thread_id, replacement.thread_id);
+        let ui: Arc<dyn UiThread> = Arc::new(ReplaceUiBeforeLanding {
+            old,
+            replacement: Arc::clone(&replacement),
+        });
+        let _registered = registered_ui_thread_guard(Some(Arc::clone(&ui)));
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Callback Fixture", vec![], false);
+        let calls = wrapper.install_engine_owned_command_fixture_callback_witness();
+        assert!(wrapper.request_engine_owned_command_fixture_callback());
+        let (engine_plugins, runtime) = engine_plugins_for_callback_fixture(wrapper);
+
+        assert!(take_pending_main_thread_callback_signal());
+        let retry =
+            visit_main_thread_callback(&runtime, "inst-1".to_string(), &engine_plugins, &ui)
+                .expect("the posted visit landed on the old UI");
+        assert!(retry);
+        assert!(calls.lock().expect("callback calls").is_empty());
+
+        service_pending_main_thread_callbacks(&engine_plugins);
+        assert_eq!(
+            calls.lock().expect("callback calls").as_slice(),
+            &[replacement.thread_id]
+        );
+    }
+
+    #[test]
+    fn withdrawal_after_posting_keeps_the_clap_callback_pending() {
+        struct UnloadBeforeLanding {
+            instances: EnginePlugins,
+        }
+
+        impl UiThread for UnloadBeforeLanding {
+            fn is_ui_thread(&self) -> bool {
+                false
+            }
+
+            fn run_on_ui_thread(
+                &self,
+                task: &Arc<crate::host::ui_thread::UiThreadTask>,
+            ) -> Result<(), UiThreadError> {
+                {
+                    let instances = self.instances.lock().expect("engine plugins");
+                    instances["inst-1"].runtime.begin_unload();
+                }
+                task.run();
+                Ok(())
+            }
+        }
+
+        let _hint_guard = main_thread_callback_hint_guard();
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Callback Fixture", vec![], false);
+        let calls = wrapper.install_engine_owned_command_fixture_callback_witness();
+        assert!(wrapper.request_engine_owned_command_fixture_callback());
+        let (engine_plugins, runtime) = engine_plugins_for_callback_fixture(wrapper);
+        let ui: Arc<dyn UiThread> = Arc::new(UnloadBeforeLanding {
+            instances: Arc::clone(&engine_plugins),
+        });
+        let registered = registered_ui_thread_guard(Some(Arc::clone(&ui)));
+
+        assert!(take_pending_main_thread_callback_signal());
+        let retry =
+            visit_main_thread_callback(&runtime, "inst-1".to_string(), &engine_plugins, &ui)
+                .expect("the posted visit landed after withdrawal");
+        assert!(!retry);
+        assert!(calls.lock().expect("callback calls").is_empty());
+
+        drop(registered);
+        drop(ui);
+        assert!(ask_still_pending(engine_plugins, runtime));
+    }
+
     /// A visit refused because another control operation holds the instance —
     /// an editor opening, a state load — must keep the ask and raise the hint
     /// again, or the ask waits until the plugin happens to ask a second time.
     #[test]
     fn a_main_thread_callback_ask_behind_a_busy_control_seam_is_kept_and_hinted_again() {
         let _guard = main_thread_callback_hint_guard();
+        let _registered = registered_ui_thread_guard(Some(Arc::new(
+            crate::host::plugin_window::testing::DedicatedUiWindowHost::start(),
+        )));
         let (engine_plugins, runtime) = main_thread_callback_fixture();
         take_pending_main_thread_callback_signal();
 
@@ -2281,6 +2594,9 @@ mod tests {
     #[test]
     fn a_main_thread_callback_ask_from_a_retired_instance_is_dropped_without_a_call() {
         let _guard = main_thread_callback_hint_guard();
+        let _registered = registered_ui_thread_guard(Some(Arc::new(
+            crate::host::plugin_window::testing::DedicatedUiWindowHost::start(),
+        )));
         let (engine_plugins, runtime) = main_thread_callback_fixture();
         runtime.begin_unload();
         take_pending_main_thread_callback_signal();

@@ -111,19 +111,14 @@ test('Crust Sat Mix automation survives durable reopen in the exported WAV', asy
             const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
             await expect(dialog).toBeVisible();
             const wav = dialog.getByTestId('export-format-wav');
-            if ((await wav.getAttribute('aria-checked')) !== 'true') {
-                await wav.click();
-            }
-            await expect(wav).toHaveAttribute('aria-checked', 'true');
-            await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).toHaveAttribute(
-                'aria-checked',
-                'false'
-            );
-            await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).toHaveAttribute('aria-checked', 'false');
-            await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
-            await dialog.getByRole('button', { name: '24-bit', exact: true }).click();
-            await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
-            await dialog.getByRole('button', { name: 'Off', exact: true }).click();
+            await wav.check();
+            await expect(wav).toBeChecked();
+            await expect(dialog.getByRole('checkbox', { name: 'MP3', exact: true })).not.toBeChecked();
+            await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
+            await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();
+            await dialog.getByRole('radio', { name: '24-bit', exact: true }).click();
+            await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
+            await dialog.getByRole('radio', { name: 'Off', exact: true }).click();
             await dialog.getByLabel('Auto-detect').setChecked(false);
             await dialog.getByLabel('Tail seconds').fill('0');
             await expect(dialog.getByLabel('Tail seconds')).toHaveValue('0');
@@ -143,8 +138,7 @@ test('Crust Sat Mix automation survives durable reopen in the exported WAV', asy
             expect(capture.abortCount()).toBe(0);
             const pcm = readStereoPcm24(await readFile(capture.path));
             expect(pcm[0].length).toBe(SAMPLE_RATE * 4);
-            await dialog.getByRole('button', { name: 'Close' }).first().click();
-            await expect(dialog).toBeHidden();
+            await expect(dialog).toBeHidden({ timeout: 10_000 });
             return pcm;
         } finally {
             await capture.dispose();

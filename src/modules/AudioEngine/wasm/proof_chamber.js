@@ -267,6 +267,7 @@ export class ProofChamberInstance {
         return ret >>> 0;
     }
     /**
+     * Set a parameter by its numeric wire id; unknown ids are ignored.
      * @param {number} param_id
      * @param {number} value
      */

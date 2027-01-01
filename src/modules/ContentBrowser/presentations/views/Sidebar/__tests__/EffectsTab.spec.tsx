@@ -1,14 +1,18 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
+import { PLUGIN_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
 
 import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
 import { EffectsTab } from '../EffectsTab';
 
 import type { PluginDescriptorView as PluginDescriptor } from '../../../../models/PluginDescriptorViewTypes';
 import type { SidebarPanelActions } from '../SidebarTypes';
+
+// The shared setup stubs the tooltip out; the plain device rows are observed with the real one.
+vi.unmock('#/components/ui/tooltip');
 
 const arrangementMocks = vi.hoisted(() => ({
     executeAddDeviceAction: vi.fn(),
@@ -86,6 +90,26 @@ const createPanelActions = (): SidebarPanelActions => ({
 
 const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider>{ui}</TooltipProvider>);
+};
+
+// This environment presses no button for a key, so this does what a browser does with the key events: Enter presses
+// on every keydown, repeats included, and Space once at its release, unless the default was prevented. A Space whose
+// first keydown was prevented presses nothing at its release either.
+const holdKey = (button: HTMLElement, key: 'Enter' | ' ', repeats = 0): void => {
+    let isPressUnclaimed = true;
+    for (let held = 0; held <= repeats; held += 1) {
+        const isUnclaimed = fireEvent.keyDown(button, { key, repeat: held > 0 });
+        if (held === 0) {
+            isPressUnclaimed = isUnclaimed;
+        }
+        if (isUnclaimed && key === 'Enter') {
+            fireEvent.click(button);
+        }
+    }
+    const isReleaseUnclaimed = fireEvent.keyUp(button, { key });
+    if (isPressUnclaimed && isReleaseUnclaimed && key === ' ') {
+        fireEvent.click(button);
+    }
 };
 
 describe('EffectsTab', () => {
@@ -278,7 +302,7 @@ describe('EffectsTab', () => {
 
     it('does not count a standalone MIDI factory as an addable device', () => {
         renderWithTooltip(<EffectsTab {...defaultProps} searchQuery="CC Map" />);
-        expect(screen.getByText('0 results for "cc map"')).toBeInTheDocument();
+        expect(screen.queryByText(/results? for/i)).not.toBeInTheDocument();
         expect(screen.getByText('No effects found.')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /CC Map/i })).not.toBeInTheDocument();
     });
@@ -327,7 +351,7 @@ describe('EffectsTab', () => {
 
     it('shows an empty state only when search has no matches', () => {
         renderWithTooltip(<EffectsTab {...defaultProps} searchQuery="no-such-effect" />);
-        expect(screen.getByText('0 results for "no-such-effect"')).toBeInTheDocument();
+        expect(screen.queryByText(/results? for/i)).not.toBeInTheDocument();
         expect(screen.getByText('No effects found.')).toBeInTheDocument();
     });
 
@@ -486,6 +510,187 @@ describe('EffectsTab', () => {
             await waitFor(() => expect(panelActions.showCrust).toHaveBeenCalledWith('device-77'));
             expect(panelActions.revealDevice).not.toHaveBeenCalled();
         });
+
+        const places = [
+            { place: 'a category', currentRoute: categoryRoute, searchQuery: '' },
+            { place: 'search results', currentRoute: { id: 'effects', title: 'Effects' }, searchQuery: 'eq' },
+        ];
+        const described = 'Effect · 0 params. Add "EQ" to selected track';
+
+        const renderEqRow = (place: (typeof places)[number], selectedTrackId: string | null = 'track-1') => {
+            render(
+                <TooltipProvider delayDuration={0}>
+                    <EffectsTab
+                        {...defaultProps}
+                        plugins={[eqPlugin]}
+                        currentRoute={place.currentRoute}
+                        searchQuery={place.searchQuery}
+                        selectedTrackId={selectedTrackId}
+                    />
+                </TooltipProvider>
+            );
+            return screen.getByRole('button', { name: 'EQ' });
+        };
+
+        it.each(places)('adds from a plain row in $place on a click, on Enter and on Space', (place) => {
+            const row = renderEqRow(place);
+            expect(row.tagName).toBe('BUTTON');
+
+            fireEvent.click(row);
+            expect(arrangementMocks.executeAddDeviceAction).toHaveBeenCalledTimes(1);
+            holdKey(row, 'Enter');
+            expect(arrangementMocks.executeAddDeviceAction).toHaveBeenCalledTimes(2);
+            holdKey(row, ' ');
+            expect(arrangementMocks.executeAddDeviceAction).toHaveBeenCalledTimes(3);
+            expect(arrangementMocks.executeAddDeviceAction).toHaveBeenLastCalledWith('track-1', 'builtin-eq');
+        });
+
+        it.each(places)('adds once for a key held on a plain row in $place', (place) => {
+            const row = renderEqRow(place);
+
+            holdKey(row, 'Enter', 3);
+            expect(arrangementMocks.executeAddDeviceAction).toHaveBeenCalledTimes(1);
+            holdKey(row, ' ', 3);
+            expect(arrangementMocks.executeAddDeviceAction).toHaveBeenCalledTimes(2);
+        });
+
+        it.each(places)('drags a plain row from $place as a copy of its device', (place) => {
+            const row = renderEqRow(place);
+            const dataTransfer = { setData: vi.fn(), effectAllowed: '' };
+
+            fireEvent.dragStart(row, { dataTransfer });
+
+            expect(row).toHaveAttribute('draggable', 'true');
+            expect(dataTransfer.setData).toHaveBeenCalledExactlyOnceWith(
+                PLUGIN_DRAG_MIME_TYPE,
+                JSON.stringify({ name: 'EQ', id: 'builtin-eq' })
+            );
+            expect(dataTransfer.effectAllowed).toBe('copy');
+        });
+
+        it.each(places)('names a plain row in $place by its device and describes it, with no title', (place) => {
+            const row = renderEqRow(place);
+
+            expect(row).toHaveAccessibleName('EQ');
+            expect(row).toHaveAccessibleDescription(described);
+            expect(row).not.toHaveAttribute('title');
+        });
+
+        it.each(places)('shows that text on hover in $place and still describes the row once', async (place) => {
+            const row = renderEqRow(place);
+
+            fireEvent.pointerMove(row, { pointerType: 'mouse' });
+
+            expect(await screen.findByRole('tooltip')).toHaveTextContent(described);
+            expect(row).toHaveAccessibleDescription(described);
+        });
+
+        it.each(places)('shows that text on keyboard focus in $place and still describes the row once', (place) => {
+            const row = renderEqRow(place);
+            const matches = row.matches.bind(row);
+            // This environment does not work out `:focus-visible`, so the test says the focus came from a key.
+            vi.spyOn(row, 'matches').mockImplementation(
+                (selectors: string) => selectors === ':focus-visible' || matches(selectors)
+            );
+
+            act(() => row.focus());
+
+            expect(screen.getByRole('tooltip')).toHaveTextContent(described);
+            expect(row).toHaveAccessibleDescription(described);
+        });
+
+        it.each(places)('marks a plain row in $place with a plus under the pointer and keyboard focus', (place) => {
+            const row = renderEqRow(place);
+
+            const mark = row.querySelector('.lucide-plus');
+            expect(mark).toHaveAttribute('aria-hidden', 'true');
+            expect(mark).toHaveClass(
+                'opacity-0',
+                'group-hover/browser-row:opacity-100',
+                'group-focus-visible/browser-row:opacity-100'
+            );
+            expect(row).toHaveClass('group/browser-row');
+        });
+
+        it.each(places)('asks for a track in $place and offers no plus without one', (place) => {
+            const row = renderEqRow(place, null);
+
+            fireEvent.click(row);
+            holdKey(row, 'Enter');
+            holdKey(row, ' ');
+
+            expect(arrangementMocks.executeAddDeviceAction).not.toHaveBeenCalled();
+            expect(row).toHaveAccessibleDescription('Effect · 0 params. Drag to a track or select a track first');
+            expect(row.querySelector('.lucide-plus')).toBeNull();
+        });
+
+        it.each([
+            { groupName: 'EQ & Filter', groupId: 'eq-filter', id: 'builtin-eq', name: 'EQ' },
+            { groupName: 'Other', groupId: 'other', id: 'builtin-mystery', name: 'Mystery' },
+        ])('draws $name with the glyph of the $groupName group', ({ groupName, groupId, id, name }) => {
+            const renderAt = (routeId: string) => (
+                <TooltipProvider>
+                    <EffectsTab
+                        {...defaultProps}
+                        plugins={[createPlugin({ id, name })]}
+                        currentRoute={{ id: routeId, title: groupName }}
+                    />
+                </TooltipProvider>
+            );
+            const { rerender } = render(renderAt('effects'));
+            const groupGlyph = screen.getByRole('button', { name: groupName }).querySelector('svg')?.innerHTML;
+
+            rerender(renderAt(`effects-audiofx-${groupId}`));
+            const deviceGlyph = screen.getByRole('button', { name }).querySelector('svg');
+
+            expect(groupGlyph).toContain('<');
+            expect(deviceGlyph?.innerHTML).toBe(groupGlyph);
+            expect(deviceGlyph).toHaveClass('size-4');
+        });
+
+        it('lays the plain rows of a category against each other, under its cards', () => {
+            renderWithTooltip(
+                <EffectsTab
+                    {...defaultProps}
+                    plugins={[
+                        createPlugin({ id: 'gluten', name: 'Gluten' }),
+                        createPlugin({ id: 'builtin-compressor', name: 'Compressor' }),
+                        createPlugin({ id: 'builtin-gate', name: 'Gate' }),
+                    ]}
+                    currentRoute={{ id: 'effects-audiofx-dynamics', title: 'Dynamics' }}
+                />
+            );
+
+            const first = screen.getByRole('button', { name: 'Compressor' });
+            const second = screen.getByRole('button', { name: 'Gate' });
+            const list = first.parentElement;
+
+            expect(second.parentElement).toBe(list);
+            expect(list).toHaveClass('flex-col');
+            expect(list?.className).not.toContain('gap-');
+            expect(list).not.toContainElement(screen.getByRole('button', { name: /^Gluten/ }));
+        });
+
+        it('keeps the search order when a card stands between plain rows', () => {
+            renderWithTooltip(
+                <EffectsTab
+                    {...defaultProps}
+                    plugins={[
+                        createPlugin({ id: 'builtin-eq', name: 'EQ' }),
+                        createPlugin({ id: 'crust', name: 'Crust' }),
+                        createPlugin({ id: 'builtin-gain', name: 'Gain' }),
+                    ]}
+                    searchQuery="effect"
+                />
+            );
+
+            const before = screen.getByRole('button', { name: 'EQ' });
+            const card = screen.getByRole('button', { name: /^Crust/ });
+            const after = screen.getByRole('button', { name: 'Gain' });
+
+            expect(before.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+            expect(card.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        });
     });
 
     describe('Audio FX category placement', () => {
@@ -619,8 +824,15 @@ describe('EffectsTab', () => {
             );
             const body = within(screen.getByTestId('browser-route-body'));
 
+            const playDough = within(body.getByRole('group', { name: 'Play Dough' }));
+            expect(playDough.getAllByRole('button')).toHaveLength(playDoughNames.length);
+
             const playDoughHeading = body.getByText('Play Dough');
-            const cards = playDoughNames.map((name) => body.getByRole('button', { name: new RegExp(`^${name}`, 'i') }));
+            const cards = playDoughNames.map((name) => {
+                const card = playDough.getByRole('button', { name: new RegExp(`^${name}`, 'i') });
+                expect(within(card).getByText(name, { exact: true })).toBeVisible();
+                return card;
+            });
             const standardGrainHeading = body.getByText('Standard Grain');
             const eqRow = body.getByRole('button', { name: 'EQ & Filter' });
             expectInDocumentOrder([playDoughHeading, ...cards, standardGrainHeading, eqRow]);

@@ -5,6 +5,14 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { afterEach, expect, it } from 'vitest';
 
+import {
+    FORMAT_DIAGNOSTIC_BYTE_LIMIT,
+    formattingGrowthWarnings,
+    isFormattingTarget,
+    shouldWarnFormattingGrowth,
+    unsafeFormattingTarget,
+} from '../formattingSizeAdvisory.ts';
+
 import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
 
 const repository = resolve(import.meta.dirname, '../..');
@@ -27,6 +35,97 @@ const HOSTED_FORMAT_ENTRY_PROCESSES = ENTRY_PROCESSES + 2;
 const HOSTED_FORMAT_CASE_TIMEOUT_MS = CASE_TIMEOUT_MS + 2 * SPAWN_CEILING_MS;
 // 26 processes: 6 fixture git, 3 run git and the two-batch entry's tree of 17.
 const TWO_BATCH_CASE_TIMEOUT_MS = 26 * SPAWN_CEILING_MS;
+
+function sizes(entries: Record<string, number | undefined>): (objects: string[]) => Map<string, number | undefined> {
+    return (objects) => new Map(objects.map((object) => [object, entries[object]]));
+}
+
+it('warns only for changed test blobs that cross the limit and grow', () => {
+    expect(
+        shouldWarnFormattingGrowth(
+            'before',
+            'after',
+            sizes({ before: FORMAT_DIAGNOSTIC_BYTE_LIMIT, after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 })
+        )
+    ).toBe(true);
+    expect(
+        shouldWarnFormattingGrowth('before', 'after', sizes({ before: 1, after: FORMAT_DIAGNOSTIC_BYTE_LIMIT }))
+    ).toBe(false);
+    expect(
+        shouldWarnFormattingGrowth(
+            'before',
+            'after',
+            sizes({ before: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 2, after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 })
+        )
+    ).toBe(false);
+});
+
+it('warns for new oversized blobs and suppresses unavailable or unchanged sizes', () => {
+    expect(shouldWarnFormattingGrowth(undefined, 'after', sizes({ after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(
+        true
+    );
+    expect(shouldWarnFormattingGrowth('same', 'same', sizes({ same: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(false);
+    expect(shouldWarnFormattingGrowth('before', 'after', sizes({ before: undefined, after: undefined }))).toBe(false);
+    expect(shouldWarnFormattingGrowth('missing', 'after', sizes({ after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(
+        false
+    );
+});
+
+it('uses byte counts for multibyte content and excludes production paths', () => {
+    const multibyte = Buffer.byteLength('é'.repeat(FORMAT_DIAGNOSTIC_BYTE_LIMIT / 2 + 1), 'utf8');
+    expect(
+        shouldWarnFormattingGrowth('before', 'after', sizes({ before: FORMAT_DIAGNOSTIC_BYTE_LIMIT, after: multibyte }))
+    ).toBe(true);
+    expect(isFormattingTarget('scripts/__tests__/prChangedFilePreflight.spec.ts')).toBe(true);
+    expect(isFormattingTarget('src/production.ts')).toBe(true);
+    expect(isFormattingTarget('crates/native/src/production.rs')).toBe(false);
+    expect(unsafeFormattingTarget('src/unsafe[glob].ts')).toBe(true);
+    expect(
+        formattingGrowthWarnings(
+            [
+                {
+                    path: 'scripts/__tests__/large.ts',
+                    category: 'test',
+                    old: { oid: 'old', mode: '100644' },
+                    next: { oid: 'next', mode: '100644' },
+                },
+                {
+                    path: 'scripts/__tests__/unsafe[glob].ts',
+                    category: 'test',
+                    old: { oid: 'old', mode: '100644' },
+                    next: { oid: 'next', mode: '100644' },
+                },
+                {
+                    path: 'scripts/__tests__/link.ts',
+                    category: 'test',
+                    old: { oid: 'old', mode: '120000' },
+                    next: { oid: 'next', mode: '100644' },
+                },
+                {
+                    path: 'scripts/__tests__/new-link.ts',
+                    category: 'test',
+                    next: { oid: 'next', mode: '120000' },
+                },
+                {
+                    path: 'scripts/__tests__/regular-link.ts',
+                    category: 'test',
+                    old: { oid: 'old', mode: '100644' },
+                    next: { oid: 'next', mode: '120000' },
+                },
+                {
+                    path: 'src/production.ts',
+                    category: 'production',
+                    old: { oid: 'old', mode: '100644' },
+                    next: { oid: 'next', mode: '100644' },
+                },
+            ],
+            new Map([
+                ['old', FORMAT_DIAGNOSTIC_BYTE_LIMIT],
+                ['next', FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1],
+            ])
+        )
+    ).toEqual(['scripts/__tests__/large.ts']);
+});
 
 afterEach(() => {
     for (const root of roots.splice(0)) {
@@ -103,6 +202,7 @@ it(
         const result = f.run();
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).toContain('All matched files use Prettier code style');
+        expect(result.stdout).not.toContain('src/ignored.js');
         expect(result.stdout).not.toContain('unsafe[glob].ts');
     },
     CASE_TIMEOUT_MS
@@ -139,6 +239,81 @@ it(
         expect(readFileSync(join(f.root, 'src/space café.ts'), 'utf8')).toBe('export const value=1\n');
     },
     HOSTED_FORMAT_CASE_TIMEOUT_MS
+);
+
+it(
+    'reports when hosted formatting suggestions are omitted for oversized input',
+    () => {
+        const f = fixture();
+        const source = `export const value = 1;${' '.repeat(65 * 1024)}\n`;
+        f.write('src/oversized.ts', source);
+        const result = f.run(HOSTED_FORMAT_ENTRY_PROCESSES, { GITHUB_ACTIONS: 'true' });
+        const output = stripVTControlCharacters(result.stdout + result.stderr);
+        expect(result.error).toBeUndefined();
+        expect(result.status, output).toBe(1);
+        expect(output).toContain('[warn] src/oversized.ts');
+        expect(output).toContain(
+            'Prettier suggestion omitted for "src/oversized.ts": file exceeds the 64 KiB diagnostic input limit.'
+        );
+        expect(readFileSync(join(f.root, 'src/oversized.ts'), 'utf8')).toBe(source);
+    },
+    HOSTED_FORMAT_CASE_TIMEOUT_MS
+);
+
+it(
+    'escapes supported format characters in oversized suggestion notices',
+    () => {
+        const f = fixture();
+        const formatCharacter = String.fromCodePoint(0x200b);
+        const filename = `src/oversized${formatCharacter}.ts`;
+        const source = `export const value = 1;${' '.repeat(65 * 1024)}\n`;
+        f.write(filename, source);
+        const result = f.run(HOSTED_FORMAT_ENTRY_PROCESSES, { GITHUB_ACTIONS: 'true' });
+        const output = stripVTControlCharacters(result.stdout + result.stderr);
+        expect(result.error).toBeUndefined();
+        expect(result.status, output).toBe(1);
+        expect(output).toContain(`[warn] ${filename}`);
+        expect(output).toContain(
+            'Prettier suggestion omitted for "src/oversized\\u{200b}.ts": file exceeds the 64 KiB diagnostic input limit.'
+        );
+        expect(output).not.toContain(
+            `Prettier suggestion omitted for "${filename}": file exceeds the 64 KiB diagnostic input limit.`
+        );
+        expect(readFileSync(join(f.root, filename), 'utf8')).toBe(source);
+    },
+    HOSTED_FORMAT_CASE_TIMEOUT_MS
+);
+
+it(
+    'limits oversized hosted suggestion notices to three files',
+    () => {
+        const f = fixture();
+        const source = `export const value = 1;${' '.repeat(65 * 1024)}\n`;
+        const names = ['a', 'b', 'c', 'd'];
+        for (const name of names) {
+            f.write(`src/${name}.ts`, source);
+        }
+        const result = f.run(ENTRY_PROCESSES, { GITHUB_ACTIONS: 'true' });
+        const output = stripVTControlCharacters(result.stdout + result.stderr);
+        expect(result.error).toBeUndefined();
+        expect(result.status, output).toBe(1);
+        for (const name of names) {
+            expect(output).toContain(`[warn] src/${name}.ts`);
+        }
+        expect(output.match(/Prettier suggestion omitted for /gu) ?? []).toHaveLength(3);
+        for (const name of names.slice(0, 3)) {
+            expect(output).toContain(
+                `Prettier suggestion omitted for "src/${name}.ts": file exceeds the 64 KiB diagnostic input limit.`
+            );
+        }
+        expect(output).not.toContain(
+            'Prettier suggestion omitted for "src/d.ts": file exceeds the 64 KiB diagnostic input limit.'
+        );
+        for (const name of names) {
+            expect(readFileSync(join(f.root, `src/${name}.ts`), 'utf8')).toBe(source);
+        }
+    },
+    CASE_TIMEOUT_MS
 );
 
 it(
@@ -252,17 +427,22 @@ it(
         const f = fixture();
         const text = String.fromCodePoint(0x200b).repeat(220);
         const source = Array.from({ length: 5 }, (_, index) => `export const value${index}= '${text}'`).join('\n');
-        for (const name of ['a', 'b', 'c', 'd']) {
+        const oversizedSource = `export const value = 1;${' '.repeat(65 * 1024)}\n`;
+        f.write('src/a.ts', oversizedSource);
+        for (const name of ['b', 'c', 'd']) {
             f.write(`src/${name}.ts`, source);
         }
         const result = f.run(ENTRY_PROCESSES + 6, { GITHUB_ACTIONS: 'true' });
         const output = stripVTControlCharacters(result.stderr);
         const suggestions = output
             .split('\n')
-            .filter((line) => /^Prettier suggestion for |^ {2}(?:[-+]|@@|…|\[)/u.test(line));
+            .filter((line) => /^Prettier suggestion (?:omitted )?for |^ {2}(?:[-+]|@@|…|\[)/u.test(line));
         expect(result.error).toBeUndefined();
         expect(result.status, output).toBe(1);
         expect(output).toContain('[suggestion output truncated]');
+        expect(suggestions.join('\n')).toContain(
+            'Prettier suggestion omitted for "src/a.ts": file exceeds the 64 KiB diagnostic input limit.'
+        );
         expect(suggestions.join('\n')).toContain('u{200b}');
         expect(suggestions.join('\n')).not.toContain(String.fromCodePoint(0x200b));
         expect(Buffer.byteLength(suggestions.join('\n'))).toBeLessThanOrEqual(16 * 1024);
