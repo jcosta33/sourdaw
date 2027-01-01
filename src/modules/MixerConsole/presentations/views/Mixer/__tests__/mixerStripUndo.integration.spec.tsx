@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
-import { configureAutomergeStoragePort, flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import {
@@ -566,8 +569,9 @@ const stubArrangementEventBus: Parameters<typeof setArrangementEventBus>[0] = {
 };
 
 const unexpectedNotifications: Array<{ event: string; payload: unknown }> = [];
-const recordUnexpectedNotification = async (event: string, payload: unknown): Promise<void> => {
+const recordUnexpectedNotification = (event: string, payload: unknown): Promise<void> => {
     unexpectedNotifications.push({ event, payload });
+    return Promise.resolve();
 };
 let activeNotificationEmit: (event: string, payload: unknown) => Promise<void> = recordUnexpectedNotification;
 const delegatingNotificationEventBus: Parameters<typeof setNotificationEventBus>[0] = {

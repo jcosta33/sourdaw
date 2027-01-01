@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
-import { configureAutomergeStoragePort, flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { setTrackGain as engineSetTrackGain, setTrackPan as engineSetTrackPan } from '#/modules/AudioEngine/useCases';
@@ -488,8 +491,9 @@ const stubArrangementEventBus: Parameters<typeof setArrangementEventBus>[0] = {
 
 const unexpectedNotifications: Array<{ event: string; payload: unknown }> = [];
 const recordingUnexpectedNotificationBus: Parameters<typeof setNotificationEventBus>[0] = {
-    emit: async (event, payload) => {
+    emit: (event, payload) => {
         unexpectedNotifications.push({ event, payload });
+        return Promise.resolve();
     },
     on: () => () => undefined,
 };
