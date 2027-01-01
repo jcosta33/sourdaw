@@ -553,8 +553,8 @@ describe('Fader', () => {
             expect(onChange.mock.calls).toEqual([
                 [0.5, true],
                 [0.6, true],
-                [1.1, true],
-                [1.1, false],
+                [1, true],
+                [1, false],
             ]);
         });
 

@@ -67,7 +67,7 @@ type MasterGainCopyObservation = {
 function useMasterGainCommitQueue() {
     const pending = useRef<PendingMasterGainCommit[]>([]);
     const queue = useRef<Promise<void>>(Promise.resolve());
-    const inFlight = useRef(false);
+    const inFlightRef = useRef(false);
     const mounted = useRef(false);
     const latestIntent = useRef(0);
     useEffect(() => {
@@ -111,15 +111,15 @@ function useMasterGainCommitQueue() {
     };
     const enqueue = (value: number, commit: (record: PendingMasterGainCommit) => Promise<void>): void => {
         const record: PendingMasterGainCommit = { targetPercent: value * 100, committed: false };
-        const idle = !inFlight.current;
-        inFlight.current = true;
+        const idle = !inFlightRef.current;
+        inFlightRef.current = true;
         pending.current.push(record);
         const run = idle ? commit(record) : queue.current.then(() => commit(record));
         const settled = trackPendingForwardCommit(
             run.finally(() => {
                 pending.current = pending.current.filter((candidate) => candidate !== record);
                 if (queue.current === settled) {
-                    inFlight.current = false;
+                    inFlightRef.current = false;
                 }
             })
         );

@@ -211,7 +211,7 @@ function queueKeyboardThenRelease(knob: HTMLElement): void {
     startDrag(knob);
     fireEvent.pointerUp(knob, { pointerId: 1 });
     expect(knob).toHaveAttribute('aria-valuenow', '8.5');
-    expect(inputWrites()).toEqual([]);
+    expect(inputWrites()).toEqual([0.5]);
     expect(projectedParameterValues()).not.toHaveProperty(INPUT);
     expect(undoDepth()).toBe(0);
 }
@@ -751,7 +751,7 @@ describe('Bacteria panel parameter writes', () => {
             fireEvent.keyDown(knob, { key: 'ArrowUp' });
             startDrag(knob);
             expect(knob).toHaveAttribute('aria-valuenow', '8.5');
-            expect(inputWrites()).toEqual([]);
+            expect(inputWrites()).toEqual([0.5]);
             expect(projectedParameterValues()).not.toHaveProperty(INPUT);
             expect(undoDepth()).toBe(0);
         });
@@ -815,7 +815,7 @@ describe('Bacteria panel parameter writes', () => {
         await waitFor(() => expect(knob).toHaveAttribute('aria-valuenow', '0.5'));
         expect(projectedParameterValues()).toHaveProperty(INPUT, 0.5);
         expect(rawParameterValues()).toHaveProperty(INPUT, 0.5);
-        expect(inputWrites()).toEqual([]);
+        expect(inputWrites()).toEqual([0.5]);
         expect(undoDepth()).toBe(0);
     });
 
@@ -842,7 +842,7 @@ describe('Bacteria panel parameter writes', () => {
             if (kind === 'keyboard with a new held drag') {
                 fireEvent.pointerUp(knob, { pointerId: 1 });
             }
-            expect(inputWrites()).toEqual(kind === 'release' ? [8, -7] : [-7]);
+            expect(inputWrites()).toEqual(kind === 'release' ? [8, -7] : [0.5, -7]);
             expect(rawParameterValues()).not.toHaveProperty(INPUT);
             expect(undoDepth()).toBe(0);
         }

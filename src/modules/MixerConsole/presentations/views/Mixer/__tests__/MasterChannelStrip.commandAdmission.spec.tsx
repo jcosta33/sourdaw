@@ -950,6 +950,7 @@ describe('MasterChannelStrip gain clipboard admission', () => {
         const slider = screen.getByRole('slider', { name: 'Master gain' });
         await act(async () => {
             fireEvent.keyDown(slider, { key: 'ArrowUp' });
+            fireEvent.keyUp(slider, { key: 'ArrowUp' });
             await entered.promise;
         });
         fireEvent.contextMenu(slider);

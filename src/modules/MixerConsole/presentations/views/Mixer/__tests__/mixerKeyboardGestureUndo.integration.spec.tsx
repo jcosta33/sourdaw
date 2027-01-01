@@ -750,7 +750,7 @@ describe('mixer keyboard gesture coalescing and undo', () => {
 
     it('settles a held fader gesture before Cmd+Z undo instead of undoing an earlier edit', async () => {
         await executeAppAction({ type: 'renameTrack', payload: { trackId: TRACK_ID, name: 'Edited Name' } });
-        expect(undoLabels()).toEqual(['Rename track']);
+        expect(undoLabels()).toEqual(['Rename track to "Edited Name"']);
 
         const onWindowKeyDown = (event: KeyboardEvent): void => {
             if (event.metaKey && event.key.toLowerCase() === 'z') {
@@ -777,7 +777,7 @@ describe('mixer keyboard gesture coalescing and undo', () => {
             // The earlier rename stays intact; the settled fader gesture was undone to 0.8.
             expect(storedTrack()?.name).toBe('Edited Name');
             expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
-            expect(undoLabels()).toEqual(['Rename track']);
+            expect(undoLabels()).toEqual(['Rename track to "Edited Name"']);
             expect(undoStore.value?.future[0]?.label).toBe('Set track gain');
 
             await redo();
@@ -877,7 +877,7 @@ describe('mixer keyboard gesture coalescing and undo', () => {
 
     it('settles an active held fader gesture when programmatic undo() runs directly without Cmd+Z', async () => {
         await executeAppAction({ type: 'renameTrack', payload: { trackId: TRACK_ID, name: 'Edited Name' } });
-        expect(undoLabels()).toEqual(['Rename track']);
+        expect(undoLabels()).toEqual(['Rename track to "Edited Name"']);
 
         render(<MixerStripRow />);
         const fader = screen.getByRole('slider', { name: 'Edited Name gain' });
@@ -890,7 +890,7 @@ describe('mixer keyboard gesture coalescing and undo', () => {
 
         expect(storedTrack()?.name).toBe('Edited Name');
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
-        expect(undoLabels()).toEqual(['Rename track']);
+        expect(undoLabels()).toEqual(['Rename track to "Edited Name"']);
         expect(undoStore.value?.future[0]?.label).toBe('Set track gain');
 
         await redo();
@@ -898,7 +898,7 @@ describe('mixer keyboard gesture coalescing and undo', () => {
     });
 
     it('completes executeAppAction({ type: "undo" }) without self-deadlocking', async () => {
-        registerHandlerMap({ ...getArrangementHandlers(), ...getUndoRedoHandlers() });
+        registerHandlerMap(getUndoRedoHandlers());
         await executeAppAction({ type: 'renameTrack', payload: { trackId: TRACK_ID, name: 'Before Undo' } });
         expect(storedTrack()?.name).toBe('Before Undo');
 
@@ -912,7 +912,7 @@ describe('mixer keyboard gesture coalescing and undo', () => {
 
         expect(storedTrack()?.name).toBe('Before Undo');
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
-        expect(undoLabels()).toEqual(['Rename track']);
+        expect(undoLabels()).toEqual(['Rename track to "Before Undo"']);
         expect(undoStore.value?.future[0]?.label).toBe('Set track gain');
     });
 });

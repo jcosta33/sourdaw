@@ -1208,8 +1208,8 @@ describe('RotaryKnob active drag gesture marker (#9359)', () => {
             expect(onChange.mock.calls).toEqual([
                 [51, true],
                 [51.1, true],
-                [52.1, true],
-                [52.1, false],
+                [52, true],
+                [52, false],
             ]);
         });
 

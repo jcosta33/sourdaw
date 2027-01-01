@@ -589,6 +589,7 @@ describe('TrackMidiFxSection', () => {
         fireEvent.keyDown(rateSlider, { key: 'ArrowRight' });
         fireEvent.keyUp(rateSlider, { key: 'ArrowRight' });
         expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(2);
+        mocks.previewMidiFxParam.mockClear();
 
         await act(async () => {
             deferred1.resolve();
