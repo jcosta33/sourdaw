@@ -11,6 +11,7 @@ import { type AppAction } from '#/utils/handlerContract';
 import { type CommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { type ProductionBrief } from './ProductionBrief';
+import { type ProjectSetlistState } from './ProjectSetlistData';
 
 type StableClapAuxReturn = NonNullable<Extract<AppAction, { type: 'setClapAuxReturn' }>['payload']['route']>;
 export type ProjectClapAuxReturn = StableClapAuxReturn | readonly [StableClapAuxReturn, StableClapAuxReturn];
@@ -916,29 +917,6 @@ export type ProjectMidiLearnMapping = {
 export type ProjectMidiLearnState = {
     mappingsSchemaVersion: number;
     mappings: ProjectMidiLearnMapping[];
-};
-
-export type ProjectSetlistItem = {
-    id: string;
-    name: string;
-    projectPath: string | null;
-    bpm: number | null;
-    timeSignature: { numerator: number; denominator: number } | null;
-    estimatedDuration: number;
-    notes: string;
-    programChange: { channel: number; program: number } | null;
-    color: string;
-    autoStop: boolean;
-    gapSeconds: number;
-    markers: Array<{ beatOffset: number; name: string }>;
-};
-
-/** Durable half of Setlist's `SetlistState` — see `ProjectData.setlist`. */
-export type ProjectSetlistState = {
-    name: string;
-    items: ProjectSetlistItem[];
-    autoAdvance: boolean;
-    countInBars: number;
 };
 
 export type ProjectArrangementSnapshot = {
