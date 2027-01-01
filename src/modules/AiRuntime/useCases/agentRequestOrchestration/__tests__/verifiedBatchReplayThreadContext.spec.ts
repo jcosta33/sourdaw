@@ -263,11 +263,18 @@ describe('verified replay settlement read by the planner thread', () => {
             throw new Error('Expected restored confirmation.');
         }
         const presentation = projectSectionRenderConfirmation({ confirmation: restored });
-        expect(presentation.receipt).toContain(`Command: v1 ${approved.commandId}`);
-        expect(presentation.receipt).toContain(`commandId=${approved.commandId}, objectId=device-restored`);
-        expect(presentation.receipt).toContain(`issuedAt=${String(approved.issuedAt)}`);
+        expect(presentation.receipt).not.toContain('Command: v');
+        expect(presentation.receipt).not.toContain('Affected IDs:');
+        expect(presentation.receipt).not.toContain('Application-assigned IDs:');
+        expect(presentation.receipt).not.toContain('Application-assigned timestamps:');
+        const secondLabel = restored.executedActions[1]?.label;
+        if (!secondLabel) {
+            throw new Error('Expected second executed action label.');
+        }
+        expect(presentation.receipt).toContain(`- **${device.type}**: ${secondLabel}`);
         expect(restored.executedActions).toHaveLength(2);
         expect(restored.executedActions[0]).toEqual(richExecution);
+        expect(restored.executedActions[1]?.commandId).toBe(approved.commandId);
         expect(restored.executedActions[1]?.applicationAssigned).toEqual({
             ids: [
                 { field: 'commandId', value: approved.commandId },
@@ -557,8 +564,10 @@ describe('verified replay settlement read by the planner thread', () => {
             { commandId: secondCommandId, label: 'Approved setTempo 2' },
         ]);
         const presentation = projectSectionRenderConfirmation({ confirmation: restored });
-        expect(presentation.receipt).toContain(`**setTempo**: Approved setTempo 1\n  - Command: v1 ${firstCommandId}`);
-        expect(presentation.receipt).toContain(`**setTempo**: Approved setTempo 2\n  - Command: v1 ${secondCommandId}`);
+        expect(presentation.receipt).toContain('**setTempo**: Approved setTempo 1\n  - Outcome: committed');
+        expect(presentation.receipt).toContain('**setTempo**: Approved setTempo 2\n  - Outcome: committed');
+        expect(presentation.receipt).not.toContain('Command: v');
+        expect(presentation.receipt).not.toContain('Affected IDs:');
     });
 
     it('records only receipt-positive commands, preserving their original approval labels past a no-op', async () => {

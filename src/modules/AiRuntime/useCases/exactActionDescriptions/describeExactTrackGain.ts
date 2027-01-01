@@ -42,5 +42,5 @@ export function describeExactTrackGain(
     if (landing === null) {
         return null;
     }
-    return `Set "${createdTrack.payload.name}" (${action.payload.trackId}) fader from ${formatDecibelsFromGain(action.payload.expectedGain)} to ${landing}`;
+    return `Set "${createdTrack.payload.name}" fader from ${formatDecibelsFromGain(action.payload.expectedGain)} to ${landing}`;
 }

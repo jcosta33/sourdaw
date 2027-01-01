@@ -620,9 +620,9 @@ describe('EX-04 selected MIDI overlap prompt workflow', () => {
             },
         });
         const pianoLabel =
-            'Track "Piano" (track-piano), clip "Piano Phrase" (clip-piano): shorten 1 same-pitch/channel overlap strictly below 30 ms; note piano-short-a duration 1.04 → 1 beats (remove 20 ms overlap); preserve note starts, pitches, velocities, channels, expression, articulations, and overlaps at or above 30 ms';
+            'Track "Piano", clip "Piano Phrase": shorten 1 same-pitch/channel overlap strictly below 30 ms; note (pitch 60 at beat 0) duration 1.04 → 1 beats (remove 20 ms overlap); preserve note starts, pitches, velocities, channels, expression, articulations, and overlaps at or above 30 ms';
         const stringsLabel =
-            'Track "Strings" (track-strings), clip "Strings Phrase" (clip-strings): shorten 1 same-pitch/channel overlap strictly below 30 ms; note strings-short-a duration 1.02 → 1 beats (remove 10 ms overlap); preserve note starts, pitches, velocities, channels, expression, articulations, and overlaps at or above 30 ms';
+            'Track "Strings", clip "Strings Phrase": shorten 1 same-pitch/channel overlap strictly below 30 ms; note (pitch 67 at beat 2) duration 1.02 → 1 beats (remove 10 ms overlap); preserve note starts, pitches, velocities, channels, expression, articulations, and overlaps at or above 30 ms';
         expect(confirmation?.actionLabels).toEqual([pianoLabel, stringsLabel]);
         expect(confirmation?.affectedIds).toEqual([
             'track-piano',

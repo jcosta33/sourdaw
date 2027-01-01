@@ -3,6 +3,8 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext } from '../../models/ProjectContext';
 
+import { formatContextTrackName } from './formatContextTrackName';
+
 /**
  * What a fader request will do, in the units it was asked in.
  *
@@ -45,5 +47,6 @@ export function describeTrackGain(
     if (!track) {
         return null;
     }
-    return describeTrackGainRequest(`track "${track.name}" (${track.id})`, track.gain, action.payload);
+    const trackName = formatContextTrackName(track.id, context) ?? track.name;
+    return describeTrackGainRequest(`track "${trackName}"`, track.gain, action.payload);
 }
