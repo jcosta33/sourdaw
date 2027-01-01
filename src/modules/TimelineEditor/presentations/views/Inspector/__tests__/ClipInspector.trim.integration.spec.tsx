@@ -83,8 +83,10 @@ function seedClip(options: { type: Clip['type']; startBeat: number; endBeat: num
         color: '#ff0000',
         locked: false,
         muted: false,
-        ...(options.type === 'audio' ? { audioBufferId: 'buffer-1' } : {}),
     };
+    if (options.type === 'audio') {
+        clip.audioBufferId = 'buffer-1';
+    }
     const track: Track = {
         ...structuredClone(baseTrack),
         kind: options.type,
