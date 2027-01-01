@@ -5746,12 +5746,8 @@ describe('createWebGpuRenderer inline MIDI take-name contrast', () => {
         expect(backing.y2).toBe(box.bottom - line);
         expect(renderedLabelInks).toHaveLength(1);
         const labelRgba = clampRgba(parseCssColor(renderedLabelInks[0]!)!);
-        const backingRgba: Rgba = [
-            backing.rgb[0]! / 255,
-            backing.rgb[1]! / 255,
-            backing.rgb[2]! / 255,
-            backing.alpha,
-        ];
+        const [backingRed, backingGreen, backingBlue] = backing.rgb;
+        const backingRgba: Rgba = [backingRed! / 255, backingGreen! / 255, backingBlue! / 255, backing.alpha];
         expect(contrast(labelRgba, backingRgba)).toBeGreaterThanOrEqual(4.5);
 
         // Disjoint control: moving the take to beats [12, 16] draws no backing plate while notes stay full-strength.
