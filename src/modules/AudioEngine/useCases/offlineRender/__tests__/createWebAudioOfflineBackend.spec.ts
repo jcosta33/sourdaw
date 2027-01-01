@@ -767,7 +767,7 @@ describe('web offline backend pan law handling', () => {
     it('applies set-pan-law to strips, honors bypassPanLaw, and updates panLawGain on track-pan writes', async () => {
         const { backend } = backendUnderTest();
 
-        const result = await backend.apply({
+        const setupResult = await backend.apply({
             schemaVersion: 1,
             commands: [
                 { kind: 'set-pan-law', panLawDb: -6, smoothed: false },
@@ -790,6 +790,20 @@ describe('web offline backend pan law handling', () => {
                     contributesAudio: true,
                     bypassPanLaw: true,
                 },
+            ],
+        });
+
+        expect(setupResult).toMatchObject({ acceptance: 'accepted', application: 'applied' });
+        const normalStrip = backend.getTrackStrip('t-normal')!;
+        const bypassedStrip = backend.getTrackStrip('t-bypassed')!;
+
+        // Initial centered gain under -6 dB is -3 dB (~0.7071); bypassed stays at unity (1).
+        expect(normalStrip.panLawGain.gain.value).toBeCloseTo(dbToGain(-3), 12);
+        expect(bypassedStrip.panLawGain.gain.value).toBe(1);
+
+        const writeResult = await backend.apply({
+            schemaVersion: 1,
+            commands: [
                 {
                     kind: 'write-parameter',
                     target: { kind: 'track-pan', trackId: 't-normal' },
@@ -803,13 +817,7 @@ describe('web offline backend pan law handling', () => {
             ],
         });
 
-        expect(result).toMatchObject({ acceptance: 'accepted', application: 'applied' });
-        const normalStrip = backend.getTrackStrip('t-normal')!;
-        const bypassedStrip = backend.getTrackStrip('t-bypassed')!;
-
-        // Initial centered gain under -6 dB is -3 dB (~0.7071); bypassed stays at unity (1).
-        expect(normalStrip.panLawGain.gain.value).toBeCloseTo(dbToGain(-3), 12);
-        expect(bypassedStrip.panLawGain.gain.value).toBe(1);
+        expect(writeResult).toMatchObject({ acceptance: 'accepted', application: 'applied' });
 
         // Moving t-normal pan to -0.5 writes the -6 dB pan law compensation at t=0.25.
         expect(normalStrip.panLawGain.gain.setValueAtTime).toHaveBeenCalledWith(
