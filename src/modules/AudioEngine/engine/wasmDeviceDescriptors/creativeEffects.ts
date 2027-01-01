@@ -198,7 +198,9 @@ async function publishBacteriaResult(
             return;
         }
 
-        const targets = listBacteriaBandWriteTargets(paramId, (bandId) => Object.hasOwn(device.parameterValues, bandId));
+        const targets = listBacteriaBandWriteTargets(paramId, (bandId) =>
+            Object.hasOwn(device.parameterValues, bandId)
+        );
         for (const target of targets) {
             result.setParam(target, ...args);
         }
