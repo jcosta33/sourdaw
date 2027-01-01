@@ -309,8 +309,7 @@ vi.mock('#/modules/Transport/stores', () => {
     return {
         transportStore,
         recordingStartStore,
-        readRecordingEngaged: () =>
-            transportStore.value?.isRecording === true || recordingStartStore.value === true,
+        readRecordingEngaged: () => transportStore.value?.isRecording === true || recordingStartStore.value === true,
     };
 });
 vi.mock('#/modules/Transport/useCases', () => ({

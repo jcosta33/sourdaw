@@ -125,11 +125,7 @@ const reportCloseResult = async (
     await menu.saveResult({
         requestId,
         saved,
-        dirty:
-            dirty ||
-            current?.dirty === true ||
-            current?.identityPersistencePending === true ||
-            isRecordingActive(),
+        dirty: dirty || current?.dirty === true || current?.identityPersistencePending === true || isRecordingActive(),
         projectKey: current === null ? fallbackProjectKey : nativeProjectKey(current),
         revision: captureProjectRevision(),
     });
