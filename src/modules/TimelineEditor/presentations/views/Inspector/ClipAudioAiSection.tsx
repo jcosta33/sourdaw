@@ -160,7 +160,9 @@ function useClipAudioAiHandlers(clip: Clip, trackId: string) {
         isDenoising,
         isConvertingPoly,
         handleDenoise,
-        handleBasicMidi: () => void runBasicMidiConversion(clip.id, trackId),
+        handleBasicMidi: () => {
+            void runBasicMidiConversion(clip.id, trackId);
+        },
         handlePolyMidi,
     };
 }

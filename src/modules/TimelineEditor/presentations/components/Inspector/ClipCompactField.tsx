@@ -243,6 +243,8 @@ function useFieldTyping({
     value,
     min,
     max,
+    sliderRef,
+    inputRef,
     formatInput,
     parseInput,
     onCommit,
@@ -250,12 +252,12 @@ function useFieldTyping({
     value: number;
     min: number;
     max: number;
+    sliderRef: RefObject<HTMLDivElement | null>;
+    inputRef: RefObject<HTMLInputElement | null>;
     formatInput?: (value: number) => string;
     parseInput?: (text: string) => number | null;
     onCommit: (value: number) => void;
 }) {
-    const sliderRef = useRef<HTMLDivElement>(null);
-    const inputRef = useRef<HTMLInputElement>(null);
     const openedTextRef = useRef<string | null>(null);
     const didSelectRef = useRef(false);
     const shouldReturnFocusRef = useRef(false);
@@ -308,7 +310,7 @@ function useFieldTyping({
         shouldReturnFocusRef.current = true;
     };
 
-    return { sliderRef, inputRef, draft, setDraft, open, accept, cancel, returnFocus };
+    return { draft, setDraft, open, accept, cancel, returnFocus };
 }
 
 type CompactFieldInputProps = {
@@ -376,8 +378,10 @@ function InteractiveCompactField({
     onCommit,
 }: ClipCompactFieldInteractiveProps): ReactElement {
     const accessibleName = ariaLabel ?? label;
+    const sliderRef = useRef<HTMLDivElement>(null);
+    const inputRef = useRef<HTMLInputElement>(null);
     const drag = useHorizontalFieldDrag({ value, min, max, step, onPreview, onPreviewCancel, onCommit });
-    const typing = useFieldTyping({ value, min, max, formatInput, parseInput, onCommit });
+    const typing = useFieldTyping({ value, min, max, sliderRef, inputRef, formatInput, parseInput, onCommit });
     const shownValue = drag.dragValue ?? value;
 
     const handleSliderKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -411,7 +415,7 @@ function InteractiveCompactField({
             <span className="text-[11px] leading-[14px] text-text-tertiary">{label}</span>
             {typing.draft !== null ? (
                 <CompactFieldInput
-                    inputRef={typing.inputRef}
+                    inputRef={inputRef}
                     accessibleName={accessibleName}
                     draft={typing.draft}
                     onDraftChange={typing.setDraft}
@@ -421,7 +425,7 @@ function InteractiveCompactField({
                 />
             ) : (
                 <div
-                    ref={typing.sliderRef}
+                    ref={sliderRef}
                     role="slider"
                     tabIndex={0}
                     aria-label={accessibleName}

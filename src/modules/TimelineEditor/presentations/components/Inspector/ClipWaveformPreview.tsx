@@ -1,4 +1,4 @@
-import { type CSSProperties, type PointerEvent, type ReactElement, useId, useRef } from 'react';
+import { type CSSProperties, type PointerEvent, type ReactElement, type RefObject, useId, useRef } from 'react';
 
 const PREVIEW_WIDTH = 228;
 const PREVIEW_HEIGHT = 84;
@@ -237,8 +237,11 @@ function emitHandleCommit(kind: HandleKind, value: number, props: ClipWaveformPr
     props.onTrimEndCommit?.(value);
 }
 
-function useWaveformHandleDrag(props: ClipWaveformPreviewProps, geometry: WaveformGeometry) {
-    const svgRef = useRef<SVGSVGElement>(null);
+function useWaveformHandleDrag(
+    props: ClipWaveformPreviewProps,
+    geometry: WaveformGeometry,
+    svgRef: RefObject<SVGSVGElement | null>
+) {
     const dragRef = useRef<HandleDragState | null>(null);
 
     const beginDrag = (kind: HandleKind, event: PointerEvent<SVGGElement>): void => {
@@ -304,7 +307,6 @@ function useWaveformHandleDrag(props: ClipWaveformPreviewProps, geometry: Wavefo
     };
 
     return {
-        svgRef,
         beginDrag,
         svgHandlers: {
             onPointerMove,
@@ -405,6 +407,7 @@ function buildWaveformPaths(
 
 export const ClipWaveformPreview = (props: ClipWaveformPreviewProps): ReactElement => {
     const clipPathId = useId();
+    const svgRef = useRef<SVGSVGElement>(null);
     const geometry = computeGeometry({
         startBeat: props.startBeat,
         endBeat: props.endBeat,
@@ -413,7 +416,7 @@ export const ClipWaveformPreview = (props: ClipWaveformPreviewProps): ReactEleme
         trimStartOffsetBeats: props.trimStartOffsetBeats ?? 0,
         sourceTotalBeats: props.sourceTotalBeats,
     });
-    const drag = useWaveformHandleDrag(props, geometry);
+    const drag = useWaveformHandleDrag(props, geometry, svgRef);
     const paths = buildWaveformPaths(props.peaks, geometry);
     const activeWidth = Math.max(0, geometry.trimEndX - geometry.trimStartX);
 
@@ -423,7 +426,7 @@ export const ClipWaveformPreview = (props: ClipWaveformPreviewProps): ReactEleme
             style={clipWaveStyle(props.clipColor)}
         >
             <svg
-                ref={drag.svgRef}
+                ref={svgRef}
                 viewBox={`0 0 ${PREVIEW_WIDTH} ${PREVIEW_HEIGHT}`}
                 className="block h-full w-full"
                 role="img"

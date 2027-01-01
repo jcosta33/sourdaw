@@ -129,15 +129,15 @@ export function ClipGainSection({
     meter: ReturnType<typeof useMeterInput>;
 }): ReactElement {
     const [gainDragDb, setGainDragDb] = useState<number | null>(null);
-    const gainGestureStart = useRef<number | null>(null);
+    const gainGestureStartRef = useRef<number | null>(null);
     const fineGainStep = useShiftFineStep();
     const clipGainDb = clip.gain <= 0 ? CLIP_GAIN_MIN_DB : gainToDb(clip.gain);
     const shownGainDb = gainDragDb ?? clipGainDb;
     const lengthDisplay = formatLengthDisplay(meter, clip.startBeat, clip.endBeat - clip.startBeat);
 
     const commitClipGain = (db: number): void => {
-        const gestureStart = gainGestureStart.current ?? clip.gain;
-        gainGestureStart.current = null;
+        const gestureStart = gainGestureStartRef.current ?? clip.gain;
+        gainGestureStartRef.current = null;
         setGainDragDb(null);
         const gain = db <= CLIP_GAIN_MIN_DB ? 0 : dbToGain(db);
         if (gain === gestureStart) {
@@ -181,8 +181,8 @@ export function ClipGainSection({
                         if (value === undefined) {
                             return;
                         }
-                        if (gainGestureStart.current === null) {
-                            gainGestureStart.current = clip.gain;
+                        if (gainGestureStartRef.current === null) {
+                            gainGestureStartRef.current = clip.gain;
                         }
                         setGainDragDb(value);
                     }}
