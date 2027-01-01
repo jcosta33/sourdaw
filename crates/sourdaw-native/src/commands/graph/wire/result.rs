@@ -33,6 +33,8 @@ pub struct GrandBoulePreviewTargetPayload {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GraphApplyResultPayload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub graph_capabilities: Option<GraphCapabilitiesPayload>,
     pub acceptance: &'static str,
     pub application: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -160,9 +162,16 @@ pub struct AttachedCrumbsPayload {
     pub instance_id: String,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphCapabilitiesPayload {
+    pub fractional_clip_fade_intervals: bool,
+}
+
 impl GraphApplyResultPayload {
     pub(in crate::commands::graph) fn rejected(reason: String) -> Self {
         Self {
+            graph_capabilities: None,
             acceptance: "rejected",
             application: "not-applied",
             reason: Some(reason),
@@ -222,6 +231,7 @@ impl GraphApplyResultPayload {
         attached_plugins: Vec<AttachedPluginPayload>,
     ) -> Self {
         Self {
+            graph_capabilities: None,
             acceptance: "accepted",
             application: "applied",
             reason: None,
@@ -255,6 +265,7 @@ impl GraphApplyResultPayload {
         reports: Vec<StripReportPayload>,
     ) -> Self {
         Self {
+            graph_capabilities: None,
             acceptance: "accepted",
             application: "applied",
             reason: None,
@@ -284,6 +295,7 @@ impl GraphApplyResultPayload {
         reports: Vec<StripReportPayload>,
     ) -> Self {
         Self {
+            graph_capabilities: None,
             acceptance: "accepted",
             application: "needs-reconcile",
             reason: Some(reason),

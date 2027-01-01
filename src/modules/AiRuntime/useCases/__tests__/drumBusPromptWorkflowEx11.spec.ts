@@ -495,10 +495,10 @@ describe('drum bus prompt workflow', () => {
         const proposal = chatStore.value?.messages.find(
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
-        expect(proposal?.content).toContain(`Create bus "Drum Bus" (${drumBusId}) at unity gain`);
-        expect(proposal?.content).toContain(`Create post-fader send from "Drum Bus" (${drumBusId})`);
-        expect(proposal?.content).toContain(`Set "Parallel Compression" (${parallelBusId}) fader from 0 dB to -1.5 dB`);
-        expect(proposal?.content).toContain('Render "Verse One" (section-verse-one)');
+        expect(proposal?.content).toContain('Create bus "Drum Bus" at unity gain');
+        expect(proposal?.content).toContain('Create post-fader send from "Drum Bus"');
+        expect(proposal?.content).toContain('Set "Parallel Compression" fader from 0 dB to -1.5 dB');
+        expect(proposal?.content).toContain('Render "Verse One"');
 
         await expect(confirmPendingChatActions({ confirmationId: confirmation?.id ?? '' })).resolves.toEqual({
             status: 'executed',
@@ -525,9 +525,9 @@ describe('drum bus prompt workflow', () => {
         const receipt = chatStore.value?.messages.find(
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
-        expect(receipt?.content).toContain(`Create post-fader send from "Drum Bus" (${drumBusId})`);
-        expect(receipt?.content).toContain('Render "Verse One" (section-verse-one)');
-        expect(receipt?.content).toContain('Protected unchanged: "Drum Room direct-to-Master route" (track-room)');
+        expect(receipt?.content).toContain('Create post-fader send from "Drum Bus"');
+        expect(receipt?.content).toContain('Render "Verse One"');
+        expect(receipt?.content).toContain('Protected unchanged: "Drum Room direct-to-Master route"');
         expect(receipt?.content).toContain('Outcome: committed');
 
         await undo();

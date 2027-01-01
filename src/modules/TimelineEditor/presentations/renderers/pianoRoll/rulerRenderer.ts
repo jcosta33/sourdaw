@@ -1,6 +1,7 @@
 import { canvasFont } from '#/utils/UI/canvasFont';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
+import { beatToPianoRollX } from '../../helpers/audibleNoteWindow';
 import { RULER_HEIGHT } from '../../helpers/pianoRollConstants';
 
 import { BEATS_PER_BAR, resolveTimeLineWidth, toDevicePixel } from './gridRenderer';
@@ -18,6 +19,7 @@ type DrawBeatRulerInput = {
     beatWidth: number;
     /** Device pixels per CSS pixel. */
     dpr: number;
+    originBeat?: number;
 };
 
 /**
@@ -25,7 +27,7 @@ type DrawBeatRulerInput = {
  * caller has already translated the context to content coordinates.
  */
 export function drawBeatRuler(input: DrawBeatRulerInput): void {
-    const { ctx, startPx, widthPx, beatWidth, dpr } = input;
+    const { ctx, startPx, widthPx, beatWidth, dpr, originBeat = 0 } = input;
     // The canvas holds whole device pixels, so its height is not always the ruler's nominal one.
     const height = toDevicePixel(RULER_HEIGHT, dpr);
     const lineWidth = resolveTimeLineWidth(dpr);
@@ -37,13 +39,15 @@ export function drawBeatRuler(input: DrawBeatRulerInput): void {
     const beatNumberInk = resolveToken('--color-piano-roll-beat-number', '#88837d');
     ctx.font = canvasFont({ family: 'sans', sizePx: 11 });
 
-    // Starting at a bar line keeps a number that reaches into the slice from its left.
-    const firstBeat = Math.max(0, Math.floor(startPx / beatWidth / BEATS_PER_BAR) * BEATS_PER_BAR);
-    const lastBeat = Math.ceil((startPx + widthPx) / beatWidth);
+    // Starting at a bar line keeps a number that reaches into the slice from its left,
+    // without ruling bars before the view's beat origin.
+    const minBeat = Math.floor(originBeat / BEATS_PER_BAR) * BEATS_PER_BAR || 0;
+    const firstBeat = Math.max(minBeat, Math.floor((startPx / beatWidth + originBeat) / BEATS_PER_BAR) * BEATS_PER_BAR);
+    const lastBeat = Math.ceil((startPx + widthPx) / beatWidth + originBeat);
     for (let beat = firstBeat; beat <= lastBeat; beat++) {
-        const x = toDevicePixel(beat * beatWidth, dpr);
+        const x = toDevicePixel(beatToPianoRollX(beat, beatWidth, originBeat), dpr);
         const barNumber = Math.floor(beat / BEATS_PER_BAR) + 1;
-        const beatInBar = beat % BEATS_PER_BAR;
+        const beatInBar = ((beat % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR;
 
         ctx.fillStyle = lineInk;
         if (beatInBar === 0) {
@@ -72,6 +76,7 @@ type PaintRulerInput = {
     scrollPx: number;
     scrollDevicePx: number;
     beatWidth: number;
+    originBeat?: number;
 };
 
 /** Repainted only for a new grid or a new horizontal offset: nothing else moves on the ruler. */
@@ -93,6 +98,13 @@ export function paintRuler(input: PaintRulerInput): void {
         ruler.style.height = `${targetHeight / dpr}px`;
     }
     ctx.setTransform(dpr, 0, 0, dpr, -scrollDevicePx, 0);
-    drawBeatRuler({ ctx, startPx: scrollPx, widthPx: viewportWidth, beatWidth: input.beatWidth, dpr });
+    drawBeatRuler({
+        ctx,
+        startPx: scrollPx,
+        widthPx: viewportWidth,
+        beatWidth: input.beatWidth,
+        dpr,
+        originBeat: input.originBeat,
+    });
     paintedScrollRef.current = scrollDevicePx;
 }

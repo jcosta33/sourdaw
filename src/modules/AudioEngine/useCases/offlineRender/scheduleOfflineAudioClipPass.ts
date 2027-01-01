@@ -72,6 +72,7 @@ export async function scheduleOfflineAudioClipPass(
         compensationDelay: clock.compensationDelaySeconds,
         projectBeatToSeconds: clock.projectBeatToSeconds,
         resolveTempoAtBeat: clock.resolveClipTempo,
+        projectWebAudioFades: true,
         readGainEnvelopeSeries: (clipId, start, end) =>
             getGainEnvelopeSeries(clipId, start, end, input.captured?.gainEnvelopes),
     });
@@ -96,6 +97,7 @@ export async function scheduleOfflineAudioClipPass(
             envelope: playback.envelope,
             fadeIn: playback.fadeIn,
             fadeOut: playback.fadeOut,
+            crossingFades: playback.webAudioFades,
             microFadeSeconds: MICRO_FADE_SECONDS,
         });
         if (playback.rawIterEndSec > (input.tallyStartSeconds ?? 0)) {

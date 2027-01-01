@@ -950,7 +950,7 @@
     },
     "src/components/daw/Fader.tsx": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 1
@@ -961,7 +961,7 @@
     },
     "src/components/daw/RotaryKnob.tsx": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 1
@@ -6267,14 +6267,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioEngine/presentations/views/MidiDevicePicker.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/presentations/views/PluginBrowser.tsx": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
@@ -9589,11 +9581,6 @@
             "count": 2
         }
     },
-    "src/modules/ControlSurface/presentations/views/HardwareMappingManager.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/ControlSurface/presentations/views/__tests__/MidiLearnRotaryKnob.spec.tsx": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -10041,9 +10028,6 @@
         }
     },
     "src/modules/Crumbs/stores/crumbsStore.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 2
         }
@@ -11678,7 +11662,7 @@
             "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
-            "count": 4
+            "count": 1
         }
     },
     "src/modules/MixerConsole/presentations/views/Mixer/MixHealthDialog.tsx": {
@@ -12812,14 +12796,6 @@
     },
     "src/modules/SessionLauncher/useCases/sessionLaunch/toggleSessionSlot.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
-    "src/modules/Setlist/useCases/setlist/advanceSetlistItemEnd.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -14006,11 +13982,6 @@
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 2
-        }
-    },
-    "src/modules/WorkspaceShell/presentations/components/ShortcutCheatSheet.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/WorkspaceShell/presentations/components/SourdawLogo.tsx": {

@@ -84,6 +84,7 @@ describe('DeviceKnob', () => {
         );
 
         fireEvent.keyDown(knob(), { key: 'ArrowUp' });
+        fireEvent.keyUp(knob(), { key: 'ArrowUp' });
         expect(onChange).toHaveBeenLastCalledWith(41, false);
         fireEvent.doubleClick(knob());
         expect(onChange).toHaveBeenLastCalledWith(20, false);

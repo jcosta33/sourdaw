@@ -52,6 +52,12 @@ export type NotePropertyTrackState = {
         clips: Array<{
             id: string;
             color?: string;
+            startBeat?: number;
+            endBeat?: number;
+            midiOffsetBeats?: number;
+            loopEnabled?: boolean;
+            loopLength?: number;
+            loopOriginBeat?: number;
         }>;
     }>;
     selectedTrackId: string | null;
@@ -121,8 +127,8 @@ export const holdHandleInside = (centre: number, half: number, extent: number): 
 };
 
 /** A point's beat after the pointer has travelled `dx` pixels from its press. */
-export const beatDraggedBy = (beat: number, dx: number, beatWidth: number): number =>
-    Math.max(0, beat + dx / beatWidth);
+export const beatDraggedBy = (beat: number, dx: number, beatWidth: number, floor = 0): number =>
+    Math.max(floor, beat + dx / beatWidth);
 
 /** Half the 12px press area of a ramp handle. */
 export const RAMP_HANDLE_HALF = 6;
@@ -371,7 +377,8 @@ export type RampHandleGeometry = {
 export const buildRampHandleGeometry = (
     sortedSelected: readonly LaneNoteEntry[],
     getValue: (note: MidiNote) => number,
-    beatWidth: number
+    beatWidth: number,
+    originBeat = 0
 ): RampHandleGeometry | null => {
     if (sortedSelected.length < 2) {
         return null;
@@ -382,7 +389,7 @@ export const buildRampHandleGeometry = (
         return null;
     }
     const barCentre = (note: MidiNote): number =>
-        getPaintedNoteLeft(note.startBeat, beatWidth) + getPaintedNoteWidth(note.duration * beatWidth) / 2;
+        getPaintedNoteLeft(note.startBeat, beatWidth, originBeat) + getPaintedNoteWidth(note.duration * beatWidth) / 2;
     return {
         leftX: barCentre(firstSelected.note),
         rightX: barCentre(lastSelected.note),

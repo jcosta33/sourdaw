@@ -4,7 +4,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { selectTrack } from '#/modules/Arrangement/useCases';
 import { undoHistoryStore } from '#/modules/Command/stores';
-import { executeUserAppAction } from '#/modules/Command/useCases';
+import { executeUserAppAction, trackPendingForwardCommit } from '#/modules/Command/useCases';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 import { setMasterGain, defaultTransportState } from '#/modules/Transport/useCases';
@@ -67,6 +67,7 @@ type MasterGainCopyObservation = {
 function useMasterGainCommitQueue() {
     const pending = useRef<PendingMasterGainCommit[]>([]);
     const queue = useRef<Promise<void>>(Promise.resolve());
+    const inFlightRef = useRef(false);
     const mounted = useRef(false);
     const latestIntent = useRef(0);
     useEffect(() => {
@@ -110,12 +111,19 @@ function useMasterGainCommitQueue() {
     };
     const enqueue = (value: number, commit: (record: PendingMasterGainCommit) => Promise<void>): void => {
         const record: PendingMasterGainCommit = { targetPercent: value * 100, committed: false };
+        const idle = !inFlightRef.current;
+        inFlightRef.current = true;
         pending.current.push(record);
-        queue.current = queue.current
-            .then(() => commit(record))
-            .finally(() => {
+        const run = idle ? commit(record) : queue.current.then(() => commit(record));
+        const settled = trackPendingForwardCommit(
+            run.finally(() => {
                 pending.current = pending.current.filter((candidate) => candidate !== record);
-            });
+                if (queue.current === settled) {
+                    inFlightRef.current = false;
+                }
+            })
+        );
+        queue.current = settled;
     };
     const invalidateIntent = (): void => {
         latestIntent.current += 1;

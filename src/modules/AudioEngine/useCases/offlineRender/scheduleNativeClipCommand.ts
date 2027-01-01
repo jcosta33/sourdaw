@@ -1,6 +1,10 @@
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 
-import { type AudioGraphClipWindow, type AudioGraphCommand } from '../../models/AudioGraphBackend';
+import {
+    type AudioGraphClipWindow,
+    type AudioGraphCommand,
+    type AudioGraphFractionalFadeIntervals,
+} from '../../models/AudioGraphBackend';
 import { secondsToFrames } from '../livePlayback/secondsToFrames';
 
 import { projectNativeClipFade } from './projectNativeClipFade';
@@ -38,8 +42,24 @@ export function scheduleNativeClipCommand(
     trackId: string,
     source: PlayableClipSource,
     playback: ClipPlaybackProjection,
-    sampleRate: number
+    options: Readonly<{
+        sampleRate: number;
+        fractionalIntervals?: AudioGraphFractionalFadeIntervals;
+    }>
 ): AudioGraphCommand {
+    const { sampleRate, fractionalIntervals } = options;
+    const legacy = projectNativeClipFade(playback);
+    let fade = legacy;
+    if (fractionalIntervals) {
+        const releaseUnderway =
+            fractionalIntervals.fadeOut !== undefined && fractionalIntervals.fadeOut.startTime <= playback.startSec;
+        fade = {
+            ...legacy,
+            fadeIn: fractionalIntervals.fadeIn || releaseUnderway ? undefined : legacy.fadeIn,
+            fadeOut: fractionalIntervals.fadeOut ? undefined : legacy.fadeOut,
+            fractionalIntervals,
+        };
+    }
     return {
         kind: 'schedule-clip',
         playback: {
@@ -50,7 +70,7 @@ export function scheduleNativeClipCommand(
             durationSeconds: playback.playDuration,
             playbackRate: playback.playbackRate,
             gain: playback.clipGainValue,
-            fade: projectNativeClipFade(playback),
+            fade,
             ...regionCutWindow(playback, sampleRate),
         },
     };

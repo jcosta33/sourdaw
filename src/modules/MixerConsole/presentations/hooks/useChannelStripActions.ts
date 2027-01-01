@@ -12,7 +12,12 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { releaseTouchAutomation } from '#/modules/Automation/useCases';
 import { undoHistoryStore } from '#/modules/Command/stores';
-import { executeAppAction, executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
+import {
+    executeAppAction,
+    executeUserAppAction,
+    executeUserAppActionBatch,
+    trackPendingForwardCommit,
+} from '#/modules/Command/useCases';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 import { confirmUser } from '#/utils/Notification/confirmUser';
@@ -25,6 +30,37 @@ import { type Track } from '../../models/TrackViewTypes';
  * history is declined.
  */
 const PERFORMATIVE_TOGGLE = { skipUndo: true } as const;
+const NOT_A_GESTURE = { automationRecordingPolicy: 'suppressed' } as const;
+
+type StripCommitQueueOptions = {
+    startSynchronouslyWhenIdle?: boolean;
+};
+
+function enqueueStripCommit(
+    inFlightRef: { current: boolean },
+    pendingRef: { current: Promise<void> },
+    task: () => Promise<void>,
+    { startSynchronouslyWhenIdle = true }: StripCommitQueueOptions = {}
+): void {
+    const run = (): Promise<void> => task().catch(() => undefined);
+
+    let tail: Promise<void>;
+    if (inFlightRef.current || !startSynchronouslyWhenIdle) {
+        tail = pendingRef.current.then(run);
+    } else {
+        tail = run();
+    }
+    inFlightRef.current = true;
+
+    const settled = trackPendingForwardCommit(
+        tail.then(() => {
+            if (pendingRef.current === settled) {
+                inFlightRef.current = false;
+            }
+        })
+    );
+    pendingRef.current = settled;
+}
 
 export type ChannelStripActions = {
     select: () => void;
@@ -133,6 +169,7 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
     const gainGestureOpen = useRef(false);
     const displayedGain = useRef<number | null>(null);
     const pendingGainCommit = useRef<Promise<void>>(Promise.resolve());
+    const gainCommitInFlightRef = useRef(false);
     // Recency stamp arming the double-click reset's coalescing. Only a
     // gesture settle's own recording arms it, and only when its commit
     // actually recorded an undo entry: a jittered first click re-committing
@@ -145,6 +182,7 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
     const panGestureOpen = useRef(false);
     const displayedPan = useRef<number | null>(null);
     const pendingPanCommit = useRef<Promise<void>>(Promise.resolve());
+    const panCommitInFlightRef = useRef(false);
     const lastPanSettleTime = useRef(0);
 
     let displayGain = track.gain;
@@ -188,19 +226,18 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
      * `AppActionCommittedError` from a post-commit effect), in which case truth
      * is the new value and the prop in this closure is a render behind.
      *
-     * Routed through the same use case the gesture used, so the Toaster pad
-     * mirror is corrected with the strip gain rather than left on the abandoned
-     * value. That also means the correction reaches the automation recorder
-     * while a pass is rolling — a restatement being recorded as if it were a
-     * gesture.
+     * Routed through `setTrackGain`/`setTrackPan` with
+     * `automationRecordingPolicy: 'suppressed'`, keeping the Toaster pad pan
+     * mirror aligned on pan while ensuring restoring project truth after a
+     * failed commit never records into an active automation pass.
      */
     const restoreEngineFromProjectTruth = (parameterId: 'gain' | 'pan'): void => {
         const committed = trackStore.value?.tracks.find((candidate) => candidate.id === track.id);
         if (parameterId === 'gain') {
-            setTrackGain(track.id, committed?.gain ?? track.gain, true);
+            setTrackGain(track.id, committed?.gain ?? track.gain, true, NOT_A_GESTURE);
             return;
         }
-        setTrackPan(track.id, committed?.pan ?? track.pan, true);
+        setTrackPan(track.id, committed?.pan ?? track.pan, true, NOT_A_GESTURE);
     };
 
     /**
@@ -210,8 +247,10 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
      * reconciles both from project truth as before. Otherwise something
      * newer has already taken over — restoring here would clobber it with
      * this stale commit's outcome, so this instead re-asserts whatever
-     * `displayedGain`/`displayedPan` currently holds on the engine, and leaves
-     * the display state untouched; its own eventual settle reconciles the rest.
+     * `displayedGain`/`displayedPan` currently holds on the engine with
+     * automation recording suppressed (the newer gesture or its own commit
+     * owns recording that value), and leaves the display state untouched; its
+     * own eventual settle reconciles the rest.
      */
     const settleContinuation = (parameterId: 'gain' | 'pan', token: number): void => {
         if (parameterId === 'gain') {
@@ -221,7 +260,7 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
                 return;
             }
             if (displayedGain.current !== null) {
-                setTrackGain(track.id, displayedGain.current, true);
+                setTrackGain(track.id, displayedGain.current, true, NOT_A_GESTURE);
             }
             return;
         }
@@ -232,7 +271,7 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
             return;
         }
         if (displayedPan.current !== null) {
-            setTrackPan(track.id, displayedPan.current, true);
+            setTrackPan(track.id, displayedPan.current, true, NOT_A_GESTURE);
         }
     };
 
@@ -386,14 +425,13 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
             if (!wasOpen) {
                 setTrackGain(track.id, value, true);
             }
-            pendingGainCommit.current = pendingGainCommit.current
-                .catch(() => undefined)
-                .then(() => commitGain(value, token, wasOpen));
+            enqueueStripCommit(gainCommitInFlightRef, pendingGainCommit, () => commitGain(value, token, wasOpen));
         },
         setGainFromMenu: ({ trackId, expectedGain, gain, shouldExecute, onCommitted }) => {
-            pendingGainCommit.current = pendingGainCommit.current
-                .catch(() => undefined)
-                .then(async () => {
+            enqueueStripCommit(
+                gainCommitInFlightRef,
+                pendingGainCommit,
+                async () => {
                     if (!shouldExecute()) {
                         return;
                     }
@@ -414,12 +452,15 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
                     } catch (error) {
                         logger.error(new Error('Channel strip menu gain commit failed', { cause: error }));
                     }
-                });
+                },
+                { startSynchronouslyWhenIdle: false }
+            );
         },
         setPanFromMenu: ({ trackId, expectedPan, pan, shouldExecute, onCommitted }) => {
-            pendingPanCommit.current = pendingPanCommit.current
-                .catch(() => undefined)
-                .then(async () => {
+            enqueueStripCommit(
+                panCommitInFlightRef,
+                pendingPanCommit,
+                async () => {
                     if (!shouldExecute()) {
                         return;
                     }
@@ -445,7 +486,9 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
                     } catch (error) {
                         logger.error(new Error('Channel strip menu pan commit failed', { cause: error }));
                     }
-                });
+                },
+                { startSynchronouslyWhenIdle: false }
+            );
         },
         setPan: (value, isTransient = false) => {
             if (isTransient) {
@@ -467,9 +510,7 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
             if (!wasOpen) {
                 setTrackPan(track.id, value, true);
             }
-            pendingPanCommit.current = pendingPanCommit.current
-                .catch(() => undefined)
-                .then(() => commitPan(value, token, wasOpen));
+            enqueueStripCommit(panCommitInFlightRef, pendingPanCommit, () => commitPan(value, token, wasOpen));
         },
         setColor: (color) => {
             void executeUserAppAction({ type: 'setTrackColor', payload: { trackId: track.id, color } });

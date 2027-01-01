@@ -6,10 +6,11 @@ use crate::commands::graph::tests::support::{
 };
 use crate::state::AppState;
 use daw_engine::scheduler::GraphCommand;
-use daw_engine::timeline::ClipPassScope;
+use daw_engine::timeline::{ClipFadeInterval, ClipPassScope};
 use serde_json::json;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 fn clip_on(track_id: &str) -> Value {
     json!({ "kind": "schedule-clip", "playback": {
@@ -105,6 +106,164 @@ fn clear_clips_removes_the_clips_earlier_batches_scheduled_on_its_strip() {
     )
     .expect_err("clearing an unknown strip must refuse");
     assert!(refusal.contains("unknown strip 'missing'"));
+}
+
+#[tokio::test]
+async fn leased_fractional_live_clip_replacement_elides_only_unchanged_programme() {
+    use crate::commands::timeline_sample_lifecycle::{
+        register_timeline_material, timeline_sample_lifecycle,
+    };
+
+    let state = AppState::default();
+    let (engine, mut rx, _retired) = daw_engine::engine_handle_for_command_capture(128).unwrap();
+    *state.engine.lock().unwrap() = Some(engine);
+    let opened = timeline_sample_lifecycle(json!({"action": "open"}), &state)
+        .await
+        .unwrap();
+    let owner = opened["owner"].as_str().unwrap();
+    let request = json!({"action": "prepare", "owner": owner,
+        "materials": [{"sourceId": "take", "version": "v1", "frames": 4,
+            "channels": 1, "sampleRate": 48000}]});
+    let prepared = timeline_sample_lifecycle(request.clone(), &state)
+        .await
+        .unwrap();
+    let lease = prepared["lease"].as_str().unwrap();
+    register_timeline_material(
+        lease.into(),
+        "take".into(),
+        "v1".into(),
+        48000.0,
+        1,
+        [1.0f32; 4]
+            .iter()
+            .flat_map(|sample| sample.to_le_bytes())
+            .collect(),
+        &state,
+    )
+    .await
+    .unwrap();
+    let reused = timeline_sample_lifecycle(request, &state).await.unwrap();
+    let second_lease = reused["lease"].as_str().unwrap();
+    assert_ne!(lease, second_lease);
+    assert!(reused["missing"].as_array().unwrap().is_empty());
+    {
+        let samples = state.timeline_samples.lock().unwrap();
+        assert_eq!(
+            samples.timeline_lease_owner(lease).unwrap(),
+            samples.timeline_lease_owner(second_lease).unwrap()
+        );
+    }
+
+    let mut clip = json!({"kind": "schedule-clip", "playback": {"trackId": "t1",
+        "source": {"sourceId": "take", "materialVersion": "v1"}, "startTime": 32.0 / 48000.0,
+        "sourceOffsetSeconds": 0, "durationSeconds": 4.0 / 48000.0,
+        "playbackRate": 1, "gain": 1, "fade": {"fractionalIntervals": {
+            "legacy": {"microFadeSeconds": 0},
+            "fadeIn": {"startTime": 32.5 / 48000.0, "endTime": 34.5 / 48000.0,
+                "startGain": 0, "endGain": 1}}}}});
+    let crumbs = CrumbsState::default();
+    let first = apply_graph_commands(
+        json!({"schemaVersion": 1, "timelineLease": lease,
+        "commands": [track_strip("t1"), clip.clone()]}),
+        &state,
+        &crumbs,
+    )
+    .await
+    .unwrap();
+    assert_eq!(first["application"], "applied");
+    assert!(first["admittedBatch"].as_u64().is_some());
+    let mut adds = 0;
+    while let Ok(op) = rx.pop() {
+        if let GraphCommand::AddClip(_, emitted) = op {
+            assert_eq!(emitted.placement().start_frame, 32);
+            adds += 1;
+        }
+    }
+    assert_eq!(adds, 1);
+    let (original, allocator, revision) = {
+        let registry = state.graph.lock().unwrap();
+        (
+            registry.strip("t1").unwrap().clips()[0].clone(),
+            registry.allocator_state().0,
+            registry.runtime_revision,
+        )
+    };
+    assert_eq!(
+        original.fade_in_interval(),
+        ClipFadeInterval::new(0.5, 2.5, 0.0, 1.0)
+    );
+    let material = original.material().unwrap().clone();
+
+    let replacement = json!([{"kind": "clear-clips", "trackId": "t1"}, clip.clone()]);
+    let second = apply_graph_commands(
+        json!({"schemaVersion": 1, "timelineLease": second_lease,
+        "commands": replacement}),
+        &state,
+        &crumbs,
+    )
+    .await
+    .unwrap();
+    assert_eq!(second["application"], "applied");
+    assert_eq!(
+        second["admittedBatch"].as_u64(),
+        first["admittedBatch"].as_u64().map(|n| n + 1)
+    );
+    assert!(matches!(
+        rx.pop(),
+        Ok(GraphCommand::BeginBatch { commands: 0 })
+    ));
+    assert!(rx.pop().is_err());
+    {
+        let registry = state.graph.lock().unwrap();
+        let current = &registry.strip("t1").unwrap().clips()[0];
+        assert_eq!(registry.runtime_revision, revision + 1);
+        assert_eq!(registry.allocator_state().0, allocator);
+        assert_eq!(current.id(), original.id());
+        assert_eq!(current.placement(), original.placement());
+        assert_eq!(current.fade_in_interval(), original.fade_in_interval());
+        assert!(Arc::ptr_eq(current.material().unwrap(), &material));
+    }
+
+    clip["playback"]["fade"]["fractionalIntervals"]["fadeIn"]["endTime"] = json!(34.25 / 48000.0);
+    let changed = apply_graph_commands(
+        json!({"schemaVersion": 1, "timelineLease": second_lease,
+        "commands": [{"kind": "clear-clips", "trackId": "t1"}, clip]}),
+        &state,
+        &crumbs,
+    )
+    .await
+    .unwrap();
+    assert_eq!(changed["application"], "applied");
+    assert_eq!(
+        changed["admittedBatch"].as_u64(),
+        second["admittedBatch"].as_u64().map(|n| n + 1)
+    );
+    assert!(matches!(
+        rx.pop(),
+        Ok(GraphCommand::BeginBatch { commands: 2 })
+    ));
+    assert!(matches!(rx.pop(), Ok(GraphCommand::RemoveClip(_, id)) if id == original.id()));
+    let emitted_id = match rx.pop().unwrap() {
+        GraphCommand::AddClip(_, emitted) => {
+            assert_eq!(emitted.placement(), original.placement());
+            emitted.clip_id()
+        }
+        _ => panic!("changed fractional interval must add a clip"),
+    };
+    assert!(rx.pop().is_err());
+    {
+        let registry = state.graph.lock().unwrap();
+        let current = &registry.strip("t1").unwrap().clips()[0];
+        assert_eq!(registry.runtime_revision, revision + 2);
+        assert_ne!(registry.allocator_state().0, allocator);
+        assert_ne!(current.id(), original.id());
+        assert_eq!(current.id(), emitted_id);
+        assert_eq!(
+            current.fade_in_interval(),
+            ClipFadeInterval::new(0.5, 2.25, 0.0, 1.0)
+        );
+        assert!(Arc::ptr_eq(current.material().unwrap(), &material));
+    }
 }
 
 #[tokio::test]

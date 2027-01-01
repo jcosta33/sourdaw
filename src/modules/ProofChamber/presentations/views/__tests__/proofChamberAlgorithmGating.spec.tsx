@@ -191,7 +191,9 @@ function writesReachingEngine(paramId: string, control: PanelControl): number {
         // by the bipolar detent (Gravity) or by a value already at the top of
         // its range (Density, Pitch).
         fireEvent.keyDown(element, { key: 'End' });
+        fireEvent.keyUp(element, { key: 'End' });
         fireEvent.keyDown(element, { key: 'Home' });
+        fireEvent.keyUp(element, { key: 'Home' });
     }
 
     return vi

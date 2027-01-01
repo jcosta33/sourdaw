@@ -231,7 +231,7 @@ describe('drum bus prompt workflow', () => {
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
         expect(receipt?.content).toContain('Outcome: committed');
-        expect(receipt?.content).toContain('Protected unchanged: "Parallel Compression Return" (track-parallel)');
+        expect(receipt?.content).toContain('Protected unchanged: "Parallel Compression Return"');
     });
 
     it.each([

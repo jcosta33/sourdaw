@@ -211,7 +211,7 @@ function queueKeyboardThenRelease(knob: HTMLElement): void {
     startDrag(knob);
     fireEvent.pointerUp(knob, { pointerId: 1 });
     expect(knob).toHaveAttribute('aria-valuenow', '8.5');
-    expect(inputWrites()).toEqual([]);
+    expect(inputWrites()).toEqual([0.5]);
     expect(projectedParameterValues()).not.toHaveProperty(INPUT);
     expect(undoDepth()).toBe(0);
 }
@@ -298,7 +298,9 @@ describe('Bacteria panel parameter writes', () => {
         fireEvent.click(screen.getByRole('button', { name: 'LFO1 S&H' }));
         fireEvent.click(screen.getByRole('button', { name: 'LFO2 Sin' }));
         for (const { label, key } of knobs) {
-            fireEvent.keyDown(screen.getByRole('slider', { name: label }), { key });
+            const slider = screen.getByRole('slider', { name: label });
+            fireEvent.keyDown(slider, { key });
+            fireEvent.keyUp(slider, { key });
         }
 
         const editedParameters = {
@@ -328,6 +330,7 @@ describe('Bacteria panel parameter writes', () => {
         expect(rawParameterValues()).not.toHaveProperty('mix');
 
         fireEvent.keyDown(knob, { key: 'Home' });
+        fireEvent.keyUp(knob, { key: 'Home' });
         await waitFor(() => expect(undoDepth()).toBe(baseline + 1));
         expect(rawParameterValues()).toHaveProperty('mix', 0);
         expect(knob).toHaveAttribute('aria-valuenow', '0');
@@ -420,18 +423,21 @@ describe('Bacteria panel parameter writes', () => {
         expect(control).toHaveTextContent('37%');
 
         fireEvent.keyDown(knob, { key: 'ArrowUp' });
+        fireEvent.keyUp(knob, { key: 'ArrowUp' });
         await waitFor(() => expect(knob).toHaveAttribute('aria-valuenow', '0.38'));
 
         expect(knob).toHaveAttribute('aria-valuetext', '38%');
         expect(control).toHaveTextContent('38%');
 
         fireEvent.keyDown(knob, { key: 'Home' });
+        fireEvent.keyUp(knob, { key: 'Home' });
         await waitFor(() => expect(knob).toHaveAttribute('aria-valuenow', '0'));
 
         expect(knob).toHaveAttribute('aria-valuetext', '0%');
         expect(control).toHaveTextContent('0%');
 
         fireEvent.keyDown(knob, { key: 'End' });
+        fireEvent.keyUp(knob, { key: 'End' });
         await waitFor(() => expect(knob).toHaveAttribute('aria-valuenow', '1'));
 
         expect(knob).toHaveAttribute('aria-valuetext', '100%');
@@ -569,6 +575,7 @@ describe('Bacteria panel parameter writes', () => {
         expect(knob).toHaveAttribute('aria-valuenow', '-6');
 
         fireEvent.keyDown(knob, { key: 'ArrowUp' });
+        fireEvent.keyUp(knob, { key: 'ArrowUp' });
         await waitFor(() => expect(undoDepth()).toBe(baseline + 1));
         expect(rawParameterValues()).toHaveProperty(parameter, -5.5);
 
@@ -597,7 +604,9 @@ describe('Bacteria panel parameter writes', () => {
         const knob = inputKnob();
 
         fireEvent.keyDown(knob, { key: 'ArrowUp' });
+        fireEvent.keyUp(knob, { key: 'ArrowUp' });
         fireEvent.keyDown(knob, { key: 'ArrowUp' });
+        fireEvent.keyUp(knob, { key: 'ArrowUp' });
         await waitFor(() => expect(undoDepth()).toBe(baseline + 2));
         expect(knob).toHaveAttribute('aria-valuenow', '1');
         expect(rawParameterValues()).toHaveProperty(INPUT, 1);
@@ -742,11 +751,11 @@ describe('Bacteria panel parameter writes', () => {
             fireEvent.keyDown(knob, { key: 'ArrowUp' });
             startDrag(knob);
             expect(knob).toHaveAttribute('aria-valuenow', '8.5');
-            expect(inputWrites()).toEqual([]);
+            expect(inputWrites()).toEqual([0.5]);
             expect(projectedParameterValues()).not.toHaveProperty(INPUT);
             expect(undoDepth()).toBe(0);
         });
-        await waitFor(() => expect(inputWrites()).toEqual([0.5, 8.5]));
+        await waitFor(() => expect(inputWrites()).toEqual([0.5, 0.5, 8.5]));
         expect(undoDepth()).toBe(1);
         expect(rawParameterValues()).toHaveProperty(INPUT, 0.5);
 
@@ -774,7 +783,7 @@ describe('Bacteria panel parameter writes', () => {
         await whileSnapshotHeld(() => queueKeyboardThenRelease(knob));
 
         await waitFor(() => expect(undoDepth()).toBe(2));
-        expect(inputWrites()).toEqual([0.5, 8.5]);
+        expect(inputWrites()).toEqual([0.5, 0.5, 8.5]);
         expect(projectedParameterValues()).toHaveProperty(INPUT, 8.5);
         expect(rawParameterValues()).toHaveProperty(INPUT, 8.5);
 
@@ -791,7 +800,7 @@ describe('Bacteria panel parameter writes', () => {
         await act(redo);
         expect(rawParameterValues()).toHaveProperty(INPUT, 8.5);
         expect(knob).toHaveAttribute('aria-valuenow', '8.5');
-        expect(inputWrites()).toEqual([0.5, 8.5, 0.5, 0, 0.5, 8.5]);
+        expect(inputWrites()).toEqual([0.5, 0.5, 8.5, 0.5, 0, 0.5, 8.5]);
     });
 
     it('drops a queued drag when a peer supplies its expected baseline without the keyboard edit committing', async () => {
@@ -806,7 +815,7 @@ describe('Bacteria panel parameter writes', () => {
         await waitFor(() => expect(knob).toHaveAttribute('aria-valuenow', '0.5'));
         expect(projectedParameterValues()).toHaveProperty(INPUT, 0.5);
         expect(rawParameterValues()).toHaveProperty(INPUT, 0.5);
-        expect(inputWrites()).toEqual([]);
+        expect(inputWrites()).toEqual([0.5]);
         expect(undoDepth()).toBe(0);
     });
 
@@ -821,6 +830,7 @@ describe('Bacteria panel parameter writes', () => {
                     fireEvent.pointerUp(knob, { pointerId: 1 });
                 } else {
                     fireEvent.keyDown(knob, { key: 'ArrowUp' });
+                    fireEvent.keyUp(knob, { key: 'ArrowUp' });
                 }
                 if (kind === 'keyboard with a new held drag') {
                     startDrag(knob);
@@ -832,7 +842,7 @@ describe('Bacteria panel parameter writes', () => {
             if (kind === 'keyboard with a new held drag') {
                 fireEvent.pointerUp(knob, { pointerId: 1 });
             }
-            expect(inputWrites()).toEqual(kind === 'release' ? [8, -7] : [-7]);
+            expect(inputWrites()).toEqual(kind === 'release' ? [8, -7] : [0.5, -7]);
             expect(rawParameterValues()).not.toHaveProperty(INPUT);
             expect(undoDepth()).toBe(0);
         }

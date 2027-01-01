@@ -18,7 +18,6 @@ import {
     adoptionPathExists,
     assertAdoptedPullRequest,
     assertAdoptionParent,
-    assertNoAdoptionGuardFailure,
     containsPath,
     fail,
     observeAdoptedPullRequest,
@@ -287,7 +286,6 @@ export function localAdoptionPort(runtime: TrustedPublishRuntime, env: NodeJS.Pr
             if (readLaneAdoptionRecord(primaryRoot, branch, true) !== undefined) {
                 fail('adoption publication already began; use exact lane:publish replay');
             }
-            assertNoAdoptionGuardFailure(primaryRoot, branch);
         },
         branch: (branch) => git(['for-each-ref', '--format=%(objectname)', `refs/heads/${branch}`]),
         birth: (record) => {

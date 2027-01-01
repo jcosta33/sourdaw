@@ -1,5 +1,5 @@
 import { expect } from './e2eTest';
-import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
+import { hover_track_row, launch_new_project, select_dock_tab, setupWorkspace } from './e2eUtils';
 
 import type { Page } from '@playwright/test';
 
@@ -44,7 +44,7 @@ export async function openLoopStationWithStereoInput(
     if ((await toggleDock.getAttribute('aria-pressed')) === 'false') {
         await toggleDock.click();
     }
-    await page.locator('#bottom-dock-tab-loopStation').click();
+    await select_dock_tab(page, 'Loop Station');
     const region = page.getByRole('region', { name: 'Loop station' });
     if (!options?.markers) {
         const sync = region.getByRole('button', { name: 'Sync to transport', exact: true });

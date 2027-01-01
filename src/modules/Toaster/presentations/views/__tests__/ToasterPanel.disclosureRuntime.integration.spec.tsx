@@ -1113,7 +1113,9 @@ describe('Toaster sections keep the real performance connected', () => {
         try {
             render(<ToasterPanel deviceId={DEVICE_ID} />);
             const untouched = toasterStore.value?.[OTHER_ID];
-            fireEvent.keyDown(screen.getByRole('slider', { name: 'Master' }), { key: 'Home' });
+            const master = screen.getByRole('slider', { name: 'Master' });
+            fireEvent.keyDown(master, { key: 'Home' });
+            fireEvent.keyUp(master, { key: 'Home' });
             await waitFor(() => expect(selectedState().kit.masterGain).toBe(0));
             expect(current.setParam).toHaveBeenCalledWith('master_gain', 0);
             await waitFor(() =>
@@ -1123,7 +1125,9 @@ describe('Toaster sections keep the real performance connected', () => {
             );
             view('Mixer');
             expect(screen.getByRole('tab', { name: 'Mixer' })).toHaveAttribute('aria-selected', 'true');
-            fireEvent.keyDown(screen.getByRole('slider', { name: 'Master' }), { key: 'End' });
+            const mixerMaster = screen.getByRole('slider', { name: 'Master' });
+            fireEvent.keyDown(mixerMaster, { key: 'End' });
+            fireEvent.keyUp(mixerMaster, { key: 'End' });
             await waitFor(() => expect(selectedState().kit.masterGain).toBe(2));
             expect(current.setParam).toHaveBeenLastCalledWith('master_gain', 2);
             expect(other.setParam).not.toHaveBeenCalled();
@@ -1239,6 +1243,7 @@ describe('Toaster sections keep the real performance connected', () => {
             const peer = toasterStore.value?.[OTHER_ID];
             const history = undoStore.value?.past.length ?? 0;
             fireEvent.keyDown(slider, { key: 'Home' });
+            fireEvent.keyUp(slider, { key: 'Home' });
             expect(current.setParam).toHaveBeenNthCalledWith(1, 'master_gain', 0);
             await waitFor(() => expect(notifications).toHaveLength(1));
             expect(notifications[0]).toEqual({

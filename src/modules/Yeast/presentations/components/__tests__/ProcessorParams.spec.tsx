@@ -138,19 +138,29 @@ describe('ProcessorParams', () => {
         expect(onSetParam).not.toHaveBeenCalled();
 
         fireEvent.keyDown(rate, { key: 'ArrowDown' });
+        fireEvent.keyUp(rate, { key: 'ArrowDown' });
         fireEvent.keyDown(gate, { key: 'ArrowUp' });
+        fireEvent.keyUp(gate, { key: 'ArrowUp' });
         fireEvent.keyDown(swing, { key: 'ArrowDown' });
+        fireEvent.keyUp(swing, { key: 'ArrowDown' });
         fireEvent.keyDown(octaves, { key: 'ArrowUp' });
+        fireEvent.keyUp(octaves, { key: 'ArrowUp' });
         fireEvent.keyDown(fixedVelocity, { key: 'ArrowDown' });
+        fireEvent.keyUp(fixedVelocity, { key: 'ArrowDown' });
         selectChange('Oct Dir', 'Down');
         selectChange('Vel Mode', 'Random');
         selectChange('Restart', 'On Bar');
 
         expect(onSetParam.mock.calls).toEqual([
+            ['arp-saved', 'rate_denom', 15, true],
             ['arp-saved', 'rate_denom', 15, false],
+            ['arp-saved', 'gate', 1.21, true],
             ['arp-saved', 'gate', 1.21, false],
+            ['arp-saved', 'swing', 0.33, true],
             ['arp-saved', 'swing', 0.33, false],
+            ['arp-saved', 'octave_range', 4, true],
             ['arp-saved', 'octave_range', 4, false],
+            ['arp-saved', 'fixed_velocity', 91, true],
             ['arp-saved', 'fixed_velocity', 91, false],
             ['arp-saved', 'octave_direction', 1],
             ['arp-saved', 'velocity_mode', 2],
@@ -180,12 +190,18 @@ describe('ProcessorParams', () => {
         expect(onSetParam).not.toHaveBeenCalled();
 
         fireEvent.keyDown(gate, { key: 'ArrowDown' });
+        fireEvent.keyUp(gate, { key: 'ArrowDown' });
         fireEvent.keyDown(swing, { key: 'ArrowUp' });
+        fireEvent.keyUp(swing, { key: 'ArrowUp' });
         fireEvent.keyDown(fixedVelocity, { key: 'ArrowUp' });
+        fireEvent.keyUp(fixedVelocity, { key: 'ArrowUp' });
         selectChange('Restart', 'Free');
         expect(onSetParam.mock.calls).toEqual([
+            ['arp-saved', 'gate', 0.62, true],
             ['arp-saved', 'gate', 0.62, false],
+            ['arp-saved', 'swing', 0.01, true],
             ['arp-saved', 'swing', 0.01, false],
+            ['arp-saved', 'fixed_velocity', 72, true],
             ['arp-saved', 'fixed_velocity', 72, false],
             ['arp-saved', 'restart_mode', 0],
         ]);
@@ -251,10 +267,12 @@ describe('ProcessorParams', () => {
 
         selectChange('Voicing', 'Spread');
         fireEvent.keyDown(strum, { key: 'Home' });
+        fireEvent.keyUp(strum, { key: 'Home' });
         selectChange('Strum Dir', 'Up');
 
         expect(onSetParam.mock.calls).toEqual([
             ['chord-saved', 'voicing', 3],
+            ['chord-saved', 'strum_ms', 0, true],
             ['chord-saved', 'strum_ms', 0, false],
             ['chord-saved', 'strum_direction', 0],
         ]);
@@ -278,8 +296,10 @@ describe('ProcessorParams', () => {
         expect(onSetParam).not.toHaveBeenCalled();
 
         fireEvent.keyDown(strum, { key: 'ArrowDown' });
+        fireEvent.keyUp(strum, { key: 'ArrowDown' });
         selectChange('Voicing', 'Close');
         expect(onSetParam.mock.calls).toEqual([
+            ['chord-saved', 'strum_ms', 42, true],
             ['chord-saved', 'strum_ms', 42, false],
             ['chord-saved', 'voicing', 0],
         ]);
@@ -334,9 +354,12 @@ describe('ProcessorParams', () => {
         expect(decay).toHaveAttribute('aria-valuenow', '0.37');
 
         fireEvent.keyDown(decay, { key: 'ArrowUp' });
+        fireEvent.keyUp(decay, { key: 'ArrowUp' });
 
-        expect(onSetParam).toHaveBeenCalledTimes(1);
-        expect(onSetParam).toHaveBeenCalledWith('repeater-saved', 'decay', 0.38, false);
+        expect(onSetParam.mock.calls).toEqual([
+            ['repeater-saved', 'decay', 0.38, true],
+            ['repeater-saved', 'decay', 0.38, false],
+        ]);
 
         onSetParam.mockClear();
         rerender(
@@ -354,9 +377,12 @@ describe('ProcessorParams', () => {
         expect(decay).toHaveAttribute('aria-valuenow', '0.62');
 
         fireEvent.keyDown(decay, { key: 'ArrowUp' });
+        fireEvent.keyUp(decay, { key: 'ArrowUp' });
 
-        expect(onSetParam).toHaveBeenCalledTimes(1);
-        expect(onSetParam).toHaveBeenCalledWith('repeater-saved', 'decay', 0.63, false);
+        expect(onSetParam.mock.calls).toEqual([
+            ['repeater-saved', 'decay', 0.63, true],
+            ['repeater-saved', 'decay', 0.63, false],
+        ]);
     });
 
     it('renders the velocity processor controls and routes mode/curve changes', () => {
@@ -389,13 +415,19 @@ describe('ProcessorParams', () => {
         expect(offset).toHaveAttribute('aria-valuenow', '-3.5');
 
         fireEvent.keyDown(timing, { key: 'ArrowUp' });
+        fireEvent.keyUp(timing, { key: 'ArrowUp' });
         fireEvent.keyDown(velocity, { key: 'ArrowDown' });
+        fireEvent.keyUp(velocity, { key: 'ArrowDown' });
         fireEvent.keyDown(offset, { key: 'ArrowUp' });
+        fireEvent.keyUp(offset, { key: 'ArrowUp' });
         fireEvent.change(feel, { target: { value: '4' } });
 
         expect(onSetParam.mock.calls).toEqual([
+            ['humanizer-saved', 'timing_sigma_ms', 8, true],
             ['humanizer-saved', 'timing_sigma_ms', 8, false],
+            ['humanizer-saved', 'vel_sigma', 13, true],
             ['humanizer-saved', 'vel_sigma', 13, false],
+            ['humanizer-saved', 'timing_mean_ms', -3, true],
             ['humanizer-saved', 'timing_mean_ms', -3, false],
             ['humanizer-saved', 'preset', 4],
         ]);
@@ -433,14 +465,22 @@ describe('ProcessorParams', () => {
         expectLegibleReadout('High', 'A#6');
 
         fireEvent.keyDown(low, { key: 'ArrowUp' });
+        fireEvent.keyUp(low, { key: 'ArrowUp' });
         fireEvent.keyDown(high, { key: 'ArrowDown' });
+        fireEvent.keyUp(high, { key: 'ArrowDown' });
         fireEvent.keyDown(velocityMin, { key: 'ArrowUp' });
+        fireEvent.keyUp(velocityMin, { key: 'ArrowUp' });
         fireEvent.keyDown(velocityMax, { key: 'ArrowDown' });
+        fireEvent.keyUp(velocityMax, { key: 'ArrowDown' });
 
         expect(onSetParam.mock.calls).toEqual([
+            ['filter-saved', 'note_min', 37, true],
             ['filter-saved', 'note_min', 37, false],
+            ['filter-saved', 'note_max', 93, true],
             ['filter-saved', 'note_max', 93, false],
+            ['filter-saved', 'vel_min', 13, true],
             ['filter-saved', 'vel_min', 13, false],
+            ['filter-saved', 'vel_max', 102, true],
             ['filter-saved', 'vel_max', 102, false],
         ]);
 
@@ -459,7 +499,11 @@ describe('ProcessorParams', () => {
         expectLegibleReadout('Low', 'G9');
         expectLegibleReadout('High', 'C-1');
         fireEvent.keyDown(high, { key: 'ArrowUp' });
-        expect(onSetParam.mock.calls).toEqual([['filter-saved', 'note_max', 1, false]]);
+        fireEvent.keyUp(high, { key: 'ArrowUp' });
+        expect(onSetParam.mock.calls).toEqual([
+            ['filter-saved', 'note_max', 1, true],
+            ['filter-saved', 'note_max', 1, false],
+        ]);
     });
 
     it('renders default note filter Low and High readouts as MIDI note names', () => {
@@ -483,6 +527,7 @@ describe('ProcessorParams', () => {
 
         const oct = screen.getByRole('slider', { name: 'Oct' });
         fireEvent.keyDown(oct, { key: 'ArrowUp' });
+        fireEvent.keyUp(oct, { key: 'ArrowUp' });
         expect(onSetParam).toHaveBeenCalledWith('p1', 'octaves', 1, false);
 
         rerender(
@@ -532,9 +577,12 @@ describe('ProcessorParams', () => {
         expect(rotate).toHaveAttribute('aria-valuenow', '7');
 
         fireEvent.keyDown(hits, { key: 'ArrowUp' });
+        fireEvent.keyUp(hits, { key: 'ArrowUp' });
 
-        expect(onSetParam).toHaveBeenCalledTimes(1);
-        expect(onSetParam).toHaveBeenCalledWith('euclidean-saved', 'hits', 4, false);
+        expect(onSetParam.mock.calls).toEqual([
+            ['euclidean-saved', 'hits', 4, true],
+            ['euclidean-saved', 'hits', 4, false],
+        ]);
 
         onSetParam.mockClear();
         rerender(
@@ -552,9 +600,12 @@ describe('ProcessorParams', () => {
         expect(rotate).toHaveAttribute('aria-valuenow', '7');
 
         fireEvent.keyDown(hits, { key: 'ArrowUp' });
+        fireEvent.keyUp(hits, { key: 'ArrowUp' });
 
-        expect(onSetParam).toHaveBeenCalledTimes(1);
-        expect(onSetParam).toHaveBeenCalledWith('euclidean-saved', 'hits', 1, false);
+        expect(onSetParam.mock.calls).toEqual([
+            ['euclidean-saved', 'hits', 1, true],
+            ['euclidean-saved', 'hits', 1, false],
+        ]);
     });
 
     it('renders the markov controls and the hold-notes hint', () => {
@@ -636,14 +687,15 @@ describe('ProcessorParams', () => {
     });
 
     it('drives a knob via keyboard and routes the changed value through onSetParam', () => {
-        // The real RotaryKnob is role=slider, keyboard-driven. ArrowUp changes
-        // the value and forwards it through onChange as a settled (isTransient
-        // false) write, which the ProcessorParams K component routes to
-        // onSetParam for the single guarded dispatch (#2111).
+        // The real RotaryKnob is role=slider, keyboard-driven. ArrowUp streams
+        // a transient preview on keydown and settles once (isTransient false)
+        // on keyup, which the ProcessorParams K component routes to onSetParam
+        // for the single guarded dispatch (#2111).
         const { onSetParam } = renderFor('transposer');
         const slider = screen.getByRole('slider', { name: 'Semi' });
         fireEvent.keyDown(slider, { key: 'ArrowUp' });
-        expect(onSetParam).toHaveBeenCalledWith('p1', 'semitones', expect.any(Number), false);
+        fireEvent.keyUp(slider, { key: 'ArrowUp' });
+        expect(onSetParam).toHaveBeenLastCalledWith('p1', 'semitones', expect.any(Number), false);
         expect(onSetParam.mock.calls[0]?.[1]).toBe('semitones');
     });
 

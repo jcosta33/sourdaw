@@ -59,6 +59,9 @@ export const CrumbsSampleStage = ({ deviceId, panelId, tabId, state }: CrumbsSam
         activeSliceIndex: slices.activeSliceIndex,
         onMarkerDrag: (id: string, position: number) => debouncedUpdateMarkerPosition(deviceId, id, position),
         onSelectSlice: (index: number) => setActiveSlice(deviceId, index),
+        sampleRate: activeSample?.sampleRate ?? 0,
+        envelope: state.envelope,
+        tune: state.tune,
     };
 
     return (

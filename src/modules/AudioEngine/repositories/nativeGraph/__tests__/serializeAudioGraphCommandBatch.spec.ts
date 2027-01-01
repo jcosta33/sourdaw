@@ -801,6 +801,74 @@ describe('serializeAudioGraphCommandBatch', () => {
         });
     });
 
+    it('serializes fractional fade intervals with clean keys and preserved playback scope', () => {
+        const fadeIn = { startTime: -0.125, endTime: 0.25, startGain: 0.2, endGain: 0.8, extra: 'discard' };
+        const fadeOut = { startTime: 0.5, endTime: 1.125, startGain: 0.9, endGain: 0.1, extra: 'discard' };
+        const window = { fromFrame: 0, toFrame: 24000, atFrame: 48000, sampleRate: 48000 };
+        const playback = {
+            trackId: 'track-1',
+            source: { sourceId: 'take-1' },
+            startTime: 1,
+            sourceOffsetSeconds: 0.5,
+            durationSeconds: 1,
+            playbackRate: 1,
+            gain: 0.75,
+            passScope: 'after-wrap' as const,
+            window,
+        };
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'schedule-clip',
+                    playback: {
+                        ...playback,
+                        fade: { fadeOut: { beginsAt: 1.75 }, microFadeSeconds: 0.003, fractionalIntervals: { fadeIn } },
+                    },
+                },
+                {
+                    kind: 'schedule-clip',
+                    playback: {
+                        ...playback,
+                        fade: { fadeIn: {}, microFadeSeconds: 0, fractionalIntervals: { fadeIn, fadeOut } },
+                    },
+                },
+            ],
+        });
+        const cleanIn = { startTime: -0.125, endTime: 0.25, startGain: 0.2, endGain: 0.8 };
+        const cleanOut = { startTime: 0.5, endTime: 1.125, startGain: 0.9, endGain: 0.1 };
+        expect(wire).toEqual({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'schedule-clip',
+                    playback: {
+                        ...playback,
+                        fade: {
+                            fractionalIntervals: {
+                                legacy: { fadeOut: { beginsAt: 1.75 }, microFadeSeconds: 0.003 },
+                                fadeIn: cleanIn,
+                            },
+                        },
+                    },
+                },
+                {
+                    kind: 'schedule-clip',
+                    playback: {
+                        ...playback,
+                        fade: {
+                            fractionalIntervals: {
+                                legacy: { fadeIn: {}, microFadeSeconds: 0 },
+                                fadeIn: cleanIn,
+                                fadeOut: cleanOut,
+                            },
+                        },
+                    },
+                },
+            ],
+        });
+    });
+
     it('carries a stated clip pass scope and a clip clear onto the graph.rs spellings, and leaves no scope unstated', () => {
         const playback = {
             trackId: 'track-1',

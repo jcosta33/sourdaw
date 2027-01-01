@@ -10,6 +10,7 @@ import {
     type SharedVocalFxBusesCapability,
     type SharedVocalFxEffectGroup,
 } from '../../models/SharedVocalFxBusesCapability';
+import { formatContextTrackName } from '../plannedActionDescriptions/formatContextTrackName';
 
 const EFFECT_CONFIG = {
     delay: {
@@ -219,34 +220,45 @@ function buildEffectGroup(kind: EffectKind, allSources: readonly EffectSource[])
     };
 }
 
+function resolveTrackOutputName(outputId: string | undefined, context: ProjectContext): string {
+    if (!outputId || outputId === 'master') {
+        return 'master';
+    }
+    return formatContextTrackName(outputId, context) ?? 'output';
+}
+
 function collectTrackProtections(
     track: ProjectContextTrack,
+    context: ProjectContext,
     isVocal: boolean,
     removedDeviceIds: ReadonlySet<string>
 ): Array<{ id: string; name: string }> {
+    const trackName = formatContextTrackName(track.id, context) ?? track.name;
+    const outputName = resolveTrackOutputName(track.outputId, context);
     let entries: Array<{ id: string; name: string }>;
     if (isVocal) {
         entries = [
-            { id: `${track.id}:pan`, name: `${track.name} pan ${String(track.pan)}` },
-            { id: `${track.id}:output`, name: `${track.name} output ${track.outputId ?? 'master'}` },
-            { id: `${track.id}:mute`, name: `${track.name} muted ${String(track.muted)}` },
-            { id: `${track.id}:solo`, name: `${track.name} soloed ${String(track.soloed)}` },
+            { id: `${track.id}:pan`, name: `${trackName} pan ${String(track.pan)}` },
+            { id: `${track.id}:output`, name: `${trackName} output ${outputName}` },
+            { id: `${track.id}:mute`, name: `${trackName} muted ${String(track.muted)}` },
+            { id: `${track.id}:solo`, name: `${trackName} soloed ${String(track.soloed)}` },
         ];
     } else {
-        entries = [{ id: track.id, name: track.name }];
+        entries = [{ id: track.id, name: trackName }];
     }
     for (const device of track.devices) {
         if (!removedDeviceIds.has(device.id)) {
-            entries.push({ id: device.id, name: `${track.name} ${device.name ?? device.type}` });
+            entries.push({ id: device.id, name: `${trackName} ${device.name ?? device.type}` });
         }
     }
     for (const clip of track.clips) {
-        entries.push({ id: clip.id, name: `${track.name} ${clip.name}` });
+        entries.push({ id: clip.id, name: `${trackName} ${clip.name}` });
     }
     for (const send of track.sends ?? []) {
+        const busName = formatContextTrackName(send.busId, context) ?? 'bus';
         entries.push({
             id: `${track.id}:send:${send.busId}`,
-            name: `${track.name} send ${send.busId} level ${String(send.level)} ${send.preFader ? 'pre-fader' : 'post-fader'}`,
+            name: `${trackName} send ${busName} level ${String(send.level)} ${send.preFader ? 'pre-fader' : 'post-fader'}`,
         });
     }
     return entries;
@@ -262,7 +274,7 @@ function getProtectedObjects(
         { id: 'master:gain', name: `Master gain ${String(context.masterGain)}` },
     ];
     for (const track of context.tracks) {
-        protections.push(...collectTrackProtections(track, vocalIds.has(track.id), removedDeviceIds));
+        protections.push(...collectTrackProtections(track, context, vocalIds.has(track.id), removedDeviceIds));
     }
     for (const lane of context.automationLanes ?? []) {
         if (vocalIds.has(lane.trackId)) {

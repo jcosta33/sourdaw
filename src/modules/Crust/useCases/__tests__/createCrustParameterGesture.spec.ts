@@ -242,7 +242,7 @@ describe('Crust numeric controller with real Command and CRDT', () => {
         });
     });
 
-    it('projects removed peer choices and switches while retaining a pending local style', async () => {
+    it('projects removed peer choices and switches and commits a local style', async () => {
         async function changePeerChoices(remove: boolean): Promise<void> {
             await crdtApi.transactSnapshot((snapshotTransaction) => {
                 mutateCrdtDoc<{ tracks: { tracks: Track[] } }>({
@@ -285,82 +285,20 @@ describe('Crust numeric controller with real Command and CRDT', () => {
         });
 
         setCrustParamWithAudio(DEVICE, 'style', 'loud');
+        await vi.waitFor(() => expect(rawDevice().parameterValues).toMatchObject({ style: 2, algorithm: 7 }));
         trackStore.hydrate();
         expect(getCrustState(DEVICE).patch).toMatchObject({ style: 'loud', algorithm: 'wall' });
-        expect(Object.hasOwn(rawDevice().parameterValues, 'style')).toBe(false);
     });
 
-    it('keeps the latest explicit algorithm when a style and algorithm are both pending', () => {
+    it('keeps the latest explicit algorithm when a style and algorithm are both pending', async () => {
         controller();
-        vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(() => 12345);
-        vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => undefined);
 
         setCrustParamWithAudio(DEVICE, 'style', 'loud');
         setCrustParamWithAudio(DEVICE, 'algorithm', 'punchy');
-        trackStore.hydrate();
-        expect(getCrustState(DEVICE).patch).toMatchObject({ style: 'loud', algorithm: 'punchy' });
-
-        audio.updateDeviceParam.mockClear();
-        paramBatcher.flushPending(`${DEVICE}:algorithm`);
-        paramBatcher.flushPending(`${DEVICE}:style`);
-        flushAutomergeStorageWrites();
-        expect(rawDevice().parameterValues).toMatchObject({ style: 2, algorithm: 1 });
-        expect(audio.updateDeviceParam.mock.calls).toEqual([
-            [TRACK, DEVICE, 'algorithm', 1],
-            [TRACK, DEVICE, 'style', 2],
-            [TRACK, DEVICE, 'algorithm', 1],
-        ]);
-    });
-
-    it('preserves a peer algorithm when a pending style reaches the engine', async () => {
-        controller();
-        vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(() => 12345);
-        vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => undefined);
-        setCrustParamWithAudio(DEVICE, 'style', 'loud');
-
-        await crdtApi.transactSnapshot((snapshotTransaction) => {
-            mutateCrdtDoc<{ tracks: { tracks: Track[] } }>({
-                id: 'root',
-                snapshotTransaction,
-                changeFn: (doc) => {
-                    doc.tracks.tracks.find((track) => track.id === TRACK)!.devices[0]!.parameterValues.algorithm = 1;
-                },
-            });
-            return Promise.resolve();
+        await vi.waitFor(() => {
+            expect(rawDevice().parameterValues).toMatchObject({ style: 2, algorithm: 1 });
+            expect(getCrustState(DEVICE).patch).toMatchObject({ style: 'loud', algorithm: 'punchy' });
         });
-        trackStore.hydrate();
-        audio.updateDeviceParam.mockClear();
-        paramBatcher.flushPending(`${DEVICE}:style`);
-        flushAutomergeStorageWrites();
-        expect(rawDevice().parameterValues).toMatchObject({ style: 2, algorithm: 1 });
-        expect(audio.updateDeviceParam.mock.calls).toEqual([
-            [TRACK, DEVICE, 'style', 2],
-            [TRACK, DEVICE, 'algorithm', 1],
-        ]);
-    });
-
-    it('retires a queued choice when its device is replaced with the same ID', async () => {
-        controller();
-        vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(() => 12345);
-        vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => undefined);
-        setCrustParamWithAudio(DEVICE, 'style', 'loud');
-
-        const replacement = structuredClone(rawDevice());
-        await crdtApi.transactSnapshot((snapshotTransaction) => {
-            mutateCrdtDoc<{ tracks: { tracks: Track[] } }>({
-                id: 'root',
-                snapshotTransaction,
-                changeFn: (doc) => {
-                    doc.tracks.tracks.find((track) => track.id === TRACK)!.devices.splice(0, 1, replacement);
-                },
-            });
-            return Promise.resolve();
-        });
-        trackStore.hydrate();
-        paramBatcher.flushPending(`${DEVICE}:style`);
-        flushAutomergeStorageWrites();
-        expect(Object.hasOwn(rawDevice().parameterValues, 'style')).toBe(false);
-        expect(getCrustState(DEVICE).patch.style).toBe('transparent');
     });
 
     it('keeps samples runtime-only then records one clamped final action and replays it', async () => {

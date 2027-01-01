@@ -108,17 +108,21 @@ describe('hydrateCrustPatchFromProject disclosure', () => {
         expect(getCrustState('a').patch.uiLevel).toBe(5);
         expect(getCrustState('b').patch.uiLevel).toBe(2);
     });
-    it('restores absent numeric and choice defaults', () => {
+    it('restores absent numeric, switch and choice defaults', () => {
         setCrustParam('a', 'gain', 9);
         setCrustParam('a', 'oversampling', 16);
         setCrustParam('a', 'outputBitDepth', 16);
         setCrustParam('a', 'algorithm', 'wall');
+        setCrustParam('a', 'truePeak', false);
+        setCrustParam('a', 'dither', 'powr2');
         hydrateCrustPatchFromProject('a');
         expect(getCrustState('a').patch).toMatchObject({
             gain: DEFAULT_CRUST_PATCH.gain,
             oversampling: DEFAULT_CRUST_PATCH.oversampling,
             outputBitDepth: DEFAULT_CRUST_PATCH.outputBitDepth,
             algorithm: DEFAULT_CRUST_PATCH.algorithm,
+            truePeak: DEFAULT_CRUST_PATCH.truePeak,
+            dither: DEFAULT_CRUST_PATCH.dither,
         });
     });
 

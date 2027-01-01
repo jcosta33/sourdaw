@@ -25,13 +25,9 @@ export const TRACK_COLOR_SWATCHES = NAMED_TRACK_COLORS.map(({ name, value }) => 
     label: `Set color ${name}`,
 }));
 
-export const CLIP_COLOR_PRESETS = [
-    'oklch(0.42 0.07 250)', // steel blue
-    'oklch(0.40 0.07 20)', // muted coral
-    'oklch(0.42 0.07 150)', // sage green
-    'oklch(0.42 0.07 70)', // dusty amber
-    'oklch(0.40 0.06 300)', // muted plum
-    'oklch(0.40 0.06 340)', // dusty rose
-    'oklch(0.42 0.06 200)', // slate teal
-    'oklch(0.41 0.07 45)', // warm terracotta
-];
+const CLIP_COLOR_COUNT = 8;
+
+export const CLIP_COLOR_PRESETS = TRACK_COLOR_PRESETS.slice(0, CLIP_COLOR_COUNT);
+
+/** The clip colours as selectable chips, each named after its colour. */
+export const CLIP_COLOR_SWATCHES = TRACK_COLOR_SWATCHES.slice(0, CLIP_COLOR_COUNT);

@@ -1155,6 +1155,7 @@ describe('LevainPanel', () => {
             expect(spaceKnob).not.toHaveAttribute('aria-describedby');
             expect(screen.queryByText('No Room mic')).not.toBeInTheDocument();
             fireEvent.keyDown(spaceKnob, { key: 'ArrowUp' });
+            fireEvent.keyUp(spaceKnob, { key: 'ArrowUp' });
             expect(setMacroWithAudio).toHaveBeenCalledWith('test-device', 4, 0.51);
             vi.mocked(setMacroWithAudio).mockClear();
             const capture = vi.spyOn(spaceKnob, 'setPointerCapture');

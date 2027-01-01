@@ -1393,12 +1393,12 @@ describe('shared vocal FX buses workflow', () => {
         );
         expect(confirmation.actionLabels).toEqual(
             expect.arrayContaining([
-                'Remove device "Lead Delay" (device-lead-delay, builtin-delay) from "Lead Vocal" (track-lead-vocal)',
-                'Set track "Lead Vocal" (track-lead-vocal) gain to 0.656',
-                `Create bus "Vocal Delay" (${delayBusId}) at unity gain`,
-                `Create bus "Vocal Reverb" (${reverbBusId}) at unity gain`,
-                `Create post-fader send from "Lead Vocal" (track-lead-vocal) to "Vocal Delay" (${delayBusId}) at -12.04 dB`,
-                `Create post-fader send from "Backing Vocal High" (track-bgv-high) to "Vocal Reverb" (${reverbBusId}) at -3.52 dB`,
+                'Remove device "Lead Delay" from "Lead Vocal"',
+                'Set track "Lead Vocal" gain to 0.656',
+                'Create bus "Vocal Delay" at unity gain',
+                'Create bus "Vocal Reverb" at unity gain',
+                'Create post-fader send from "Lead Vocal" to "Vocal Delay" at -12.04 dB',
+                'Create post-fader send from "Backing Vocal High" to "Vocal Reverb" at -3.52 dB',
             ])
         );
 
@@ -1530,8 +1530,7 @@ describe('shared vocal FX buses workflow', () => {
             (execution) =>
                 execution.actionType === 'removeDevice' && execution.affectedIds.includes('device-lead-double-delay')
         );
-        const expectedLabel =
-            'Remove device "Double Delay" (device-lead-double-delay, builtin-delay) from "Lead Vocal Double" (track-lead-double)';
+        const expectedLabel = 'Remove device "Double Delay" from "Lead Vocal Double"';
         expect(doubleDelayRemoval?.label).toBe(expectedLabel);
         const receipt = chatStore.value?.messages.find(
             (message) => message.pendingActionConfirmationId === confirmation.id

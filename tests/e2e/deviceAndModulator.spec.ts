@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, select_dock_tab, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -24,10 +24,7 @@ async function openBottomTab(page: Page, name: string): Promise<void> {
     if ((await dock.getAttribute('aria-pressed')) !== 'true') {
         await dock.click();
     }
-    const tab = page.getByRole('tablist', { name: 'Bottom dock' }).getByRole('tab', { name, exact: true });
-    await expect(tab).toBeVisible();
-    await tab.click();
-    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await select_dock_tab(page, name);
 }
 
 function inspector(page: Page) {

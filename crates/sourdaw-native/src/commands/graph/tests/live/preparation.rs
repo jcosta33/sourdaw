@@ -73,7 +73,11 @@ impl Drop for ResumeNativePreparation {
     }
 }
 
-fn prepare_versioned_native_test_sample(state: &AppState, owner: &str, value: f32) -> String {
+pub(in crate::commands::graph::tests) fn prepare_versioned_native_test_sample(
+    state: &AppState,
+    owner: &str,
+    value: f32,
+) -> String {
     use crate::commands::timeline_sample_lifecycle::{
         register_timeline_material, timeline_sample_lifecycle,
     };

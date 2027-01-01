@@ -1,4 +1,4 @@
-import { type ReactElement, type KeyboardEvent, type MouseEvent, useState } from 'react';
+import { type ReactElement, type KeyboardEvent, type MouseEvent, useEffect, useRef, useState } from 'react';
 
 import { Trash2 } from 'lucide-react';
 
@@ -16,6 +16,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip
 import { openAllProjectsDialog } from '#/modules/WorkspaceShell/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
+import { offerBackupRecoveryForFailedOpen } from '../../useCases/projectBackups/offerBackupRecoveryForFailedOpen';
+import { pendingProjectReplacements } from '../../useCases/projectPersistence/pendingProjectReplacements';
 import { getRecentProjects, type RecentProjectEntry } from '../../useCases/recentProjects/helpers';
 import { openStoredProject } from '../../useCases/recentProjects/openStoredProject';
 import { removeFromRecentProjects } from '../../useCases/recentProjects/removeFromRecentProjects';
@@ -55,21 +58,61 @@ const focusNeighbour = (row: Element): void => {
     neighbour?.focus();
 };
 
+function hasProjectLoadFailure(): boolean {
+    return projectLoadFailureStore.value !== null;
+}
+
+async function openRecentProjectEntry(
+    entry: RecentProjectEntry,
+    isMounted: () => boolean,
+    onEntriesChanged: (entries: RecentProjectEntry[]) => void
+): Promise<void> {
+    const isStillChosen = pendingProjectReplacements.capture();
+    const outcome = await openStoredProject(entry);
+    if (outcome === 'not-found') {
+        notifyUser(`Could not find "${entry.name}" — removing it from recent projects.`, 'error');
+        removeFromRecentProjects(entry.key);
+        if (isMounted()) {
+            onEntriesChanged(getRecentProjects());
+        }
+        return;
+    }
+    if (outcome !== 'failed' || hasProjectLoadFailure()) {
+        return;
+    }
+    if (entry.projectId) {
+        const recovery = await offerBackupRecoveryForFailedOpen({
+            projectId: entry.projectId,
+            projectName: entry.name,
+            shouldContinue: isStillChosen,
+        });
+        if (recovery === 'recovered') {
+            notifyUser(`Opened a backup copy of "${entry.name}".`, 'info');
+            return;
+        }
+        if (recovery === 'cancelled') {
+            return;
+        }
+    }
+    if (isStillChosen() && !hasProjectLoadFailure()) {
+        notifyUser(`Could not open "${entry.name}" — see logs for details.`, 'error');
+    }
+}
+
 const RecentProjectEntries = (): ReactElement => {
     // The submenu mounts each time it opens, so the list is read fresh each time.
     const [entries, setEntries] = useState<RecentProjectEntry[]>(getRecentProjects);
+    const mountedRef = useRef(true);
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
 
     const handleLoad = (entry: RecentProjectEntry) => {
-        void (async () => {
-            const outcome = await openStoredProject(entry);
-            if (outcome === 'not-found') {
-                notifyUser(`Could not find "${entry.name}" — removing it from recent projects.`, 'error');
-                removeFromRecentProjects(entry.key);
-                setEntries(getRecentProjects());
-            } else if (outcome === 'failed') {
-                notifyUser(`Could not open "${entry.name}" — see logs for details.`, 'error');
-            }
-        })();
+        void openRecentProjectEntry(entry, () => mountedRef.current, setEntries);
     };
 
     const handleRemove = (entry: RecentProjectEntry, event?: MouseEvent) => {

@@ -20,7 +20,7 @@ export function describeExactAddedDevice(
     let anchor = 'at the end of the chain';
     if (action.payload.afterDeviceId) {
         const anchorName = resolveActionDeviceName(action.payload.afterDeviceId, actions, context);
-        anchor = `after "${anchorName}" (${action.payload.afterDeviceId})`;
+        anchor = `after "${anchorName}"`;
     }
-    return `Insert "${deviceName}" (${action.payload.deviceId}, ${action.payload.deviceType}) on "${trackName}" (${action.payload.trackId}) ${anchor}`;
+    return `Insert "${deviceName}" on "${trackName}" ${anchor}`;
 }

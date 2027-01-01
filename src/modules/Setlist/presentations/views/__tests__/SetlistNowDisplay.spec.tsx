@@ -23,9 +23,19 @@ const onlySong: SetlistItem = {
 
 describe('SetlistNowDisplay', () => {
     it('keeps the end of the set readable on a Next key that cannot be used', () => {
-        render(<SetlistNowDisplay items={[onlySong]} currentIndex={0} autoAdvance={false} keyFocusHandlers={{}} />, {
-            wrapper: TooltipProvider,
-        });
+        render(
+            <SetlistNowDisplay
+                items={[onlySong]}
+                currentIndex={0}
+                autoAdvance={false}
+                endPassed={false}
+                blockedByLoop={false}
+                keyFocusHandlers={{}}
+            />,
+            {
+                wrapper: TooltipProvider,
+            }
+        );
 
         const next = screen.getByRole('button', { name: 'Next, end of the set' });
 

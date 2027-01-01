@@ -542,7 +542,7 @@ describe('EX-07 syncopated arpeggio prompt workflow', () => {
             expect(new Set(addedNoteIds).size).toBe(12);
             expect(addedNoteIds.every((id) => id.startsWith('arp-'))).toBe(true);
             const label =
-                'Track "Chords" (track-chords), clip "Chords Phrase" (clip-chords): add 12 syncopated offbeat eighth-note arpeggio notes; preserve 9 source notes, absolute voicing, velocities, expression, and harmonic boundaries';
+                'Track "Chords", clip "Chords Phrase": add 12 syncopated offbeat eighth-note arpeggio notes; preserve 9 source notes, absolute voicing, velocities, expression, and harmonic boundaries';
             expect(confirmation?.actionLabels).toEqual([label]);
             expect(confirmation?.affectedIds).toEqual(['track-chords', 'clip-chords', ...addedNoteIds]);
             expect(confirmation?.risk).toEqual({
@@ -600,8 +600,9 @@ describe('EX-07 syncopated arpeggio prompt workflow', () => {
                 (message) => message.pendingActionConfirmationId === confirmationId
             );
             expect(receipt?.content).toContain(label);
+            expect(receipt?.content).not.toContain('Affected IDs:');
             for (const affectedId of ['track-chords', 'clip-chords', ...addedNoteIds]) {
-                expect(receipt?.content).toContain(affectedId);
+                expect(receipt?.content).not.toContain(affectedId);
             }
             expect(receipt?.content).toContain('Protected unchanged:');
 

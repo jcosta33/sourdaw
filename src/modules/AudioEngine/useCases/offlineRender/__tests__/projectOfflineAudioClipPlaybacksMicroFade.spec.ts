@@ -83,6 +83,92 @@ function recordGainCalls() {
     return { context, calls, destinationNode: {} as AudioNode };
 }
 
+describe('crossing loop fades in the Web Audio projection', () => {
+    function capture(playback: ReturnType<typeof project>[number]) {
+        const { context, calls, destinationNode } = recordGainCalls();
+        const source = scheduleOfflineClipSource({
+            context,
+            destinationNode,
+            buffer: { duration: 10 } as AudioBuffer,
+            ...playback,
+            crossingFades: playback.webAudioFades,
+            microFadeSeconds: MICRO_FADE_SECONDS,
+        });
+        return { calls, source };
+    }
+
+    it('carries release and attack at the same gain across the adjacent repeats', () => {
+        const release = project(
+            makeClip({
+                endBeat: 9,
+                loopEnabled: true,
+                loopLength: 4,
+                fadeOutBeats: 2,
+            }),
+            { projectWebAudioFades: true }
+        );
+        expect(release).toHaveLength(3);
+        expect(capture(release[1]!).calls).toContainEqual({ node: 0, op: 'linear', gain: 0.5, time: 4 });
+        expect(capture(release[2]!).calls).toContainEqual({ node: 0, op: 'set', gain: 0.5, time: 4 });
+
+        const attack = project(
+            makeClip({
+                endBeat: 9,
+                loopEnabled: true,
+                loopLength: 4,
+                fadeInBeats: 4.5,
+            }),
+            { projectWebAudioFades: true }
+        );
+        const outgoing = capture(attack[0]!).calls.find(
+            (event) => event.node === 0 && event.op === 'linear' && event.time === 2
+        );
+        const incoming = capture(attack[1]!).calls.find(
+            (event) => event.node === 0 && event.op === 'set' && event.time === 2
+        );
+        expect(outgoing?.gain).toBeCloseTo(8 / 9, 10);
+        expect(incoming?.gain).toBeCloseTo(8 / 9, 10);
+    });
+
+    it('retains fractional gain at a region start and applies a separate cut', () => {
+        const playbacks = project(
+            makeClip({
+                endBeat: 9,
+                loopEnabled: true,
+                loopLength: 4,
+                fadeOutBeats: 2,
+            }),
+            {
+                projectWebAudioFades: true,
+                regionStartBeat: 8.25,
+                regionStartSec: 4.125,
+                durationSeconds: 0.2,
+                regionEndSeconds: 0.2,
+            }
+        );
+        expect(playbacks).toHaveLength(1);
+        expect(playbacks[0]!.cutAfterSec).toBeCloseTo(0.2, 10);
+        const { calls, source } = capture(playbacks[0]!);
+        expect(source.start).toHaveBeenCalledWith(0, expect.any(Number), 0.2);
+        expect(calls[0]).toEqual({ node: 2, op: 'set', gain: 1, time: expect.closeTo(0.197, 10) });
+        expect(calls).toContainEqual({ node: 0, op: 'set', gain: 0.375, time: 0 });
+        expect(calls).toContainEqual({ node: 2, op: 'linear', gain: 0, time: 0.2 });
+        expect(calls).toContainEqual({ node: 0, op: 'linear', gain: 0, time: 0.375 });
+    });
+
+    it('does not add Web Audio metadata to the legacy native projection', () => {
+        const playbacks = project(
+            makeClip({
+                endBeat: 9,
+                loopEnabled: true,
+                loopLength: 4,
+                fadeOutBeats: 2,
+            })
+        );
+        expect(playbacks.every((playback) => playback.webAudioFades === undefined)).toBe(true);
+    });
+});
+
 describe('projectOfflineAudioClipPlaybacks skipMicroFade flags', () => {
     it('omits fadeIn and fadeOut when skipMicroFadeIn and skipMicroFadeOut are true with zero user fades', () => {
         const playbacks = project(makeClip({ skipMicroFadeIn: true, skipMicroFadeOut: true }));

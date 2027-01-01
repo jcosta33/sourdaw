@@ -159,26 +159,14 @@ function formatReceipt(
     confirmation: PendingAppActionConfirmation
 ): string {
     const executedActions = executions
-        .map((execution) => {
-            const affectedIds = execution.affectedIds.length > 0 ? execution.affectedIds.join(', ') : 'none';
-            const assignedIds = (execution.applicationAssigned?.ids ?? [])
-                .map(({ field, value }) => `${field}=${value}`)
-                .join(', ');
-            const assignedTimestamps = (execution.applicationAssigned?.timestamps ?? [])
-                .map(({ field, value }) => `${field}=${String(value)}`)
-                .join(', ');
-            const commandMetadata = execution.commandId
-                ? `\n  - Command: v${String(execution.commandSchemaVersion)} ${execution.commandId}\n  - Application-assigned IDs: ${assignedIds || 'none'}\n  - Application-assigned timestamps: ${assignedTimestamps || 'none'}`
-                : '';
-            return `- **${execution.actionType}**: ${execution.label}${commandMetadata}\n  - Affected IDs: ${affectedIds}\n  - Outcome: ${execution.outcome}`;
-        })
+        .map((execution) => `- **${execution.actionType}**: ${execution.label}\n  - Outcome: ${execution.outcome}`)
         .join('\n');
     const affectedIds = new Set(executions.flatMap((execution) => execution.affectedIds));
     const protectedTargets = confirmation.approvalSnapshot.protectedUnchanged;
     if (!protectedTargets.every((target) => !affectedIds.has(target.id))) {
         return executedActions;
     }
-    const protectedUnchanged = protectedTargets.map((target) => `"${target.name}" (${target.id})`).join(', ');
+    const protectedUnchanged = protectedTargets.map((target) => `"${target.name}"`).join(', ');
     return protectedUnchanged ? `${executedActions}\n\nProtected unchanged: ${protectedUnchanged}` : executedActions;
 }
 

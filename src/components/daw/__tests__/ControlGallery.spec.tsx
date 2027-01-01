@@ -267,12 +267,14 @@ describe('ControlGallery', () => {
         const knobReadout = screen.getByLabelText('Knob value');
         const initialKnobValue = knobReadout.textContent;
         fireEvent.keyDown(knob, { key: 'ArrowUp' });
+        fireEvent.keyUp(knob, { key: 'ArrowUp' });
         expect(knobReadout.textContent).not.toBe(initialKnobValue);
 
         const fader = screen.getByRole('slider', { name: 'Gallery gain fader' });
         const faderReadout = screen.getByLabelText('Fader value');
         const initialFaderValue = faderReadout.textContent;
         fireEvent.keyDown(fader, { key: 'ArrowUp' });
+        fireEvent.keyUp(fader, { key: 'ArrowUp' });
         expect(faderReadout.textContent).not.toBe(initialFaderValue);
 
         const meter = screen.getByRole('meter', { name: 'Gallery level meter' });

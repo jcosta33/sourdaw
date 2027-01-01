@@ -239,6 +239,7 @@ describe('Bacteria factory preset history', () => {
 
         const input = screen.getByRole('slider', { name: 'Input' });
         fireEvent.keyDown(input, { key: 'ArrowUp' });
+        fireEvent.keyUp(input, { key: 'ArrowUp' });
         await waitFor(() => expect(undoDepth()).toBe(1));
         const before = rawDevice();
         expect(before.parameterValues).toHaveProperty('inputGain', 2.5);
