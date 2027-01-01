@@ -12,7 +12,10 @@ import {
  * Scan OPFS for unlocked crash-recovered takes belonging to `projectId` and
  * publish them to `recoveredRecordingsStore` if the scan is still current.
  */
-export async function scanRecoverableRecordings(projectId: string | null): Promise<RecoverableRecordingTakeItem[]> {
+export async function scanRecoverableRecordings(
+    projectId: string | null,
+    options?: { silent?: boolean }
+): Promise<RecoverableRecordingTakeItem[]> {
     const generation = ++recoveredRecordingsScanState.generation;
     const previousState = recoveredRecordingsStore.value;
     const hadTakesForProject =
@@ -26,7 +29,7 @@ export async function scanRecoverableRecordings(projectId: string | null): Promi
         return [];
     }
     recoveredRecordingsStore.set({ projectId, takes });
-    if (takes.length > 0 && !hadTakesForProject) {
+    if (!options?.silent && takes.length > 0 && !hadTakesForProject) {
         const countLabel =
             takes.length === 1
                 ? '1 unfinished recording was found from a previous session.'

@@ -20,6 +20,7 @@ import { getNextLayerId } from '../../repositories/loopStationIdCounter/getNextL
 import { loopStationStore, type LoopLayer, type LoopSlot } from '../../stores/loopStationStore';
 
 import { describeCommittedLoopSlot } from './describeCommittedLoopSlot';
+import { formatLoopPartialNotice } from './formatLoopPartialNotice';
 import { loopSlotAudio, type LoopSlotPlayback } from './loopSlotAudio';
 import { prepareLoopStationOverdub } from './prepareLoopStationOverdub';
 import { publishCommittedLoopTake } from './publishCommittedLoopTake';
@@ -29,6 +30,8 @@ import { updateLoopSlot } from './updateLoopSlot';
 
 type Capture = ReturnType<typeof startLoopStationCapture>;
 type FirstFrame = Awaited<Capture['firstFrame']>;
+type CaptureTerminal = Awaited<Capture['terminal']>;
+type PartialTerminal = Extract<CaptureTerminal, { kind: 'partial' }>;
 type AudibleLoop = NonNullable<LoopSlotPlayback['playing']>;
 type Preview = ReturnType<AudibleLoop['openOverdubPreview']>;
 type Pass = {
@@ -230,15 +233,20 @@ function requireCompletedPcm(pass: Pass, result: Awaited<Capture['terminal']>) {
     return result;
 }
 
-function prepareOverdubTake(pass: Pass, slot: LoopSlot, terminal: Awaited<Capture['terminal']>): PreparedOverdubTake {
-    const result = requireCompletedPcm(pass, terminal);
+function buildPreparedOverdubTake(
+    pass: Pass,
+    slot: LoopSlot,
+    capturedBuffer: AudioBuffer,
+    sampleZeroContextFrame: number,
+    inputLatencySeconds: number | null
+): PreparedOverdubTake {
     const { playback, context, snapshot, playbackDelay } = pass;
     const mixed = prepareLoopStationOverdub({
         snapshot,
-        captured: result.buffer,
-        captureStartFrame: result.sampleZeroContextFrame,
+        captured: capturedBuffer,
+        captureStartFrame: sampleZeroContextFrame,
         playbackStartFrame: playback.startFrame,
-        compensationSeconds: playbackDelay + (result.inputLatencySeconds ?? 0),
+        compensationSeconds: playbackDelay + (inputLatencySeconds ?? 0),
         feedback: pass.feedback,
         createBuffer: context.createBuffer.bind(context),
     });
@@ -260,6 +268,17 @@ function prepareOverdubTake(pass: Pass, slot: LoopSlot, terminal: Awaited<Captur
         throw new Error('Loop Station did not prepare a committed overdub.');
     }
     return { layerId, committed, mixed };
+}
+
+function prepareOverdubTake(pass: Pass, slot: LoopSlot, terminal: CaptureTerminal): PreparedOverdubTake {
+    const result = requireCompletedPcm(pass, terminal);
+    return buildPreparedOverdubTake(
+        pass,
+        slot,
+        result.buffer,
+        result.sampleZeroContextFrame,
+        result.inputLatencySeconds
+    );
 }
 
 function adoptCommittedOwner({
@@ -302,12 +321,7 @@ function adoptCommittedOwner({
     stagingHold.release();
 }
 
-async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Promise<void> {
-    const slot = currentSlot(pass);
-    if (!slot) {
-        return;
-    }
-    const prepared = prepareOverdubTake(pass, slot, terminal);
+async function commitPreparedOverdub(pass: Pass, slot: LoopSlot, prepared: PreparedOverdubTake): Promise<void> {
     const holds: OverdubOwnershipHolds = {
         hold: openCachedAudioBufferHold(),
         snapshotHold: openCachedAudioBufferHold(),
@@ -379,10 +393,92 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
     }
 }
 
-function fail(pass: Pass, error: unknown): void {
-    if (!currentSlot(pass)) {
+function matchesAdmittedOverdubClock(pass: Pass, terminal: PartialTerminal): number | null {
+    const { firstFrame, playback, context } = pass;
+    if (
+        terminal.sampleZeroContextFrame === null ||
+        !firstFrame ||
+        getAudioContext() !== context ||
+        !playback.isSounding() ||
+        terminal.sampleRate !== playback.sampleRate ||
+        terminal.sampleZeroContextFrame !== firstFrame.sampleZeroContextFrame ||
+        !getAllTracks().some((track) => track.id === pass.trackId && track.kind === 'audio')
+    ) {
+        return null;
+    }
+    return terminal.sampleZeroContextFrame;
+}
+
+async function publishPartialOverdub(pass: Pass, slot: LoopSlot, terminal: PartialTerminal): Promise<void> {
+    const sampleZeroContextFrame = matchesAdmittedOverdubClock(pass, terminal);
+    if (sampleZeroContextFrame === null) {
+        cleanupOverdubPassState(pass);
+        await terminal.finalizeTempFile('preserve-for-recovery');
+        notifyUser(
+            formatLoopPartialNotice({
+                reason: terminal.reason,
+                durationSeconds: terminal.buffer.duration,
+                mode: 'loop-overdub',
+                storageOutcome: 'preserved-temp',
+            }),
+            'error'
+        );
         return;
     }
+    try {
+        const prepared = buildPreparedOverdubTake(
+            pass,
+            slot,
+            terminal.buffer,
+            sampleZeroContextFrame,
+            terminal.inputLatencySeconds
+        );
+        await commitPreparedOverdub(pass, slot, prepared);
+        await terminal.finalizeTempFile('committed');
+        notifyUser(
+            formatLoopPartialNotice({
+                reason: terminal.reason,
+                durationSeconds: terminal.buffer.duration,
+                mode: 'loop-overdub',
+                storageOutcome: 'saved',
+            }),
+            'warning'
+        );
+    } catch (error) {
+        if (currentSlot(pass)) {
+            cleanupOverdubPassState(pass);
+        }
+        await terminal.finalizeTempFile('preserve-for-recovery');
+        logger.error(new Error('Loop Station partial overdub failed', { cause: error }));
+        notifyUser(
+            formatLoopPartialNotice({
+                reason: terminal.reason,
+                durationSeconds: terminal.buffer.duration,
+                mode: 'loop-overdub',
+                storageOutcome: 'preserved-temp',
+            }),
+            'error'
+        );
+    }
+}
+
+async function publish(pass: Pass, terminal: CaptureTerminal): Promise<void> {
+    const slot = currentSlot(pass);
+    if (!slot) {
+        if (terminal.kind === 'partial') {
+            void terminal.finalizeTempFile('preserve-for-recovery');
+        }
+        return;
+    }
+    if (terminal.kind === 'partial') {
+        await publishPartialOverdub(pass, slot, terminal);
+        return;
+    }
+    const prepared = prepareOverdubTake(pass, slot, terminal);
+    await commitPreparedOverdub(pass, slot, prepared);
+}
+
+function cleanupOverdubPassState(pass: Pass): void {
     delete pass.owner.overdub;
     try {
         pass.token.dispose();
@@ -394,6 +490,13 @@ function fail(pass: Pass, error: unknown): void {
         state: 'playing',
         overdubHistory: pass.owner.history?.direction,
     }));
+}
+
+function fail(pass: Pass, error: unknown): void {
+    if (!currentSlot(pass)) {
+        return;
+    }
+    cleanupOverdubPassState(pass);
     reportFailure(error);
 }
 

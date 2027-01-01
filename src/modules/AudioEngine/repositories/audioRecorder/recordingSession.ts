@@ -10,8 +10,25 @@ export const SAB_BYTES = RECORDING_RING_CONTROL_BYTES + RING_FLOATS * Float32Arr
 
 export const STOP_FLUSH_TIMEOUT_MS = 5_000;
 
+export type RecordingPartialReason =
+    | 'storage-write-failed'
+    | 'ring-overrun'
+    | 'worker-crash'
+    | 'worker-error'
+    | 'flush-timeout';
+
 export type RecordingResult =
     | { kind: 'completed'; buffer: AudioBuffer; sampleZeroContextFrame: number; sampleRate: number }
+    | {
+          kind: 'partial';
+          buffer: AudioBuffer;
+          sampleZeroContextFrame: number | null;
+          sampleRate: number;
+          frameCount: number;
+          reason: RecordingPartialReason;
+          detail?: string;
+          finalizeTempFile: (outcome: 'committed' | 'preserve-for-recovery') => Promise<void>;
+      }
     | {
           kind: 'failed';
           reason:
@@ -36,6 +53,8 @@ export type RecordingSession = {
     onTerminal: RecordingTerminalCallback | null;
     stopFlushTimer: ReturnType<typeof setTimeout> | null;
     producerStopFrameCount: number | null;
+    settlingPartial?: boolean;
+    onFlushTimeout?: () => void;
     manualStop?: {
         context: AudioContext;
         hasBrowserClock: () => boolean;

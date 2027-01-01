@@ -120,6 +120,18 @@ type Result =
           inputLatencySeconds: number;
           correctedQuanta: number;
       })
+    | {
+          kind: 'partial';
+          sampleZeroContextFrame: number | null;
+          sampleRate: number;
+          frameCount: number;
+          reason: 'storage-write-failed' | 'ring-overrun' | 'worker-crash' | 'worker-error' | 'flush-timeout';
+          detail: string;
+          buffer: AudioBuffer;
+          inputLatencySeconds: number | null;
+          correctedQuanta: number;
+          finalizeTempFile: (outcome: 'committed' | 'preserve-for-recovery') => Promise<void>;
+      }
     | { kind: 'failed'; reason: string };
 
 function capture() {
@@ -129,7 +141,27 @@ function capture() {
     const complete = (buffer = createBuffer(2, 40, SAMPLE_RATE), frame = FIRST_FRAME) => {
         terminal.resolve({ ...frame, kind: 'completed', buffer, inputLatencySeconds: 0.002, correctedQuanta: 0 });
     };
-    return { firstFrame, terminal, handle, complete };
+    const partial = (
+        buffer = createBuffer(2, 40, SAMPLE_RATE),
+        frame: typeof FIRST_FRAME | null = FIRST_FRAME,
+        reason: 'storage-write-failed' | 'ring-overrun' | 'worker-crash' = 'storage-write-failed',
+        finalizeTempFile = vi.fn().mockResolvedValue(undefined)
+    ) => {
+        terminal.resolve({
+            kind: 'partial',
+            sampleZeroContextFrame: frame?.sampleZeroContextFrame ?? null,
+            sampleRate: frame?.sampleRate ?? SAMPLE_RATE,
+            frameCount: buffer.length,
+            reason,
+            detail: 'stopped early',
+            buffer,
+            inputLatencySeconds: 0.002,
+            correctedQuanta: 0,
+            finalizeTempFile,
+        });
+        return finalizeTempFile;
+    };
+    return { firstFrame, terminal, handle, complete, partial };
 }
 
 function slot(id: string, overrides: Partial<LoopSlot> = {}): LoopSlot {
@@ -1433,5 +1465,39 @@ describe('Loop Station first-pass Record', () => {
         expect(startCapture).not.toHaveBeenCalled();
         expect(notifyUser).toHaveBeenCalledWith('Overdub feedback must be between 0 and 100%.', 'warning');
         expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: 'base' });
+    });
+
+    it('mixes a partial overdub take, commits temp file removal, and preserves the temp file on commit failure', async () => {
+        playBase();
+        const first = capture();
+        const second = capture();
+        injectDependencies(beginLoopStationOverdub, {
+            startCapture: vi.fn().mockReturnValueOnce(first.handle).mockReturnValueOnce(second.handle),
+        });
+        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
+
+        toggleRecord('slot-a');
+        first.firstFrame.resolve(frame);
+        await first.handle.firstFrame;
+        const recorded = createBuffer(2, 40, SAMPLE_RATE);
+        recorded.getChannelData(0)[12] = 0.2;
+        const finalizeCommitted = first.partial(recorded, frame, 'ring-overrun');
+
+        await vi.waitFor(() => expect(finalizeCommitted).toHaveBeenCalledExactlyOnceWith('committed'));
+        expect(readSlot('slot-a')?.layers).toHaveLength(2);
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('computer fell behind'), 'warning');
+
+        toggleRecord('slot-a');
+        second.firstFrame.resolve(frame);
+        await second.handle.firstFrame;
+        command.execute.mockRejectedValueOnce(new Error('disk full'));
+        const finalizePreserved = second.partial(recorded, frame, 'storage-write-failed');
+
+        await vi.waitFor(() => expect(finalizePreserved).toHaveBeenCalledExactlyOnceWith('preserve-for-recovery'));
+        expect(readSlot('slot-a')?.layers).toHaveLength(2);
+        expect(notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('temporary overdub recording was kept for recovery'),
+            'error'
+        );
     });
 });

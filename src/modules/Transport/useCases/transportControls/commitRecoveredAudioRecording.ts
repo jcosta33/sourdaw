@@ -3,9 +3,24 @@ import { commitRecording, getTrackStoreState, prepareRecoveredRecording } from '
 import { ensureCachedAudioBuffersDurable } from '#/modules/AudioEngine/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { recoveredRecordingsScanState } from '../../stores/recoveredRecordingsStore';
+
+import { formatPartialRecordingNotice } from './formatPartialRecordingNotice';
 import { recordingLifecycle } from './recordingLifecycle';
+import { verifyPartialBufferDurable } from './verifyPartialBufferDurable';
+
+import type { startAudioRecording } from '#/modules/AudioEngine/useCases';
 
 export type CrashedRecordingCommitOutcome = 'committed' | 'not-durable' | 'track-missing' | 'refused' | 'failed';
+
+type PartialReason = Extract<Parameters<Parameters<typeof startAudioRecording>[1]>[0], { kind: 'partial' }>['reason'];
+
+type PartialRecoveryOptions = {
+    finalizeTempFile: (outcome: 'committed' | 'preserve-for-recovery') => Promise<void>;
+    reason: PartialReason;
+    mode: 'manual' | 'punch';
+    durationSeconds: number;
+};
 
 async function retainRecoveredPcm(bufferId: string): Promise<boolean> {
     try {
@@ -33,7 +48,7 @@ async function retainRecoveredPcm(bufferId: string): Promise<boolean> {
     }
 }
 
-function classifyCommitError(error: unknown): 'refused' | 'failed' {
+function classifyCommitError(error: unknown, partial?: PartialRecoveryOptions): 'refused' | 'failed' {
     if (error instanceof Error && error.name === 'RecordingCommitOwnershipRefusal') {
         notifyUser('Recording changed while it was finishing; your current edit was kept.', 'warning');
         return 'refused';
@@ -46,6 +61,19 @@ function classifyCommitError(error: unknown): 'refused' | 'failed' {
         return 'refused';
     }
     logger.error(new Error('Recovered recording could not be committed', { cause: error }));
+    if (partial) {
+        notifyUser(
+            formatPartialRecordingNotice({
+                reason: partial.reason,
+                endBeat: null,
+                durationSeconds: partial.durationSeconds,
+                mode: partial.mode,
+                storageOutcome: 'preserved-temp',
+            }),
+            'error'
+        );
+        return 'failed';
+    }
     notifyUser(
         'The recovered audio could not be added to this project. Keep the project open and try saving again.',
         'error'
@@ -81,16 +109,54 @@ async function commitCrashedTake(
 function commitProvisionalTake(
     recovered: Parameters<typeof commitRecording>[0],
     bufferId: string,
-    shouldExecute?: () => boolean
+    shouldExecute?: () => boolean,
+    partial?: PartialRecoveryOptions
 ): Promise<void | 'refused'> {
     const closing: Promise<void | 'refused'> = commitRecording(recovered, undefined, { shouldExecute })
         .then(async () => {
-            notifyUser('Audio kept as a muted recording. Align it before playback, then save your project.', 'warning');
-            await retainRecoveredPcm(bufferId);
+            if (!partial) {
+                notifyUser(
+                    'Audio kept as a muted recording. Align it before playback, then save your project.',
+                    'warning'
+                );
+                await retainRecoveredPcm(bufferId);
+                return undefined;
+            }
+            const durable = await verifyPartialBufferDurable(bufferId, 'Partial recovered recording');
+            if (durable) {
+                await partial.finalizeTempFile('committed');
+                const baseNotice = formatPartialRecordingNotice({
+                    reason: partial.reason,
+                    endBeat: null,
+                    durationSeconds: partial.durationSeconds,
+                    mode: partial.mode,
+                    storageOutcome: 'saved',
+                });
+                notifyUser(`${baseNotice} It was placed as a muted recording — align it before playback.`, 'warning');
+                return undefined;
+            }
+            await partial.finalizeTempFile('preserve-for-recovery');
+            void recoveredRecordingsScanState.requestSilentScan?.();
+            notifyUser(
+                formatPartialRecordingNotice({
+                    reason: partial.reason,
+                    endBeat: null,
+                    durationSeconds: partial.durationSeconds,
+                    mode: partial.mode,
+                    storageOutcome: 'preserved-temp',
+                }),
+                'error'
+            );
             return undefined;
         })
-        .catch((error: unknown) => {
-            const outcome = classifyCommitError(error);
+        .catch(async (error: unknown) => {
+            const outcome = classifyCommitError(error, partial);
+            if (partial) {
+                await partial.finalizeTempFile('preserve-for-recovery');
+                if (outcome !== 'refused') {
+                    void recoveredRecordingsScanState.requestSilentScan?.();
+                }
+            }
             return outcome === 'refused' ? ('refused' as const) : undefined;
         });
     recordingLifecycle.trackCommit(closing);
@@ -112,10 +178,19 @@ export function commitRecoveredAudioRecording(
 export function commitRecoveredAudioRecording(
     clip: Parameters<typeof prepareRecoveredRecording>[0],
     endBeat: number,
+    shouldExecute: (() => boolean) | undefined,
+    options: { partial: PartialRecoveryOptions }
+): Promise<void | 'refused'>;
+export function commitRecoveredAudioRecording(
+    clip: Parameters<typeof prepareRecoveredRecording>[0],
+    endBeat: number,
     shouldExecute?: () => boolean,
-    options?: { crashedTake?: boolean }
+    options?: { crashedTake?: boolean; partial?: PartialRecoveryOptions }
 ): Promise<void | 'refused' | CrashedRecordingCommitOutcome> {
     if (shouldExecute?.() === false) {
+        if (options?.partial) {
+            return options.partial.finalizeTempFile('preserve-for-recovery').then(() => 'refused' as const);
+        }
         return Promise.resolve('refused');
     }
     if (options?.crashedTake) {
@@ -123,7 +198,10 @@ export function commitRecoveredAudioRecording(
     }
     const recovered = prepareRecoveredRecording(clip, endBeat);
     if (!recovered || !recovered.audioBufferId) {
+        if (options?.partial) {
+            return options.partial.finalizeTempFile('preserve-for-recovery');
+        }
         return Promise.resolve();
     }
-    return commitProvisionalTake(recovered, recovered.audioBufferId, shouldExecute);
+    return commitProvisionalTake(recovered, recovered.audioBufferId, shouldExecute, options?.partial);
 }

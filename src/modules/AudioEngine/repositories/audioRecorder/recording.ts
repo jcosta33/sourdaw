@@ -35,18 +35,22 @@ import { acquireSharedMediaStream } from './acquireSharedMediaStream';
 import { cleanupNodesForRecordingSession } from './cleanupNodesForRecordingSession';
 import { cleanupRecordingNode } from './cleanupRecordingNode';
 import { clearRecordingStopFlushTimer } from './clearRecordingStopFlushTimer';
+import { createPartialTempFileFinalizer } from './createPartialTempFileFinalizer';
+import { readPartialRecordingPcm } from './readPartialRecordingPcm';
 import { readRecordingPcm } from './readRecordingPcm';
 import {
     activeSessions,
     recordingLifecycleState,
     recordingTempFilesBeingRead,
     SAB_BYTES,
+    type RecordingPartialReason,
     type RecordingSession,
     type RecordingTerminalCallback,
 } from './recordingSession';
 import { releaseSharedMediaStream } from './releaseSharedMediaStream';
 import { settleRecordingSession } from './settleRecordingSession';
 import { sweepAbandonedRecordingTempFilesOnce } from './sweepAbandonedRecordingTempFiles';
+import { terminateRecordingWorker } from './terminateRecordingWorker';
 import { waitForRecordingSessions } from './waitForRecordingSessions';
 import { writeRecordingTakeMetadata } from './writeRecordingTakeMetadata';
 
@@ -280,6 +284,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     const msg = data as
                         | { type: 'ready' }
                         | ({ type: 'finalized' } & FinalizedRecordingReceipt)
+                        | ({ type: 'partial' } & PartialRecordingReceipt)
                         | { type: 'error'; message: string };
 
                     if (msg.type === 'ready') {
@@ -293,6 +298,8 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                         audioRecordingStore.set({ ...audioRecordingStore.value!, isRecording: true });
                     } else if (msg.type === 'finalized') {
                         void readAndDeliver(session, msg, ctx);
+                    } else if (msg.type === 'partial') {
+                        void readAndDeliverPartialFromWorker(session, msg, ctx);
                     } else {
                         logger.error(new Error(`Recording worker error on track ${trackId}: ${msg.message}`));
                         // Settlement owns the temp file's removal — the session
@@ -304,7 +311,11 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
 
                 recordingWorker.onerror = (event): void => {
                     logger.error(new Error(`Recording worker crashed on track ${trackId}`, { cause: event }));
-                    settleRecordingSession(session, { kind: 'failed', reason: 'worker-crash' });
+                    recoverPartialRecordingFromDisk(session, control, ctx, 'worker-crash');
+                };
+
+                session.onFlushTimeout = () => {
+                    recoverPartialRecordingFromDisk(session, control, ctx, 'flush-timeout');
                 };
 
                 recordingWorker.postMessage({ type: 'init', sab, sampleRate: ctx.sampleRate, tempFile });
@@ -505,4 +516,198 @@ async function deliverValidatedRecording(
             settleRecordingSession(session, { kind: 'failed', reason: 'pcm-read-failed' });
         }
     }
+}
+
+type PartialRecordingReceipt = {
+    frameCount?: unknown;
+    channelCount?: unknown;
+    sampleZeroContextFrame?: unknown;
+    sampleRate?: unknown;
+    reason?: unknown;
+    message?: unknown;
+    headerPatched?: unknown;
+};
+
+type ValidatedPartialReceipt = {
+    frameCount: number;
+    sampleZeroContextFrame: number;
+    sampleRate: number;
+    reason: RecordingPartialReason;
+    detail?: string;
+    headerPatched: boolean;
+};
+
+function isWorkerPartialReason(reason: unknown): reason is 'storage-write-failed' | 'ring-overrun' | 'worker-error' {
+    return reason === 'storage-write-failed' || reason === 'ring-overrun' || reason === 'worker-error';
+}
+
+function validatePartialReceipt(
+    receipt: PartialRecordingReceipt,
+    session: RecordingSession
+): ValidatedPartialReceipt | null {
+    const { frameCount, channelCount, sampleZeroContextFrame, sampleRate, reason, message, headerPatched } = receipt;
+    if (
+        typeof frameCount !== 'number' ||
+        !Number.isSafeInteger(frameCount) ||
+        frameCount <= 0 ||
+        frameCount > MAX_MONO_FLOAT32_RIFF_SAMPLES ||
+        channelCount !== 1 ||
+        !Number.isInteger(sampleRate) ||
+        sampleRate !== session.captureSampleRate ||
+        session.captureSampleRate <= 0 ||
+        typeof sampleZeroContextFrame !== 'number' ||
+        !isRecordingSampleCount(sampleZeroContextFrame) ||
+        !isWorkerPartialReason(reason)
+    ) {
+        return null;
+    }
+    return {
+        frameCount,
+        sampleZeroContextFrame,
+        sampleRate,
+        reason,
+        detail: typeof message === 'string' ? message : undefined,
+        headerPatched: headerPatched === true,
+    };
+}
+
+async function readAndDeliverPartialFromWorker(
+    session: RecordingSession,
+    rawReceipt: PartialRecordingReceipt,
+    ctx: AudioContext
+): Promise<void> {
+    const { trackId } = session;
+    function ownsSession(): boolean {
+        return activeSessions.get(trackId) === session && session.onTerminal !== null;
+    }
+    if (!ownsSession() || session.settlingPartial) {
+        return;
+    }
+    session.settlingPartial = true;
+    terminateRecordingWorker(session);
+    cleanupNodesForRecordingSession(session);
+
+    const receipt = validatePartialReceipt(rawReceipt, session);
+    const prefix = session.manualStop?.prefix;
+    if (!receipt || (prefix && receipt.sampleZeroContextFrame !== prefix.sampleZeroContextFrame)) {
+        settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
+        return;
+    }
+    if (prefix?.frameCount === 0) {
+        settleRecordingSession(session, { kind: 'failed', reason: 'empty-wav' });
+        return;
+    }
+
+    try {
+        const decoded = await readPartialRecordingPcm(
+            session,
+            {
+                sampleRate: receipt.sampleRate,
+                channelCount: 1,
+                expectedFrameCount: receipt.frameCount,
+                prefixFrames: prefix?.frameCount,
+                headerPatched: receipt.headerPatched,
+            },
+            ctx,
+            ownsSession
+        );
+        if (!ownsSession()) {
+            return;
+        }
+        if (decoded && decoded.frameCount > 0) {
+            const finalizeTempFile = createPartialTempFileFinalizer(session);
+            settleRecordingSession(session, {
+                kind: 'partial',
+                buffer: decoded.buffer,
+                sampleZeroContextFrame: receipt.sampleZeroContextFrame,
+                sampleRate: receipt.sampleRate,
+                frameCount: decoded.frameCount,
+                reason: receipt.reason,
+                detail: receipt.detail,
+                finalizeTempFile,
+            });
+            return;
+        }
+        settleRecordingSession(session, {
+            kind: 'failed',
+            reason: receipt.reason === 'worker-error' ? 'worker-error' : 'pcm-read-failed',
+        });
+    } catch (error) {
+        if (ownsSession()) {
+            logger.error(new Error(`Failed to read partial recorded PCM for track ${trackId}`, { cause: error }));
+            settleRecordingSession(session, { kind: 'failed', reason: 'pcm-read-failed' });
+        }
+    }
+}
+
+function recoverPartialRecordingFromDisk(
+    session: RecordingSession,
+    control: Int32Array,
+    ctx: AudioContext,
+    reason: 'worker-crash' | 'flush-timeout'
+): void {
+    const { trackId, tempFile } = session;
+    function ownsSession(): boolean {
+        return activeSessions.get(trackId) === session && session.onTerminal !== null;
+    }
+    if (!ownsSession() || session.settlingPartial) {
+        return;
+    }
+
+    const publication = readRecordingPublication(control);
+    const noSamplesCaptured =
+        session.status === 'starting' ||
+        tempFile === null ||
+        recordingTempFilesBeingRead.has(tempFile) ||
+        session.manualStop?.prefix?.frameCount === 0 ||
+        (publication.status === 'stable' && publication.sampleCount === 0 && session.producerStopFrameCount === null);
+    if (noSamplesCaptured) {
+        settleRecordingSession(session, { kind: 'failed', reason });
+        return;
+    }
+
+    session.settlingPartial = true;
+    terminateRecordingWorker(session);
+    cleanupNodesForRecordingSession(session);
+
+    const sampleZeroContextFrame = publication.status === 'stable' ? publication.sampleZeroContextFrame : null;
+    const prefixFrames = session.manualStop?.prefix?.frameCount;
+
+    void readPartialRecordingPcm(
+        session,
+        {
+            sampleRate: session.captureSampleRate,
+            channelCount: 1,
+            expectedFrameCount: session.producerStopFrameCount ?? undefined,
+            prefixFrames,
+            headerPatched: false,
+        },
+        ctx,
+        ownsSession
+    )
+        .then((decoded) => {
+            if (!ownsSession()) {
+                return;
+            }
+            if (decoded && decoded.frameCount > 0) {
+                const finalizeTempFile = createPartialTempFileFinalizer(session);
+                settleRecordingSession(session, {
+                    kind: 'partial',
+                    buffer: decoded.buffer,
+                    sampleZeroContextFrame,
+                    sampleRate: session.captureSampleRate,
+                    frameCount: decoded.frameCount,
+                    reason,
+                    finalizeTempFile,
+                });
+                return;
+            }
+            settleRecordingSession(session, { kind: 'failed', reason });
+        })
+        .catch((error: unknown) => {
+            if (ownsSession()) {
+                logger.debug(`Partial recording recovery failed on track ${trackId} (${reason})`, error);
+                settleRecordingSession(session, { kind: 'failed', reason });
+            }
+        });
 }

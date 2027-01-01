@@ -36,4 +36,5 @@ export const recoveredRecordingsStore = createStore<RecoveredRecordingsStoreStat
 
 export const recoveredRecordingsScanState = {
     generation: 0,
+    requestSilentScan: null as (() => Promise<RecoverableRecordingTakeItem[]>) | null,
 };

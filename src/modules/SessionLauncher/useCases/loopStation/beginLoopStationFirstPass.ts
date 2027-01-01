@@ -23,6 +23,7 @@ import { loopStationStore } from '../../stores/loopStationStore';
 
 import { createLoopRecordClock } from './createLoopRecordClock';
 import { describeCommittedLoopSlot } from './describeCommittedLoopSlot';
+import { formatLoopPartialNotice } from './formatLoopPartialNotice';
 import { loopSlotAudio, type LoopSlotCapture } from './loopSlotAudio';
 import { prepareCapturedLoop } from './prepareCapturedLoop';
 import { publishCommittedLoopTake } from './publishCommittedLoopTake';
@@ -36,6 +37,7 @@ type CaptureHandle = ReturnType<typeof startLoopStationCapture>;
 type FirstFrame = Awaited<CaptureHandle['firstFrame']>;
 type CaptureTerminal = Awaited<CaptureHandle['terminal']>;
 type CompletedCapture = Extract<CaptureTerminal, { kind: 'completed' }>;
+type PartialCapture = Extract<CaptureTerminal, { kind: 'partial' }>;
 type RecordClock = ReturnType<typeof createLoopRecordClock>;
 type Boundary = ReturnType<RecordClock['nextBoundary']>;
 type QuantizedPass = { clock: RecordClock; start: Boundary };
@@ -296,10 +298,79 @@ async function publishFirstFrame(pass: FirstPass): Promise<void> {
     }
 }
 
+async function publishPartialFirstPass(pass: FirstPass, terminal: PartialCapture): Promise<void> {
+    const { timing, firstFrame, trackId, slotId } = pass;
+    if (
+        terminal.sampleZeroContextFrame === null ||
+        !matchesAdmittedCapture(
+            { ...terminal, sampleZeroContextFrame: terminal.sampleZeroContextFrame },
+            firstFrame,
+            timing.context,
+            trackId
+        )
+    ) {
+        await terminal.finalizeTempFile('preserve-for-recovery');
+        stopSlot(slotId);
+        notifyUser(
+            formatLoopPartialNotice({
+                reason: terminal.reason,
+                durationSeconds: terminal.buffer.duration,
+                mode: 'loop-first-pass',
+                storageOutcome: 'preserved-temp',
+            }),
+            'error'
+        );
+        return;
+    }
+    const buffer = prepareCapturedLoop({
+        buffer: terminal.buffer,
+        compensationSeconds: timing.playbackDelay + (terminal.inputLatencySeconds ?? 0),
+        createBuffer: timing.context.createBuffer.bind(timing.context),
+    });
+    if (!buffer) {
+        await terminal.finalizeTempFile('committed');
+        throw new Error('Loop Station captured no audio after latency compensation.');
+    }
+    pass.unsubscribeClock?.();
+    try {
+        await installCapturedLoop(pass, buffer, null);
+        await terminal.finalizeTempFile('committed');
+        notifyUser(
+            formatLoopPartialNotice({
+                reason: terminal.reason,
+                durationSeconds: buffer.duration,
+                mode: 'loop-first-pass',
+                storageOutcome: 'saved',
+            }),
+            'warning'
+        );
+    } catch (error) {
+        await terminal.finalizeTempFile('preserve-for-recovery');
+        stopSlot(slotId);
+        logger.error(new Error('Loop Station partial first-pass install failed', { cause: error }));
+        notifyUser(
+            formatLoopPartialNotice({
+                reason: terminal.reason,
+                durationSeconds: terminal.buffer.duration,
+                mode: 'loop-first-pass',
+                storageOutcome: 'preserved-temp',
+            }),
+            'error'
+        );
+    }
+}
+
 async function publishTerminal(pass: FirstPass): Promise<void> {
     const { capture, timing } = pass;
     const terminal = await capture.terminal;
     if (!ownsCurrentPass(pass)) {
+        if (terminal.kind === 'partial') {
+            void terminal.finalizeTempFile('preserve-for-recovery');
+        }
+        return;
+    }
+    if (terminal.kind === 'partial') {
+        await publishPartialFirstPass(pass, terminal);
         return;
     }
     const result = validateTerminalCapture(pass, terminal);
@@ -333,7 +404,7 @@ function validateTerminalCapture(pass: FirstPass, result: CaptureTerminal): Comp
 }
 
 function matchesAdmittedCapture(
-    result: CompletedCapture,
+    result: Pick<CompletedCapture, 'sampleRate' | 'buffer' | 'sampleZeroContextFrame'>,
     firstFrame: FirstFrame | null,
     context: AudioContext,
     trackId: string
