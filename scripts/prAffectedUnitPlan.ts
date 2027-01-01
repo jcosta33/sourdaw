@@ -122,7 +122,7 @@ function selectBoundedAffectedUnits(
         }
     }
     if (bounded.selectedSpecs.length === 0) {
-        if (omittedChangedReasons.length === 0 && overBudgetChangedReasons.length > 0) {
+        if (omittedChangedReasons.length === 0 && overBudgetChangedReasons.length === affected.size) {
             return {
                 outcome: 'full',
                 reasons: [
