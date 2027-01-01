@@ -758,7 +758,7 @@ describe('useAppInitialization — Project loading boundary', () => {
     it('clears loading and notifies without backup recovery when boot load rejects with a newer-version error', async () => {
         const newerError = new Error('Project document version 99 requires a newer version of Sourdaw');
         vi.mocked(loadProject).mockRejectedValueOnce(newerError);
-        vi.mocked(isNewerProjectVersionError).mockImplementation((err: unknown) => err === newerError);
+        vi.mocked(isNewerProjectVersionError).mockImplementationOnce((err: unknown) => err === newerError);
 
         renderHook(() => useAppInitialization());
 
@@ -777,20 +777,6 @@ describe('useAppInitialization — Project loading boundary', () => {
         });
         expect(finishProjectLoading).not.toHaveBeenCalled();
         expect(projectStoreMock.set).not.toHaveBeenCalled();
-    });
-
-    it('clears loading and notifies without backup recovery when boot load rejects with a newer-version error', async () => {
-        const newerError = new Error('Project document version 99 requires a newer version of Sourdaw');
-        vi.mocked(loadProject).mockRejectedValueOnce(newerError);
-        vi.mocked(isNewerProjectVersionError).mockImplementation((err: unknown) => err === newerError);
-
-        renderHook(() => useAppInitialization());
-
-        await waitFor(() => {
-            expect(finishProjectLoading).toHaveBeenCalledOnce();
-        });
-        expect(notifyUser).toHaveBeenCalledWith(getNewerProjectVersionMessage(), 'error');
-        expect(reportProjectLoadFailure).not.toHaveBeenCalled();
     });
 
     it('revokes a disposed load attempt while allowing a remount to restore the saved session', async () => {
