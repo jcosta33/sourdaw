@@ -328,88 +328,118 @@ describe('runtime graph project topology', () => {
         ]);
     });
 
+    function expectDeclaredControlsAcrossSparseStates(
+        deviceType: string,
+        descriptorId: string,
+        partialParams: Readonly<Record<string, number>>,
+        sparseKey: string
+    ): { declaredIds: string[]; webNode: RuntimeGraphTopologyNode } {
+        const declaredIds = declaredControlIds(descriptorId);
+        const sparseValues: Record<string, number> = { ...partialParams, [sparseKey]: 1 };
+        const emptyTrack = TrackDummy.create({
+            devices: [{ id: 'dev-1', name: deviceType, type: deviceType, bypassed: false, parameterValues: {} }],
+        });
+        const partialTrack = TrackDummy.create({
+            devices: [
+                {
+                    id: 'dev-1',
+                    name: deviceType,
+                    type: deviceType,
+                    bypassed: false,
+                    parameterValues: { ...partialParams },
+                },
+            ],
+        });
+        const sparseTrack = TrackDummy.create({
+            devices: [
+                {
+                    id: 'dev-1',
+                    name: deviceType,
+                    type: deviceType,
+                    bypassed: false,
+                    parameterValues: sparseValues,
+                },
+            ],
+        });
+
+        const expectedWebDevice = [{ id: 'dev-1', type: deviceType, parameterIds: declaredIds }];
+        expect(runtimeGraphTopology.createWebAudioNode(emptyTrack).devices).toEqual(expectedWebDevice);
+        expect(runtimeGraphTopology.createWebAudioNode(partialTrack).devices).toEqual(expectedWebDevice);
+        expect(runtimeGraphTopology.createWebAudioNode(sparseTrack).devices).toEqual(expectedWebDevice);
+        expect(runtimeGraphTopology.createNode(sparseTrack).devices[0]?.parameterIds).toEqual(
+            Object.keys(sparseValues).sort((left, right) => left.localeCompare(right))
+        );
+
+        mocks.getAllTracks.mockReturnValue([sparseTrack]);
+        const webNode = runtimeGraphTopology.createWebAudioNode(sparseTrack);
+        const projectNode = runtimeGraphTopology.createNode(sparseTrack);
+        expect(runtimeGraphTopology.matchesCurrentProject([webNode])).toBe(true);
+        expect(runtimeGraphTopology.matchesCurrentProject([projectNode])).toBe(false);
+        expect(
+            runtimeGraphTopology.matchesCurrentProject([
+                {
+                    ...webNode,
+                    devices: [
+                        {
+                            ...webNode.devices[0]!,
+                            parameterIds: [...declaredIds, 'unexpected-control'].sort((left, right) =>
+                                left.localeCompare(right)
+                            ),
+                        },
+                    ],
+                },
+            ])
+        ).toBe(false);
+
+        return { declaredIds, webNode };
+    }
+
     it.each([
         ['gluten', 'gluten', { threshold: -24 }, 'bypass'],
         ['levain', 'levain', { masterGain: 1.1 }, 'expression'],
         ['grand-boule', 'grand-boule', { lidPosition: 0.5 }, 'temperament'],
         ['toaster', 'toaster', { masterGain: 1.2 }, 'reverbDecay'],
-        ['knead', 'knead', {}, 'retuneSpeed'],
-        ['Knead', 'knead', {}, 'retuneSpeed'],
         ['builtin-eq', 'builtin-eq', { 'eq-low-gain': 3 }, 'eq-bypass'],
         ['builtin-crumbs', 'builtin-crumbs', { tune: -5 }, 'samplePath'],
         ['transient-shaper', 'transient-shaper', { attackGain: 1.4 }, 'transientTrim'],
         ['dutch-oven', 'dutch-oven', { fdn_damping_version: 2, mix: 0.4 }, 'presetMode'],
         ['faust-gain-utility', 'faust-gain-utility', { gain: -3 }, 'customFlag'],
     ] as const)(
-        'projects declared controls for %s while keeping sparse project identity',
+        'projects declared controls for parameterized %s while keeping sparse project identity',
         (deviceType, descriptorId, partialParams, sparseKey) => {
-            const declaredIds = declaredControlIds(descriptorId);
-            const sparseValues: Record<string, number> = { ...partialParams, [sparseKey]: 1 };
-            const emptyTrack = TrackDummy.create({
-                devices: [{ id: 'dev-1', name: deviceType, type: deviceType, bypassed: false, parameterValues: {} }],
-            });
-            const partialTrack = TrackDummy.create({
-                devices: [
-                    {
-                        id: 'dev-1',
-                        name: deviceType,
-                        type: deviceType,
-                        bypassed: false,
-                        parameterValues: { ...partialParams },
-                    },
-                ],
-            });
-            const sparseTrack = TrackDummy.create({
-                devices: [
-                    {
-                        id: 'dev-1',
-                        name: deviceType,
-                        type: deviceType,
-                        bypassed: false,
-                        parameterValues: sparseValues,
-                    },
-                ],
-            });
-
-            const expectedWebDevice = [{ id: 'dev-1', type: deviceType, parameterIds: declaredIds }];
-            expect(runtimeGraphTopology.createWebAudioNode(emptyTrack).devices).toEqual(expectedWebDevice);
-            expect(runtimeGraphTopology.createWebAudioNode(partialTrack).devices).toEqual(expectedWebDevice);
-            expect(runtimeGraphTopology.createWebAudioNode(sparseTrack).devices).toEqual(expectedWebDevice);
-            expect(runtimeGraphTopology.createNode(sparseTrack).devices[0]?.parameterIds).toEqual(
-                Object.keys(sparseValues).sort((left, right) => left.localeCompare(right))
+            const { declaredIds, webNode } = expectDeclaredControlsAcrossSparseStates(
+                deviceType,
+                descriptorId,
+                partialParams,
+                sparseKey
             );
 
-            mocks.getAllTracks.mockReturnValue([sparseTrack]);
-            const webNode = runtimeGraphTopology.createWebAudioNode(sparseTrack);
-            expect(runtimeGraphTopology.matchesCurrentProject([webNode])).toBe(true);
-            expect(runtimeGraphTopology.matchesCurrentProject([runtimeGraphTopology.createNode(sparseTrack)])).toBe(
-                false
-            );
-            if (declaredIds.length > 0) {
-                expect(
-                    runtimeGraphTopology.matchesCurrentProject([
-                        {
-                            ...webNode,
-                            devices: [{ ...webNode.devices[0]!, parameterIds: declaredIds.slice(1) }],
-                        },
-                    ])
-                ).toBe(false);
-            }
+            expect(declaredIds.length).toBeGreaterThan(0);
             expect(
                 runtimeGraphTopology.matchesCurrentProject([
                     {
                         ...webNode,
-                        devices: [
-                            {
-                                ...webNode.devices[0]!,
-                                parameterIds: [...declaredIds, 'unexpected-control'].sort((left, right) =>
-                                    left.localeCompare(right)
-                                ),
-                            },
-                        ],
+                        devices: [{ ...webNode.devices[0]!, parameterIds: declaredIds.slice(1) }],
                     },
                 ])
             ).toBe(false);
+        }
+    );
+
+    it.each([
+        ['knead', 'knead', {}, 'retuneSpeed'],
+        ['Knead', 'knead', {}, 'retuneSpeed'],
+    ] as const)(
+        'projects empty declared controls for %s while keeping sparse project identity',
+        (deviceType, descriptorId, partialParams, sparseKey) => {
+            const { declaredIds } = expectDeclaredControlsAcrossSparseStates(
+                deviceType,
+                descriptorId,
+                partialParams,
+                sparseKey
+            );
+
+            expect(declaredIds).toEqual([]);
         }
     );
 
