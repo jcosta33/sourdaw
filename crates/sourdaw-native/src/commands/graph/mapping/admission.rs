@@ -4,8 +4,7 @@ use super::super::wire::{
     GraphApplyResultPayload, GraphBatchPayload, GraphCommandPayload, MAX_BATCH_COMMANDS,
 };
 use super::detectors::is_detector_edit;
-use super::{map_command, MapAccumulators};
-use super::MappedBatch;
+use super::{map_command, MapAccumulators, MappedBatch};
 use crate::commands::engine_transport::TransportMapsApplied;
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::levain::LevainBankStore;
