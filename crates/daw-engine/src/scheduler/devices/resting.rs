@@ -16,10 +16,24 @@ pub(crate) fn first_nonzero_frame(left: &[f32], right: &[f32], frames: usize) ->
         .position(|(&l, &r)| l != 0.0 || r != 0.0)
 }
 
+const OUTPUT_QUIET_THRESHOLD: f32 = 1e-12;
+
 /// Answer whether every frame in `0..frames` is exactly zero on both channels.
 #[inline]
 pub(crate) fn is_block_silent(left: &[f32], right: &[f32], frames: usize) -> bool {
     first_nonzero_frame(left, right, frames).is_none()
+}
+
+/// Answer whether every frame in `0..frames` has decayed to `<= 1e-12` (`-240 dBFS`)
+/// on both channels, ignoring IEEE 754 subnormals from unflushed filters while
+/// treating non-finite samples (`NaN`, `±inf`) and dither/noise floors as active.
+#[inline]
+pub(in crate::scheduler) fn is_output_quiet(left: &[f32], right: &[f32], frames: usize) -> bool {
+    let limit = frames.min(left.len()).min(right.len());
+    left[..limit]
+        .iter()
+        .zip(&right[..limit])
+        .all(|(&l, &r)| l.abs() <= OUTPUT_QUIET_THRESHOLD && r.abs() <= OUTPUT_QUIET_THRESHOLD)
 }
 
 /// How the scheduler manages silence resting for a processing core.

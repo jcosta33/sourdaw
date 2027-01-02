@@ -10,6 +10,7 @@ use crate::midi_fx::MidiFx;
 use crate::plugin_slot::TransportState;
 use crate::scheduler::devices::processing::DeviceAudioSpan;
 use crate::scheduler::devices::resting::is_block_silent;
+use crate::scheduler::devices::resting::is_output_quiet;
 use crate::scheduler::devices::resting::EffectRestPolicy;
 use crate::scheduler::effects::effect::ActiveEffect;
 
@@ -143,7 +144,7 @@ pub(in crate::scheduler) fn process_device(
     }
 
     if let Some((policy, input_silent)) = quiet_policy {
-        let output_silent = is_block_silent(left, right, frames);
+        let output_silent = is_output_quiet(left, right, frames);
         effect
             .rest_gate
             .record_processed(policy, input_silent, output_silent, frames);

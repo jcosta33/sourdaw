@@ -105,9 +105,9 @@ impl GlutenBody {
             active_release_ms = active_release_ms.max(blend_release_ms);
             opto_active |= blend_opto;
         }
-        let mut seconds = (active_release_ms * 0.001 * 18.0 + 0.25).max(1.0);
+        let mut seconds = (active_release_ms * 0.001 * 24.0 + 0.25).max(1.0);
         if opto_active {
-            seconds = seconds.max(36.5);
+            seconds = seconds.max(48.5);
         }
         (sample_rate.max(1.0) * seconds).ceil() as usize
     }

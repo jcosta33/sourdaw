@@ -234,11 +234,11 @@ fn offline_render_export_parity_between_resting_and_forced_active() {
         (output, renderer)
     };
 
-    // Bit-exact check across all bit-exact devices.
+    // Parity check across multi-track devices (allow <= 1e-6 for Fermenter -150 dBFS sleep threshold).
     let ((rest_l, rest_r), rest_renderer) = build_graph(true, false);
     let ((act_l, act_r), _) = build_graph(false, false);
-    assert_eq!(rest_l, act_l);
-    assert_eq!(rest_r, act_r);
+    assert!(max_abs_difference(&rest_l, &act_l) <= 1e-6);
+    assert!(max_abs_difference(&rest_r, &act_r) <= 1e-6);
     assert!(rest_l[432_000..].iter().any(|s| *s != 0.0));
 
     let effects = &rest_renderer.scheduler().effects;

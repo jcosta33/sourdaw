@@ -155,9 +155,9 @@ fn dynamics_devices_export_parity_and_scaled_holdovers() {
     let proof_gate = &effect_by_id(&rest_r_eng.scheduler().effects, 50).rest_gate;
     assert!(proof_gate.rested_blocks > 0);
 
-    // 3. Gluten with auto_release = 0, release = 200ms (~3.85s holdover) rests cleanly and matches,
-    //    while Gluten with style = 0 (auto_release = true, ~11.4s holdover) stays awake past 5s.
-    let second_burst = 48_000 * 5;
+    // 3. Gluten with auto_release = 0, release = 200ms (~5.05s holdover) rests cleanly and matches,
+    //    while Gluten with style = 0 (auto_release = true, ~15.1s holdover) stays awake past 6s.
+    let second_burst = 48_000 * 6;
     let total = second_burst + 4096;
     let (rest_l, rest_r, rest_r_eng) = render_two_bursts_with_effect(
         true,
