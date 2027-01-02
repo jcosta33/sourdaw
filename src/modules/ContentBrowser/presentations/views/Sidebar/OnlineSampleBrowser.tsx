@@ -18,6 +18,8 @@ type SampleSource = {
     terms: { summary: string; href: string };
 };
 
+const TERMS_CHECKED_DATE = 'January 1, 2027';
+
 const SOURCES: readonly SampleSource[] = [
     // ── Drums & Percussion ──
     {
@@ -182,7 +184,7 @@ export const OnlineSampleBrowser = (_props: Props): ReactElement => (
     <Stack>
         <p className="px-1 text-[11px] text-muted-foreground leading-relaxed">
             External collections. Terms vary by item; verify the selected file before use. Summaries reflect source
-            information checked January 1, 2027.
+            information checked {TERMS_CHECKED_DATE}.
         </p>
 
         {CATEGORIES.map((category) => (
@@ -196,10 +198,10 @@ export const OnlineSampleBrowser = (_props: Props): ReactElement => (
                                 href={source.terms.href}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                aria-label={`Source terms for ${source.name}, checked January 1, 2027`}
+                                aria-label={`Source terms for ${source.name}, checked ${TERMS_CHECKED_DATE}`}
                                 className="underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                             >
-                                Source
+                                Terms
                             </a>
                         </p>
                     </div>
