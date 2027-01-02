@@ -216,7 +216,8 @@ describe('revertAction discards the redo future once its inverse lands', () => {
         const newEntries = entriesAfter.filter((entry) => !priorEntryIds.has(entry.id));
         expect(newEntries).toEqual([
             expect.objectContaining({
-                actionKind: 'reorderSection',
+                actionKind: 'restoreSectionBeats',
+                label: 'Restore section beats',
                 source: 'manual',
                 reverted: false,
             }),
@@ -230,6 +231,7 @@ describe('revertAction discards the redo future once its inverse lands', () => {
 
         await undo({ stepOverConflicts: false });
         expect(sectionOrder()).toEqual(['s2', 's1', 's3']);
+        expect(undoStore.value?.past).toHaveLength(pastBefore.length);
         expect(undoStore.value?.future).toEqual([
             expect.objectContaining({
                 kind: 'action',
