@@ -21,6 +21,18 @@ export class ProjectFolderSaveError extends Error {
     }
 }
 
+export class ProjectFolderAndBrowserSaveError extends Error {
+    readonly folderError: ProjectFolderSaveError;
+    readonly browserError: unknown;
+
+    constructor(folderError: ProjectFolderSaveError, browserError: unknown) {
+        super('[saveProject] Project folder and browser copy save failed', { cause: browserError });
+        this.name = 'ProjectFolderAndBrowserSaveError';
+        this.folderError = folderError;
+        this.browserError = browserError;
+    }
+}
+
 const PERMISSION_MESSAGE_RE = /permission|not allowed|read-?only/i;
 const NOT_FOUND_MESSAGE_RE = /not found|unplugged|disconnected|no such file/i;
 const DISK_FULL_MESSAGE_RE = /quota|no space|disk full/i;
@@ -144,13 +156,25 @@ function createDownloadCopyAction(
     };
 }
 
-function formatWriteFailureMessage(folderName: string, reason: ProjectFolderFailureReason): string {
+function formatFolderTarget(folderName: string): string {
     const trimmed = folderName.trim();
-    const target = trimmed.length > 0 ? `folder "${trimmed}"` : 'the project folder';
+    return trimmed.length > 0 ? `folder "${trimmed}"` : 'the project folder';
+}
+
+function formatWriteFailureMessage(folderName: string, reason: ProjectFolderFailureReason): string {
+    const target = formatFolderTarget(folderName);
     if (reason === 'unknown') {
         return `Could not save to ${target}. Your changes are still unsaved for this folder.`;
     }
     return `Could not save to ${target} — ${REASON_DETAIL[reason]}. Your changes are still unsaved for this folder.`;
+}
+
+function formatWriteAndBrowserFailureMessage(folderName: string, reason: ProjectFolderFailureReason): string {
+    const target = formatFolderTarget(folderName);
+    if (reason === 'unknown') {
+        return `Could not save to ${target}, and the browser copy could not be saved either. Your changes are still unsaved.`;
+    }
+    return `Could not save to ${target} — ${REASON_DETAIL[reason]} — and the browser copy could not be saved either. Your changes are still unsaved.`;
 }
 
 function reportLinkUnreadable(input: {
@@ -206,6 +230,26 @@ function reportWriteFailure(input: {
     );
 }
 
+function reportWriteAndBrowserFailure(input: {
+    projectId: string;
+    folderName: string;
+    reason: ProjectFolderFailureReason;
+    retrySave: () => Promise<boolean>;
+    chooseAnotherFolder: () => Promise<boolean>;
+    downloadCopy: () => Promise<ExportProjectFileOutcome>;
+}): void {
+    const { projectId, folderName, reason, retrySave, chooseAnotherFolder, downloadCopy } = input;
+    notifyUser(
+        formatWriteAndBrowserFailureMessage(folderName, reason),
+        'error',
+        createFolderSaveAction('Try again', projectId, retrySave),
+        [
+            createFolderSaveAction('Choose another folder', projectId, chooseAnotherFolder),
+            createDownloadCopyAction(projectId, downloadCopy),
+        ]
+    );
+}
+
 function reportFolderWritesPaused(input: {
     projectId: string;
     sessionIdentity: string;
@@ -217,8 +261,7 @@ function reportFolderWritesPaused(input: {
     if (!claimFailureNotice(sessionIdentity, `paused:${folderName}`, explicitUserSave)) {
         return;
     }
-    const trimmed = folderName.trim();
-    const target = trimmed.length > 0 ? `folder "${trimmed}"` : 'the project folder';
+    const target = formatFolderTarget(folderName);
     notifyUser(
         `Saved in the browser. Updates to ${target} are paused — nothing was written to the folder.`,
         'warning',
@@ -237,6 +280,7 @@ export const folderSaveFailureNotice = {
     collectErrorChain,
     reportLinkUnreadable,
     reportWriteFailure,
+    reportWriteAndBrowserFailure,
     reportFolderWritesPaused,
     clear,
 };
