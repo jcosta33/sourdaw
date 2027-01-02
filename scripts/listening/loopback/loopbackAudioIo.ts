@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { mixToMono } from '../dsp';
 import { readWav, writeWav } from '../readWav';
 import { readDefaultDeviceAsync } from '../runner/audioDevices';
-import { HarnessError } from '../runner/harnessError';
+import { describeError, HarnessError } from '../runner/harnessError';
 import { refuseUnderTest } from '../runner/hostInterlock';
 
 export type LoopbackAudioBackend = {
@@ -175,15 +175,14 @@ export function createLiveLoopbackAudioBackend(): LoopbackAudioBackend {
                     device
                 );
                 const controller = new AbortController();
-                let firstError: unknown = null;
-                const abortOnFailure = (promise: Promise<void>): Promise<void> =>
-                    promise.catch((error: unknown) => {
-                        firstError ??= error;
-                        controller.abort();
-                        throw error;
-                    });
-                const capturePromise = abortOnFailure(runCommand(command, args, controller.signal));
-                const playPromise = abortOnFailure(runCommand('afplay', [playbackPath], controller.signal));
+                let firstError: Error | null = null;
+                const abortOnFailure = (error: unknown): void => {
+                    firstError ??=
+                        error instanceof Error ? error : new HarnessError(describeError(error), { cause: error });
+                    controller.abort();
+                };
+                const capturePromise = runCommand(command, args, controller.signal).catch(abortOnFailure);
+                const playPromise = runCommand('afplay', [playbackPath], controller.signal).catch(abortOnFailure);
                 await Promise.allSettled([capturePromise, playPromise]);
                 if (firstError !== null) {
                     throw firstError;

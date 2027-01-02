@@ -97,13 +97,7 @@ export type MeasureLoopbackDriftInput = {
  * end-of-session pass over `elapsedSeconds`.
  */
 export function measureLoopbackDrift(input: MeasureLoopbackDriftInput): LoopbackDriftMeasurement {
-    const {
-        startPass,
-        endPass,
-        elapsedSeconds,
-        sampleRate,
-        maxDriftMs = REAL_LOOPBACK_MAX_DRIFT_MS,
-    } = input;
+    const { startPass, endPass, elapsedSeconds, sampleRate, maxDriftMs = REAL_LOOPBACK_MAX_DRIFT_MS } = input;
 
     const driftSamples = endPass.offsetSamples - startPass.offsetSamples;
     const driftMs = (driftSamples / sampleRate) * 1000;

@@ -106,7 +106,7 @@ export function parseListenLoopbackArgs(argv: readonly string[]): ListenLoopback
             },
         });
     } catch (error) {
-        throw new HarnessError(`${describeError(error)}\n${LOOPBACK_USAGE}`);
+        throw new HarnessError(`${describeError(error)}\n${LOOPBACK_USAGE}`, { cause: error });
     }
 
     const values = parsed.values;
@@ -183,7 +183,7 @@ function loadMonoWav(path: string): { samples: Float32Array; sampleRate: number 
         const wav = readWav(bytes);
         return { samples: mixToMono(wav.channels, wav.length), sampleRate: wav.sampleRate };
     } catch (error) {
-        throw new HarnessError(`Cannot load WAV ${path}: ${describeError(error)}`);
+        throw new HarnessError(`Cannot load WAV ${path}: ${describeError(error)}`, { cause: error });
     }
 }
 

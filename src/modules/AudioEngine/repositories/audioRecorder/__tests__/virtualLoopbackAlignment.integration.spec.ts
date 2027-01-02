@@ -535,22 +535,23 @@ describe('browser web-audio virtual loopback alignment', () => {
                 const current = trackStore.value!;
                 trackStore.set({
                     ...current,
-                    tracks: current.tracks.map((track) =>
-                        track.id === TRACK_ID
-                            ? {
-                                  ...track,
-                                  devices: [
-                                      {
-                                          id: 'pdc-comp',
-                                          name: 'Compressor',
-                                          type: 'builtin-compressor',
-                                          bypassed: false,
-                                          parameterValues: {},
-                                      },
-                                  ],
-                              }
-                            : track
-                    ),
+                    tracks: current.tracks.map((track) => {
+                        if (track.id !== TRACK_ID) {
+                            return track;
+                        }
+                        return {
+                            ...track,
+                            devices: [
+                                {
+                                    id: 'pdc-comp',
+                                    name: 'Compressor',
+                                    type: 'builtin-compressor',
+                                    bypassed: false,
+                                    parameterValues: {},
+                                },
+                            ],
+                        };
+                    }),
                 });
             },
         });
