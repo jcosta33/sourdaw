@@ -2,6 +2,13 @@ import { SAMPLE_RATE } from './constants';
 
 import type { EnvelopeSpec, MonoBuffer } from './types';
 
+function resolveReleaseStart(env: EnvelopeSpec, dSamp: number, sSamp: number): number {
+    if (env.sustainLevel !== undefined) {
+        return env.sustainLevel;
+    }
+    return dSamp > 0 || sSamp > 0 ? 0 : 1;
+}
+
 export function renderEnvelope(durationSec: number, env: EnvelopeSpec, sampleRate: number = SAMPLE_RATE): MonoBuffer {
     const len = Math.max(1, Math.ceil(durationSec * sampleRate));
     const out = new Float32Array(len);
@@ -14,8 +21,7 @@ export function renderEnvelope(durationSec: number, env: EnvelopeSpec, sampleRat
     const dSamp = Math.floor(d * sampleRate);
     const sSamp = Math.floor(s * sampleRate);
     const rSamp = Math.max(1, Math.floor(r * sampleRate));
-    const hasDecayOrSustain = dSamp > 0 || sSamp > 0;
-    const releaseStart = env.sustainLevel ?? (hasDecayOrSustain ? 0 : 1);
+    const releaseStart = resolveReleaseStart(env, dSamp, sSamp);
     const curve = env.curve ?? 'exp';
 
     for (let i = 0; i < len; i++) {
