@@ -304,7 +304,8 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     setTimelineHorizontalScrollbarScrollX: vi.fn(),
 }));
 
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeAppActionBatch: vi.fn(),
     executeUserAppAction: vi.fn(),
 }));

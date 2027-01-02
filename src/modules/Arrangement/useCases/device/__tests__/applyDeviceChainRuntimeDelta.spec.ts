@@ -83,6 +83,7 @@ vi.mock('#/infra/logger/appLogger', () => ({
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>();
     return {
+        ...actual,
         captureProjectRevision: mocks.captureProjectRevision,
         captureProjectRootIdentity: actual.captureProjectRootIdentity,
         getCrdtDoc: actual.getCrdtDoc,

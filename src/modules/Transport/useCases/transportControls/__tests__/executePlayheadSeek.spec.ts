@@ -162,6 +162,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     resumeEngine: vi.fn(() => Promise.resolve()),
     startAudioRecording: vi.fn(() => Promise.resolve(true)),
     getCompensationDelay: vi.fn(() => 0),
+    getMixLatencySeconds: vi.fn(() => 0),
     nativeLiveGraphSessionOffered: vi.fn(() => true),
     getAudioContext: vi.fn(() => ({ currentTime: 0 })),
     stopNativeLiveGraphSession: vi.fn(() => Promise.resolve({ outcome: 'declined', reason: 'probe' })),

@@ -78,6 +78,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         readAudioEngine: () => engine_double,
         applyNoteExpression: () => {},
         getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
         getDefaultBendRangeSemitones: () => 48,
         findMidiTransformDevice: actual.findMidiTransformDevice,
         findPadOutputHost: actual.findPadOutputHost,
@@ -146,7 +147,7 @@ function make_dependencies(
     overrides: Partial<HandleWebMidiNoteOffDependencies> = {}
 ): HandleWebMidiNoteOffDependencies {
     return {
-        getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
         getTrackStoreState: () => ({
             tracks: [
                 {
@@ -1148,7 +1149,7 @@ describe('handleWebMidiNoteOff', () => {
         const fn = handleWebMidiNoteOff._factory(
             make_dependencies({
                 createMidiNote: create_midi_note,
-                getCompensationDelay: () => 0.01,
+                getMixLatencySeconds: () => 0.01,
                 getTrackStoreState: () => ({
                     tracks: [
                         {

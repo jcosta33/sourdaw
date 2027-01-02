@@ -11,6 +11,10 @@ const STATE_ATTRIBUTES = ['aria-pressed', 'aria-checked', 'aria-selected', 'aria
 const EXCUSED_KEYS = [
     // Whether the key can be used, which `disabled` announces.
     "modules/AiRuntime/presentations/components/AgentRunDecisionControls.tsx: isAvailable ? 'default' : 'ghost'",
+    // Whether a recovery action takes the primary spot; Reload stays a one-shot action.
+    "modules/WorkspaceShell/presentations/components/ProjectLoadFailureOverlay.tsx: actions.length > 0 ? 'default' : 'primary'",
+    // Whether a plug-in-specific action takes the primary spot; this stays a one-shot action.
+    "modules/WorkspaceShell/presentations/components/SafeStartDialog.tsx: hasLoadingPlugins ? 'default' : 'primary'",
 ];
 
 const sourceRoot = resolve(process.cwd(), 'src');

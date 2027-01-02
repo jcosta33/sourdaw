@@ -93,6 +93,7 @@ vi.mock('#/modules/Transport/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        ...actual,
         readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         initializeRetiredCrumbsFromSnapshot: vi.fn(),
         engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
@@ -154,6 +155,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         readAudioEngine: vi.fn(),
         clearRuntimeCachedAudioBuffers: vi.fn(),
         getCompensationDelay: vi.fn(),
+        getMixLatencySeconds: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,
@@ -215,7 +217,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         wireSidechainRoute: vi.fn(),
     };
 });
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),

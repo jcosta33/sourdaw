@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { parse } from 'yaml';
+import { parse, stringify } from 'yaml';
 
 import {
     DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS,
@@ -254,6 +254,14 @@ function parserGatingCheckNames(workflowSource: string, calledSources: Record<st
     return [...new Set(names)];
 }
 
+function plainRecord(value: unknown): Record<string, unknown> | undefined {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        return undefined;
+    }
+
+    return value as Record<string, unknown>;
+}
+
 /**
  * The matrix reading, re-derived here from the parsed strategy rather than
  * from the gate's code. It keeps the gate's literal-substitution semantics —
@@ -274,7 +282,7 @@ function parserMatrixNames(template: string, strategy: unknown): string[] {
     let resolved = [template];
     for (const [dimension, values] of Object.entries(matrix as Record<string, unknown>)) {
         if (!Array.isArray(values)) {
-            continue;
+            throw new TypeError(`matrix.${dimension} for ${template} is not a static list`);
         }
         const reference = new RegExp(`\\$\\{\\{\\s*matrix\\.${dimension}\\s*\\}\\}`, 'g');
         resolved = resolved.flatMap((name) => values.map((value) => name.replaceAll(reference, () => String(value))));
@@ -934,7 +942,39 @@ const LIVE_CALLED_SOURCES: Record<string, string> = {
     './.github/workflows/validation.yml': VALIDATION_WORKFLOW_SOURCE,
 };
 
-/** The required-mode examples use a static matrix, which that dormant parser can expand exactly. */
+function staticValidationWorkflowSource(source: string): string {
+    const workflow = plainRecord(parse(source));
+    const jobs = plainRecord(workflow?.jobs);
+    const affectedUnit = plainRecord(jobs?.['affected-unit']);
+    if (workflow === undefined || jobs === undefined || affectedUnit === undefined) {
+        throw new Error('validation workflow is missing a jobs.affected-unit mapping');
+    }
+
+    const strategy = plainRecord(affectedUnit.strategy);
+    const matrix = plainRecord(strategy?.matrix);
+    const shard = matrix?.shard;
+    if (typeof shard !== 'string' || !shard.includes('${{')) {
+        throw new Error('validation workflow affected-unit job no longer uses a dynamic shard matrix');
+    }
+
+    const staticAffectedUnit = {
+        ...Object.fromEntries(Object.entries(affectedUnit).filter(([key]) => key !== 'strategy')),
+        name: 'Affected unit tests',
+    };
+
+    return stringify({
+        ...workflow,
+        jobs: {
+            ...jobs,
+            'affected-unit': staticAffectedUnit,
+        },
+    });
+}
+
+/**
+ * The static fixture pins the validation lane's runtime `affected-unit` matrix to a static job so
+ * every other live job is still expanded by the dormant parser.
+ */
 const STATIC_REQUIRED_WORKFLOW_SOURCE = [
     'name: Health gates',
     'on:',
@@ -948,7 +988,8 @@ const STATIC_REQUIRED_WORKFLOW_SOURCE = [
     '    needs: validation',
 ].join('\n');
 
-const STATIC_CALLED_SOURCES = { './.github/workflows/validation.yml': VALIDATION_WORKFLOW_SOURCE };
+const STATIC_VALIDATION_WORKFLOW_SOURCE = staticValidationWorkflowSource(VALIDATION_WORKFLOW_SOURCE);
+const STATIC_CALLED_SOURCES = { './.github/workflows/validation.yml': STATIC_VALIDATION_WORKFLOW_SOURCE };
 
 /** Derived independently from the static workflow and the validation lane's declared matrix. */
 const gatingCheckNames: ReadonlySet<string> = new Set(
@@ -11142,11 +11183,30 @@ describe('gating check names', () => {
         expect(expected.length).toBeGreaterThan(0);
     });
 
-    it('derives the live gating set without any end-to-end check', async () => {
-        const names = [...(await gatingNamesFor(LIVE_WORKFLOW_SOURCE, LIVE_CALLED_SOURCES))];
+    it('refuses to invent check names for the live affected-unit runtime matrix', async () => {
+        expect(await refusalFor(LIVE_WORKFLOW_SOURCE, LIVE_CALLED_SOURCES)).toBe(
+            'Error: the affected-unit job in ./.github/workflows/validation.yml declares matrix shard as ' +
+                'something other than a list of plain values, so the names GitHub reports for its jobs ' +
+                'cannot be derived from the workflow'
+        );
+    });
 
-        expect(names.length).toBeGreaterThan(0);
-        expect(names.filter((name) => /end-to-end|e2e|playwright/i.test(name))).toEqual([]);
+    it('declares no end-to-end check in the live gating workflows', () => {
+        const declaredNames = [LIVE_WORKFLOW_SOURCE, VALIDATION_WORKFLOW_SOURCE].flatMap((source) => {
+            const workflow = plainRecord(parse(source));
+            const jobs = plainRecord(workflow?.jobs);
+            if (jobs === undefined) {
+                throw new Error('live gating workflow declares no jobs mapping');
+            }
+
+            return Object.entries(jobs).map(([jobId, rawJob]) => {
+                const job = plainRecord(rawJob);
+                return typeof job?.name === 'string' && job.name !== '' ? job.name : jobId;
+            });
+        });
+
+        expect(declaredNames.length).toBeGreaterThan(0);
+        expect(declaredNames.filter((name) => /end-to-end|e2e|playwright/i.test(name))).toEqual([]);
     });
 
     /**

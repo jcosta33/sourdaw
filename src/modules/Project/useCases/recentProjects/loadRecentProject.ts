@@ -2,7 +2,10 @@ import { logger } from '#/infra/logger/appLogger';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { checkProjectDataVersion } from '../../models/ProjectData';
-import { projectDirectoryBinding } from '../../repositories/project/projectDirectoryBinding';
+import {
+    projectDirectoryBinding,
+    type ProjectDirectoryBinding,
+} from '../../repositories/project/projectDirectoryBinding';
 import { readNamedProjectJson } from '../../repositories/project/readNamedProjectJson';
 import { writeProjectJson } from '../../repositories/project/writeProjectJson';
 import { projectStore } from '../../stores/projectStore';
@@ -14,6 +17,7 @@ import {
 } from '../projectPersistence/helpers/isHydratableProjectData';
 import { isNewerProjectVersionError } from '../projectPersistence/helpers/isNewerProjectVersionError';
 import { normalizeLegacyProjectData } from '../projectPersistence/helpers/normalizeLegacyProjectData';
+import { pausedProjectDirectoryWrites } from '../projectPersistence/helpers/pausedProjectDirectoryWrites';
 import { replaceProjectData } from '../projectPersistence/helpers/replaceProjectData';
 import {
     runProjectLoadTransaction,
@@ -118,6 +122,42 @@ function handleDirectoryLoadError(
     return classifyDirectoryLoadError(enteredLoadProject, transaction, shouldProceed);
 }
 
+async function loadAvailableRecentDirectoryBinding(key: string): Promise<ProjectDirectoryBinding | null> {
+    if (typeof window === 'undefined' || typeof window.showDirectoryPicker !== 'function') {
+        return null;
+    }
+    const binding = await loadProjectDirectoryBinding(`recent:${key}`);
+    if (!binding || pausedProjectDirectoryWrites.isPaused(binding.projectId)) {
+        return null;
+    }
+    return binding;
+}
+
+async function finalizeRecentDirectoryOpen({
+    binding,
+    key,
+    transaction,
+    requireDurable,
+}: {
+    binding: ProjectDirectoryBinding;
+    key: string;
+    transaction: ProjectLoadTransaction;
+    requireDurable: boolean;
+}): Promise<LoadRecentProjectOutcome> {
+    // Capture durability and transaction ownership synchronously before
+    // awaiting IndexedDB bookmark persistence, while this load still owns
+    // `projectStore.value`.
+    const durabilityPending = projectStore.value?.identityPersistencePending === true;
+    if (isTransactionOnlySuperseded(transaction)) {
+        return 'aborted';
+    }
+    if (requireDurable && durabilityPending) {
+        return 'failed';
+    }
+    await rememberRecentProjectDirectory(binding.projectId, binding.root, key);
+    return 'committed';
+}
+
 async function loadRecentProjectDirectory({
     key,
     transaction,
@@ -125,12 +165,9 @@ async function loadRecentProjectDirectory({
     requireDurable,
     shouldProceed,
 }: LoadRecentProjectDirectoryInput): Promise<LoadRecentProjectOutcome | null> {
-    if (typeof window === 'undefined' || typeof window.showDirectoryPicker !== 'function') {
-        return null;
-    }
     let enteredLoadProject = false;
     try {
-        const binding = await loadProjectDirectoryBinding(`recent:${key}`);
+        const binding = await loadAvailableRecentDirectoryBinding(key);
         if (!binding) {
             return null;
         }
@@ -144,18 +181,7 @@ async function loadRecentProjectDirectory({
         if (!loaded) {
             return isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed';
         }
-        // Capture durability and transaction ownership synchronously before
-        // awaiting IndexedDB bookmark persistence, while this load still owns
-        // `projectStore.value`.
-        const durabilityPending = projectStore.value?.identityPersistencePending === true;
-        if (isTransactionOnlySuperseded(transaction)) {
-            return 'aborted';
-        }
-        if (requireDurable && durabilityPending) {
-            return 'failed';
-        }
-        await rememberRecentProjectDirectory(binding.projectId, binding.root, key);
-        return 'committed';
+        return await finalizeRecentDirectoryOpen({ binding, key, transaction, requireDurable });
     } catch (error) {
         return handleDirectoryLoadError(error, enteredLoadProject, transaction, shouldProceed);
     }

@@ -67,6 +67,7 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
     },
     'guest-kernel-cache.yml': { seed: ['Checkout'] },
     'ledger-measurement.yml': { measure: ['Checkout the measured main'] },
+    'soak.yml': { soak: ['Checkout'] },
     'nightly.yml': {
         unit: ['Checkout'],
         'unit-coverage': ['Checkout'],
@@ -79,6 +80,7 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
         'nightly-report': ['Checkout'],
     },
     'validation.yml': {
+        'affected-unit-plan': ['Checkout', 'Retry stalled checkout'],
         'affected-unit': ['Checkout', 'Retry stalled checkout'],
         boundaries: ['Checkout', 'Retry stalled checkout'],
         'native-linux': ['Checkout', 'Retry stalled checkout'],
@@ -105,6 +107,9 @@ export const JOB_NAME_EXPRESSION_PINS: JobPins<string> = {
     'nightly.yml': {
         unit: 'Unit suite ${{ matrix.shard }}/8',
         e2e: 'End-to-end ${{ matrix.shard }}/12',
+    },
+    'validation.yml': {
+        'affected-unit': 'Affected unit tests ${{ matrix.shard }}/${{ needs.affected-unit-plan.outputs.shardCount }}',
     },
 };
 

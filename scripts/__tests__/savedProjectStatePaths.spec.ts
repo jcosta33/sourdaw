@@ -19,6 +19,21 @@ describe('SAVED_PROJECT_STATE_SURFACES', () => {
         expect(isPersistedProjectStatePath('src/modules/ProjectVersioning/repositories/unrelated.ts')).toBe(false);
     });
 
+    it('classifies retained ProjectVersioning serialization and milestone owners as persisted state', () => {
+        const retainedProjectVersioningPaths = [
+            'src/modules/ProjectVersioning/models/ProjectVersion.ts',
+            'src/modules/ProjectVersioning/useCases/versionControl/createProjectVersion.ts',
+            'src/modules/ProjectVersioning/useCases/versionControl/restoreVersion.ts',
+            'src/modules/ProjectVersioning/useCases/versionControl/branching/createVersionBranch.ts',
+            'src/modules/ProjectVersioning/useCases/versionControl/snapshotHelpers/captureSnapshot.ts',
+            'src/modules/ProjectVersioning/useCases/versionControl/snapshotHelpers/restoreSnapshot.ts',
+        ];
+
+        for (const path of retainedProjectVersioningPaths) {
+            expect(isPersistedProjectStatePath(path), path).toBe(true);
+        }
+    });
+
     it('classifies Arrangement recorded clip inverse producers and replay routes as persisted state', () => {
         const recordedClipInversePaths = [
             'src/modules/Arrangement/handlers/clip/handleCrossfadeClips.ts',

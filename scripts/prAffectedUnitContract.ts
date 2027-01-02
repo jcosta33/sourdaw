@@ -1,11 +1,35 @@
 import { EXISTING_RUNNER_EXCLUDED_UNIT_SPECS, type AffectedUnitEngineVersions } from './prAffectedUnitGraph.ts';
+import {
+    BASE_UNIT_SPEC_COST_MS,
+    DEDICATED_AFFECTED_UNIT_SHARD_MS,
+    MAX_AFFECTED_UNIT_SHARDS,
+    SINGLE_SHARD_MAX_SPECS,
+    TARGET_AFFECTED_UNIT_SHARD_MS,
+    compareText,
+    isolatedShardIndices,
+    partitionAffectedUnitShards,
+    shardNeedsIsolatedAccount,
+    type AffectedUnitShard,
+} from './prAffectedUnitShards.ts';
 import { manifestDigest } from './prManifestDigest.ts';
 
 import type { ChangedRecord } from './prValidationScopeCheckout.ts';
 
+export {
+    BASE_UNIT_SPEC_COST_MS,
+    DEDICATED_AFFECTED_UNIT_SHARD_MS,
+    MAX_AFFECTED_UNIT_SHARDS,
+    SINGLE_SHARD_MAX_SPECS,
+    TARGET_AFFECTED_UNIT_SHARD_MS,
+    compareText,
+    isolatedShardIndices,
+    shardNeedsIsolatedAccount,
+    type AffectedUnitShard,
+};
+
 export const PLAN_FILE_NAME = 'pr-affected-unit-scope.json';
 export const SCOPE_MANIFEST_FILE_NAME = 'pr-validation-scope.json';
-export const AFFECTED_UNIT_PLAN_VERSION = 2;
+export const AFFECTED_UNIT_PLAN_VERSION = 3;
 
 export type AffectedUnitOutcome = 'affected' | 'partial' | 'full' | 'not-applicable' | 'error';
 
@@ -22,14 +46,10 @@ export type AffectedUnitReasonCode =
     | 'changed-spec-not-collected'
     | 'no-covering-spec'
     | 'no-selected-specs'
-    | 'budget-spec-count'
-    | 'budget-estimated-cost'
-    | 'budget-subset-empty'
-    | 'changed-spec-budget-omitted'
-    | 'changed-spec-exceeds-budget'
     | 'outside-v1-scope'
     | 'changed-spec-selected'
     | 'graph-affected'
+    | 'path-trigger'
     | 'scope-manifest-unreadable'
     | 'scope-manifest-invalid'
     | 'scope-manifest-version'
@@ -65,6 +85,7 @@ export type AffectedUnitPlanContent = {
     affectedCount: number | null;
     totalUnitSpecs: number | null;
     skippedCount: number | null;
+    shards: AffectedUnitShard[];
     engines: AffectedUnitEngineVersions;
     scopeExclusions: readonly { path: string; reason: string }[];
     limitations: readonly string[];
@@ -77,29 +98,18 @@ export type AffectedUnitPlanSource = AffectedUnitPlanIdentity & {
     diffSummary: readonly string[];
 };
 
-export const MAX_SELECTED_UNIT_SPECS = 400;
-export const MAX_SELECTED_UNIT_ESTIMATED_MS = 10 * 60 * 1000;
-export const BASE_UNIT_SPEC_COST_MS = 1_800;
-
 export const AFFECTED_UNIT_SCOPE_EXCLUSIONS: readonly { path: string; reason: string }[] =
     EXISTING_RUNNER_EXCLUDED_UNIT_SPECS.map((path) => ({
         path,
-        reason: 'already run by the static Device write boundary census job; excluded from the v1 selectable population',
+        reason: 'already run by Nightly static checks; excluded from the selectable unit shard population',
     }));
 
 export const AFFECTED_UNIT_V1_LIMITATIONS: readonly string[] = [
     'Changes to CSS under src/styles/ also select runtime dependents of the stylesheet reader. Per-file coverage still follows resolved graph edges. Other filesystem, subprocess and non-literal dynamic imports remain outside this selection.',
     'Type-only import edges are erased by Vite and are covered by test typechecking, not by this selection.',
-    'v1 selects only unit specs under src/**; scripts/**, electron/** and tests/e2e/** are outside this plan.',
+    'Selection covers unit specs under src/** and scripts/** plus path-triggered repository-scanning specs; electron/** and tests/e2e/** specs themselves remain outside this plan.',
     'Per-source completeness follows the resolved runtime dependency graph; trigger files Vitest evaluates separately (for example snapshots and Vite `.env` files) are not in that index and are reported as coverage gaps rather than claimed covered.',
 ];
-
-export function compareText(left: string, right: string): number {
-    if (left < right) {
-        return -1;
-    }
-    return left > right ? 1 : 0;
-}
 
 function compareReasons(left: AffectedUnitReason, right: AffectedUnitReason): number {
     return (
@@ -183,6 +193,7 @@ export function makePlanContent(
         affectedCount: resolvedAffectedCount,
         totalUnitSpecs,
         skippedCount: totalUnitSpecs === null ? null : totalUnitSpecs - selected.length,
+        shards: keepsSelection ? partitionAffectedUnitShards(selected) : [],
         engines,
         scopeExclusions: AFFECTED_UNIT_SCOPE_EXCLUSIONS,
         limitations: AFFECTED_UNIT_V1_LIMITATIONS,

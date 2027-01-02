@@ -5,6 +5,7 @@ import {
     type RefObject,
     type SetStateAction,
     useEffect,
+    useLayoutEffect,
     useRef,
     useState,
 } from 'react';
@@ -345,13 +346,33 @@ type VirtualKeyboardDockProps = {
     separatorRef: RefObject<HTMLDivElement | null>;
 };
 
-export const VirtualKeyboardDock = ({
-    workspaceState,
-    separatorRef,
-}: VirtualKeyboardDockProps): ReactElement | null => {
-    if (!workspaceState.virtualKeyboardOpen) {
-        return null;
-    }
+const VirtualKeyboardDockContent = ({ workspaceState, separatorRef }: VirtualKeyboardDockProps): ReactElement => {
+    const dockRef = useRef<HTMLDivElement>(null);
+    const [measuredHeight, setMeasuredHeight] = useState<number>();
+
+    useLayoutEffect(() => {
+        const dock = dockRef.current;
+        if (dock === null) {
+            return undefined;
+        }
+
+        const measure = (): void => {
+            if (dock.getClientRects().length === 0) {
+                return;
+            }
+
+            setMeasuredHeight(dock.getBoundingClientRect().height);
+        };
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(dock, { box: 'border-box' });
+        return () => observer.disconnect();
+    }, []);
+
+    const { min, max } = VIRTUAL_KEYBOARD_HEIGHT_BOUNDS;
+    const preferredHeight = clamp(workspaceState.virtualKeyboardHeight, min, max);
+    const valueNow = Math.round(clamp(measuredHeight ?? preferredHeight, min, max));
+
     return (
         <>
             <DragResizeHandle
@@ -359,25 +380,36 @@ export const VirtualKeyboardDock = ({
                 side="top"
                 className={SHELL_ROW_HANDLE_CLASS_NAME}
                 aria-label="Resize virtual keyboard"
+                aria-valuenow={valueNow}
+                aria-valuemin={min}
+                aria-valuemax={max}
                 onResize={(d) => {
-                    const next = clamp(
-                        workspaceState.virtualKeyboardHeight + d,
-                        VIRTUAL_KEYBOARD_HEIGHT_BOUNDS.min,
-                        VIRTUAL_KEYBOARD_HEIGHT_BOUNDS.max
-                    );
+                    const next = clamp(preferredHeight + d, min, max);
                     updateWorkspaceState({ virtualKeyboardHeight: next });
                 }}
+                onSetSize={(size) => updateWorkspaceState({ virtualKeyboardHeight: clamp(size, min, max) })}
             />
             <div
+                ref={dockRef}
                 className="overflow-hidden"
                 data-testid="virtual-keyboard-dock"
                 style={{
-                    height: workspaceState.virtualKeyboardHeight,
-                    minHeight: VIRTUAL_KEYBOARD_HEIGHT_BOUNDS.min,
+                    height: preferredHeight,
+                    minHeight: min,
                 }}
             >
                 <VirtualKeyboard onClose={toggleVirtualKeyboard} />
             </div>
         </>
     );
+};
+
+export const VirtualKeyboardDock = ({
+    workspaceState,
+    separatorRef,
+}: VirtualKeyboardDockProps): ReactElement | null => {
+    if (!workspaceState.virtualKeyboardOpen) {
+        return null;
+    }
+    return <VirtualKeyboardDockContent workspaceState={workspaceState} separatorRef={separatorRef} />;
 };

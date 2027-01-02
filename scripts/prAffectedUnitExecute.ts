@@ -14,6 +14,7 @@ import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { isIsolatedAccountUnitSpec } from './isolatedUnitSpecs.ts';
 import {
     AffectedUnitExecutionError,
     assertCollectedSpecsMatchSelection,
@@ -26,10 +27,11 @@ import {
     type ValidatedAffectedUnitPlan,
     type ValidatedPlanReason,
 } from './prAffectedUnitExecutionPlan.ts';
+import { resolveShardSelection, type ShardSelection } from './prAffectedUnitShards.ts';
 
 export const AFFECTED_UNIT_EXECUTION_TITLE = 'Affected unit tests';
 export const AFFECTED_UNIT_MAX_WORKERS = 2;
-export const AFFECTED_UNIT_RUNNER_TIMEOUT_MS = 14 * 60 * 1000;
+export const AFFECTED_UNIT_RUNNER_TIMEOUT_MS = 25 * 60 * 1000;
 
 const REQUIRED_JOB_NOTE =
     '**Required PR check:** this job is in `validation-gate`/Gate. Only `affected` and `partial` plans run unit tests; a failed selected or partial run fails the Gate. `not-applicable`, `full` and `error` run no tests, fail closed, and are not a passing affected-unit result. A passing selected or partial run makes no full-suite or coverage claim; the complete unit suite is covered by Nightly.';
@@ -157,9 +159,10 @@ function analyzeRunnerResult(result: AffectedUnitRunnerResult): RunnerAnalysis {
     };
 }
 
-function runSelectedSpecs(
+function invokeRunner(
+    command: string,
+    args: readonly string[],
     root: string,
-    absoluteSpecs: readonly string[],
     env: Readonly<Record<string, string | undefined>>,
     runner: AffectedUnitRunner
 ): AffectedUnitRunnerResult {
@@ -168,7 +171,6 @@ function runSelectedSpecs(
         ...env,
         VITEST_MAX_WORKERS: String(AFFECTED_UNIT_MAX_WORKERS),
     };
-    const args = ['test:run', ...absoluteSpecs, `--maxWorkers=${AFFECTED_UNIT_MAX_WORKERS}`];
     const options: AffectedUnitRunnerOptions = {
         cwd: root,
         stdio: 'inherit',
@@ -177,7 +179,7 @@ function runSelectedSpecs(
         shell: false,
     };
     try {
-        return runner('pnpm', args, options);
+        return runner(command, args, options);
     } catch (error) {
         return {
             status: null,
@@ -185,6 +187,34 @@ function runSelectedSpecs(
             error: error instanceof Error ? error : new Error(String(error)),
         };
     }
+}
+
+function runSelectedSpecs(
+    root: string,
+    absoluteSpecs: readonly string[],
+    env: Readonly<Record<string, string | undefined>>,
+    runner: AffectedUnitRunner
+): AffectedUnitRunnerResult {
+    const args = ['test:run', ...absoluteSpecs, `--maxWorkers=${AFFECTED_UNIT_MAX_WORKERS}`];
+    return invokeRunner('pnpm', args, root, env, runner);
+}
+
+function runIsolatedSpecs(
+    root: string,
+    isolatedContext: string,
+    specs: readonly string[],
+    env: Readonly<Record<string, string | undefined>>,
+    runner: AffectedUnitRunner
+): AffectedUnitRunnerResult {
+    const args = [
+        resolve(root, 'scripts/runIsolatedUnitShard.ts'),
+        'affected-specs',
+        '--context',
+        isolatedContext,
+        '--specs',
+        specs.join(','),
+    ];
+    return invokeRunner(process.execPath, args, root, env, runner);
 }
 
 function summaryStart(headingLabel: string): string[] {
@@ -326,12 +356,14 @@ function errorOutcomeResult(plan: ValidatedAffectedUnitPlan): AffectedUnitExecut
 function selectedResult(
     plan: ValidatedAffectedUnitPlan,
     affectedCount: number,
+    shardSelection: ShardSelection,
     absoluteSpecs: readonly string[],
     analysis: RunnerAnalysis
 ): AffectedUnitExecutionResult {
     const passed = analysis.succeeded;
     const partial = plan.outcome === 'partial';
-    const omittedCount = affectedCount - absoluteSpecs.length;
+    const omittedCount = affectedCount - plan.selectedCount;
+    const shardLabel = `Shard ${shardSelection.shardIndex}/${shardSelection.shardCount}`;
 
     let heading = passed ? 'selected specs passed' : 'selected specs failed';
     if (partial) {
@@ -341,7 +373,8 @@ function selectedResult(
     const summaryLines: string[] = [
         ...summaryStart(heading),
         `- **Outcome:** \`${plan.outcome}\``,
-        `- **Tests run:** ${absoluteSpecs.length} selected v1 unit specs from the sealed plan`,
+        `- **Shard:** ${shardLabel}`,
+        `- **Tests run:** ${absoluteSpecs.length} specs in this shard (${plan.selectedCount} selected v1 unit specs from the sealed plan)`,
     ];
     if (partial) {
         summaryLines.push(`- **Complete affected set:** ${affectedCount} v1 unit specs`);
@@ -355,23 +388,23 @@ function selectedResult(
     );
 
     let resultLine = passed
-        ? '- **Result:** the selected unit specs passed (exit status 0). This is a selected run, not a full-suite result, and makes no coverage claim.'
-        : '- **Result:** the selected unit tests failed or could not run. This required job fails and fails the Gate; no full suite ran and no coverage claim is made.';
+        ? `- **Result:** ${shardLabel}: the selected unit specs passed (exit status 0). This is a selected run, not a full-suite result, and makes no coverage claim.`
+        : `- **Result:** ${shardLabel}: the selected unit tests failed or could not run. This required job fails and fails the Gate; no full suite ran and no coverage claim is made.`;
     if (partial) {
         resultLine = passed
-            ? `- **Result:** PARTIAL: ${absoluteSpecs.length} of ${affectedCount} affected unit specs passed (exit status 0); ${omittedCount} affected specs were not run here. Nightly retains completeness. This is not a full-suite result and makes no coverage claim.`
-            : `- **Result:** PARTIAL: the selected affected unit tests failed or could not run. This required job fails and fails the Gate; ${omittedCount} affected specs were not run here and Nightly retains completeness. No full suite ran and no coverage claim is made.`;
+            ? `- **Result:** PARTIAL (${shardLabel}): ${plan.selectedCount} of ${affectedCount} affected unit specs passed (exit status 0); ${omittedCount} affected specs were not run here. Nightly retains completeness. This is not a full-suite result and makes no coverage claim.`
+            : `- **Result:** PARTIAL (${shardLabel}): the selected affected unit tests failed or could not run. This required job fails and fails the Gate; ${omittedCount} affected specs were not run here and Nightly retains completeness. No full suite ran and no coverage claim is made.`;
     }
     summaryLines.push(resultLine, '');
     const summary = finishSummary(summaryLines);
 
     let annotationMessage = passed
-        ? `Selected ${absoluteSpecs.length} affected unit specs passed (exit status 0). This selected run makes no full-suite or coverage claim; the complete unit suite is covered by Nightly.`
-        : `Selected affected unit tests failed: ${analysis.detail}. This required job fails the Gate; no full suite ran and no coverage claim is made.`;
+        ? `Selected ${plan.selectedCount} affected unit specs passed (${shardLabel}: ${absoluteSpecs.length} specs, exit status 0). This selected run makes no full-suite or coverage claim; the complete unit suite is covered by Nightly.`
+        : `Selected affected unit tests failed on ${shardLabel}: ${analysis.detail}. This required job fails the Gate; no full suite ran and no coverage claim is made.`;
     if (partial) {
         annotationMessage = passed
-            ? `PARTIAL: ${absoluteSpecs.length} of ${affectedCount} affected unit specs passed (exit status 0); ${omittedCount} omitted. Omitted affected specs are not run here; Nightly owns the complete unit suite. No full-suite or coverage claim is made.`
-            : `PARTIAL: ran ${absoluteSpecs.length} of ${affectedCount} affected unit specs; the selected tests failed: ${analysis.detail}. ${omittedCount} omitted; this required job fails the Gate. Nightly owns the complete unit suite.`;
+            ? `PARTIAL: ${plan.selectedCount} of ${affectedCount} affected unit specs passed (${shardLabel}: ${absoluteSpecs.length} specs, exit status 0); ${omittedCount} omitted. Omitted affected specs are not run here; Nightly owns the complete unit suite. No full-suite or coverage claim is made.`
+            : `PARTIAL: ran ${absoluteSpecs.length} of ${affectedCount} affected unit specs on ${shardLabel}; the selected tests failed: ${analysis.detail}. ${omittedCount} omitted; this required job fails the Gate. Nightly owns the complete unit suite.`;
     }
     return {
         exitCode: analysis.exitCode,
@@ -381,7 +414,7 @@ function selectedResult(
     };
 }
 
-/** Validate the sealed plan and execute only an affected or partial selection. */
+/** Validate the sealed plan and execute only the requested shard of an affected or partial selection. */
 export async function executeAffectedUnitPlan(
     root: string,
     env: Readonly<Record<string, string | undefined>>,
@@ -415,11 +448,39 @@ export async function executeAffectedUnitPlan(
         );
     }
 
-    let absoluteSpecs: string[];
+    let shardSelection: ShardSelection;
     try {
-        absoluteSpecs = resolveSelectedSpecPaths(root, plan.selectedSpecs);
+        shardSelection = resolveShardSelection(
+            plan.shards,
+            env.AFFECTED_UNIT_SHARD,
+            (code, message) => new AffectedUnitExecutionError(code, message)
+        );
     } catch (error) {
         return rejectionResult(error);
+    }
+
+    let absoluteSpecs: string[];
+    try {
+        absoluteSpecs = resolveSelectedSpecPaths(root, shardSelection.specs);
+    } catch (error) {
+        return rejectionResult(error);
+    }
+
+    const needsIsolation = shardSelection.specs.some(isIsolatedAccountUnitSpec);
+    const trimmedContext = env.AFFECTED_UNIT_ISOLATED_CONTEXT?.trim();
+    const isolatedContext = trimmedContext !== undefined && trimmedContext !== '' ? trimmedContext : undefined;
+    if (needsIsolation && isolatedContext === undefined && env.GITHUB_ACTIONS === 'true' && env.RUNNER_OS === 'Linux') {
+        return rejectionResult(
+            new AffectedUnitExecutionError(
+                'isolated-account-required',
+                'selected shard contains isolated guard specs that require AFFECTED_UNIT_ISOLATED_CONTEXT on hosted Linux'
+            )
+        );
+    }
+
+    if (isolatedContext !== undefined) {
+        const runnerResult = runIsolatedSpecs(root, isolatedContext, shardSelection.specs, env, runner);
+        return selectedResult(plan, affectedCount, shardSelection, absoluteSpecs, analyzeRunnerResult(runnerResult));
     }
 
     let collectedSpecs: readonly string[];
@@ -434,13 +495,13 @@ export async function executeAffectedUnitPlan(
         );
     }
     try {
-        assertCollectedSpecsMatchSelection(plan.selectedSpecs, collectedSpecs);
+        assertCollectedSpecsMatchSelection(shardSelection.specs, collectedSpecs);
     } catch (error) {
         return rejectionResult(error);
     }
 
     const runnerResult = runSelectedSpecs(root, absoluteSpecs, env, runner);
-    return selectedResult(plan, affectedCount, absoluteSpecs, analyzeRunnerResult(runnerResult));
+    return selectedResult(plan, affectedCount, shardSelection, absoluteSpecs, analyzeRunnerResult(runnerResult));
 }
 
 async function main(): Promise<void> {

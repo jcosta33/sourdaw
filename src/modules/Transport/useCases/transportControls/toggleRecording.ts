@@ -6,7 +6,7 @@ import {
     resumeEngine,
     getAudioContext,
     stopAudioRecording,
-    getCompensationDelay,
+    getMixLatencySeconds,
 } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -67,9 +67,8 @@ function createCaptureOwner(
     track: ReturnType<typeof readTakeTargetAudioTracks>[number],
     captureClocks: ReturnType<typeof createRecordingCaptureClocks>,
     hold: TransportHold,
-    hardwareLatencySeconds: number
+    latencySeconds: number
 ) {
-    const latencySeconds = hardwareLatencySeconds + getCompensationDelay(track.id);
     const clock = captureClocks.create(track.id, latencySeconds);
     if (hold.rolledAtContextSeconds !== null && hold.captureStartSongSeconds !== null) {
         clock.relocation = {
@@ -217,6 +216,8 @@ async function beginActualRecording(
     const captureRootIdentity = captureProjectRootIdentity();
     const stillOwnsCaptureRoot = (): boolean => captureProjectRootIdentity() === captureRootIdentity;
     const totalHardwareLatencySec = (ctx.baseLatency || 0) + (ctx.outputLatency || 0);
+    const mixLatencySeconds = getMixLatencySeconds();
+    const totalLatencySeconds = totalHardwareLatencySec + mixLatencySeconds;
     const audioTracks = readTakeTargetAudioTracks();
     const captureClocks = createManualCaptureClocks(ctx, transportHold);
     // Every producer may publish while another input still awaits permission.
@@ -225,7 +226,7 @@ async function beginActualRecording(
         capturePlayingAdmissionClock(transportHold, captureClocks);
     }
     const captureOwners = audioTracks.map((track) =>
-        createCaptureOwner(track, captureClocks, transportHold, totalHardwareLatencySec)
+        createCaptureOwner(track, captureClocks, transportHold, totalLatencySeconds)
     );
     captureClocks.register();
     const captureSession = createManualCaptureSession(ctx, transportHold, captureClocks, stillOwnsCaptureRoot);

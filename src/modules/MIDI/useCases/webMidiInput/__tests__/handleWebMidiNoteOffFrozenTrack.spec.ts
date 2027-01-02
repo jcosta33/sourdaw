@@ -42,6 +42,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         AudioEngineToken: engine_double,
         readAudioEngine: () => engine_double,
         getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiControl: async () => true,
@@ -62,7 +63,7 @@ function make_dependencies(
     bufferRecordedMidiNote: AppendRecordedMidiNote = () => {}
 ): HandleWebMidiNoteOffDependencies {
     return {
-        getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
         getTrackStoreState: () => ({
             tracks: [
                 {

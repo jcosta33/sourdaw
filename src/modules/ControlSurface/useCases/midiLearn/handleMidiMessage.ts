@@ -1,9 +1,8 @@
 import { midiLearnStore } from '../../stores/midiLearnStore';
 
 import { getMidiLearnDependencies } from './getMidiLearnDependencies';
+import { resolveFermenterTarget } from './resolveFermenterTarget';
 import { scaleMidiValue } from './scaleMidiValue';
-
-import type { Track } from '#/modules/Arrangement/stores';
 
 /**
  * Apply one incoming controller value to every mapping learned for it.
@@ -60,43 +59,36 @@ export function handleMidiMessage(channel: number, cc: number, value: number, no
                 break;
             }
             case 'fermenterGlobalParam': {
-                if (mapping.paramId) {
-                    // Find the single track/device pair `setFermenterMappedParam`
-                    // below will actually target. Recording automation for a
-                    // different armed track would write a value into its lane
-                    // that its live parameter never moved to (F-1).
-                    let targetTrack: Track | undefined;
-                    let fermenterDeviceId: string | undefined;
-                    for (const track of deps.getAllTracks()) {
-                        const fermenter = deps.findFermenterDevice(track.devices);
-                        if (fermenter) {
-                            targetTrack = track;
-                            fermenterDeviceId = fermenter.id;
-                            break;
-                        }
-                    }
+                if (!mapping.paramId) {
+                    break;
+                }
 
-                    if (targetTrack && fermenterDeviceId) {
-                        deps.setFermenterMappedParam({
-                            deviceId: fermenterDeviceId,
-                            paramId: mapping.paramId,
-                            value: scaled,
-                        });
+                // Resolve the single track/device pair `setFermenterMappedParam`
+                // will target so automation records only for the device whose
+                // live parameter actually moved (F-1).
+                const target = resolveFermenterTarget(deps, mapping.deviceId);
+                if (!target) {
+                    break;
+                }
 
-                        const isArmedToRecord =
-                            targetTrack.automationMode === 'write' ||
-                            targetTrack.automationMode === 'touch' ||
-                            targetTrack.automationMode === 'latch';
+                deps.setFermenterMappedParam({
+                    deviceId: target.deviceId,
+                    paramId: mapping.paramId,
+                    value: scaled,
+                });
 
-                        if (deps.getTransportIsPlaying() && isArmedToRecord) {
-                            deps.recordAutomationValue(
-                                targetTrack.id,
-                                `${fermenterDeviceId}:${mapping.paramId}`,
-                                scaled,
-                                deps.getTransportPlayheadPosition()
-                            );
-                        }
-                    }
+                const isArmedToRecord =
+                    target.track.automationMode === 'write' ||
+                    target.track.automationMode === 'touch' ||
+                    target.track.automationMode === 'latch';
+
+                if (deps.getTransportIsPlaying() && isArmedToRecord) {
+                    deps.recordAutomationValue(
+                        target.track.id,
+                        `${target.deviceId}:${mapping.paramId}`,
+                        scaled,
+                        deps.getTransportPlayheadPosition()
+                    );
                 }
                 break;
             }

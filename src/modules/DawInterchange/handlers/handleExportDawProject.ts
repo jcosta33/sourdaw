@@ -81,7 +81,7 @@ async function saveBytes(bytes: Uint8Array, suggestedName: string): Promise<'sav
 export const handleExportDawProject = createHandler<'exportDawProject'>({
     execute: async () => {
         try {
-            const { bytes, fileName, missingAudioCount } = await exportDawProject();
+            const { bytes, fileName, missingAudioCount, omittedFeatures = [] } = await exportDawProject();
             const outcome = await saveBytes(bytes, fileName);
             if (outcome !== 'saved') {
                 return;
@@ -94,6 +94,9 @@ export const handleExportDawProject = createHandler<'exportDawProject'>({
                     `${String(missingAudioCount)} audio file${missingAudioCount > 1 ? 's' : ''} could not be bundled with the export — those clips will be silent in the destination DAW.`,
                     'warning'
                 );
+            }
+            if (omittedFeatures.length > 0) {
+                notifyUser(`Not included in DAWproject export: ${omittedFeatures.join(', ')}.`, 'warning');
             }
             notifyUser(`Exported ${fileName}`, 'success');
         } catch (error) {

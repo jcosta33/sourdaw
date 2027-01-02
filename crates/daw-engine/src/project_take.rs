@@ -223,6 +223,7 @@ impl<S> ProjectTakeController<S> {
             .ok_or(ProjectTakeError::UnqualifiedClock)?;
         let request = InputOpenRequest {
             engine_sample_rate: sample_rate,
+            requested_input_device: None,
         };
         let end = pending.request.first_frame() + u64::from(pending.request.frame_count());
         let mut streams = Vec::new();
@@ -257,10 +258,11 @@ impl<S> ProjectTakeController<S> {
         let channel_count: usize = plan.iter().map(|p| p.selections.len()).sum();
         for endpoint in plan {
             check_pending(&pending)?;
-            let open = B::open_project_input(request, &endpoint.endpoint, pending.engine_epoch)
-                .map_err(|_| ProjectTakeError::UnqualifiedClock)?;
             let open =
-                PreparedInput::new(open, request).map_err(|_| ProjectTakeError::InvalidRequest)?;
+                B::open_project_input(request.clone(), &endpoint.endpoint, pending.engine_epoch)
+                    .map_err(|_| ProjectTakeError::UnqualifiedClock)?;
+            let open = PreparedInput::new(open, request.clone())
+                .map_err(|_| ProjectTakeError::InvalidRequest)?;
             let format = open.negotiated();
             if format.period_frames > crate::audio_thread::MAX_CALLBACK_FRAMES {
                 return Err(ProjectTakeError::InvalidRequest);

@@ -1,0 +1,7 @@
+{
+    "schema": "sourdaw.versioned-sdaw-releases/v1",
+    "maxReleaseBytes": 5242880,
+    "releases": [
+        "0.1.0"
+    ]
+}

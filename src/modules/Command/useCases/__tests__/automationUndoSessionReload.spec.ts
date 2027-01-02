@@ -257,7 +257,7 @@ describe('automation undo entries in the history a project reload restores', () 
         recordingContext = context;
         setAutomationRecordingDependencies({
             getAudioContext: getRecordingContext,
-            getCompensationDelay: getNoCompensationDelay,
+            getMixLatencySeconds: getNoCompensationDelay,
         });
     });
 

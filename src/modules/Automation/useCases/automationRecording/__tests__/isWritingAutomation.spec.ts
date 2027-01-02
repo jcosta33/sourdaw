@@ -31,7 +31,7 @@ describe('isWritingAutomation', () => {
     beforeEach(() => {
         setAutomationRecordingDependencies({
             getAudioContext: () => ({ baseLatency: 0, outputLatency: 0 }) as AudioContext,
-            getCompensationDelay: () => 0,
+            getMixLatencySeconds: () => 0,
         });
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         automationStore.set({ lanes: [] });

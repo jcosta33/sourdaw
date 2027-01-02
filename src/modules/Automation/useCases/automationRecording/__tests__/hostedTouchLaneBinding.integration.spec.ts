@@ -80,7 +80,7 @@ describe('hosted Touch lane identity and independent producer buffers', () => {
         resetActionReplayAuthority();
         const context = new AudioContext({ sampleRate: 48_000 });
         Object.defineProperties(context, { baseLatency: { value: 0 }, outputLatency: { value: 0 } });
-        setAutomationRecordingDependencies({ getAudioContext: () => context, getCompensationDelay: () => 0 });
+        setAutomationRecordingDependencies({ getAudioContext: () => context, getMixLatencySeconds: () => 0 });
         const track = createTrack({ id: 'track', name: 'Touch', kind: 'audio', withoutDefaultDevice: true });
         trackStore.set({ tracks: [{ ...track, automationMode: 'touch' }], selectedTrackId: track.id, ghostClips: [] });
         automationStore.set({ lanes: [structuredClone(lane)] });

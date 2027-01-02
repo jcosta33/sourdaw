@@ -18,6 +18,8 @@ export { initProjectDirtyTracking } from './projectPersistence/saveProject/initP
 export { initPluginStateDirtyTracking } from './projectPersistence/saveProject/initPluginStateDirtyTracking';
 export { loadProject } from './projectPersistence/loadProject';
 export { openSharedProject } from './projectPersistence/openSharedProject';
+export { openStartupBrowserCopy } from './projectPersistence/openStartupBrowserCopy';
+export { reconnectStartupProjectFolder } from './projectPersistence/reconnectStartupProjectFolder';
 export { setProjectIdentityTransitionDependencies } from './projectPersistence/projectIdentityTransitionDependencies';
 export { projectLifecycleRegistry } from './projectPersistence/projectLifecycleRegistry';
 export { resetProjectStoresForProject } from './projectPersistence/resetProjectStoresForProject';

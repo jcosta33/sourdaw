@@ -18,6 +18,7 @@ import { isLatencyReportRequest } from '../models/OfflineLatencyReport';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, GrinderInstance } from '../wasm/daw_dsp.js';
 
+import { EffectRestGate, GrinderRestTracker, isBlockSilent, isOutputQuiet } from './effectRestGate';
 import {
     GRINDER_AUDIO_PARAM_DESCRIPTORS,
     GRINDER_AUTOMATABLE_PARAM_COUNT,
@@ -57,6 +58,8 @@ import { createProcessFault, reportProcessFault } from './workletProcessFault';
 export const INIT_SAB_MESSAGE_TYPE = 'init-sab';
 export const LATENCY_CHANGED_MESSAGE_TYPE = 'latency-changed';
 
+const SILENCE_DB = -100;
+
 class GrinderProcessor extends AudioWorkletProcessor {
     static get parameterDescriptors() {
         return GRINDER_PARAM_DESCRIPTORS;
@@ -90,6 +93,17 @@ class GrinderProcessor extends AudioWorkletProcessor {
         () => null
     );
     private _wasmModule: WebAssembly.Module | null = null;
+    readonly _restGate = new EffectRestGate();
+    readonly _restTracker = new GrinderRestTracker();
+    private readonly _lastParamValues = new Float32Array(GRINDER_AUTOMATABLE_PARAM_COUNT).fill(Number.NaN);
+
+    get isResting(): boolean {
+        return this._restGate.isResting;
+    }
+
+    get restedBlocks(): number {
+        return this._restGate.restedBlocks;
+    }
 
     constructor(...args: unknown[]) {
         super();
@@ -154,6 +168,7 @@ class GrinderProcessor extends AudioWorkletProcessor {
         }
         if (message.type === 'reset' && this._instance !== null && !this._faulted) {
             this._instance.reset();
+            this._restGate.wake();
             return true;
         }
         return false;
@@ -335,6 +350,10 @@ class GrinderProcessor extends AudioWorkletProcessor {
         return true;
     }
 
+    private _hasOutputViews(): boolean {
+        return this._wasmOutputLeft !== null && this._wasmOutputRight !== null;
+    }
+
     private _renderBlock(
         input: Float32Array[],
         output: Float32Array[],
@@ -350,34 +369,46 @@ class GrinderProcessor extends AudioWorkletProcessor {
         // actual growth event. The message-path refresh above does not cover
         // growth that happens purely from process() DSP.
         this._refreshWasmViewsIfMemoryChanged();
-        const inst = this._instance;
-        const wasmInputLeft = this._wasmInputLeft;
-        const wasmInputRight = this._wasmInputRight;
-        const wasmOutputLeft = this._wasmOutputLeft;
-        const wasmOutputRight = this._wasmOutputRight;
         const wasmAutomationValues = this._wasmAutomationValues;
-        if (
-            !inst ||
-            !wasmInputLeft ||
-            !wasmInputRight ||
-            !wasmOutputLeft ||
-            !wasmOutputRight ||
-            !wasmAutomationValues
-        ) {
+        const in0 = input[0];
+        if (!wasmAutomationValues || !in0) {
+            if (!in0) {
+                this._passthrough(input, output);
+            }
             return;
         }
 
+        this._writeAutomation(wasmAutomationValues, parameters, frames);
+        this._observeAutomationWake(wasmAutomationValues);
+
+        const in1 = input[1] ?? in0;
+        const inputSilent = isBlockSilent(in0, in1, frames);
+        const holdover = this._restTracker.holdoverFrames(sampleRate);
+        if (this._restGate.skipIfSilent(holdover, inputSilent, output)) {
+            return;
+        }
+
+        this._executeWasmBlock(input, output, out0, holdover);
+    }
+
+    private _executeWasmBlock(
+        input: Float32Array[],
+        output: Float32Array[],
+        out0: Float32Array,
+        holdover: number
+    ): void {
+        const frames = out0.length;
+        const inst = this._instance;
+        const wasmInputLeft = this._wasmInputLeft;
+        const wasmInputRight = this._wasmInputRight;
         const in0 = input[0];
-        if (!in0) {
-            this._passthrough(input, output);
+        if (!inst || !wasmInputLeft || !wasmInputRight || !this._hasOutputViews() || !in0) {
             return;
         }
 
         const in1 = input[1] ?? in0;
         wasmInputLeft.set(in0);
         wasmInputRight.set(in1);
-
-        this._writeAutomation(wasmAutomationValues, parameters, frames);
 
         if (!inst.process_automated(frames)) {
             this._passthrough(input, output);
@@ -391,7 +422,29 @@ class GrinderProcessor extends AudioWorkletProcessor {
         // would read from a detached, zero-length view and emit silence.
         this._refreshWasmViewsIfMemoryChanged();
         if (this._copyProcessedOutput(input, output, out0, frames)) {
-            this._publishMeters(inst);
+            const inputSilent = isBlockSilent(in0, in1, frames);
+            const outputQuiet = isOutputQuiet(out0, output[1] ?? out0, frames);
+            const enteredRest = this._restGate.recordProcessed(holdover, inputSilent && outputQuiet, frames);
+            this._publishMeters(inst, enteredRest);
+        }
+    }
+
+    private _observeAutomationWake(automation: Float32Array): void {
+        for (let index = 0; index < GRINDER_AUTOMATABLE_PARAM_COUNT; index++) {
+            const count = automation[index] ?? 0;
+            if (count === 0) {
+                continue;
+            }
+            if (count > 1) {
+                this._restGate.wake();
+                continue;
+            }
+            const offset = GRINDER_AUTOMATABLE_PARAM_COUNT + index * MAX_GRINDER_BLOCK_SIZE;
+            const value = automation[offset] ?? 0;
+            if (value !== this._lastParamValues[index]) {
+                this._lastParamValues[index] = value;
+                this._restGate.wake();
+            }
         }
     }
 
@@ -417,9 +470,9 @@ class GrinderProcessor extends AudioWorkletProcessor {
         return true;
     }
 
-    private _publishMeters(inst: GrinderInstance): void {
+    private _publishMeters(inst: GrinderInstance, enteredRest: boolean): void {
         this._meterCounter++;
-        if (this._meterCounter < 8) {
+        if (!enteredRest && this._meterCounter < 8) {
             return;
         }
         this._meterCounter = 0;
@@ -431,12 +484,21 @@ class GrinderProcessor extends AudioWorkletProcessor {
         // counter even. Prevents a poll from pairing a gate state with
         // a latency from a different quantum.
         beginTelemetryPublish(this._sabSeqView);
-        sabView[0] = inst.get_input_db();
-        sabView[1] = inst.get_preamp_db();
-        sabView[2] = inst.get_power_amp_db();
-        sabView[3] = inst.get_output_db();
-        sabView[4] = inst.get_gate_open();
-        sabView[5] = inst.get_gate_envelope_db();
+        if (enteredRest) {
+            sabView[0] = SILENCE_DB;
+            sabView[1] = SILENCE_DB;
+            sabView[2] = SILENCE_DB;
+            sabView[3] = SILENCE_DB;
+            sabView[4] = 0;
+            sabView[5] = SILENCE_DB;
+        } else {
+            sabView[0] = inst.get_input_db();
+            sabView[1] = inst.get_preamp_db();
+            sabView[2] = inst.get_power_amp_db();
+            sabView[3] = inst.get_output_db();
+            sabView[4] = inst.get_gate_open();
+            sabView[5] = inst.get_gate_envelope_db();
+        }
         sabView[6] = inst.get_sag_voltage();
         sabView[7] = inst.get_latency_samples();
         sabView[8] = inst.get_neural_cpu_percent();

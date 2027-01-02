@@ -104,7 +104,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     updateMidiFxParam: vi.fn(),
     wireSidechainRoute: vi.fn(),
 }));
-vi.mock('#/modules/CrdtDocument/useCases', () => ({
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
     getBranchesLostOnReplacement: () => ({ lost: [] }),
     projectRevisionMatchesLiveWithinProjection: vi.fn(() => {
         throw new Error('Unexpected selection render admission in this fixture');
@@ -125,6 +126,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     compareStoredProjectWithExternal: vi.fn(() => {
         throw new Error('Unexpected directory comparison in this fixture');
     }),
+    inspectStoredProjectCopy: vi.fn(() => Promise.resolve({ status: 'unavailable' as const })),
     inspectCheckpointRootMedia: vi.fn(() => {
         throw new Error('Unexpected backup media inspection in this fixture');
     }),
@@ -227,6 +229,7 @@ vi.mock('../../../stores/projectStore', () => ({
         set: vi.fn(),
     },
 }));
+vi.mock('../helpers/migrateModuleStoresAfterProjection', () => ({ migrateModuleStoresAfterProjection: vi.fn() }));
 vi.mock('../helpers/resetModuleStoresToDefault', () => ({ resetModuleStoresToDefault: vi.fn() }));
 vi.mock('../helpers/stopActiveAutoSave', () => ({ stopActiveAutoSave: vi.fn() }));
 vi.mock('../helpers/autoSaveHandle', () => ({ setAutoSaveHandle: vi.fn() }));

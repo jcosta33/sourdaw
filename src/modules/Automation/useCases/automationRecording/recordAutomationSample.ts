@@ -13,6 +13,7 @@ import { finishGainWriteSession } from './finishGainWriteSession';
 import { finishOrdinaryGainSession } from './finishOrdinaryGainSession';
 import { latencyCompensatedBeat } from './latencyCompensatedBeat';
 import { makeKey } from './makeKey';
+import { automationRecordingDependenciesPort } from './recordingDependencies';
 import {
     type RecordingLanePin,
     type RecordingSession,
@@ -123,6 +124,21 @@ function endedPassBoundary(
     return undefined;
 }
 
+function captureSessionStartTiming(
+    session: RecordingSession,
+    tempoAtSample: number
+): { tempo: number; mixLatencySec: number } {
+    // Capture tempo and mix latency once, at the session's first value. Reusing
+    // them for the rest of the session keeps mid-session changes from re-timing
+    // beats that were already recorded under the original values.
+    session.tempoAtStart ??= tempoAtSample;
+    session.mixLatencyAtStartSec ??= automationRecordingDependenciesPort.read().getMixLatencySeconds();
+    return {
+        tempo: session.tempoAtStart,
+        mixLatencySec: session.mixLatencyAtStartSec,
+    };
+}
+
 function positionRecordingSample(input: {
     key: string;
     session: RecordingSession;
@@ -133,15 +149,9 @@ function positionRecordingSample(input: {
     nativeLoopWraps: number | undefined;
 }): number | null {
     const { key, session, trackId, mode, beat, tempoAtSample, nativeLoopWraps } = input;
-    // Capture tempo once, at the session's first value. Reusing it for the rest
-    // of the session keeps a mid-session tempo change from re-timing beats that
-    // were already recorded under the original tempo.
-    if (session.tempoAtStart === null || session.tempoAtStart === undefined) {
-        session.tempoAtStart = tempoAtSample;
-    }
-    const tempo = session.tempoAtStart;
+    const { tempo, mixLatencySec } = captureSessionStartTiming(session, tempoAtSample);
 
-    const compensatedBeat = latencyCompensatedBeat(beat, trackId, tempo);
+    const compensatedBeat = latencyCompensatedBeat(beat, tempo, mixLatencySec);
 
     // A loop wrap flushes this gesture's earlier lap into the lane, so the
     // return must sample the curve the gesture began from.

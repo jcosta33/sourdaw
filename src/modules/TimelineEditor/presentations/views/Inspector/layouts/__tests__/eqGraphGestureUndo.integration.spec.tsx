@@ -309,7 +309,7 @@ describe('actual registered EQ graph gesture through real project and history', 
         recordingContext = new AudioContext();
         setAutomationRecordingDependencies({
             getAudioContext: getRecordingContext,
-            getCompensationDelay: getNoCompensationDelay,
+            getMixLatencySeconds: getNoCompensationDelay,
         });
         reconcileSessionUndoForProject({ projectId: PROJECT_ID, captureWitness: captureDurableDocumentWitness });
         settlePendingProjectWritesAndCaptureRevision();

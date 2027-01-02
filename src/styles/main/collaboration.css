@@ -191,10 +191,16 @@
 
     .collab-wire > li.collab-wire-wait + li::after,
     .collab-wire > li.collab-wire-wait::after {
-        background: repeating-linear-gradient(180deg, GrayText 0 4px, transparent 4px 8px);
+        background: none;
+        width: 0;
+        border-top: 0;
+        border-bottom: 0;
+        border-left: 1.5px dashed GrayText;
     }
 
     .collab-wire > li.collab-wire-off::after {
-        background: linear-gradient(180deg, CanvasText 0 8px, transparent 8px 20px, CanvasText 20px);
+        background: none;
+        border-top: 8px solid CanvasText;
+        border-bottom: 8px solid CanvasText;
     }
 }

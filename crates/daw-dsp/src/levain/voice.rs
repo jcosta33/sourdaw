@@ -269,8 +269,8 @@ pub struct LevainVoice {
     pub expr_slide: f32,
     /// Voice gain before pressure is applied, so pressure is re-derivable.
     base_gain: f32,
-    /// One-pole state of the timbre tilt filter per mic position (audit MD-2).
-    tilt_lp: [f32; MAX_MIC_POSITIONS],
+    /// One-pole state of the timbre tilt filter per mic position, per channel (audit MD-2).
+    tilt_lp: [(f32, f32); MAX_MIC_POSITIONS],
     /// Tilt one-pole coefficient for a ~1.2 kHz split, fixed at construction.
     tilt_coeff: f32,
     pub sample_rate: f32,

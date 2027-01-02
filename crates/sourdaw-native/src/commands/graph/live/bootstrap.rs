@@ -60,8 +60,59 @@ pub(in crate::commands::graph) fn start_engine_if_needed(
     preview_count: usize,
     rolling_aux: bool,
 ) -> Result<(), Result<Value, GraphRefusal>> {
+    start_engine_if_needed_with(state, preview_count, rolling_aux, |options| {
+        daw_engine::EngineHandle::open(options).map_err(|error| error.to_string())
+    })
+}
+
+pub(crate) fn start_engine_if_needed_with<F>(
+    state: &AppState,
+    preview_count: usize,
+    rolling_aux: bool,
+    open_engine: F,
+) -> Result<(), Result<Value, GraphRefusal>>
+where
+    F: FnOnce(daw_engine::EngineOpenOptions) -> Result<daw_engine::EngineHandle, String>,
+{
     if preview_count == 0 && !rolling_aux {
-        if let Err(failure) = start_into_empty_slot(&state.engine, daw_engine::EngineHandle::new) {
+        let requested_buffer_frames = *state.preferred_buffer_frames.lock().map_err(|error| {
+            Err(GraphRefusal::lock_poisoned(
+                "preferred_buffer_frames",
+                &error,
+            ))
+        })?;
+        let requested_output_device = state
+            .preferred_output_device
+            .lock()
+            .map_err(|error| {
+                Err(GraphRefusal::lock_poisoned(
+                    "preferred_output_device",
+                    &error,
+                ))
+            })?
+            .clone();
+        let requested_input_device = state
+            .preferred_input_device
+            .lock()
+            .map_err(|error| {
+                Err(GraphRefusal::lock_poisoned(
+                    "preferred_input_device",
+                    &error,
+                ))
+            })?
+            .clone();
+        let preferred_sample_rate = *state
+            .preferred_sample_rate
+            .lock()
+            .map_err(|error| Err(GraphRefusal::lock_poisoned("preferred_sample_rate", &error)))?;
+        if let Err(failure) = start_into_empty_slot(&state.engine, || {
+            open_engine(daw_engine::EngineOpenOptions {
+                requested_buffer_frames,
+                requested_output_device,
+                requested_input_device,
+                preferred_sample_rate,
+            })
+        }) {
             return Err(match failure {
                 SlotStartFailure::Lock(cause) => Err(GraphRefusal::LockPoisoned {
                     lock: "engine",
@@ -71,6 +122,29 @@ pub(in crate::commands::graph) fn start_engine_if_needed(
                     format!("engine-not-running: {error}"),
                 )),
             });
+        }
+        let fallback_notice = {
+            let guard = state
+                .engine
+                .lock()
+                .map_err(|error| Err(GraphRefusal::lock_poisoned("engine", &error)))?;
+            guard
+                .as_ref()
+                .and_then(|engine| engine.output_fallback_notice().cloned())
+        };
+        if let Some(notice) = fallback_notice {
+            *state.output_fallback_notice.lock().map_err(|error| {
+                Err(GraphRefusal::lock_poisoned(
+                    "output_fallback_notice",
+                    &error,
+                ))
+            })? = Some(notice);
+            *state.preferred_output_device.lock().map_err(|error| {
+                Err(GraphRefusal::lock_poisoned(
+                    "preferred_output_device",
+                    &error,
+                ))
+            })? = None;
         }
     }
     Ok(())

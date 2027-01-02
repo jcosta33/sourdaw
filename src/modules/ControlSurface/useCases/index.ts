@@ -4,6 +4,7 @@
 export { completeMidiLearn } from './midiLearn/completeMidiLearn';
 export { handleMidiMessage } from './midiLearn/handleMidiMessage';
 export { getMidiLearnState } from './getMidiLearnState';
+export { migrateLegacyFermenterMidiMappings } from './migrateLegacyFermenterMidiMappings';
 export { restoreMidiLearnSnapshot } from './restoreMidiLearnSnapshot';
 
 export { setMidiLearnDependencies } from './midiLearn/midiLearnDependencies';

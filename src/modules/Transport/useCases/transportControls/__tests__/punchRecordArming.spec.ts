@@ -53,6 +53,7 @@ const mocks = vi.hoisted(() => {
         startAudioRecording: vi.fn<StartAudioRecording>(),
         stopAudioRecording: vi.fn<() => Promise<void>>(),
         getCompensationDelay: vi.fn<(trackId: string) => number>(() => 0),
+        getMixLatencySeconds: vi.fn<() => number>(() => 0),
     };
 });
 
@@ -109,6 +110,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: mocks.stopAudioRecording,
     getCompensationDelay: mocks.getCompensationDelay,
+    getMixLatencySeconds: mocks.getMixLatencySeconds,
 }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     // The recording terminal's root-identity witness reads one function; these

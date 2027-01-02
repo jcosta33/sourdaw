@@ -118,9 +118,6 @@ export function parseProjectXml(xml: string): ParsedProjectXml {
         if (destination !== null && (!masterId || destinationId !== masterId)) {
             details.push('destination');
         }
-        if (channel.node.attrBool('solo', false)) {
-            details.push('solo');
-        }
         const channelName = channel.node.attr('name');
         if (channelName && channelName !== channel.owner) {
             details.push('channel name');
@@ -149,7 +146,10 @@ export function parseProjectXml(xml: string): ParsedProjectXml {
             'linear',
             'normalized',
         ]);
-        projectXmlWarnings.warnParameterMetadata(context, channel.node.child(VOLUME), channel.owner, ['linear']);
+        projectXmlWarnings.warnParameterMetadata(context, channel.node.child(VOLUME), channel.owner, [
+            'linear',
+            'decibel',
+        ]);
     }
 
     const arrangementNode = root.child(ARRANGEMENT);

@@ -48,6 +48,7 @@ vi.mock('#/infra/logger/appLogger', () => ({ logger: { error: vi.fn(), warn: vi.
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>();
     return {
+        ...actual,
         getCrdtDoc: actual.getCrdtDoc,
         captureProjectRootIdentity: vi.fn<typeof import('#/modules/CrdtDocument/useCases').captureProjectRootIdentity>(
             () => 'root-identity'
@@ -124,6 +125,7 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
 });
 const stageSpy = vi.hoisted(() => vi.fn<(input: Parameters<typeof stageRecordingTake>[0]) => undefined>());
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    getTrackStoreState: vi.fn(),
     acceptsExternalPluginAutomationParameter: vi.fn(),
     clampDeviceParameterValue: vi.fn(),
     clampExternalPluginAutomationValue: vi.fn(),
@@ -196,6 +198,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCurrentTime: () => ctxTime.now,
         scheduleClick: vi.fn(),
         getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
         getDefaultBendRangeSemitones: () => 48,
         getNoteExpressionDimensions: () => [],
         getDrumKitByIndex: () => null,

@@ -2,7 +2,7 @@
 
 use crate::knead::psola::{psola_process_span, PsolaConfig};
 use crate::knead::voicing::{is_voiced, VoicingConfig};
-use crate::knead::yin::{yin_frame, YinConfig};
+use crate::knead::yin::{yin_frame_fft, OverlapYinScratch, YinConfig};
 
 /// Distance from the retune target, in semitones, at which the glide snaps.
 const RETUNE_SETTLE_SEMITONES: f32 = 0.001;
@@ -38,6 +38,7 @@ pub struct KneadEngine {
     // Scratch buffers to avoid RT allocations
     work_d: Vec<f32>,
     work_cmnd: Vec<f32>,
+    yin_scratch: OverlapYinScratch,
     pitch_marks: Vec<usize>,
     target_f0_curve: Vec<f32>,
     grain_rate_curve: Vec<f32>,
@@ -115,6 +116,10 @@ pub struct KneadEngine {
 
 impl KneadEngine {
     pub fn new(sample_rate: f32) -> Self {
+        Self::with_phase_offset(sample_rate, 0)
+    }
+
+    pub fn with_phase_offset(sample_rate: f32, phase_offset: usize) -> Self {
         let yin_cfg = YinConfig {
             sample_rate,
             ..YinConfig::default()
@@ -122,6 +127,12 @@ impl KneadEngine {
 
         let tau_max = (sample_rate / yin_cfg.f0_min).ceil() as usize;
         let frame_size = yin_cfg.frame_size;
+        let max_lag = tau_max.min(frame_size - 1);
+        let initial_fill = phase_offset % frame_size;
+        let mut in_buffer_l = Vec::with_capacity(frame_size);
+        let mut in_buffer_r = Vec::with_capacity(frame_size);
+        in_buffer_l.resize(initial_fill, 0.0);
+        in_buffer_r.resize(initial_fill, 0.0);
         let ring_capacity = frame_size * 8;
         // Grain width follows the target period (≈2·P_t), so scratch must
         // cover the slowest reachable target — same sizing as the offline
@@ -135,6 +146,7 @@ impl KneadEngine {
             voicing_cfg: VoicingConfig::default(),
             work_d: vec![0.0; tau_max + 1],
             work_cmnd: vec![1.0; tau_max + 1],
+            yin_scratch: OverlapYinScratch::new(frame_size, max_lag),
             pitch_marks: Vec::with_capacity(256),
             target_f0_curve: vec![0.0; frame_size + tail_capacity],
             grain_rate_curve: vec![1.0; frame_size + tail_capacity],
@@ -153,8 +165,8 @@ impl KneadEngine {
             overhang_len: 0,
             synth_phase: 0.0,
             abs_pos: 0,
-            in_buffer_l: Vec::with_capacity(frame_size),
-            in_buffer_r: Vec::with_capacity(frame_size),
+            in_buffer_l,
+            in_buffer_r,
             out_buffer_l: vec![0.0; ring_capacity],
             out_buffer_r: vec![0.0; ring_capacity],
             out_read_pos: 0,
@@ -251,11 +263,12 @@ impl KneadEngine {
         let frame_ms = self.in_buffer_l.len() as f32 * 1000.0 / self.yin_cfg.sample_rate;
         self.advance_retune_glide(frame_ms);
 
-        let yin_res = yin_frame(
+        let yin_res = yin_frame_fft(
             &self.in_buffer_l,
             &self.yin_cfg,
             &mut self.work_d,
             &mut self.work_cmnd,
+            &mut self.yin_scratch,
         );
 
         self.current_f0 = yin_res.f0_hz;
@@ -1213,7 +1226,7 @@ mod tests {
     /// output is a *bit-exact* delayed copy of the input and the delay can be
     /// recovered exactly rather than estimated. Returns the unique `d` for which
     /// `out[n] == in[n - d]` holds bit-for-bit across a long window.
-    fn measure_group_delay(sample_rate: f32) -> usize {
+    fn measure_group_delay_for(mut engine: KneadEngine) -> usize {
         // Non-repeating input: a periodic signal would match at many lags.
         let total = 16384usize;
         let mut state = 0x2545_F491_4F6C_DD1Du64;
@@ -1226,7 +1239,6 @@ mod tests {
             })
             .collect();
 
-        let mut engine = KneadEngine::new(sample_rate);
         engine.set_shift_semitones(0.0);
         let mut out = Vec::with_capacity(total);
         let mut n = 0usize;
@@ -1259,6 +1271,36 @@ mod tests {
             "group delay must be unambiguous; bit-exact matches at lags {matches:?}"
         );
         matches[0]
+    }
+
+    fn measure_group_delay(sample_rate: f32) -> usize {
+        measure_group_delay_for(KneadEngine::new(sample_rate))
+    }
+
+    #[test]
+    fn staggered_phase_offsets_preserve_group_delay_and_pitch_shift() {
+        let sr = 48_000.0;
+        for slot in 0..16 {
+            let offset = slot * 128;
+            let engine = KneadEngine::with_phase_offset(sr, offset);
+            assert_eq!(engine.latency_samples(), 2047);
+            assert_eq!(
+                measure_group_delay_for(engine),
+                2047,
+                "slot {slot} (offset {offset}) shifted group delay"
+            );
+
+            let mut shifted = KneadEngine::with_phase_offset(sr, offset);
+            shifted.set_shift_semitones(6.0);
+            let (out_l, _) = run_engine(&mut shifted, 220.0, 220.0, sr, 1.0, false);
+            let f0 = median_tail_f0(&out_l, sr);
+            let expected_f0 = 220.0 * 2.0_f32.powf(6.0 / 12.0);
+            let err_cents = 1200.0 * (f0 / expected_f0).log2().abs();
+            assert!(
+                err_cents < 60.0,
+                "slot {slot}: shifted f0 {f0:.1} Hz, expected ~{expected_f0:.1} Hz ({err_cents:.0} cents off)"
+            );
+        }
     }
 
     /// The latency the engine reports to plugin delay compensation must equal the

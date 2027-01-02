@@ -92,7 +92,7 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         pendingAutoMatch.clear();
         setAutomationRecordingDependencies({
             getAudioContext: () => ({ baseLatency: 0, outputLatency: 0 }) as unknown as AudioContext,
-            getCompensationDelay: () => 0,
+            getMixLatencySeconds: () => 0,
         });
         seedProject();
     });

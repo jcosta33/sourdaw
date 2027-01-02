@@ -1,4 +1,10 @@
-use crate::audio_thread::{spawn_audio_thread_with_diagnostics, AudioThreadError};
+use crate::audio_thread::{
+    spawn_audio_thread_with_diagnostics, AudioThreadError, AudioThreadOpenConfig,
+};
+use crate::device::{
+    assess_clock_drift_warning_for_platform, BufferSizeRange, InputOutputClockWarning,
+    OutputDeviceFallbackNotice, OutputFallbackReason, RequestedAudioDevice,
+};
 use crate::engine_events::{engine_event_channel, StreamErrorKind};
 use crate::midi::diagnostics::active_midi_rt_diagnostics_channel;
 use crate::scheduler::graph_progress_channel;
@@ -96,6 +102,32 @@ pub(super) fn reserve_engine_instance_id(next: &AtomicU64) -> Result<u64, Engine
         .map_err(|_| EngineStartError::IdentityExhausted)
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EngineOpenOptions {
+    pub requested_buffer_frames: Option<usize>,
+    pub requested_output_device: Option<RequestedAudioDevice>,
+    pub requested_input_device: Option<RequestedAudioDevice>,
+    pub preferred_sample_rate: Option<u32>,
+}
+
+pub(crate) fn spawn_with_rate_fallback<T, E>(
+    preferred_sample_rate: Option<u32>,
+    mut spawn: impl FnMut(Option<u32>) -> Result<T, E>,
+    mark_requested: impl FnOnce(&mut T, u32),
+) -> Result<T, E> {
+    match spawn(preferred_sample_rate) {
+        Ok(handle) => Ok(handle),
+        Err(primary_err) => {
+            let Some(requested_rate) = preferred_sample_rate else {
+                return Err(primary_err);
+            };
+            let mut handle = spawn(None)?;
+            mark_requested(&mut handle, requested_rate);
+            Ok(handle)
+        }
+    }
+}
+
 impl EngineHandle {
     pub fn instance_id(&self) -> u64 {
         self.instance_id
@@ -106,7 +138,51 @@ impl EngineHandle {
     /// Two attempts, the second without the negotiated buffer period — see
     /// [`spawn_with_fallback`] for why the retry exists and what it reports.
     pub fn new() -> Result<Self, EngineBootError> {
-        spawn_with_fallback(Self::spawn)
+        Self::open(EngineOpenOptions::default())
+    }
+
+    fn spawn_for_device(options: EngineOpenOptions) -> Result<Self, EngineBootError> {
+        spawn_with_rate_fallback(
+            options.preferred_sample_rate,
+            |rate| {
+                let attempt = EngineOpenOptions {
+                    preferred_sample_rate: rate,
+                    ..options.clone()
+                };
+                spawn_with_fallback(|force_default| Self::spawn(attempt.clone(), force_default))
+            },
+            |handle, requested_rate| {
+                handle.requested_sample_rate = Some(requested_rate);
+            },
+        )
+    }
+
+    /// Boot the native audio engine with explicit open options, falling back to
+    /// the device default sample rate, buffer period, or output device if needed.
+    pub fn open(options: EngineOpenOptions) -> Result<Self, EngineBootError> {
+        let requested_output = options.requested_output_device.clone();
+        match Self::spawn_for_device(options.clone()) {
+            Ok(handle) => Ok(handle),
+            Err(primary_err) => {
+                let Some(requested) = requested_output else {
+                    return Err(primary_err);
+                };
+                let fallback_options = EngineOpenOptions {
+                    requested_output_device: None,
+                    ..options
+                };
+                let mut handle = Self::spawn_for_device(fallback_options)?;
+                handle.requested_output_device = Some(requested.clone());
+                handle.output_fallback_notice = Some(OutputDeviceFallbackNotice {
+                    requested_device_id: requested.id,
+                    requested_device_name: requested.name,
+                    granted_device_id: handle.granted_output_device_id.clone(),
+                    granted_device_name: handle.granted_output_device_name.clone(),
+                    reason: OutputFallbackReason::OpenFailed,
+                });
+                Ok(handle)
+            }
+        }
     }
 
     /// Start the audio thread against a freshly built set of channels.
@@ -120,7 +196,10 @@ impl EngineHandle {
     /// `EngineHandle` is the only place that owns both halves of all three
     /// channels, which is why the retry lives here rather than inside
     /// `spawn_audio_thread`.
-    fn spawn(force_default_buffer: bool) -> Result<Self, EngineStartError> {
+    fn spawn(
+        options: EngineOpenOptions,
+        force_default_buffer: bool,
+    ) -> Result<Self, EngineStartError> {
         // Reserve before opening a stream. Failed construction burns an id;
         // retirement or a fallback start can never reuse an old receipt.
         let instance_id = reserve_engine_instance_id(&NEXT_ENGINE_INSTANCE)?;
@@ -180,7 +259,13 @@ impl EngineHandle {
             // rather than an error, so a denial reads as capture that opened
             // but never carries audio.
             Some(capture_event_tx),
-            force_default_buffer,
+            AudioThreadOpenConfig {
+                requested_buffer_frames: options.requested_buffer_frames,
+                force_default_buffer,
+                requested_output_device: options.requested_output_device.clone(),
+                requested_input_device: options.requested_input_device.clone(),
+                preferred_sample_rate: options.preferred_sample_rate,
+            },
         )?;
 
         Ok(Self {
@@ -219,12 +304,99 @@ impl EngineHandle {
             retrospective: spawned.retrospective,
             master_pcm_left_rx: spawned.master_pcm_left_rx,
             master_pcm_right_rx: spawned.master_pcm_right_rx,
+            requested_buffer_frames: options.requested_buffer_frames,
+            negotiated_buffer_frames: spawned.negotiated_buffer_frames,
+            supported_buffer_size_range: spawned.supported_buffer_size_range,
+            requested_output_device: options.requested_output_device,
+            granted_output_device_id: spawned.output_device_id,
+            granted_output_device_name: spawned.output_device_name,
+            output_fallback_notice: spawned.output_fallback_notice,
+            requested_input_device: options.requested_input_device,
+            requested_sample_rate: options.preferred_sample_rate,
+            supported_sample_rates: spawned.supported_sample_rates,
+            active_project_takes: Vec::new(),
         })
     }
 
     /// The sample rate the running stream renders at.
     pub const fn sample_rate(&self) -> f32 {
         self.sample_rate
+    }
+
+    /// The sample rate asked of the device when opening, if any.
+    pub const fn requested_sample_rate(&self) -> Option<u32> {
+        self.requested_sample_rate
+    }
+
+    /// Sample rates advertised as supported by the opened output device.
+    pub fn supported_sample_rates(&self) -> &[u32] {
+        &self.supported_sample_rates
+    }
+
+    /// The preferred buffer size in frames asked of the device when opening.
+    pub const fn requested_buffer_frames(&self) -> Option<usize> {
+        self.requested_buffer_frames
+    }
+
+    /// The buffer size in frames negotiated at stream open, if fixed/known.
+    pub const fn negotiated_buffer_frames(&self) -> Option<usize> {
+        self.negotiated_buffer_frames
+    }
+
+    /// The granted output buffer size in frames: live callback period once
+    /// callbacks have arrived, else the size negotiated at open.
+    pub fn granted_buffer_frames(&self) -> Option<usize> {
+        let live = self.output_buffer_frames();
+        if live > 0 {
+            Some(live)
+        } else {
+            self.negotiated_buffer_frames
+        }
+    }
+
+    /// The device's advertised buffer-size range and step, when reported.
+    pub const fn supported_buffer_size_range(&self) -> Option<BufferSizeRange> {
+        self.supported_buffer_size_range
+    }
+
+    pub fn requested_output_device(&self) -> Option<&RequestedAudioDevice> {
+        self.requested_output_device.as_ref()
+    }
+
+    pub fn output_device_id(&self) -> Option<&str> {
+        self.granted_output_device_id.as_deref()
+    }
+
+    pub fn output_device_name(&self) -> Option<&str> {
+        self.granted_output_device_name.as_deref()
+    }
+
+    pub fn output_fallback_notice(&self) -> Option<&OutputDeviceFallbackNotice> {
+        self.output_fallback_notice.as_ref()
+    }
+
+    pub fn requested_input_device(&self) -> Option<&RequestedAudioDevice> {
+        self.requested_input_device.as_ref()
+    }
+
+    pub fn clock_drift_warning(&self) -> Option<InputOutputClockWarning> {
+        let requested_input = self.requested_input_device.as_ref()?;
+        assess_clock_drift_warning_for_platform(
+            self.output_device_id(),
+            self.output_device_name(),
+            Some(requested_input.id.as_str()),
+            requested_input.name.as_deref(),
+        )
+    }
+
+    /// Whether this engine handle currently owns an active capture consumer or
+    /// an in-flight project take.
+    pub fn has_active_recording(&self) -> bool {
+        !self.capture_consumers.is_empty()
+            || self
+                .active_project_takes
+                .iter()
+                .any(|active| active.load(Ordering::Acquire))
     }
 
     /// Frames of latency the capture path is currently adding — the block the

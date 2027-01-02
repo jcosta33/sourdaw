@@ -61,6 +61,7 @@ const mocks = vi.hoisted(() => {
         startAudioRecording: vi.fn<StartAudioRecording>(),
         stopAudioRecording: vi.fn<() => Promise<void>>(),
         getCompensationDelay: vi.fn<(trackId: string) => number>(() => 0),
+        getMixLatencySeconds: vi.fn<() => number>(() => 0),
         timeSignatureMapStore,
         // The seek-during-count-in case imports the real `executePlayheadSeek`,
         // whose collaborators stay mocked here like every other side effect.
@@ -137,6 +138,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: mocks.stopAudioRecording,
     getCompensationDelay: mocks.getCompensationDelay,
+    getMixLatencySeconds: mocks.getMixLatencySeconds,
     stopAllScheduled: mocks.stopAllScheduled,
     repositionNativeLiveGraphSession: mocks.repositionNativeLiveGraphSession,
 }));
@@ -280,7 +282,7 @@ describe('toggleRecording — take recorded from the top of the song', () => {
             tracks: [{ id: 'track-audio', kind: 'audio', armed: true }],
         });
         mocks.startRecording.mockReturnValue([recordingClip]);
-        mocks.getCompensationDelay.mockReturnValueOnce(0.24);
+        mocks.getMixLatencySeconds.mockReturnValueOnce(0.24);
 
         toggleRecording();
         await vi.waitFor(() => expect(mocks.startRecording).toHaveBeenCalledOnce());

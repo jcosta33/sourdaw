@@ -195,6 +195,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getNoteExpressionDimensions: () => [],
         getCachedAudioBuffer: vi.fn(() => null),
         getCompensationDelay: vi.fn(() => 0),
+        getMixLatencySeconds: vi.fn(() => 0),
         ensureTrackStrip: vi.fn(() => ({ gainNode: {}, preFaderTap: { connect: vi.fn() } })),
         getTrackStrip: vi.fn(),
         getCurrentTime: vi.fn(() => 0),

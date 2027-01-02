@@ -129,6 +129,7 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     activeRecordingRef: activeRecordingRefState,
 }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    getTrackStoreState: vi.fn(),
     captureRecordingCommitRetirement: () => () => {},
     hasAutomaticRecordingMidiCapture: () => false,
     admitRecordingCaptureClock: (clipId: string): string | null =>
@@ -265,6 +266,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     // scheduling windows was vacuous while that hole was open.
     refreshSidechainAlignment: vi.fn(),
     getCompensationDelay: vi.fn(() => 0),
+    getMixLatencySeconds: vi.fn(() => 0),
     // No native engine in this harness, so the cursor is the scheduler's own
     // integration. Omitting it throws in the same tail `refreshSidechainAlignment`
     // used to, and every assertion past that point goes vacuous again.

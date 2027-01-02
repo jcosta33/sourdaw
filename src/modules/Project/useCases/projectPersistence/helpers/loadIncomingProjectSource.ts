@@ -4,6 +4,7 @@ import { loadCrdtProject } from '#/modules/CrdtDocument/useCases';
 
 import { CURRENT_PROJECT_VERSION } from '../../../models/ProjectData';
 import { projectOriginalMediaPort } from '../../../ports/projectOriginalMediaPort';
+import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { finishProjectLoading } from '../../finishProjectLoading';
 import { type PreparedProjectDirectoryRead } from '../projectDirectoryRead';
 
@@ -203,7 +204,9 @@ async function loadIncomingCrdtFallback({
             if (!canProceedBeforeSwitch()) {
                 return false;
             }
-            finishProjectLoading();
+            if (projectLoadFailureStore.value === null) {
+                finishProjectLoading();
+            }
             return false;
         }
         retainedProjectTransition.commitAuthority();

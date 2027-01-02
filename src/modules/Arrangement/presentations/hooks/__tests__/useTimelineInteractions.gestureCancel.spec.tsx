@@ -116,7 +116,8 @@ vi.mock('#/modules/Preferences/stores', () => ({
         },
     },
 }));
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: mocks.executeUserAppAction,
     generateGroupId: mocks.generateGroupId,
     pushUndoEntry: mocks.pushUndoEntry,

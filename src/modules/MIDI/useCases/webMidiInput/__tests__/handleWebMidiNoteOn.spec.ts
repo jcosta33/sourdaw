@@ -97,6 +97,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         AudioEngineToken: engine_double,
         readAudioEngine: () => engine_swap.replacement ?? engine_double,
         getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
         getDefaultBendRangeSemitones: () => 48,
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,
@@ -496,7 +497,7 @@ describe('handleWebMidiNoteOn', () => {
         });
         const noteOffHandler = handleWebMidiNoteOff._factory({
             ...make_dependencies({ getTrackStoreState, processRealtimeMidiInput: processInput }),
-            getCompensationDelay: () => 0,
+            getMixLatencySeconds: () => 0,
             stepRecordNoteOff: () => {},
             eventBus,
         });
@@ -580,7 +581,7 @@ describe('handleWebMidiNoteOn', () => {
         });
         const processRealtimeMidiInput = vi.fn(async () => []);
         const noteOff = handleWebMidiNoteOff._factory({
-            getCompensationDelay: () => 0,
+            getMixLatencySeconds: () => 0,
             getTrackStoreState,
             getTransportStoreValue: () => ({ isRecording: false }),
             playheadPositionRef: { current: 0 },
@@ -1272,7 +1273,7 @@ describe('handleWebMidiNoteOn', () => {
                 panicLiveNotes: () => {},
                 releaseNativeLiveHolds: async () => undefined,
                 sendNativeLiveMidiControl: async () => true,
-                getCompensationDelay: () => 0,
+                getMixLatencySeconds: () => 0,
                 bufferRecordedMidiCC: () => {},
                 bufferRecordedMidiPitchBend: () => {},
                 sendNativeLiveMidiChannel: async () => true,
@@ -1835,7 +1836,7 @@ describe('handleWebMidiNoteOn', () => {
                 selectedTrackId: 'track-1',
             });
             const noteOff = handleWebMidiNoteOff._factory({
-                getCompensationDelay: () => 0,
+                getMixLatencySeconds: () => 0,
                 getTrackStoreState,
                 getTransportStoreValue: () => ({ isRecording: false }),
                 playheadPositionRef: { current: 0 },
@@ -2375,7 +2376,7 @@ describe('handleWebMidiNoteOn', () => {
             ]);
             const noteOff = handleWebMidiNoteOff._factory({
                 ...make_dependencies({ getTrackStoreState }),
-                getCompensationDelay: () => 0,
+                getMixLatencySeconds: () => 0,
                 stepRecordNoteOff: () => {},
             });
             const noteOn = handleWebMidiNoteOn._factory(make_dependencies({ getTrackStoreState }));
@@ -2627,7 +2628,7 @@ describe('handleWebMidiNoteOn', () => {
             );
             const noteOff = handleWebMidiNoteOff._factory({
                 ...make_dependencies({ getTrackStoreState }),
-                getCompensationDelay: () => 0,
+                getMixLatencySeconds: () => 0,
                 stepRecordNoteOff: () => {},
             });
 
@@ -2740,7 +2741,7 @@ describe('handleWebMidiNoteOn', () => {
                 ),
                 noteOff: handleWebMidiNoteOff._factory({
                     ...make_dependencies({ getTrackStoreState, processRealtimeMidiInput: processNoteOff }),
-                    getCompensationDelay: () => 0,
+                    getMixLatencySeconds: () => 0,
                     stepRecordNoteOff: () => {},
                 }),
             };
@@ -3187,7 +3188,7 @@ describe('handleWebMidiNoteOn', () => {
                 ),
                 noteOff: handleWebMidiNoteOff._factory({
                     ...make_dependencies({ getTrackStoreState, processRealtimeMidiInput: processNoteOff }),
-                    getCompensationDelay: () => 0,
+                    getMixLatencySeconds: () => 0,
                     stepRecordNoteOff: () => {},
                 }),
             };

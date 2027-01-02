@@ -22,6 +22,7 @@ import { writeProjectBackupRecord } from '../../repositories/projectBackups/writ
 import { writeProjectFolderBackup } from '../../repositories/projectBackups/writeProjectFolderBackup';
 import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
+import { pausedProjectDirectoryWrites } from '../projectPersistence/helpers/pausedProjectDirectoryWrites';
 
 import { backupRetentionPruner } from './backupRetentionPruner';
 import { hashBackupBytes } from './hashBackupBytes';
@@ -333,12 +334,15 @@ async function persistAndVerifyBackup(input: {
     let pinned = false;
 
     try {
-        const folderResult = await writeProjectFolderBackup({
-            projectId,
-            backupId,
-            createdAt,
-            encodeSdaw: () => packageRootDocument(capture.rootBytes).sdaw,
-        });
+        let folderResult: Awaited<ReturnType<typeof writeProjectFolderBackup>> = { written: false };
+        if (!pausedProjectDirectoryWrites.isPaused(projectId)) {
+            folderResult = await writeProjectFolderBackup({
+                projectId,
+                backupId,
+                createdAt,
+                encodeSdaw: () => packageRootDocument(capture.rootBytes).sdaw,
+            });
+        }
         folderFileName = folderResult.written ? folderResult.fileName : undefined;
         const metadata: ProjectBackupMetadata = {
             backupId,

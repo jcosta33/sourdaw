@@ -1,4 +1,4 @@
-import { clampFaderGain } from '#/utils/audioLevelLaw';
+import { clampFaderGain, dbToGain } from '#/utils/audioLevelLaw';
 
 import { DAW_PROJECT_XML_TAGS } from './dawProjectXmlTagNames';
 
@@ -180,6 +180,11 @@ function hasMixerBounds(node: XmlQuery): boolean {
     });
 }
 
+function isDecibelInfinity(rawValue: string): boolean {
+    const trimmed = rawValue.trim().toLowerCase();
+    return trimmed === '-inf' || trimmed === '-infinity';
+}
+
 function isInvalidParameterValue(node: XmlQuery): boolean {
     const tag = node.element.tagName;
     if (tag !== VOLUME && tag !== PAN) {
@@ -189,17 +194,33 @@ function isInvalidParameterValue(node: XmlQuery): boolean {
     if (rawValue === null) {
         return false;
     }
+    if (tag === VOLUME && node.attr('unit') === 'decibel' && isDecibelInfinity(rawValue)) {
+        return false;
+    }
     return rawValue.trim() === '' || !Number.isFinite(node.attrNumber('value', Number.NaN));
+}
+
+function volumeValueDetail(node: XmlQuery): string | null {
+    if (node.attr('unit') === 'decibel') {
+        const rawValue = node.attr('value');
+        if (rawValue !== null && isDecibelInfinity(rawValue)) {
+            return null;
+        }
+        const linear = dbToGain(node.attrNumber('value', 0));
+        return clampFaderGain(linear) !== linear ? 'volume range' : null;
+    }
+    const value = node.attrNumber('value', 0);
+    return clampFaderGain(value) !== value ? 'volume range' : null;
 }
 
 function parameterValueDetail(node: XmlQuery): string | null {
     if (isInvalidParameterValue(node)) {
         return 'invalid parameter value';
     }
-    const value = node.attrNumber('value', 0);
-    if (node.element.tagName === VOLUME && clampFaderGain(value) !== value) {
-        return 'volume range';
+    if (node.element.tagName === VOLUME) {
+        return volumeValueDetail(node);
     }
+    const value = node.attrNumber('value', 0);
     if (node.element.tagName === PAN && (value < 0 || value > 1)) {
         return 'pan range';
     }

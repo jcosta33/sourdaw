@@ -5,7 +5,7 @@ import {
     cacheAudioBuffer,
     getAudioContext,
     getCachedAudioBuffer,
-    getCompensationDelay,
+    getMixLatencySeconds,
     holdAudioBufferForSession,
     openCachedAudioBufferHold,
     startLoopStationCapture,
@@ -99,7 +99,7 @@ export const beginLoopStationOverdub = inject({ startCapture: startLoopStationCa
             const root = captureProjectRootIdentity();
             let preview: Preview | undefined;
             try {
-                const { context, snapshot, playbackDelay } = snapshotSoundingLoop(slot, owner, playback.sampleRate);
+                const { context, snapshot, playbackDelay } = snapshotSoundingLoop(owner, playback.sampleRate);
                 preview = playback.openOverdubPreview({
                     snapshot,
                     playbackDelay,
@@ -135,14 +135,13 @@ export const beginLoopStationOverdub = inject({ startCapture: startLoopStationCa
         }
 );
 
-function snapshotSoundingLoop(slot: LoopSlot, owner: LoopSlotPlayback, sampleRate: number) {
+function snapshotSoundingLoop(owner: LoopSlotPlayback, sampleRate: number) {
     const base = getCachedAudioBuffer({ bufferId: owner.bufferId });
     const context = getAudioContext();
     if (!base || base.sampleRate !== sampleRate || context.sampleRate !== sampleRate) {
         throw new Error('The existing loop does not match its playback clock.');
     }
-    const playbackDelay =
-        (context.baseLatency || 0) + (context.outputLatency || 0) + getCompensationDelay(slot.trackId);
+    const playbackDelay = (context.baseLatency || 0) + (context.outputLatency || 0) + getMixLatencySeconds();
     const snapshot = context.createBuffer(base.numberOfChannels, base.length, base.sampleRate);
     for (let channel = 0; channel < base.numberOfChannels; channel++) {
         snapshot.getChannelData(channel).set(base.getChannelData(channel));

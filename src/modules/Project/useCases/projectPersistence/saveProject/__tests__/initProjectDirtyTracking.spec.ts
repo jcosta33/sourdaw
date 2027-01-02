@@ -205,8 +205,10 @@ describe('project dirty tracking subscriptions', () => {
             expect(projectStore.value?.dirty).toBe(false);
             expect(undoHistoryStore.value?.past).toEqual([]);
 
+            projectStore.set({ ...projectStore.value!, loading: true });
             hydrateMixerSnapshots({ snapshots: [snapshot] });
             flushAutomergeStorageWrites();
+            projectStore.set({ ...projectStore.value!, loading: false });
             expect(getMixerSnapshots()).toEqual([snapshot]);
             expect(projectStore.value?.dirty).toBe(false);
         } finally {

@@ -113,6 +113,9 @@ vi.mock('../../../useCases/projectPersistence/helpers/hydrateArrangementStoreFro
 vi.mock('../../../useCases/projectPersistence/helpers/hydrateModuleStoresFromProjectData', () => ({
     hydrateModuleStoresFromProjectData: vi.fn(),
 }));
+vi.mock('../../../useCases/projectPersistence/helpers/migrateModuleStoresAfterProjection', () => ({
+    migrateModuleStoresAfterProjection: vi.fn(),
+}));
 vi.mock('../../../useCases/projectPersistence/helpers/resetModuleStoresToDefault', () => ({
     resetModuleStoresToDefault: vi.fn(),
 }));

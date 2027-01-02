@@ -128,6 +128,8 @@ fn project_ticket_deadline_waits_for_stream_stop_acknowledgement() {
                 sample_rate: 48_000.0,
                 channels: 2,
                 period_frames: 64,
+                device_id: None,
+                device_name: None,
             }
         }
         fn qualification(&self) -> Option<InputClockObservation> {
@@ -266,4 +268,44 @@ fn project_ticket_deadline_waits_for_stream_stop_acknowledgement() {
         successor,
         Ok(Err(crate::ProjectTakeError::UnqualifiedClock))
     );
+}
+
+#[test]
+fn overlapping_rejected_project_take_does_not_clear_active_recording_flag() {
+    let (mut engine, _commands, _adopted) = crate::engine_handle_for_command_capture(8).unwrap();
+    let (owner, owner_rx) = observed_audio_thread_handle();
+    engine.audio_thread = owner;
+
+    let request = || crate::ProjectTakeRequest {
+        first_frame: 0,
+        frame_count: 1,
+        endpoints: vec![crate::ProjectTakeEndpoint {
+            endpoint: "first".into(),
+            left: 0,
+            right: 1,
+        }],
+    };
+
+    let _first_ticket = engine.request_project_take(request()).unwrap();
+    let OwnerCommand::StartProjectTake(first) = owner_rx.recv().unwrap() else {
+        panic!("expected first StartProjectTake");
+    };
+    assert!(engine.has_active_recording());
+
+    let _second_ticket = engine.request_project_take(request()).unwrap();
+    let OwnerCommand::StartProjectTake(second) = owner_rx.recv().unwrap() else {
+        panic!("expected second StartProjectTake");
+    };
+    second.active.store(false, Ordering::Release);
+    assert!(engine.has_active_recording());
+
+    let _third_ticket = engine.request_project_take(request()).unwrap();
+    let OwnerCommand::StartProjectTake(third) = owner_rx.recv().unwrap() else {
+        panic!("expected third StartProjectTake");
+    };
+    assert!(engine.has_active_recording());
+
+    first.active.store(false, Ordering::Release);
+    third.active.store(false, Ordering::Release);
+    assert!(!engine.has_active_recording());
 }

@@ -8,7 +8,7 @@ import * as platformCapabilities from '#/utils/platformCapabilities';
 import { midiLearnStore } from '../../stores/midiLearnStore';
 import { type MidiLearnState } from '../../stores/midiLearnStore';
 import { completeMidiLearn } from '../midiLearn/completeMidiLearn';
-import { findMappingForTarget } from '../midiLearn/findMappingForTarget';
+import { findMappingsForTarget } from '../midiLearn/findMappingsForTarget';
 import { scaleMidiValue } from '../midiLearn/scaleMidiValue';
 import { startMidiLearn } from '../midiLearn/startMidiLearn';
 import { stopMidiLearn } from '../midiLearn/stopMidiLearn';
@@ -248,22 +248,22 @@ describe('midiLearn helpers', () => {
             learningTarget: null,
         };
 
-        const found = findMappingForTarget({
+        const found = findMappingsForTarget({
             targetType: 'deviceParam',
             trackId: 't1',
             deviceId: 'd1',
             paramId: 'gain',
         });
 
-        expect(found?.id).toBe('m1');
+        expect(found.map((mapping) => mapping.id)).toEqual(['m1']);
     });
 
-    it('should return undefined when no mapping matches target', () => {
+    it('should return an empty array when no mapping matches target', () => {
         expect(
-            findMappingForTarget({
+            findMappingsForTarget({
                 targetType: 'trackGain',
                 trackId: 'missing',
             })
-        ).toBeUndefined();
+        ).toEqual([]);
     });
 });

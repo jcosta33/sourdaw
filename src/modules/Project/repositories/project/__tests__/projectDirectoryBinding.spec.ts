@@ -251,6 +251,20 @@ describe('private project directory binding cache', () => {
         expect(request).toHaveBeenCalledWith({ mode: 'read' });
     });
 
+    it('requests readwrite permission when permissionMode is readwrite even with create=false', async () => {
+        const root = new SelectedDirectory('P');
+        const query = vi.fn<() => Promise<PermissionState>>(async () => 'prompt');
+        const request = vi.fn<() => Promise<PermissionState>>(async () => 'granted');
+        root.queryPermission = query;
+        root.requestPermission = request;
+        const binding = (await import('../projectDirectoryBinding')).projectDirectoryBinding;
+
+        await expect(binding.openProjectDirectory(root, 'P', false, 'readwrite')).resolves.toBe(root);
+
+        expect(query).toHaveBeenCalledWith({ mode: 'readwrite' });
+        expect(request).toHaveBeenCalledWith({ mode: 'readwrite' });
+    });
+
     it('refuses the folder when the re-requested grant is denied', async () => {
         const root = new SelectedDirectory('Q');
         root.queryPermission = async () => 'prompt';

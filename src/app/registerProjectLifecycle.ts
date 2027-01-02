@@ -10,7 +10,7 @@ import { setMasterGainValue, setPanLawValue } from '#/modules/AudioEngine/useCas
 import { clearAgentMeasurementArtifacts, clearAgentSectionRenderArtifacts } from '#/modules/AudioRendering/useCases';
 import { hydrateModulationState, restoreAutomationSnapshot } from '#/modules/Automation/useCases';
 import { resetBacteriaForProject } from '#/modules/Bacteria/useCases';
-import { restoreMidiLearnSnapshot } from '#/modules/ControlSurface/useCases';
+import { migrateLegacyFermenterMidiMappings, restoreMidiLearnSnapshot } from '#/modules/ControlSurface/useCases';
 import { resetCrustForProject } from '#/modules/Crust/useCases';
 import { hydrateCvGateState } from '#/modules/CvGate/useCases';
 import { resetFermenterForProject } from '#/modules/Fermenter/useCases';
@@ -115,7 +115,11 @@ function buildTimelineAndModuleParticipants(): ProjectLifecycleParticipants {
             hydrateFromProjectData: (data) => hydrateModulationState(data.modulation),
         },
         { module: 'CvGate', hydrateFromProjectData: (data) => hydrateCvGateState(data.cvGate) },
-        { module: 'ControlSurface', hydrateFromProjectData: (data) => restoreMidiLearnSnapshot(data.midiLearn) },
+        {
+            module: 'ControlSurface',
+            hydrateFromProjectData: (data) => restoreMidiLearnSnapshot(data.midiLearn),
+            migrateAfterProjection: () => migrateLegacyFermenterMidiMappings(),
+        },
         {
             module: 'Setlist',
             resetForProject: () => restoreSetlistSnapshot(undefined),
