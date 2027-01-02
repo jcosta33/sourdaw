@@ -68,11 +68,12 @@ function useMasterGainPromptFocus(controlRef: RefObject<HTMLDivElement | null>) 
     const restoreFocus = (request: number, authority: ReturnType<typeof captureProjectTransitionAuthority>): void => {
         focusFrame.current = window.requestAnimationFrame(() => {
             focusFrame.current = null;
+            const ownerDoc = controlRef.current?.ownerDocument ?? document;
             if (
                 mounted.current &&
                 request === latestPrompt.current &&
                 authority.isCurrent() &&
-                document.activeElement === document.body
+                ownerDoc.activeElement === ownerDoc.body
             ) {
                 controlRef.current?.querySelector<HTMLElement>('[role="slider"]')?.focus();
             }
@@ -120,7 +121,7 @@ const MasterGainMenu = ({
         }
         event.preventDefault();
         event.stopPropagation();
-        const currentIndex = items.findIndex((item) => item === document.activeElement);
+        const currentIndex = items.findIndex((item) => item === event.currentTarget.ownerDocument.activeElement);
         let nextIndex: number;
         if (event.key === 'Home') {
             nextIndex = 0;

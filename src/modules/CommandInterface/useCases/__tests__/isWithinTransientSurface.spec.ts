@@ -39,4 +39,24 @@ describe('isWithinTransientSurface', () => {
         expect(isWithinTransientSurface(document.createElement('div'))).toBe(false);
         expect(isWithinTransientSurface(null)).toBe(false);
     });
+
+    it('recognizes a foreign-realm element inside [role="menu"]', () => {
+        class ForeignElement {
+            ownerDocument: { defaultView: { Element: typeof ForeignElement } };
+
+            constructor(defaultView: { Element: typeof ForeignElement }) {
+                this.ownerDocument = { defaultView };
+            }
+
+            closest(selector: string): ForeignElement | null {
+                return selector.includes('[role="menu"]') ? this : null;
+            }
+        }
+
+        const foreignWindow = { Element: ForeignElement };
+        const foreignElement = new ForeignElement(foreignWindow);
+
+        expect(foreignElement instanceof Element).toBe(false);
+        expect(Reflect.apply(isWithinTransientSurface, undefined, [foreignElement])).toBe(true);
+    });
 });

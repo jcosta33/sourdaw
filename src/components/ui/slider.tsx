@@ -336,6 +336,19 @@ type SliderProps = ComponentProps<typeof SliderPrimitive.Root> & {
     entryRef?: RefObject<SliderEntryHandle | null>;
 } & SliderLookProps;
 
+function assignSliderRootRef(
+    node: HTMLSpanElement | null,
+    ownRef: RefObject<HTMLSpanElement | null>,
+    forwardedRef?: ComponentProps<typeof SliderPrimitive.Root>['ref']
+): void {
+    ownRef.current = node;
+    if (typeof forwardedRef === 'function') {
+        forwardedRef(node);
+    } else if (forwardedRef !== undefined && forwardedRef !== null) {
+        forwardedRef.current = node;
+    }
+}
+
 function Slider({
     className,
     trackClassName,
@@ -361,11 +374,14 @@ function Slider({
     off,
     typedText = PLAIN_NUMBER_TEXT,
     entryRef,
+    ref,
     ...props
 }: SliderProps) {
+    const rootRef = useRef<HTMLSpanElement>(null);
     const canEdit = onValueChange !== undefined;
     const _values = computeValues({ value, defaultValue, min, max });
     const gesture = useSliderGesture({
+        elementRef: rootRef,
         onValueChange,
         onValueCommit,
         onPointerDown,
@@ -403,6 +419,7 @@ function Slider({
                 className
             )}
             {...props}
+            ref={(node) => assignSliderRootRef(node, rootRef, ref)}
             {...gesture.rootProps}
             {...press.captureProps}
         >

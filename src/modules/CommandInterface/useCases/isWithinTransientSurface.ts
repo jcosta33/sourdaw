@@ -1,3 +1,5 @@
+import { isDomElement } from '#/utils/UI/domRealm';
+
 import { TRANSIENT_SURFACE_SELECTOR } from './hasOpenModalSurface';
 
 /**
@@ -5,5 +7,5 @@ import { TRANSIENT_SURFACE_SELECTOR } from './hasOpenModalSurface';
  * keyboard while open. Unlike `isWithinModalSurface`, an always-mounted listbox does not count.
  */
 export function isWithinTransientSurface(target: EventTarget | null): boolean {
-    return target instanceof Element && target.closest(TRANSIENT_SURFACE_SELECTOR) !== null;
+    return isDomElement(target) && target.closest(TRANSIENT_SURFACE_SELECTOR) !== null;
 }

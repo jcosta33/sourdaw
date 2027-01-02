@@ -96,6 +96,16 @@ function mirrorHeadElement(node: Node, targetDoc: Document, targetHead: HTMLHead
     }
 }
 
+function ensureDetachedBaseHref(sourceDoc: Document, targetDoc: Document): void {
+    const baseUri = sourceDoc.baseURI;
+    if (baseUri.length === 0 || targetDoc.head.querySelector('base') !== null) {
+        return;
+    }
+    const base = targetDoc.createElement('base');
+    base.href = baseUri;
+    targetDoc.head.prepend(base);
+}
+
 /**
  * Mirror theme attributes, inline CSS custom properties, and stylesheet tags
  * from the main document into a detached child window document and keep them
@@ -106,6 +116,7 @@ export function syncDetachedWindowStyles(sourceDoc: Document, targetDoc: Documen
     const targetRoot = targetDoc.documentElement;
     syncRootAttributes(sourceRoot, targetRoot);
     syncBodyClasses(sourceDoc.body, targetDoc.body);
+    ensureDetachedBaseHref(sourceDoc, targetDoc);
 
     const sourceHead = sourceDoc.head;
     const targetHead = targetDoc.head;

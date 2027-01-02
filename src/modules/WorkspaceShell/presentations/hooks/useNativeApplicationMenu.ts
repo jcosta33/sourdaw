@@ -324,7 +324,7 @@ const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
         if (dispatchCanvasEditorCommand(activeElement, action)) {
             return;
         }
-        if (activeElement?.closest('[data-canvas-editor]') !== null) {
+        if (Boolean(activeElement?.closest('[data-canvas-editor]'))) {
             // Canvas editors own their clipboard policy. Do not reinterpret an
             // unsupported note clipboard command as arrangement clip editing.
             if (action === 'edit:cut' || action === 'edit:copy' || action === 'edit:paste') {

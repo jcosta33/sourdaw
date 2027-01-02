@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { usePortalContainer } from '#/components/ui/portalContainer';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { hasOpenModalSurface } from '#/modules/CommandInterface/useCases';
 import { defaultProjectStoreState, projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
 
 import { getFocusedAppActiveElement } from '../../../helpers/detachedWindowRegistry';
@@ -231,5 +232,28 @@ describe('DetachedPanelWindow', () => {
 
         unmount();
         expect(getFocusedAppActiveElement()).toBe(document.activeElement);
+    });
+
+    it('detects an open modal surface inside a detached child window via hasOpenModalSurface', () => {
+        const childWin = createMockChildWindow();
+        Reflect.set(
+            window,
+            'open',
+            vi.fn(() => childWin)
+        );
+
+        expect(hasOpenModalSurface()).toBe(false);
+
+        render(
+            <DetachedPanelWindow panelId="device" title="Sourdaw — Gluten" onRedock={vi.fn<() => void>()}>
+                <div role="dialog" aria-label="Preset list">
+                    Preset Dialog
+                </div>
+            </DetachedPanelWindow>
+        );
+
+        expect(hasOpenModalSurface()).toBe(true);
+        const dialog = within(childWin.document.body).getByRole('dialog', { name: 'Preset list' });
+        expect(hasOpenModalSurface(dialog)).toBe(false);
     });
 });

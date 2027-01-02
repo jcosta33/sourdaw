@@ -123,7 +123,8 @@ function useTypedEntry({
         if (!readOnly || openedTextRef.current === null) {
             return;
         }
-        const hadFocus = document.activeElement === inputRef.current;
+        const input = inputRef.current;
+        const hadFocus = input !== null && input.ownerDocument.activeElement === input;
         close();
         if (hadFocus) {
             focusControl();
@@ -386,7 +387,7 @@ function ReadoutEntry({
             onChange={(event) => onDraftChange(event.target.value)}
             onBlur={(event) => {
                 // Still the active element: the window lost focus, not the field, so the entry stays open.
-                if (document.activeElement !== event.currentTarget) {
+                if (event.currentTarget.ownerDocument.activeElement !== event.currentTarget) {
                     onAccept(draft);
                 }
             }}
