@@ -61,7 +61,7 @@ function assertGateCannotSkip(gate: WorkflowRecord): void {
     if (env.DRAFT !== GATE_DRAFT_ENV) {
         throw new Error('Gate must read the event draft flag');
     }
-    for (const job of ['scope', 'validation']) {
+    for (const job of ['preflight', 'scope', 'validation']) {
         if (!needs.includes(job)) {
             throw new Error('Gate must fail unless the selected checks succeeded');
         }
@@ -69,12 +69,14 @@ function assertGateCannotSkip(gate: WorkflowRecord): void {
 }
 
 function assertJobsWaitForNonDraftScope(jobs: WorkflowRecord): void {
-    const scope = asWorkflowRecord(jobs.scope, 'scope');
-    if (scope.if !== NON_DRAFT_CONDITION || scope['continue-on-error'] !== undefined) {
-        throw new Error('the selected checks must run only for a non-draft pull request');
+    for (const rootJobId of ['preflight', 'scope']) {
+        const rootJob = asWorkflowRecord(jobs[rootJobId], rootJobId);
+        if (rootJob.if !== NON_DRAFT_CONDITION || rootJob['continue-on-error'] !== undefined) {
+            throw new Error('the selected checks must run only for a non-draft pull request');
+        }
     }
     for (const [jobId, job] of Object.entries(jobs)) {
-        if (jobId === 'scope' || jobId === 'gate') {
+        if (jobId === 'preflight' || jobId === 'scope' || jobId === 'gate') {
             continue;
         }
         const record = asWorkflowRecord(job, jobId);
@@ -89,8 +91,8 @@ function assertJobsWaitForNonDraftScope(jobs: WorkflowRecord): void {
 /**
  * The required-check boundary. GitHub counts a `skipped` conclusion as satisfying a required check
  * and prefers the newest run of its name, so only a pull_request run may mint `Gate`; `Gate` always
- * runs and fails for a draft; every job waits for the non-draft scope; and no other workflow mints
- * `Gate`.
+ * runs and fails for a draft; non-draft root jobs (`scope`, `preflight`) guard draft runs and
+ * downstream jobs wait for `scope`; and no other workflow mints `Gate`.
  */
 export function assertPullRequestGateWorkflows(workflows: Readonly<Record<string, unknown>>): void {
     if (workflows['pr-checks.yml'] !== undefined) {

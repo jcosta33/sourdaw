@@ -58,7 +58,10 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
         validate: ['Checkout trusted default-branch reporter'],
         publish: ['Checkout trusted default-branch repository context'],
     },
-    'health-gates.yml': { scope: ['Checkout'] },
+    'health-gates.yml': {
+        preflight: ['Checkout'],
+        scope: ['Checkout'],
+    },
     'guest-kernel-cache.yml': { seed: ['Checkout'] },
     'ledger-measurement.yml': { measure: ['Checkout the measured main'] },
     'nightly.yml': {
