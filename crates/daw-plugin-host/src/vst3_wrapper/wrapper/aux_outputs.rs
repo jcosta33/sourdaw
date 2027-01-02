@@ -73,7 +73,7 @@ impl super::Vst3Wrapper {
                 Some(Vst3AuxOutputOption {
                     port_name: name.to_string(),
                     channel_count,
-                    layout_generation: self.aux_output_generation,
+                    layout_generation: self.aux_outputs.generation,
                 })
             })
             .collect()
@@ -101,7 +101,7 @@ impl super::Vst3Wrapper {
             return None;
         };
         let (channels, _) = self.is_routable_aux_output_port(output_ports, row, port)?;
-        Some((row, channels, self.aux_output_generation))
+        Some((row, channels, self.aux_outputs.generation))
     }
 
     pub(crate) fn prepare_aux_output_by_name(
@@ -116,7 +116,7 @@ impl super::Vst3Wrapper {
         let mut stale_entries: [Option<(usize, ActiveVst3AuxOutput)>; MAX_VST3_AUX_OUTPUTS] =
             [None; MAX_VST3_AUX_OUTPUTS];
         let mut stale_count = 0usize;
-        for (slot_index, active) in self.aux_outputs.iter().enumerate() {
+        for (slot_index, active) in self.aux_outputs.active.iter().enumerate() {
             let Some(active) = *active else {
                 continue;
             };
@@ -127,6 +127,7 @@ impl super::Vst3Wrapper {
         }
         let existing = self
             .aux_outputs
+            .active
             .iter()
             .enumerate()
             .find_map(|(index, active)| {
@@ -149,7 +150,7 @@ impl super::Vst3Wrapper {
         }
         let Some(slot) = existing
             .map(|(slot_index, _)| slot_index)
-            .or_else(|| self.aux_outputs.iter().position(Option::is_none))
+            .or_else(|| self.aux_outputs.active.iter().position(Option::is_none))
             .or_else(|| stale_entries[0].map(|(slot_index, _)| slot_index))
         else {
             return Ok(None);
@@ -157,7 +158,7 @@ impl super::Vst3Wrapper {
         let Some(processor) = self.processor.clone() else {
             return Ok(None);
         };
-        let previous_aux_outputs = self.aux_outputs;
+        let previous_aux_outputs = self.aux_outputs.active;
         let expected_latency = self.latency_samples();
         self.deactivate_component()?;
         let mut ok = self.detector_readback_matches(&processor);
@@ -197,14 +198,14 @@ impl super::Vst3Wrapper {
         }
 
         for (stale_slot, stale) in stale_entries.into_iter().flatten() {
-            self.aux_outputs[stale_slot] = None;
+            self.aux_outputs.active[stale_slot] = None;
             self.reset_aux_output_port(stale.row);
         }
         let identity = if let Some((_, active)) = existing {
             active.identity
         } else {
             let identity = Vst3LiveAudioPortId::new();
-            self.aux_outputs[slot] = Some(ActiveVst3AuxOutput {
+            self.aux_outputs.active[slot] = Some(ActiveVst3AuxOutput {
                 row,
                 identity,
                 channels,
@@ -243,7 +244,12 @@ impl super::Vst3Wrapper {
         let Some(rollback) = preparation.rollback else {
             return Ok(());
         };
-        let Some(active) = self.aux_outputs.get(rollback.slot).and_then(|slot| *slot) else {
+        let Some(active) = self
+            .aux_outputs
+            .active
+            .get(rollback.slot)
+            .and_then(|slot| *slot)
+        else {
             return Ok(());
         };
         if active.identity.token() != preparation.binding.token || active.row != rollback.row {
@@ -258,7 +264,7 @@ impl super::Vst3Wrapper {
         }
         let mut ok = self.detector_readback_matches(&processor);
         if ok {
-            for current in self.aux_outputs.into_iter().flatten() {
+            for current in self.aux_outputs.active.into_iter().flatten() {
                 if !rollback
                     .previous_aux_outputs
                     .iter()
@@ -275,6 +281,7 @@ impl super::Vst3Wrapper {
             for prev in rollback.previous_aux_outputs.into_iter().flatten() {
                 if !self
                     .aux_outputs
+                    .active
                     .iter()
                     .flatten()
                     .any(|current| current.row == prev.row)
@@ -286,8 +293,8 @@ impl super::Vst3Wrapper {
             }
         }
         if ok && self.enable_detector_configuration(&processor, rollback.latency) {
-            let current_aux = self.aux_outputs;
-            self.aux_outputs = rollback.previous_aux_outputs;
+            let current_aux = self.aux_outputs.active;
+            self.aux_outputs.active = rollback.previous_aux_outputs;
             for current in current_aux.into_iter().flatten() {
                 if !rollback
                     .previous_aux_outputs
@@ -321,13 +328,14 @@ impl super::Vst3Wrapper {
             && !self.instance.host.state.component_restart_pending()
             && self
                 .aux_outputs
+                .active
                 .iter()
                 .flatten()
                 .any(|active| active.identity.token() == token)
     }
 
     pub(crate) fn aux_output_layout_generation(&self) -> u64 {
-        self.aux_output_generation
+        self.aux_outputs.generation
     }
 
     pub(in crate::vst3_wrapper) fn set_output_bus_active(

@@ -21,7 +21,7 @@ impl super::Vst3Wrapper {
         if self.layout_refusal.is_some() {
             return Ok(0);
         }
-        if self.detector.is_some() || self.aux_outputs.iter().any(Option::is_some) {
+        if self.detector.is_some() || self.aux_outputs.active.iter().any(Option::is_some) {
             // Refresh the layout and deactivate the auxiliary bus before the
             // next activation. The prior graph token must remain silent
             // until the caller explicitly selects an endpoint again.
@@ -61,7 +61,7 @@ impl super::Vst3Wrapper {
         }
 
         self.activated = true;
-        self.aux_output_generation = self.aux_output_generation.wrapping_add(1).max(1);
+        self.aux_outputs.generation = self.aux_outputs.generation.wrapping_add(1).max(1);
         self.processing.request_start();
         Ok(self.latency_samples())
     }

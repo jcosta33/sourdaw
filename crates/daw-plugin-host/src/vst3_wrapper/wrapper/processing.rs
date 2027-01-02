@@ -140,7 +140,7 @@ impl super::Vst3Wrapper {
                 let Some(dest) = maybe_dest.as_mut() else {
                     continue;
                 };
-                let matched = self.aux_outputs.iter().position(|slot| {
+                let matched = self.aux_outputs.active.iter().position(|slot| {
                     slot.is_some_and(|active| {
                         active.identity.token() == dest.binding.token
                             && active.channels == dest.binding.channels
@@ -213,13 +213,17 @@ impl super::Vst3Wrapper {
         };
         let mut aux_out_ptrs: [[*mut f32; CHANNELS]; MAX_VST3_AUX_OUTPUTS] =
             [[ptr::null_mut(); CHANNELS]; MAX_VST3_AUX_OUTPUTS];
-        for (slot_index, active) in self.aux_outputs.iter().enumerate() {
+        for (slot_index, active) in self.aux_outputs.active.iter().enumerate() {
             let Some(active) = active else {
                 continue;
             };
-            for ch in 0..active.channels {
-                self.aux_output_scratch[slot_index][ch][..samples].fill(0.0);
-                aux_out_ptrs[slot_index][ch] = self.aux_output_scratch[slot_index][ch].as_mut_ptr();
+            for (ptr, scratch) in aux_out_ptrs[slot_index]
+                .iter_mut()
+                .zip(&mut self.aux_outputs.scratch[slot_index])
+                .take(active.channels)
+            {
+                scratch[..samples].fill(0.0);
+                *ptr = scratch.as_mut_ptr();
             }
             let buffer = &mut self.output_bus_buffers.descriptors[active.row];
             buffer.numChannels = active.channels as int32;
@@ -293,14 +297,14 @@ impl super::Vst3Wrapper {
             for (dst, src) in dest
                 .left
                 .iter_mut()
-                .zip(&self.aux_output_scratch[slot_index][0][..samples])
+                .zip(&self.aux_outputs.scratch[slot_index][0][..samples])
             {
                 *dst += *src;
             }
             for (dst, src) in dest
                 .right
                 .iter_mut()
-                .zip(&self.aux_output_scratch[slot_index][right_ch][..samples])
+                .zip(&self.aux_outputs.scratch[slot_index][right_ch][..samples])
             {
                 *dst += *src;
             }
