@@ -158,9 +158,7 @@ export function extractUnitFailuresFromVitestReport(report: VitestJsonReport, cw
             }
             hasFailedAssertion = true;
             const fullName = typeof assertion.fullName === 'string' ? assertion.fullName.trim() : '';
-            const parts = (assertion.ancestorTitles ?? [])
-                .map((part) => part.trim())
-                .filter((part) => part.length > 0);
+            const parts = (assertion.ancestorTitles ?? []).map((part) => part.trim()).filter((part) => part.length > 0);
             const title = (assertion.title ?? '').trim();
             if (title.length > 0) {
                 parts.push(title);
@@ -421,9 +419,7 @@ export function formatNightlyFailureComment(input: {
     baseline: UnitFailureBaseline;
     maxListedCases?: number;
 }): string {
-    const failedJobs = input.failedJobs
-        .map((job) => sanitizeInlineText(job, 100, ''))
-        .filter((job) => job.length > 0);
+    const failedJobs = input.failedJobs.map((job) => sanitizeInlineText(job, 100, '')).filter((job) => job.length > 0);
     const lines = [
         'The nightly run against `main` failed.',
         '',

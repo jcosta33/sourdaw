@@ -146,7 +146,7 @@ describe('extractUnitFailuresFromVitestReport', () => {
                     assertionResults: [
                         {
                             status: 'failed',
-                            fullName: 'suite \u001b[31mred\u001b[0m `backtick`\nnewline',
+                            fullName: 'suite \u001B[31mred\u001B[0m `backtick`\nnewline',
                             failureMessages: ['AssertionError: expected 1 to be 2'],
                         },
                         { status: 'failed', ancestorTitles: ['outer', 'inner'], title: 'second case' },
