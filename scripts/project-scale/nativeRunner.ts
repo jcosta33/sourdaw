@@ -25,7 +25,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function readFiniteNumber(obj: Record<string, unknown>, key: string): number {
     const value = obj[key];
     if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new Error(`Invalid numeric field '${key}' in scale_bench output`);
+        throw new TypeError(`Invalid numeric field '${key}' in scale_bench output`);
     }
     return value;
 }
@@ -33,7 +33,7 @@ function readFiniteNumber(obj: Record<string, unknown>, key: string): number {
 function readBoolean(obj: Record<string, unknown>, key: string): boolean {
     const value = obj[key];
     if (typeof value !== 'boolean') {
-        throw new Error(`Invalid boolean field '${key}' in scale_bench output`);
+        throw new TypeError(`Invalid boolean field '${key}' in scale_bench output`);
     }
     return value;
 }
@@ -111,9 +111,7 @@ export function runNativeScaleBench(options: NativeBenchOptions): NativeScaleBen
         throw new Error(`Failed to spawn cargo scale_bench: ${result.error.message}`, { cause: result.error });
     }
     if (result.status !== 0) {
-        throw new Error(
-            `cargo scale_bench exited with status ${String(result.status)}: ${result.stderr.trim()}`
-        );
+        throw new Error(`cargo scale_bench exited with status ${String(result.status)}: ${result.stderr.trim()}`);
     }
 
     return parseNativeScaleBenchJson(result.stdout);

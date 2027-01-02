@@ -107,10 +107,7 @@ function roundMetric(value: number, decimals = 4): number {
     return Math.round(value * scale) / scale;
 }
 
-function buildDistinctEffects(
-    prng: ReturnType<typeof mulberry32>,
-    count: number
-): string[] {
+function buildDistinctEffects(prng: ReturnType<typeof mulberry32>, count: number): string[] {
     const chosen: string[] = [];
     while (chosen.length < count) {
         const candidate = prng.pick(EFFECT_DEVICE_POOL);
@@ -189,9 +186,12 @@ function buildAutomationLane(
 
     for (let pointIdx = 0; pointIdx < pointCount; pointIdx += 1) {
         const beat = pointIdx === 0 ? 0 : roundMetric((pointIdx / (pointCount - 1)) * durationBeats);
-        const value = isGain
-            ? roundMetric(0.3 + prng.nextFloat() * 0.65)
-            : roundMetric((prng.nextFloat() * 2 - 1) * 0.75);
+        let value: number;
+        if (isGain) {
+            value = roundMetric(0.3 + prng.nextFloat() * 0.65);
+        } else {
+            value = roundMetric((prng.nextFloat() * 2 - 1) * 0.75);
+        }
         points.push({
             id: `scale-auto-pt-${trackIndex + 1}-${pointIdx + 1}`,
             beat,
@@ -239,10 +239,12 @@ export function createScaleProjectPlan({
     for (let index = 0; index < trackCount; index += 1) {
         const kind: 'audio' | 'midi' = index % 2 === 0 ? 'audio' : 'midi';
         const extraEffect = prng.nextBool(0.35) ? 1 : 0;
-        const deviceTypes =
-            kind === 'audio'
-                ? buildDistinctEffects(prng, 2 + extraEffect)
-                : [prng.pick(INSTRUMENT_DEVICE_POOL), ...buildDistinctEffects(prng, 1 + extraEffect)];
+        let deviceTypes: string[];
+        if (kind === 'audio') {
+            deviceTypes = buildDistinctEffects(prng, 2 + extraEffect);
+        } else {
+            deviceTypes = [prng.pick(INSTRUMENT_DEVICE_POOL), ...buildDistinctEffects(prng, 1 + extraEffect)];
+        }
 
         const primaryBus = prng.pick(buses);
         const sends: ScaleSendPlan[] = [

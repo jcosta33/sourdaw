@@ -72,7 +72,10 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 type NotificationEvents = { 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload };
-type ArrangementEvents = { 'track.removed': TrackRemovedPayload; 'track.selectionChanged': TrackSelectionChangedPayload };
+type ArrangementEvents = {
+    'track.removed': TrackRemovedPayload;
+    'track.selectionChanged': TrackSelectionChangedPayload;
+};
 
 export function resetScaleStores(projectId: string, name: string, tempoBpm: number): void {
     setTrackStoreState(defaultTrackState);

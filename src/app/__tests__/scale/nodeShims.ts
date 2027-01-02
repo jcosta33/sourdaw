@@ -53,7 +53,10 @@ function createMemoryLockManager(): Pick<LockManager, 'request'> {
         const current = new Promise<void>((resolve) => {
             releaseCurrent = resolve;
         });
-        chains.set(name, previous.then(() => current));
+        chains.set(
+            name,
+            previous.then(() => current)
+        );
         await previous;
         try {
             return await callback({ name, mode });
@@ -174,10 +177,10 @@ export function installNodeRuntimeShims(): () => void {
     const saved: SavedGlobal[] = [];
     saveAndSetGlobal(saved, 'indexedDB', new IDBFactory());
     saveAndSetGlobal(saved, 'IDBKeyRange', IDBKeyRange);
-    if (Reflect.get(globalThis, 'localStorage') === undefined) {
+    if (Object.getOwnPropertyDescriptor(globalThis, 'localStorage') === undefined) {
         saveAndSetGlobal(saved, 'localStorage', createMemoryStorage());
     }
-    if (Reflect.get(globalThis, 'sessionStorage') === undefined) {
+    if (Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage') === undefined) {
         saveAndSetGlobal(saved, 'sessionStorage', createMemoryStorage());
     }
     const restoreLocks = installNavigatorLocksShim(saved);

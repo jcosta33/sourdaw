@@ -19,10 +19,13 @@ import {
     synthesizeMixPadWav,
     synthesizeSynthChordWav,
     synthesizeVocalTakeAWav,
-} from '../listening/syntheticAudioFixtures';
-
-import { captureMemorySnapshot, type MemorySnapshot } from './metrics';
-import { installNodeRuntimeShims } from './nodeShims';
+} from '../../../../scripts/listening/syntheticAudioFixtures';
+import {
+    type BuildScaleProjectOptions,
+    type BuiltScaleProject,
+    type WrittenScaleProjectBundle,
+} from '../../../../scripts/project-scale/builderContract';
+import { captureMemorySnapshot } from '../../../../scripts/project-scale/metrics';
 import {
     createScaleProjectPlan,
     DEFAULT_DURATION_BEATS,
@@ -33,23 +36,12 @@ import {
     type ScaleClipPlan,
     type ScaleProjectPlan,
     type ScaleTrackPlan,
-} from './projectPlan';
+} from '../../../../scripts/project-scale/projectPlan';
+
+import { installNodeRuntimeShims } from './nodeShims';
 import { bootScaleRuntimePorts, resetScaleStores, teardownScaleRuntimePorts } from './runtimePorts';
 
-export type BuildScaleProjectOptions = {
-    trackCount: number;
-    seed?: number;
-    durationBeats?: number;
-};
-
-export type BuiltScaleProject = {
-    plan: ScaleProjectPlan;
-    projectId: string;
-    sdawBytes: Uint8Array;
-    audioFiles: Readonly<Record<ScaleAudioAssetKey, Uint8Array>>;
-    loadTimeMs: number;
-    memory: MemorySnapshot;
-};
+export type { BuildScaleProjectOptions, BuiltScaleProject, WrittenScaleProjectBundle };
 
 function buildAudioFiles(sampleRate: number): Readonly<Record<ScaleAudioAssetKey, Uint8Array>> {
     return {
@@ -259,10 +251,7 @@ export async function buildScaleProject({
     }
 }
 
-export function writeScaleProjectBundle(
-    outDir: string,
-    built: BuiltScaleProject
-): { sdawPath: string; planPath: string; audioDir: string } {
+export function writeScaleProjectBundle(outDir: string, built: BuiltScaleProject): WrittenScaleProjectBundle {
     const audioDir = join(outDir, 'audio');
     mkdirSync(audioDir, { recursive: true });
 

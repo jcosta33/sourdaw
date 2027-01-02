@@ -101,7 +101,7 @@ export function detectMachineProfile(options?: DetectMachineProfileOptions): Mac
 
 function seriesFilePath(seriesDir: string, machineId: string): string {
     if (!isSafeMachineId(machineId)) {
-        throw new Error(`Invalid machineId '${machineId}'`);
+        throw new Error(`Invalid machineId '${String(machineId)}'`);
     }
     return join(seriesDir, `${machineId}.json`);
 }
@@ -137,21 +137,24 @@ export function appendMachineSeriesEntry(
     record: ScaleRunRecord
 ): { filePath: string; series: MachineScaleSeries } {
     if (!isSafeMachineId(record.machine.machineId)) {
-        throw new Error(`Invalid machineId '${record.machine.machineId}'`);
+        throw new Error(`Invalid machineId '${String(record.machine.machineId)}'`);
     }
     mkdirSync(seriesDir, { recursive: true });
     const existing = readMachineSeries(seriesDir, record.machine.machineId);
-    const series: MachineScaleSeries = existing
-        ? {
-              schemaVersion: SCALE_SERIES_SCHEMA,
-              machine: record.machine,
-              entries: [...existing.entries, record],
-          }
-        : {
-              schemaVersion: SCALE_SERIES_SCHEMA,
-              machine: record.machine,
-              entries: [record],
-          };
+    let series: MachineScaleSeries;
+    if (existing) {
+        series = {
+            schemaVersion: SCALE_SERIES_SCHEMA,
+            machine: record.machine,
+            entries: [...existing.entries, record],
+        };
+    } else {
+        series = {
+            schemaVersion: SCALE_SERIES_SCHEMA,
+            machine: record.machine,
+            entries: [record],
+        };
+    }
     const filePath = seriesFilePath(seriesDir, record.machine.machineId);
     writeFileSync(filePath, `${JSON.stringify(series, null, 2)}\n`, 'utf8');
     return { filePath, series };

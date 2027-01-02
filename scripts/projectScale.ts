@@ -3,9 +3,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { buildScaleProject, writeScaleProjectBundle } from './project-scale/buildScaleProject';
+import { createServer } from 'vite';
+
+import { type ScaleBuilderModule } from './project-scale/builderContract';
 import { computeScrollSmoothness } from './project-scale/metrics';
-import { runNativeScaleBench } from './project-scale/nativeRunner';
+import { type NativeScaleBenchResult, runNativeScaleBench } from './project-scale/nativeRunner';
 import {
     DEFAULT_BUFFER_SIZES,
     DEFAULT_DURATION_BEATS,
@@ -39,17 +41,18 @@ type CliArgs = {
 };
 
 function parseCsvNumbers(raw: string, flag: string): number[] {
-    const values = raw
-        .split(',')
-        .map((part) => part.trim())
-        .filter((part) => part.length > 0)
-        .map((part) => {
-            const parsed = Number(part);
-            if (!Number.isInteger(parsed) || parsed <= 0) {
-                throw new Error(`Invalid positive integer '${part}' in ${flag}`);
-            }
-            return parsed;
-        });
+    const values: number[] = [];
+    for (const rawPart of raw.split(',')) {
+        const part = rawPart.trim();
+        if (part.length === 0) {
+            continue;
+        }
+        const parsed = Number(part);
+        if (!Number.isInteger(parsed) || parsed <= 0) {
+            throw new Error(`Invalid positive integer '${part}' in ${flag}`);
+        }
+        values.push(parsed);
+    }
     if (values.length === 0) {
         throw new Error(`${flag} must contain at least one value`);
     }
@@ -186,25 +189,58 @@ function loadBaselineForTrackCount(comparePath: string, trackCount: number): Sca
     return raw;
 }
 
+function isScaleBuilderModule(value: unknown): value is ScaleBuilderModule {
+    if (typeof value !== 'object' || value === null) {
+        return false;
+    }
+    const buildScaleProject: unknown = Reflect.get(value, 'buildScaleProject');
+    const writeScaleProjectBundle: unknown = Reflect.get(value, 'writeScaleProjectBundle');
+    return typeof buildScaleProject === 'function' && typeof writeScaleProjectBundle === 'function';
+}
+
+async function withScaleBuilder<TResult>(
+    callback: (builder: ScaleBuilderModule) => Promise<TResult>
+): Promise<TResult> {
+    const server = await createServer({
+        server: { middlewareMode: true },
+        ssr: { noExternal: ['@grame/faustwasm'] },
+        appType: 'custom',
+        logLevel: 'silent',
+    });
+    try {
+        const loaded: unknown = await server.ssrLoadModule('/src/app/__tests__/scale/buildScaleProject.ts');
+        if (!isScaleBuilderModule(loaded)) {
+            throw new Error('Failed to load scale project builder module exports');
+        }
+        const result = await callback(loaded);
+        return result;
+    } finally {
+        await server.close();
+    }
+}
+
 async function runGenerateSubcommand(args: CliArgs): Promise<number> {
     const baseOut = args.outDir ?? join(tmpdir(), 'sourdaw-project-scale', 'generated');
-    const generated = [];
-    for (const trackCount of args.tracks) {
-        const built = await buildScaleProject({
-            trackCount,
-            seed: args.seed,
-            durationBeats: args.durationBeats,
-        });
-        const tierDir = join(baseOut, `tier-${trackCount}`);
-        const paths = writeScaleProjectBundle(tierDir, built);
-        generated.push({
-            trackCount,
-            seed: args.seed,
-            sdawBytes: built.sdawBytes.byteLength,
-            loadTimeMs: built.loadTimeMs,
-            ...paths,
-        });
-    }
+    const generated = await withScaleBuilder(async (builder) => {
+        const tiers = [];
+        for (const trackCount of args.tracks) {
+            const built = await builder.buildScaleProject({
+                trackCount,
+                seed: args.seed,
+                durationBeats: args.durationBeats,
+            });
+            const tierDir = join(baseOut, `tier-${trackCount}`);
+            const paths = builder.writeScaleProjectBundle(tierDir, built);
+            tiers.push({
+                trackCount,
+                seed: args.seed,
+                sdawBytes: built.sdawBytes.byteLength,
+                loadTimeMs: built.loadTimeMs,
+                ...paths,
+            });
+        }
+        return tiers;
+    });
     console.log(JSON.stringify({ subcommand: 'generate', tiers: generated }, null, 2));
     return 0;
 }
@@ -215,63 +251,66 @@ async function runMeasureSubcommand(args: CliArgs): Promise<number> {
     const comparisons: ScaleComparisonResult[] = [];
     let hasFailure = false;
 
-    for (const trackCount of args.tracks) {
-        const built = await buildScaleProject({
-            trackCount,
-            seed: args.seed,
-            durationBeats: args.durationBeats,
-        });
-        if (args.outDir !== null) {
-            writeScaleProjectBundle(join(args.outDir, `tier-${trackCount}`), built);
-        }
+    await withScaleBuilder(async (builder) => {
+        for (const trackCount of args.tracks) {
+            const built = await builder.buildScaleProject({
+                trackCount,
+                seed: args.seed,
+                durationBeats: args.durationBeats,
+            });
+            if (args.outDir !== null) {
+                builder.writeScaleProjectBundle(join(args.outDir, `tier-${trackCount}`), built);
+            }
 
-        const nativeResult = args.skipNative
-            ? undefined
-            : runNativeScaleBench({
-                  trackCount,
-                  seed: args.seed,
-                  bufferSizes: args.bufferSizes,
-                  durationSeconds: args.durationSeconds,
-                  sampleRate: built.plan.sampleRate,
-              });
+            let nativeResult: NativeScaleBenchResult | undefined;
+            if (!args.skipNative) {
+                nativeResult = runNativeScaleBench({
+                    trackCount,
+                    seed: args.seed,
+                    bufferSizes: args.bufferSizes,
+                    durationSeconds: args.durationSeconds,
+                    sampleRate: built.plan.sampleRate,
+                });
+            }
 
-        const record: ScaleRunRecord = {
-            schemaVersion: SCALE_SERIES_SCHEMA,
-            recordedAt: new Date().toISOString(),
-            machine,
-            trackCount,
-            seed: args.seed,
-            durationBeats: args.durationBeats,
-            durationSeconds: args.durationSeconds,
-            sampleRate: built.plan.sampleRate,
-            sdawBytes: built.sdawBytes.byteLength,
-            loadTimeMs: built.loadTimeMs,
-            memory: built.memory,
-            scroll: computeScrollSmoothness([], 'Browser scroll surface not attached in headless CLI run'),
-        };
-        if (nativeResult) {
-            record.native = {
-                admittedTracks: nativeResult.admittedTracks,
-                refusedTracks: nativeResult.refusedTracks,
-                maxEngineTracks: nativeResult.maxEngineTracks,
-                engineCapacityExceeded: nativeResult.engineCapacityExceeded,
-                bufferSizes: nativeResult.bufferSizes,
+            const record: ScaleRunRecord = {
+                schemaVersion: SCALE_SERIES_SCHEMA,
+                recordedAt: new Date().toISOString(),
+                machine,
+                trackCount,
+                seed: args.seed,
+                durationBeats: args.durationBeats,
+                durationSeconds: args.durationSeconds,
+                sampleRate: built.plan.sampleRate,
+                sdawBytes: built.sdawBytes.byteLength,
+                loadTimeMs: built.loadTimeMs,
+                memory: built.memory,
+                scroll: computeScrollSmoothness([], 'Browser scroll surface not attached in headless CLI run'),
             };
-        }
-        records.push(record);
+            if (nativeResult) {
+                record.native = {
+                    admittedTracks: nativeResult.admittedTracks,
+                    refusedTracks: nativeResult.refusedTracks,
+                    maxEngineTracks: nativeResult.maxEngineTracks,
+                    engineCapacityExceeded: nativeResult.engineCapacityExceeded,
+                    bufferSizes: nativeResult.bufferSizes,
+                };
+            }
+            records.push(record);
 
-        if (args.comparePath !== null) {
-            const baseline = loadBaselineForTrackCount(args.comparePath, trackCount);
-            const comparison = compareScaleRuns(baseline, record, { tolerance: args.tolerance });
-            comparisons.push(comparison);
-            if (!comparison.ok) {
-                hasFailure = true;
+            if (args.comparePath !== null) {
+                const baseline = loadBaselineForTrackCount(args.comparePath, trackCount);
+                const comparison = compareScaleRuns(baseline, record, { tolerance: args.tolerance });
+                comparisons.push(comparison);
+                if (!comparison.ok) {
+                    hasFailure = true;
+                }
+            }
+            if (args.seriesDir !== null) {
+                appendMachineSeriesEntry(args.seriesDir, record);
             }
         }
-        if (args.seriesDir !== null) {
-            appendMachineSeriesEntry(args.seriesDir, record);
-        }
-    }
+    });
 
     console.log(JSON.stringify({ subcommand: 'measure', machine, records, comparisons }, null, 2));
     return hasFailure ? 1 : 0;
@@ -285,8 +324,7 @@ export function runProjectScaleCli(argv: readonly string[]): Promise<number> {
     return runMeasureSubcommand(args);
 }
 
-const isEntrypoint =
-    process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+const isEntrypoint = process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (isEntrypoint) {
     process.exitCode = await runProjectScaleCli(process.argv.slice(2));
 }

@@ -15,10 +15,11 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 
-import { buildScaleProject, writeScaleProjectBundle } from '../project-scale/buildScaleProject';
-import { installNodeRuntimeShims } from '../project-scale/nodeShims';
-import { createScaleProjectPlan } from '../project-scale/projectPlan';
-import { bootScaleRuntimePorts, resetScaleStores, teardownScaleRuntimePorts } from '../project-scale/runtimePorts';
+import { createScaleProjectPlan } from '../../../../scripts/project-scale/projectPlan';
+
+import { buildScaleProject, writeScaleProjectBundle } from './buildScaleProject';
+import { installNodeRuntimeShims } from './nodeShims';
+import { bootScaleRuntimePorts, resetScaleStores, teardownScaleRuntimePorts } from './runtimePorts';
 
 describe('project-scale deterministic maker', () => {
     const tempDirs: string[] = [];
@@ -86,7 +87,7 @@ describe('project-scale deterministic maker', () => {
         const written = writeScaleProjectBundle(tempDir, built);
         const savedSdaw = readFileSync(written.sdawPath);
         expect(savedSdaw.byteLength).toBe(built.sdawBytes.byteLength);
-        const riffHeader = Buffer.from(built.audioFiles.bass.subarray(0, 4)).toString('ascii');
+        const riffHeader = new TextDecoder().decode(built.audioFiles.bass.subarray(0, 4));
         expect(riffHeader).toBe('RIFF');
 
         const restoreShims = installNodeRuntimeShims();

@@ -7,7 +7,7 @@ export type DeterministicPrng = {
 
 export function mulberry32(seed: number): DeterministicPrng {
     if (!Number.isFinite(seed)) {
-        throw new Error(`PRNG seed must be finite, received ${String(seed)}`);
+        throw new TypeError(`PRNG seed must be finite, received ${String(seed)}`);
     }
     let state = seed >>> 0;
 
