@@ -44,6 +44,42 @@ impl<'a> Vst3DetectorAdmission<'a> {
         })
     }
 
+    pub(in crate::commands::graph) fn begin_project(
+        runtime: &'a SharedHostedPlugin,
+        ui: &'a dyn UiThread,
+        descriptor_id: String,
+        port_name: String,
+    ) -> Result<Self, GraphRefusal> {
+        let visit = runtime
+            .try_control_visit()
+            .map_err(|_| GraphRefusal::DetectorUnavailable)?;
+        let preparation = visit
+            .on_ui_thread_within(
+                ui,
+                Duration::from_secs(2),
+                Duration::from_secs(2),
+                move |plugin| {
+                    if plugin.vst3_descriptor_id() != Some(descriptor_id.as_str()) {
+                        return Err(GraphRefusal::DetectorStale);
+                    }
+                    let identity = plugin
+                        .resolve_vst3_detector_input_by_name(&port_name)
+                        .ok_or(GraphRefusal::DetectorPort)?;
+                    plugin
+                        .prepare_vst3_detector_input(identity)
+                        .map_err(|error| GraphRefusal::DetectorVst3Setup(error.to_string()))?
+                        .ok_or(GraphRefusal::DetectorPort)
+                },
+            )
+            .map_err(|_| GraphRefusal::DetectorUnavailable)??;
+        Ok(Self {
+            runtime,
+            visit,
+            ui,
+            preparation: Some(preparation),
+        })
+    }
+
     pub(in crate::commands::graph) fn binding(&self) -> Result<DetectorPort, GraphRefusal> {
         self.runtime
             .ensure_public_control_allowed()
@@ -95,6 +131,15 @@ pub(in crate::commands::graph) fn prepare_detector<'a>(
     ui: Option<&'a dyn UiThread>,
     target: &Vst3DetectorTargetPayload,
 ) -> Result<Vst3DetectorAdmission<'a>, GraphRefusal> {
-    ui.ok_or(GraphRefusal::DetectorUnavailable)
-        .and_then(|ui| Vst3DetectorAdmission::begin(runtime, ui, target.port_identity))
+    let ui = ui.ok_or(GraphRefusal::DetectorUnavailable)?;
+    match (&target.project_endpoint, target.port_identity) {
+        (Some(endpoint), None) => Vst3DetectorAdmission::begin_project(
+            runtime,
+            ui,
+            endpoint.descriptor_id.clone(),
+            endpoint.port_name.clone(),
+        ),
+        (None, Some(identity)) => Vst3DetectorAdmission::begin(runtime, ui, identity),
+        _ => Err(GraphRefusal::DetectorStale),
+    }
 }

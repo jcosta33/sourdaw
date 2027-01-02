@@ -326,9 +326,28 @@ it(
         expect(result.error).toBeUndefined();
         expect(result.status, output).toBe(1);
         expect(output).toContain('[warn] src/space café.ts');
+        expect(output).toContain("Format the listed files with:\npnpm exec prettier --write -- 'src/space café.ts'");
         expect(output).not.toContain('Prettier suggestion for');
     },
     CASE_TIMEOUT_MS
+);
+
+it(
+    'prints a formatting repair command in hosted mode with unquoted safe paths and quoted spaced paths',
+    () => {
+        const f = fixture();
+        f.write('src/alpha.ts', 'export const alpha=1\n');
+        f.write('src/beta.ts', 'export const beta=2\n');
+        f.write('src/space café.ts', 'export const gamma=3\n');
+        const result = f.run(HOSTED_FORMAT_ENTRY_PROCESSES + 4, { GITHUB_ACTIONS: 'true' });
+        const output = stripVTControlCharacters(result.stderr);
+        expect(result.error).toBeUndefined();
+        expect(result.status, output).toBe(1);
+        expect(output).toContain(
+            "Format the listed files with:\npnpm exec prettier --write -- src/alpha.ts src/beta.ts 'src/space café.ts'"
+        );
+    },
+    HOSTED_FORMAT_CASE_TIMEOUT_MS + 4 * SPAWN_CEILING_MS
 );
 
 it(
@@ -470,7 +489,7 @@ it(
 );
 
 it(
-    'does not suggest formatting for hosted parser errors',
+    'does not suggest formatting or print a repair command for hosted parser errors',
     () => {
         const f = fixture();
         f.write('src/broken.ts', 'export const =\n');
@@ -480,6 +499,7 @@ it(
         expect(result.status, output).toBe(1);
         expect(output).toContain('SyntaxError');
         expect(output).not.toContain('Prettier suggestion for');
+        expect(output).not.toContain('pnpm exec prettier --write');
     },
     CASE_TIMEOUT_MS
 );

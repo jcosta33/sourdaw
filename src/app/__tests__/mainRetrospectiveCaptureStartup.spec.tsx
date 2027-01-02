@@ -28,6 +28,7 @@ vi.mock('../configureDeviceRuntimeSink', () => ({ configureDeviceRuntimeSink: vi
 
 vi.mock('#/modules/WorkspaceShell/presentations/views', () => ({ UnlitTitleStrip: () => null }));
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
+    initBootShiftDetector: vi.fn(),
     resetDisplayScaleForStartup: () => Promise.resolve(),
     windowChromeControls: () => ({ frameless: false }),
 }));

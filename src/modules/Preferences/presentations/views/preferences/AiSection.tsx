@@ -87,7 +87,7 @@ const ExecutionBackendGroup = ({
 }): ReactElement => {
     const backendFactId = useId();
     const backendFactText = MODEL_RELEASE_ADMISSION.webLlm
-        ? 'Automatic uses WebLLM in this browser only. Select a hosted provider explicitly to send prompts remotely.'
+        ? 'Automatic uses WebLLM in this browser only. Local models answer questions in chat; select a hosted provider explicitly to edit the project.'
         : 'No local language model is admitted in this release. Hosted providers remain desktop-only.';
 
     return (

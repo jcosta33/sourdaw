@@ -5,6 +5,7 @@ import { type AppAction } from '#/utils/handlerContract';
 import { type SidechainRouteSnapshot } from '../../events/arrangementTrackSnapshots';
 
 import { describeClapDetectorRoute, resolveClapDetectorRoute } from './resolveClapDetectorRoute';
+import { describeVst3DetectorRoute, resolveVst3DetectorRoute } from './resolveVst3DetectorRoute';
 import { isValidSidechainTap, withSidechainSoloReconciliation } from './withSidechainSoloReconciliation';
 
 type RemoveSidechainRouteAction = Extract<AppAction, { type: 'removeSidechainRoute' }>;
@@ -106,18 +107,38 @@ function resolveRoute(action: RemoveSidechainRouteAction): RouteResolution {
     return { status: 'resolved', route };
 }
 
+function isHostedDetectorPayload(action: RemoveSidechainRouteAction): boolean {
+    return action.payload.clapDetector !== undefined || action.payload.vst3Detector !== undefined;
+}
+
+function resolveHostedDetectorRoute(action: RemoveSidechainRouteAction) {
+    if (action.payload.clapDetector !== undefined && action.payload.vst3Detector !== undefined) {
+        return null;
+    }
+    if (action.payload.clapDetector !== undefined) {
+        return resolveClapDetectorRoute(action);
+    }
+    if (action.payload.vst3Detector !== undefined) {
+        return resolveVst3DetectorRoute(action);
+    }
+    return null;
+}
+
 function validateRoute(action: RemoveSidechainRouteAction): boolean {
-    if (action.payload.clapDetector === undefined) {
+    if (!isHostedDetectorPayload(action)) {
         return resolveRoute(action).status !== 'conflict';
     }
-    return resolveClapDetectorRoute(action) !== null;
+    return resolveHostedDetectorRoute(action) !== null;
 }
 
 export const handleRemoveSidechainRoute = createHandler<'removeSidechainRoute'>({
     // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
     canReportConflict: true,
     canReapplyAfterDivergence: (action) => {
-        if (action.payload.clapDetector !== undefined) {
+        if (action.payload.clapDetector !== undefined && action.payload.vst3Detector !== undefined) {
+            return false;
+        }
+        if (isHostedDetectorPayload(action)) {
             return action.payload.routeId !== undefined && action.payload.targetDeviceId !== undefined;
         }
         return hasCompleteSnapshot(action);
@@ -129,8 +150,8 @@ export const handleRemoveSidechainRoute = createHandler<'removeSidechainRoute'>(
         }
     },
     execute: (action) => {
-        if (action.payload.clapDetector !== undefined) {
-            const route = resolveClapDetectorRoute(action);
+        if (isHostedDetectorPayload(action)) {
+            const route = resolveHostedDetectorRoute(action);
             return route ? removeSidechainRouteSnapshot(route) : { status: 'conflict' };
         }
         const resolution = resolveRoute(action);
@@ -143,8 +164,14 @@ export const handleRemoveSidechainRoute = createHandler<'removeSidechainRoute'>(
         return withSidechainSoloReconciliation(removeSidechainRouteSnapshot(resolution.route));
     },
     describe: (action) => {
+        if (action.payload.clapDetector !== undefined && action.payload.vst3Detector !== undefined) {
+            return { label: 'Remove sidechain route', inverseAction: null };
+        }
         if (action.payload.clapDetector !== undefined) {
             return describeClapDetectorRoute(action);
+        }
+        if (action.payload.vst3Detector !== undefined) {
+            return describeVst3DetectorRoute(action);
         }
         const resolution = resolveRoute(action);
         if (resolution.status !== 'resolved') {
@@ -169,7 +196,7 @@ export const handleRemoveSidechainRoute = createHandler<'removeSidechainRoute'>(
             },
         };
     },
-    isNoop: (action) => action.payload.clapDetector === undefined && resolveRoute(action).status === 'absent',
+    isNoop: (action) => !isHostedDetectorPayload(action) && resolveRoute(action).status === 'absent',
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: true,

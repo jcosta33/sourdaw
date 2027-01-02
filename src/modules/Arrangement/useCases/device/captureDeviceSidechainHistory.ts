@@ -174,6 +174,9 @@ function readCandidateRoutingEdges(document: Readonly<Record<string, unknown>>) 
     if (slot.clapDetectorRoute !== undefined) {
         edges.push(slot.clapDetectorRoute);
     }
+    if (slot.vst3DetectorRoute !== undefined) {
+        edges.push(slot.vst3DetectorRoute);
+    }
     return edges.every(isRoutingEdge) ? edges : null;
 }
 

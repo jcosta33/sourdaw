@@ -77,7 +77,7 @@ export const AdjustmentLayerParamEditor = ({
             <DialogContent
                 ref={sheetRef}
                 aria-modal="true"
-                className="daw-sheet-focus w-[380px] sm:max-w-[380px]"
+                className="daw-sheet-focus w-[380px] overflow-y-auto sm:max-w-[380px]"
                 // Opened on a slider, one arrow press would change the sound.
                 onOpenAutoFocus={(event) => {
                     event.preventDefault();

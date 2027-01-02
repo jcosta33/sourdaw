@@ -297,4 +297,69 @@ describe('handleAddSidechainRoute', () => {
             expect.objectContaining({ id: 'legacy-route-1', tap: 'post-fader' })
         );
     });
+
+    it('resolves, describes, and validates VST3 detector routes while rejecting mixed or empty-port payloads', () => {
+        const vst3Detector = {
+            pluginId: 'harness-fx-vst3',
+            descriptorId: '5D0AF0E54A7C4F1B9C3E2B617E0DF4B5',
+            sourceChannel: 'right' as const,
+            portName: 'Key B',
+        };
+        const addAction: Extract<AppAction, { type: 'addSidechainRoute' }> = {
+            type: 'addSidechainRoute',
+            payload: {
+                sourceTrackId: 'source',
+                targetTrackId: 'target',
+                targetDeviceId: 'vst3-device',
+                vst3Detector,
+            },
+        };
+
+        const description = handleAddSidechainRoute.describe(addAction);
+        expect(description.label).toBe('Add VST3 detector route');
+        expect(addAction.payload.routeId?.startsWith('sidechain-')).toBe(true);
+        expect(description.inverseAction).toEqual({
+            type: 'removeSidechainRoute',
+            payload: {
+                routeId: addAction.payload.routeId,
+                sourceTrackId: 'source',
+                targetTrackId: 'target',
+                targetDeviceId: 'vst3-device',
+                vst3Detector,
+            },
+        });
+        expect(handleAddSidechainRoute.validate?.(addAction, { actions: [addAction], actionIndex: 0 })).toBe(true);
+
+        mocks.addSidechainRouteSnapshot.mockReturnValue({ status: 'written' });
+        expect(handleAddSidechainRoute.execute(addAction)).toEqual({ status: 'written' });
+        expect(mocks.addSidechainRouteSnapshot).toHaveBeenCalledWith({
+            id: addAction.payload.routeId,
+            sourceTrackId: 'source',
+            targetTrackId: 'target',
+            targetDeviceId: 'vst3-device',
+            vst3Detector,
+        });
+
+        const emptyPort: Extract<AppAction, { type: 'addSidechainRoute' }> = {
+            ...addAction,
+            payload: { ...addAction.payload, vst3Detector: { ...vst3Detector, portName: '' } },
+        };
+        expect(handleAddSidechainRoute.validate?.(emptyPort, { actions: [emptyPort], actionIndex: 0 })).toBe(false);
+        expect(handleAddSidechainRoute.execute(emptyPort)).toEqual({ status: 'conflict' });
+
+        const mixed: Extract<AppAction, { type: 'addSidechainRoute' }> = {
+            ...addAction,
+            payload: {
+                ...addAction.payload,
+                clapDetector: {
+                    pluginId: 'harness-fx-clap',
+                    descriptorId: 'com.sourdaw.harness-fx.detector',
+                    sourceChannel: 'right',
+                    portId: 47,
+                },
+            },
+        };
+        expect(handleAddSidechainRoute.validate?.(mixed, { actions: [mixed], actionIndex: 0 })).toBe(false);
+        expect(handleAddSidechainRoute.execute(mixed)).toEqual({ status: 'conflict' });
+    });
 });

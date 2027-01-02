@@ -63,26 +63,51 @@ test.describe('Bakery control geometry', () => {
                     .map((element) => element.scrollTop);
             });
 
+        const isRepeatableReachable = async (): Promise<boolean> =>
+            repeatable.evaluate((element) => {
+                if (element.getClientRects().length === 0) {
+                    return false;
+                }
+                const rect = element.getBoundingClientRect();
+                let top = 0;
+                let left = 0;
+                let bottom = document.documentElement.clientHeight;
+                let right = document.documentElement.clientWidth;
+
+                const clipOverflows = new Set(['auto', 'scroll', 'hidden', 'clip']);
+                let ancestor = element.parentElement;
+                while (ancestor !== null) {
+                    const style = getComputedStyle(ancestor);
+                    const clipsY = clipOverflows.has(style.overflowY);
+                    const clipsX = clipOverflows.has(style.overflowX);
+                    if (clipsY || clipsX) {
+                        const ancestorRect = ancestor.getBoundingClientRect();
+                        if (clipsY) {
+                            top = Math.max(top, ancestorRect.top);
+                            bottom = Math.min(bottom, ancestorRect.bottom);
+                        }
+                        if (clipsX) {
+                            left = Math.max(left, ancestorRect.left);
+                            right = Math.min(right, ancestorRect.right);
+                        }
+                    }
+                    ancestor = ancestor.parentElement;
+                }
+
+                return rect.top >= top && rect.left >= left && rect.bottom <= bottom && rect.right <= right;
+            });
+
+        expect(await isRepeatableReachable()).toBe(false);
+
         await page.mouse.move(dialogBox.x + dialogBox.width / 2, dialogBox.y + dialogBox.height / 2);
         for (let attempt = 0; attempt < 8; attempt += 1) {
-            const isReachable = await repeatable.evaluate((element) => {
-                const rect = element.getBoundingClientRect();
-                const viewportHeight = document.documentElement.clientHeight;
-                const viewportWidth = document.documentElement.clientWidth;
-                return (
-                    rect.top >= 0 &&
-                    rect.left >= 0 &&
-                    rect.bottom <= viewportHeight &&
-                    rect.right <= viewportWidth &&
-                    element.getClientRects().length > 0
-                );
-            });
-            if (isReachable) {
+            if (await isRepeatableReachable()) {
                 break;
             }
             await page.mouse.wheel(0, 500);
         }
 
+        expect(await isRepeatableReachable()).toBe(true);
         expect((await readScrollablePositions()).some((scrollTop) => scrollTop > 0)).toBe(true);
         await repeatable.click({ timeout: 2_000 });
         await expect

@@ -10,8 +10,9 @@ export function getAllSidechainRoutes(scope?: 'routing-edges'): readonly Routing
     if (!state) {
         return [];
     }
-    if (scope === 'routing-edges' && state.clapDetectorRoute) {
-        return [...state.routes, state.clapDetectorRoute];
+    if (scope === 'routing-edges') {
+        const hosted = state.clapDetectorRoute ?? state.vst3DetectorRoute;
+        return hosted ? [...state.routes, hosted] : state.routes;
     }
     return state.routes;
 }

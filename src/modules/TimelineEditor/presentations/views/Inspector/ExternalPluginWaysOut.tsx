@@ -3,6 +3,7 @@ import { type ReactElement } from 'react';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
+import { enableSafeStartExternalPlugin } from '#/modules/PluginHost/useCases';
 
 import { type Device } from '../../../models/TrackViewTypes';
 
@@ -20,13 +21,15 @@ function focusView(key: Element): void {
     key.closest<HTMLElement>('[role="group"]')?.focus({ preventScroll: true });
 }
 
-/** The keys that get a plugin out of a failed load or a rejected saved state. */
+/** The keys that get a plugin out of a safe-start hold, failed load, or rejected saved state. */
 export const ExternalPluginWaysOut = ({ trackId, device }: ExternalPluginWaysOutProps): ReactElement | null => {
     const hostState = useDeviceHostState();
     const { inputRef, requestReplacement, onFileChosen } = useDeviceStateReplacement();
-    const { unavailable, canReplaceState } = deriveDeviceSlot(device, hostState);
-    const canRetry = unavailable && device.externalInstanceId !== undefined;
-    if (!canRetry && !canReplaceState) {
+    const { unavailable, safeStartDisabled, canReplaceState } = deriveDeviceSlot(device, hostState);
+    const instanceId = device.externalInstanceId;
+    const canTurnOn = safeStartDisabled && instanceId !== undefined;
+    const canRetry = unavailable && instanceId !== undefined;
+    if (!canTurnOn && !canRetry && !canReplaceState) {
         return null;
     }
 
@@ -40,7 +43,21 @@ export const ExternalPluginWaysOut = ({ trackId, device }: ExternalPluginWaysOut
                 tabIndex={-1}
                 onChange={onFileChosen}
             />
-            {canRetry && (
+            {canTurnOn && instanceId ? (
+                <Button
+                    type="button"
+                    size="bar"
+                    lamp={false}
+                    onClick={(event) => {
+                        focusView(event.currentTarget);
+                        enableSafeStartExternalPlugin(instanceId);
+                        projectTrackToLiveStrip({ trackId, activateDormantExternalPlugins: true });
+                    }}
+                >
+                    Turn on
+                </Button>
+            ) : null}
+            {canRetry ? (
                 <Button
                     type="button"
                     size="bar"
@@ -52,8 +69,8 @@ export const ExternalPluginWaysOut = ({ trackId, device }: ExternalPluginWaysOut
                 >
                     Retry
                 </Button>
-            )}
-            {canReplaceState && (
+            ) : null}
+            {canReplaceState ? (
                 <Button
                     type="button"
                     size="bar"
@@ -65,7 +82,7 @@ export const ExternalPluginWaysOut = ({ trackId, device }: ExternalPluginWaysOut
                 >
                     Replace saved state…
                 </Button>
-            )}
+            ) : null}
         </Row>
     );
 };

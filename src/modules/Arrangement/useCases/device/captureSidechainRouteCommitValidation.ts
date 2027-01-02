@@ -107,6 +107,7 @@ function routeHasLaterReplacement(
             removed &&
             action.type === 'addSidechainRoute' &&
             action.payload.clapDetector === undefined &&
+            action.payload.vst3Detector === undefined &&
             action.payload.routeId === route.id
         ) {
             return true;

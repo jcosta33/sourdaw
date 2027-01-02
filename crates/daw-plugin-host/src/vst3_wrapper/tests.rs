@@ -11,6 +11,7 @@ mod bus_activation;
 mod bus_inactive;
 mod bus_layout;
 mod connection_messages;
+mod detector_by_name;
 mod editor_run_loop;
 mod editor_view;
 mod editor_window;

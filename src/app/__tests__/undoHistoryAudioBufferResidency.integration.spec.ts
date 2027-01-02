@@ -943,13 +943,10 @@ describe('undo history audio buffer residency (#6003)', () => {
                     id: bufferId,
                     layerIndex: 0,
                     recordedAt: '2026-12-10T12:00:00.000Z',
-                    muted: false,
-                    volume: 1,
                 },
             ],
             volume: 1,
             quantize: false,
-            fadeBeats: 0.25,
         };
         committedLoopStationStore.set({ slots: [loop] });
         loopStationStore.set({
@@ -1347,13 +1344,10 @@ describe('undo history audio buffer residency (#6003)', () => {
                     id: initialBufferId,
                     layerIndex: 0,
                     recordedAt: '2026-12-10T12:00:00.000Z',
-                    muted: false,
-                    volume: 1,
                 },
             ],
             volume: 1,
             quantize: false,
-            fadeBeats: 0.25,
         };
         committedLoopStationStore.set({ slots: [loop] });
         loopStationStore.set({

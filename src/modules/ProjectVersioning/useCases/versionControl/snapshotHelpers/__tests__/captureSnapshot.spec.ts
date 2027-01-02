@@ -131,13 +131,10 @@ describe('captureSnapshot', () => {
                         id: 'loop-pcm',
                         layerIndex: 0,
                         recordedAt: '2026-12-10T12:00:00.000Z',
-                        muted: false,
-                        volume: 1,
                     },
                 ],
                 volume: 1,
                 quantize: false,
-                fadeBeats: 0.25,
             },
         ];
         mocks.loopStation.value = { slots };

@@ -1,6 +1,6 @@
 use super::super::mapping::{
     elide_unchanged_clip_replacement, is_detector_edit, map_batch, project_clap_detector_target,
-    result_json,
+    project_vst3_detector_target, result_json,
 };
 use super::super::registry::populate_grand_boule_preview_targets;
 #[cfg(test)]
@@ -97,6 +97,7 @@ fn admit_live_batch(
         vst3_setup,
     } = parsed;
     let project_clap_target = batch.commands.iter().find_map(project_clap_detector_target);
+    let project_vst3_target = batch.commands.iter().find_map(project_vst3_detector_target);
 
     // Ordinary batches can still prepare concurrently with each other. While
     // VST3 activation releases the graph locks for a UI-thread hop, a normal
@@ -197,7 +198,12 @@ fn admit_live_batch(
     // lookup and binds on the *next* batch instead. That one-batch lag is the
     // cost of never reporting an engine-owned plugin on a rejected result, and
     // the producer resends its topology on every play.
-    let hosted_snapshot = attach::hosted_snapshot(state, &registry_guard, project_clap_target);
+    let hosted_snapshot = attach::hosted_snapshot(
+        state,
+        &registry_guard,
+        project_clap_target,
+        project_vst3_target,
+    );
     // A saved-route endpoint/class refusal is a rejected batch result; only the
     // engine-plugin lock failure stays an error here.
     let mut hosted = match hosted_snapshot {
@@ -294,7 +300,14 @@ fn admit_live_batch(
             }),
         has_detector_edit,
         has_aux_edit,
-        project_clap_target,
+        project_clap_target
+            .and_then(|target| target.project_endpoint.as_ref())
+            .map(|endpoint| endpoint.stopped_fence)
+            .or_else(|| {
+                project_vst3_target
+                    .and_then(|target| target.project_endpoint.as_ref())
+                    .map(|endpoint| endpoint.stopped_fence)
+            }),
         baseline_fence,
     ) {
         return answer.map(LiveBatchAdmission::Completed);
@@ -346,7 +359,12 @@ fn admit_live_batch(
         drop(engine_guard);
         drop(registry_guard);
         if let Some(target) = vst3_setup {
-            let preparation_target = match hosted.detector_runtime(&(&target).into()) {
+            let preparation_target = match working
+                .detector_route()
+                .map(|route| route.target().clone())
+                .ok_or(GraphRefusal::DetectorStale)
+                .and_then(|detector_target| hosted.detector_runtime(&detector_target))
+            {
                 Ok(runtime) => runtime,
                 Err(reason) => {
                     return batch_reply(

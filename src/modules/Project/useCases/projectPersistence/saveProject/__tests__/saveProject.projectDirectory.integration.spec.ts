@@ -1256,13 +1256,10 @@ describe('project directory save and cold Recent open', () => {
                     id: 'shared-loop-pcm',
                     layerIndex: 0,
                     recordedAt: '2026-12-10T12:00:00.000Z',
-                    muted: false,
-                    volume: 1,
                 },
             ],
             volume: 1,
             quantize: false,
-            fadeBeats: 0.25,
         };
         const { committedLoopStationStore, loopStationStore } = await import('#/modules/SessionLauncher/stores');
         committedLoopStationStore.set({ slots: [loop] });
@@ -1355,13 +1352,10 @@ describe('project directory save and cold Recent open', () => {
                     id: 'orphan-loop-pcm',
                     layerIndex: 0,
                     recordedAt: '2026-12-10T12:00:00.000Z',
-                    muted: false,
-                    volume: 1,
                 },
             ],
             volume: 1,
             quantize: false,
-            fadeBeats: 0.25,
         };
         expect(loop.audioBufferId).not.toBe(runtime.clip.audioBufferId);
         audio.cacheAudioBuffer({ buffer: makePcm(loopSamples), bufferId: loop.audioBufferId });
@@ -2777,6 +2771,177 @@ describe('project directory save and cold Recent open', () => {
         expect(await runtime.command.undo()).toEqual({ headConsumed: true });
         expect(readRoute()).toEqual(route);
         expect(sidechainStore.value).toEqual({ routes: [stock], clapDetectorRoute: route });
+        await runtime.command.redo();
+        expect(readRoute()).toBeUndefined();
+        expect(sidechainStore.value).toEqual({ routes: [stock] });
+    }, 70_000);
+
+    it('restores a saved VST3 detector route on directory reopen and keeps Undo and Redo valid', async () => {
+        const runtime = await createSavedDirectoryProject();
+        const { createStereoPanner, createAnalyser, createChannelSplitter } = createMockAudioContext();
+        Object.assign(runtime.audio.readAudioEngine().context, {
+            createStereoPanner,
+            createAnalyser,
+            createChannelSplitter,
+        });
+        vi.stubGlobal(
+            'AudioWorkletNode',
+            class extends AudioWorkletNode {
+                constructor(context: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions) {
+                    super(context, name, options);
+                    Object.assign(this.port, { close: vi.fn() });
+                }
+            }
+        );
+        const targetTrackId = 'vst3-detector-programme';
+        const targetDeviceId = 'vst3-detector-device';
+        const pluginId = 'harness-fx-vst3';
+        const descriptorId = '5D0AF0E54A7C4F1B9C3E2B617E0DF4B5';
+        await runtime.command.executeAppAction({
+            type: 'addTrack',
+            payload: { id: targetTrackId, kind: 'audio', name: 'VST3 detector programme' },
+        });
+        await runtime.command.executeAppAction({
+            type: 'restoreDevice',
+            payload: {
+                trackId: targetTrackId,
+                deviceIndex: 0,
+                deviceSnapshot: {
+                    id: targetDeviceId,
+                    type: 'external-plugin',
+                    name: 'HarnessFx VST3',
+                    bypassed: false,
+                    parameterValues: {},
+                    externalPluginId: pluginId,
+                },
+            },
+        });
+        const { projectDirectory } = await import('../../../../repositories/project/projectDirectory');
+        const older = await projectDirectory.read(runtime.directory, runtime.projectId);
+        expect(JSON.parse(older.snapshot)).not.toHaveProperty('vst3DetectorRoute');
+
+        const stock = {
+            id: 'stock-sidechain-vst3',
+            sourceTrackId: runtime.clip.trackId,
+            targetTrackId: 'stock-programme-vst3',
+            targetDeviceId: 'stock-compressor-vst3',
+            targetParameterId: 'threshold',
+            gain: 1,
+        };
+        await runtime.command.executeAppAction({
+            type: 'addTrack',
+            payload: { id: stock.targetTrackId, kind: 'audio', name: 'Stock programme' },
+        });
+        await runtime.command.executeAppAction({
+            type: 'restoreDevice',
+            payload: {
+                trackId: stock.targetTrackId,
+                deviceIndex: 0,
+                deviceSnapshot: {
+                    id: stock.targetDeviceId,
+                    type: 'builtin-sidechain-compressor',
+                    name: 'Stock compressor',
+                    bypassed: true,
+                    parameterValues: {},
+                },
+            },
+        });
+        await runtime.command.executeAppAction({
+            type: 'addSidechainRoute',
+            payload: {
+                routeId: stock.id,
+                sourceTrackId: stock.sourceTrackId,
+                targetTrackId: stock.targetTrackId,
+                targetDeviceId: stock.targetDeviceId,
+            },
+        });
+        const route = {
+            id: 'vst3-detector-key',
+            sourceTrackId: runtime.clip.trackId,
+            targetTrackId,
+            targetDeviceId,
+            vst3Detector: { pluginId, descriptorId, sourceChannel: 'right' as const, portName: 'Key B' },
+        };
+        await runtime.command.executeAppAction({
+            type: 'addSidechainRoute',
+            payload: {
+                routeId: route.id,
+                sourceTrackId: route.sourceTrackId,
+                targetTrackId,
+                targetDeviceId,
+                vst3Detector: route.vst3Detector,
+            },
+        });
+        const readRoute = () => {
+            const raw = runtime.crdt.getCrdtDoc<{ sidechainRoutes?: { vst3DetectorRoute?: unknown } }>(
+                runtime.crdt.DOC_PREFIX_ROOT
+            );
+            if (!raw) {
+                throw new Error('Expected the actual raw project root');
+            }
+            return runtime.automerge.toJS(raw).sidechainRoutes?.vst3DetectorRoute;
+        };
+        expect(readRoute()).toEqual(route);
+        expect(runtime.command.captureUndoHistory().past.at(-1)).toMatchObject({ label: 'Add VST3 detector route' });
+        expect(await runtime.command.undo()).toEqual({ headConsumed: true });
+        expect(readRoute()).toBeUndefined();
+        await runtime.command.redo();
+        expect(readRoute()).toEqual(route);
+        expect(await runtime.project.saveProject()).toBe(true);
+        const saved = await projectDirectory.read(runtime.directory, runtime.projectId);
+        expect(JSON.parse(saved.snapshot)).toMatchObject({ vst3DetectorRoute: route, sidechainRoutes: [stock] });
+        runtime.command.stampSessionUndoWitness();
+        expect(sessionStorage.getItem('sourdaw-undo-session')).toBeTruthy();
+        clearHandlerRegistry();
+        runtime.command.registerProductionCommandHandlers(runtime.handlerMaps);
+        expect(runtime.command.captureUndoHistory().past.at(-1)).toMatchObject({ label: 'Add VST3 detector route' });
+        await runtime.audio.clearRuntimeCachedAudioBuffers();
+        runtime.crdt.resetCrdtProjectAuthority('Boot');
+        runtime.helpers.resetModuleStoresToDefault();
+        clearHandlerRegistry();
+        runtime.command.registerProductionCommandHandlers(runtime.handlerMaps, { deferSessionRestore: true });
+        expect(await runtime.project.loadProject({ transaction: runtime.runProjectLoadTransaction() })).toBe(true);
+        expect(runtime.project.getDurableProjectOwnerId()).toBe(runtime.projectId);
+        const { sidechainStore } = await import('#/modules/Routing/stores');
+        expect(sidechainStore.value).toEqual({ routes: [stock], vst3DetectorRoute: route });
+        expect(readRoute()).toEqual(route);
+        await expect(
+            runtime.command.executeAppAction({
+                type: 'setTrackOutput',
+                payload: { trackId: targetTrackId, outputId: route.sourceTrackId },
+            })
+        ).rejects.toMatchObject({ name: 'AppActionConflictError' });
+        expect(
+            runtime.arrangementStores.trackStore.value?.tracks.find(({ id }) => id === targetTrackId)?.outputId
+        ).not.toBe(route.sourceTrackId);
+        expect(await runtime.command.undo()).toEqual({ headConsumed: true });
+        expect(readRoute()).toBeUndefined();
+        expect(sidechainStore.value?.routes).toEqual([stock]);
+        await runtime.command.redo();
+        expect(sidechainStore.value).toEqual({ routes: [stock], vst3DetectorRoute: route });
+        expect(readRoute()).toEqual(route);
+
+        const removal = {
+            routeId: route.id,
+            sourceTrackId: route.sourceTrackId,
+            targetTrackId: route.targetTrackId,
+            targetDeviceId: route.targetDeviceId,
+            vst3Detector: route.vst3Detector,
+        };
+        await runtime.command.executeAppAction({
+            type: 'removeSidechainRoute',
+            payload: removal,
+        });
+        expect(readRoute()).toBeUndefined();
+        expect(sidechainStore.value).toEqual({ routes: [stock] });
+        expect(runtime.command.captureUndoHistory().past.at(-1)).toMatchObject({
+            label: 'Remove VST3 detector route',
+            action: { type: 'removeSidechainRoute', payload: removal },
+            inverseAction: { type: 'addSidechainRoute', payload: removal },
+        });
+        expect(await runtime.command.undo()).toEqual({ headConsumed: true });
+        expect(readRoute()).toEqual(route);
+        expect(sidechainStore.value).toEqual({ routes: [stock], vst3DetectorRoute: route });
         await runtime.command.redo();
         expect(readRoute()).toBeUndefined();
         expect(sidechainStore.value).toEqual({ routes: [stock] });

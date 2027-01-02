@@ -434,6 +434,11 @@ export function desktopNativeMenu(): SourdawDesktopBridge['nativeMenu'] {
     return sourdawBridge().nativeMenu;
 }
 
+/** Crash-marker and safe-start lifecycle bridge in the Electron main process. */
+export function desktopSafeStart(): SourdawDesktopBridge['safeStart'] {
+    return sourdawBridge().safeStart;
+}
+
 /**
  * True on the Linux desktop build, where the shell window is frameless and the
  * app draws its own minimize/maximize/close in the header. macOS chrome comes

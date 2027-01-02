@@ -6,7 +6,7 @@ import { createDeliveryPcmSource } from '../../../repositories/audioEncoders/cre
 import { createPcmBlockReader } from '../../../repositories/audioEncoders/createPcmBlockReader';
 import { readExportPcmBlock } from '../../../repositories/audioEncoders/readExportPcmBlock';
 import { sweepAbandonedStemSpools } from '../../../repositories/audioExport/sweepAbandonedStemSpools';
-import { createStemSet } from '../createStemSet';
+import { createStemSet, type StemTargetNormalization } from '../createStemSet';
 import { prepareDeliveryTarget } from '../prepareDeliveryTarget';
 
 const BLOCK = 4096;
@@ -269,5 +269,182 @@ describe('createStemSet', () => {
         }
         expect(Math.max(...written)).toBeLessThanOrEqual(1);
         expect(Math.max(...written)).toBeCloseTo(1, 6);
+    });
+
+    it('derives one gain per loudness-normalised target from the summed mix', async () => {
+        const frames = 48_000;
+        const rate = 48_000;
+        const makeSine = (hz: number, amplitude: number) => {
+            const pcm = [0, 1].map((channel) =>
+                Float32Array.from(
+                    { length: frames },
+                    (_, frame) => amplitude * Math.sin((2 * Math.PI * hz * frame) / rate + channel * 0.37)
+                )
+            );
+            return { length: frames, numberOfChannels: 2, sampleRate: rate, getChannelData: (c: number) => pcm[c]! };
+        };
+        const quietStem = makeSine(431, 0.02);
+        const loudStem = makeSine(733, 0.1);
+        const mixChannels = [0, 1].map((channel) =>
+            Float32Array.from(
+                { length: frames },
+                (_, frame) => quietStem.getChannelData(channel)[frame]! + loudStem.getChannelData(channel)[frame]!
+            )
+        );
+        const mixSource: ExportAudioSource = {
+            length: frames,
+            numberOfChannels: 2,
+            sampleRate: rate,
+            getChannelData: (c) => mixChannels[c]!,
+        };
+        const targets = [
+            { sampleRate: rate, channels: 2, normalization: 'r128' as const, targetLufs: -14, ceilingDbTp: -1 },
+            { sampleRate: rate, channels: 2, normalization: 'r128' as const, targetLufs: -23, ceilingDbTp: -1 },
+        ];
+        const set = createStemSet({
+            deliveries: targets.map(() => ({ formats: ['wav'], bitDepth: 24, normalization: 'r128' })),
+            layOut: () => targets.map((target) => ({ ...target, formats: ['wav'], bitDepth: 24 })),
+            write: async () => {},
+            checkCancelled: () => {},
+        });
+
+        await set.plan({ stemCount: 2, frameCount: frames, channelCount: 2 });
+        await set.add(quietStem, { name: 'Quiet', stemId: 'quiet', index: 0, total: 2 });
+        await set.add(loudStem, { name: 'Loud', stemId: 'loud', index: 1, total: 2 });
+        await set.writeHeld();
+        await set.dispose();
+
+        const norm14 = set.normalizationFor(targets[0]!);
+        const norm23 = set.normalizationFor(targets[1]!);
+        const expected14 = await prepareDeliveryTarget({
+            source: mixSource,
+            target: targets[0]!,
+            checkCancelled: () => {},
+        });
+        const expected23 = await prepareDeliveryTarget({
+            source: mixSource,
+            target: targets[1]!,
+            checkCancelled: () => {},
+        });
+        const quietOwn14 = await prepareDeliveryTarget({
+            source: quietStem,
+            target: targets[0]!,
+            checkCancelled: () => {},
+        });
+
+        expect(norm14).toBeDefined();
+        expect(norm23).toBeDefined();
+        expect(norm14!.appliedGain).toBeCloseTo(expected14.normalization!.appliedGain, 6);
+        expect(norm23!.appliedGain).toBeCloseTo(expected23.normalization!.appliedGain, 6);
+        expect(20 * Math.log10(norm14!.appliedGain / norm23!.appliedGain)).toBeCloseTo(9, 4);
+        expect(Math.abs(norm14!.appliedGain - quietOwn14.normalization!.appliedGain)).toBeGreaterThan(1);
+        expect(storage.files()).toEqual([]);
+    });
+
+    it('turns cancelling stems down together when one stem exceeds full scale after mix gain', async () => {
+        const frames = 48_000;
+        const rate = 48_000;
+        const stemAChannels = [0, 1].map((channel) =>
+            Float32Array.from(
+                { length: frames },
+                (_, frame) =>
+                    0.8 * Math.sin((2 * Math.PI * 500 * frame) / rate + channel * 0.2) +
+                    0.05 * Math.sin((2 * Math.PI * 733 * frame) / rate + channel * 0.2)
+            )
+        );
+        const stemBChannels = [0, 1].map((channel) =>
+            Float32Array.from(
+                { length: frames },
+                (_, frame) => -0.8 * Math.sin((2 * Math.PI * 500 * frame) / rate + channel * 0.2)
+            )
+        );
+        const stemA: ExportAudioSource = {
+            length: frames,
+            numberOfChannels: 2,
+            sampleRate: rate,
+            getChannelData: (c) => stemAChannels[c]!,
+        };
+        const stemB: ExportAudioSource = {
+            length: frames,
+            numberOfChannels: 2,
+            sampleRate: rate,
+            getChannelData: (c) => stemBChannels[c]!,
+        };
+        const target = {
+            sampleRate: rate,
+            channels: 2,
+            normalization: 'r128' as const,
+            targetLufs: -14,
+            ceilingDbTp: -1,
+        };
+        const writtenPeaks: number[] = [];
+        const writtenGains: number[] = [];
+        let norm: StemTargetNormalization | undefined;
+        const set = createStemSet({
+            deliveries: [{ formats: ['wav'], bitDepth: 24, normalization: 'r128' }],
+            layOut: () => [{ ...target, formats: ['wav'], bitDepth: 24 }],
+            write: async (held) => {
+                norm = set.normalizationFor(target);
+                const prepared = await prepareDeliveryTarget({
+                    source: held,
+                    target,
+                    precomputedNormalization: norm,
+                    checkCancelled: () => {},
+                });
+                const reader = createPcmBlockReader({
+                    source: prepared.source,
+                    bitDepth: 32,
+                    dither: { mode: 'none' },
+                });
+                const { channels } = reader.read(frames);
+                const peak = Math.max(...channels.flatMap((c) => Array.from(c, Math.abs)));
+                writtenPeaks.push(peak);
+                writtenGains.push(prepared.source.gain! * reader.gain);
+            },
+            checkCancelled: () => {},
+        });
+
+        await set.plan({ stemCount: 2, frameCount: frames, channelCount: 2 });
+        await set.add(stemA, { name: 'A', stemId: 'a', index: 0, total: 2 });
+        await set.add(stemB, { name: 'B', stemId: 'b', index: 1, total: 2 });
+        await set.writeHeld();
+        await set.dispose();
+
+        expect(norm).toBeDefined();
+        expect(norm!.limitedByCeiling).toBe(false);
+        expect(norm!.limitedByStemPeak).toBe(true);
+        expect(norm!.setPeak).toBeGreaterThan(1);
+        expect(writtenPeaks[0]).toBeLessThanOrEqual(1);
+        expect(writtenPeaks[0]).toBeCloseTo(1, 5);
+        expect(writtenPeaks[1]).toBeLessThanOrEqual(1);
+        expect(writtenGains[0]).toBeCloseTo(writtenGains[1]!, 6);
+    });
+
+    it('cleans up mix spool files if disposed before writeHeld', async () => {
+        const set = createStemSet({
+            deliveries: [{ formats: ['wav'], bitDepth: 24, normalization: 'r128' }],
+            layOut: () => [
+                {
+                    sampleRate: 44_100,
+                    channels: 2,
+                    normalization: 'r128',
+                    targetLufs: -14,
+                    ceilingDbTp: -1,
+                    formats: ['wav'],
+                    bitDepth: 24,
+                },
+            ],
+            write: async () => {},
+            checkCancelled: () => {},
+        });
+
+        await set.plan({ stemCount: 2, frameCount: FRAMES, channelCount: 2 });
+        await set.add(stem(), { name: 'Kick', stemId: 'kick', index: 0, total: 2 });
+        await set.add(stem(), { name: 'Snare', stemId: 'snare', index: 1, total: 2 });
+        expect(storage.files()).toHaveLength(3);
+
+        await set.dispose();
+
+        expect(storage.files()).toEqual([]);
     });
 });

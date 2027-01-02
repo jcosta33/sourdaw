@@ -17,6 +17,7 @@ import {
     desktopSamplesBaseUrl,
     desktopGpuMemoryBudgetBytes,
     desktopTotalMemoryBytes,
+    desktopSafeStart,
     desktopWindowControls,
     invokeForBinaryResponse,
     invokeWithBinaryBody,
@@ -70,6 +71,14 @@ const createBridgeMock = (platform = 'linux') => ({
         listenFullScreen: vi.fn().mockReturnValue(() => undefined),
         listenMaximized: vi.fn().mockReturnValue(() => undefined),
         listenHidden: vi.fn().mockReturnValue(() => undefined),
+    },
+    safeStart: {
+        getLaunchState: vi.fn().mockResolvedValue({ crashMarker: null, requestedByLaunch: false }),
+        dismiss: vi.fn().mockResolvedValue(undefined),
+        beginProjectOpen: vi.fn().mockResolvedValue(undefined),
+        endProjectOpen: vi.fn().mockResolvedValue(undefined),
+        beginPluginLoad: vi.fn().mockResolvedValue(undefined),
+        endPluginLoad: vi.fn().mockResolvedValue(undefined),
     },
 });
 
@@ -156,8 +165,9 @@ describe('desktopBridge', () => {
             await expect(call()).rejects.toThrow('Sourdaw desktop bridge is not available');
         });
 
-        it('should refuse the synchronous window-control accessors loudly too', () => {
+        it('should refuse the synchronous window-control and safe-start accessors loudly too', () => {
             expect(() => desktopWindowControls()).toThrow('Sourdaw desktop bridge is not available');
+            expect(() => desktopSafeStart()).toThrow('Sourdaw desktop bridge is not available');
         });
 
         it('should answer the platform probes without the bridge rather than throwing', () => {
@@ -218,6 +228,23 @@ describe('desktopBridge', () => {
 
             expect(bridge.windowControls.isFullScreen).toHaveBeenCalledTimes(1);
             expect(bridge.windowControls.listenFullScreen).toHaveBeenCalledWith(listener);
+        });
+        it('should hand the safe-start surface through', async () => {
+            const bridge = installBridge();
+
+            await expect(desktopSafeStart().getLaunchState()).resolves.toEqual({
+                crashMarker: null,
+                requestedByLaunch: false,
+            });
+            await desktopSafeStart().beginProjectOpen({ projectId: 'proj-1', projectName: 'Song' });
+            await desktopSafeStart().endProjectOpen();
+
+            expect(bridge.safeStart.getLaunchState).toHaveBeenCalledTimes(1);
+            expect(bridge.safeStart.beginProjectOpen).toHaveBeenCalledWith({
+                projectId: 'proj-1',
+                projectName: 'Song',
+            });
+            expect(bridge.safeStart.endProjectOpen).toHaveBeenCalledTimes(1);
         });
     });
 

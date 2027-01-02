@@ -47,7 +47,7 @@ export type ApplicationToolPlanningOutcome =
           /** The provider's own record of this turn, kept so a later turn can replay it natively. */
           providerTurn?: HostedProviderTurn;
       }
-    | { status: 'rejected'; reason: string };
+    | { status: 'rejected'; reason: string; userFacingRefusal?: true };
 
 export type CompleteApplicationToolPlanningOutcome = Extract<ApplicationToolPlanningOutcome, { status: 'complete' }>;
 
@@ -74,6 +74,7 @@ export type ApplicationOwnedToolLoopOutcome =
     | {
           status: 'rejected';
           reason: string;
+          userFacingRefusal?: true;
           receipts: ApplicationToolReceipt[];
           turns: number;
       };

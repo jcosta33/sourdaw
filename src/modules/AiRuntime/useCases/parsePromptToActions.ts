@@ -192,7 +192,12 @@ const planPromptIntent = inject({ logger })(
                         rawText: prompt,
                         requiresConfirmation: false,
                         ...applicationToolReceiptFields,
-                        planningOutcome: { kind: 'denied', reason: describeNoAiBackendRemedy() },
+                        planningOutcome: {
+                            kind: 'denied',
+                            reason: describeNoAiBackendRemedy({
+                                readonly: planningInput.profile === 'readonly-answer',
+                            }),
+                        },
                     };
                 }
                 const reason = error instanceof Error ? error.message : String(error);

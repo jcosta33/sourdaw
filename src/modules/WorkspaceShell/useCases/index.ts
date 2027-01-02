@@ -3,6 +3,7 @@ export { openExportDialog } from './dialogs/openExportDialog';
 export { openPreferencesDialog } from './dialogs/openPreferencesDialog';
 export { dismissAlphaNotice } from './dismissAlphaNotice';
 export { dismissEngineFallbackNotice } from './dismissEngineFallbackNotice';
+export { initBootShiftDetector } from './safeStart/initBootShiftDetector';
 export { setWorkspaceEventBus } from './workspaceEventBus';
 export { resetDisplayScaleForStartup } from './resetDisplayScaleForStartup';
 

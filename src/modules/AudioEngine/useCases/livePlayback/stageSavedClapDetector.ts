@@ -27,7 +27,17 @@ type InstalledDetector =
     | Readonly<{ outcome: 'unavailable'; reason: string }>
     | Readonly<{ outcome: 'installed'; attachment: DetectorAttachment }>;
 
-const ROUTE_CHANGED = 'Saved CLAP detector route or attachment changed before playback';
+function routeFormat(route: SavedDetectorStart['route']): 'CLAP' | 'VST3' {
+    return 'vst3Detector' in route ? 'VST3' : 'CLAP';
+}
+
+function routeChangedMessage(route: SavedDetectorStart['route']): string {
+    return `Saved ${routeFormat(route)} detector route or attachment changed before playback`;
+}
+
+function routePluginId(route: SavedDetectorStart['route']): string {
+    return 'vst3Detector' in route ? route.vst3Detector.pluginId : route.clapDetector.pluginId;
+}
 
 function publishStatus(capture: SavedDetectorStart, state: NativeClapDetectorStatus['state'], reason?: string): void {
     if (!capture.ownsRoute()) {
@@ -55,7 +65,8 @@ function readInstalledDetector(
     commands: readonly AudioGraphCommand[]
 ): InstalledDetector {
     const { route } = capture;
-    const { pluginId } = route.clapDetector;
+    const format = routeFormat(route);
+    const pluginId = routePluginId(route);
     const target = commands
         .flatMap((command) => {
             if (
@@ -70,7 +81,7 @@ function readInstalledDetector(
     const instanceId = target?.externalInstanceId;
     const incarnation = readNativeEngineIncarnation(result.engineIncarnation);
     if (target?.type !== 'external-plugin' || target.externalPluginId !== pluginId || !instanceId || !incarnation) {
-        return { outcome: 'unavailable', reason: 'The saved CLAP effect is absent from the native track' };
+        return { outcome: 'unavailable', reason: `The saved ${format} effect is absent from the native track` };
     }
     const installed = result.reports.some(
         (report) => report.id === route.targetTrackId && report.deviceIds.includes(route.targetDeviceId)
@@ -82,7 +93,7 @@ function readInstalledDetector(
     if (!installed || !scheduled || !stillAttached) {
         return {
             outcome: 'unavailable',
-            reason: 'The native graph has no sounding CLAP effect or scheduled key source for this route',
+            reason: `The native graph has no sounding ${format} effect or scheduled key source for this route`,
         };
     }
 
@@ -127,7 +138,7 @@ function settleDetectorRoll(
     parkedReason: string | null
 ): void {
     if (!attachment.isCurrent()) {
-        publishStatus(capture, 'unavailable', ROUTE_CHANGED);
+        publishStatus(capture, 'unavailable', routeChangedMessage(capture.route));
         return;
     }
     if (parkedReason !== null) {
@@ -135,6 +146,73 @@ function settleDetectorRoll(
         return;
     }
     publishStatus(capture, 'connected');
+}
+
+function applyDetectorRoute(input: {
+    backend: ReturnType<typeof createNativeLiveGraphBackend>;
+    route: SavedDetectorStart['route'];
+    instanceId: string;
+    incarnation: string;
+    stoppedFence: number;
+    validate: () => void;
+}): Promise<AudioGraphApplyResult> {
+    const { backend, route, instanceId, incarnation, stoppedFence, validate } = input;
+    if ('vst3Detector' in route) {
+        return backend.applyVst3Detector({
+            command: {
+                kind: 'connect-vst3-detector',
+                sourceStripId: route.sourceTrackId,
+                sourceChannel: route.vst3Detector.sourceChannel,
+                target: {
+                    deviceId: route.targetDeviceId,
+                    instanceId,
+                    engineIncarnation: incarnation,
+                    projectEndpoint: {
+                        trackId: route.targetTrackId,
+                        descriptorId: route.vst3Detector.descriptorId,
+                        portName: route.vst3Detector.portName,
+                        stoppedFence,
+                    },
+                },
+            },
+            validate,
+        });
+    }
+    return backend.applyClapDetector({
+        command: {
+            kind: 'connect-clap-detector',
+            sourceStripId: route.sourceTrackId,
+            sourceChannel: route.clapDetector.sourceChannel,
+            target: {
+                deviceId: route.targetDeviceId,
+                instanceId,
+                engineIncarnation: incarnation,
+                portId: route.clapDetector.portId,
+                projectEndpoint: {
+                    trackId: route.targetTrackId,
+                    descriptorId: route.clapDetector.descriptorId,
+                    stoppedFence,
+                },
+            },
+        },
+        validate,
+    });
+}
+
+function isAppliedDetectorBatch(input: {
+    admitted: AudioGraphApplyResult;
+    incarnation: string;
+    stoppedFence: number;
+    isCurrent: () => boolean;
+}): boolean {
+    const { admitted, incarnation, stoppedFence, isCurrent } = input;
+    return (
+        admitted.application === 'applied' &&
+        admitted.engineIncarnation === incarnation &&
+        Number.isSafeInteger(admitted.admittedBatch) &&
+        (admitted.admittedBatch ?? 0) > stoppedFence &&
+        isCurrent()
+    );
 }
 
 async function submitDetector(input: {
@@ -145,46 +223,33 @@ async function submitDetector(input: {
 }): Promise<DetectorStartResult> {
     const { backend, capture, attachment, stoppedFence } = input;
     const { route } = capture;
-    const { sourceChannel, descriptorId, portId } = route.clapDetector;
     const { instanceId, incarnation, isCurrent } = attachment;
+    const routeChanged = routeChangedMessage(route);
     try {
-        const admitted = await backend.applyClapDetector({
-            command: {
-                kind: 'connect-clap-detector',
-                sourceStripId: route.sourceTrackId,
-                sourceChannel,
-                target: {
-                    deviceId: route.targetDeviceId,
-                    instanceId,
-                    engineIncarnation: incarnation,
-                    portId,
-                    projectEndpoint: { trackId: route.targetTrackId, descriptorId, stoppedFence },
-                },
-            },
+        const admitted = await applyDetectorRoute({
+            backend,
+            route,
+            instanceId,
+            incarnation,
+            stoppedFence,
             validate() {
                 if (!isCurrent()) {
-                    throw new Error(ROUTE_CHANGED);
+                    throw new Error(routeChanged);
                 }
             },
         });
         reportAttachedPlugins(admitted);
         if (admitted.acceptance === 'rejected') {
             if (!ownsStartWithSource(capture) || !attachment.isCurrent()) {
-                publishStatus(capture, 'unavailable', ROUTE_CHANGED);
-                return { outcome: 'declined', reason: ROUTE_CHANGED };
+                publishStatus(capture, 'unavailable', routeChanged);
+                return { outcome: 'declined', reason: routeChanged };
             }
             publishStatus(capture, 'refused', admitted.reason);
             return { outcome: 'dry' };
         }
-        if (
-            admitted.application !== 'applied' ||
-            admitted.engineIncarnation !== incarnation ||
-            !Number.isSafeInteger(admitted.admittedBatch) ||
-            (admitted.admittedBatch ?? 0) <= stoppedFence ||
-            !isCurrent()
-        ) {
-            publishStatus(capture, 'refused', ROUTE_CHANGED);
-            return { outcome: 'declined', reason: ROUTE_CHANGED };
+        if (!isAppliedDetectorBatch({ admitted, incarnation, stoppedFence, isCurrent })) {
+            publishStatus(capture, 'refused', routeChanged);
+            return { outcome: 'declined', reason: routeChanged };
         }
         return {
             outcome: 'connected',
@@ -205,15 +270,16 @@ export async function stageSavedClapDetector(input: {
     backend: ReturnType<typeof createNativeLiveGraphBackend>;
 }): Promise<DetectorStartResult> {
     const { capture, result, commands, backend } = input;
+    const routeChanged = routeChangedMessage(capture.route);
     if (!capture.ownsStart()) {
-        return { outcome: 'declined', reason: ROUTE_CHANGED };
+        return { outcome: 'declined', reason: routeChanged };
     }
     if (!capture.ownsRoute()) {
-        return { outcome: 'declined', reason: ROUTE_CHANGED };
+        return { outcome: 'declined', reason: routeChanged };
     }
     if (capture.endpointsChanged()) {
-        publishStatus(capture, 'unavailable', ROUTE_CHANGED);
-        return { outcome: 'declined', reason: ROUTE_CHANGED };
+        publishStatus(capture, 'unavailable', routeChanged);
+        return { outcome: 'declined', reason: routeChanged };
     }
     const detector = readInstalledDetector(capture, result, commands);
     if (detector.outcome === 'unavailable') {
@@ -222,22 +288,26 @@ export async function stageSavedClapDetector(input: {
     }
     const { attachment } = detector;
     if (!attachment.isCurrent()) {
-        publishStatus(capture, 'unavailable', ROUTE_CHANGED);
-        return { outcome: 'declined', reason: ROUTE_CHANGED };
+        publishStatus(capture, 'unavailable', routeChanged);
+        return { outcome: 'declined', reason: routeChanged };
     }
 
     publishStatus(capture, 'waiting');
     const stoppedFence = await readStoppedDetectorFence(result, attachment.isCurrent);
     if (!ownsStartWithSource(capture)) {
-        publishStatus(capture, 'unavailable', ROUTE_CHANGED);
-        return { outcome: 'declined', reason: ROUTE_CHANGED };
+        publishStatus(capture, 'unavailable', routeChanged);
+        return { outcome: 'declined', reason: routeChanged };
     }
     if (!attachment.isCurrent()) {
-        publishStatus(capture, 'unavailable', ROUTE_CHANGED);
-        return { outcome: 'declined', reason: ROUTE_CHANGED };
+        publishStatus(capture, 'unavailable', routeChanged);
+        return { outcome: 'declined', reason: routeChanged };
     }
     if (stoppedFence === undefined) {
-        publishStatus(capture, 'unavailable', 'The stopped native graph or CLAP attachment could not be verified');
+        publishStatus(
+            capture,
+            'unavailable',
+            `The stopped native graph or ${routeFormat(capture.route)} attachment could not be verified`
+        );
         return { outcome: 'dry' };
     }
     return submitDetector({ backend, capture, attachment, stoppedFence });

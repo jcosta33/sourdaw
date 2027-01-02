@@ -17,11 +17,10 @@ type LoopSlotMock = {
     state: LoopSlotState;
     lengthBeats: number;
     overdubHistory?: 'undo' | 'redo' | 'pending';
-    layers: Array<{ id: string; layerIndex: number; recordedAt: string; muted: boolean; volume: number }>;
+    layers: Array<{ id: string; layerIndex: number; recordedAt: string }>;
     loopCount: number;
     volume: number;
     quantize: boolean;
-    fadeBeats: number;
 };
 
 const mocks = vi.hoisted(() => ({
@@ -264,13 +263,10 @@ describe('LoopStationPanel', () => {
                 id: `${id}-layer-${layerIndex}`,
                 layerIndex,
                 recordedAt: '',
-                muted: false,
-                volume: 1,
             })),
             loopCount: 0,
             volume: 1,
             quantize: true,
-            fadeBeats: 0,
         };
     }
 
@@ -530,7 +526,6 @@ describe('LoopStationPanel', () => {
                 loopCount: 0,
                 volume: 1,
                 quantize: true,
-                fadeBeats: 0,
             },
         ];
         renderPanel();
@@ -563,11 +558,10 @@ describe('LoopStationPanel', () => {
                 column: 0,
                 state: 'stopped',
                 lengthBeats: 4,
-                layers: [{ id: 'layer', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                layers: [{ id: 'layer', layerIndex: 0, recordedAt: '' }],
                 loopCount: 0,
                 volume: 1,
                 quantize: true,
-                fadeBeats: 0,
             },
         ];
         renderPanel();
@@ -595,11 +589,10 @@ describe('LoopStationPanel', () => {
                 column: 0,
                 state: 'playing',
                 lengthBeats: 4,
-                layers: [{ id: 'base', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                layers: [{ id: 'base', layerIndex: 0, recordedAt: '' }],
                 loopCount: 0,
                 volume: 1,
                 quantize: true,
-                fadeBeats: 0,
                 overdubHistory: direction,
             },
         ];
@@ -647,7 +640,7 @@ describe('LoopStationPanel', () => {
         renderRecordingSlot({
             state: 'ready',
             lengthBeats: 4,
-            layers: [{ id: 'base', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+            layers: [{ id: 'base', layerIndex: 0, recordedAt: '' }],
         });
         fireEvent.click(screen.getByRole('button', { name: 'Undo last layer on slot 1 for Drums' }));
         expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
@@ -685,7 +678,6 @@ describe('LoopStationPanel', () => {
                 loopCount: 0,
                 volume: 1,
                 quantize: true,
-                fadeBeats: 0,
             },
         ];
         const unarmed = renderPanel();
@@ -715,7 +707,6 @@ describe('LoopStationPanel', () => {
                 loopCount: 0,
                 volume: 1,
                 quantize: true,
-                fadeBeats: 0,
                 ...slot,
             },
         ];
@@ -760,7 +751,7 @@ describe('LoopStationPanel', () => {
         renderRecordingSlot({
             state: 'ready',
             lengthBeats: 3,
-            layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+            layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '' }],
         });
         expect(screen.getByRole('status')).toHaveTextContent('Ready');
         expect(screen.getByRole('button', { name: 'Play slot 1 on Drums' })).toBeEnabled();
@@ -777,11 +768,10 @@ describe('LoopStationPanel', () => {
                 column: 0,
                 state: 'stopped',
                 lengthBeats: 4,
-                layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '' }],
                 loopCount: 0,
                 volume: 1,
                 quantize: true,
-                fadeBeats: 0,
             },
         ];
         renderPanel();
@@ -812,11 +802,10 @@ describe('LoopStationPanel', () => {
                 column: 0,
                 state: 'playing',
                 lengthBeats: 4,
-                layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '' }],
                 loopCount: 0,
                 volume: 1,
                 quantize: true,
-                fadeBeats: 0,
             },
             {
                 id: 'slot-bass',
@@ -825,11 +814,10 @@ describe('LoopStationPanel', () => {
                 column: 0,
                 state: 'stopped',
                 lengthBeats: 4,
-                layers: [{ id: 'layer-2', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                layers: [{ id: 'layer-2', layerIndex: 0, recordedAt: '' }],
                 loopCount: 0,
                 volume: 1,
                 quantize: true,
-                fadeBeats: 0,
             },
         ];
         renderPanel();
@@ -917,11 +905,10 @@ describe('LoopStationPanel', () => {
                     column: 0,
                     state: 'playing',
                     lengthBeats: 4,
-                    layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                    layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '' }],
                     loopCount: 0,
                     volume: 1,
                     quantize: true,
-                    fadeBeats: 0,
                 },
                 {
                     id: 'slot-stopped',
@@ -930,11 +917,10 @@ describe('LoopStationPanel', () => {
                     column: 0,
                     state: 'stopped',
                     lengthBeats: 4,
-                    layers: [{ id: 'layer-2', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                    layers: [{ id: 'layer-2', layerIndex: 0, recordedAt: '' }],
                     loopCount: 0,
                     volume: 1,
                     quantize: true,
-                    fadeBeats: 0,
                 },
                 {
                     id: 'slot-empty',
@@ -947,7 +933,6 @@ describe('LoopStationPanel', () => {
                     loopCount: 0,
                     volume: 1,
                     quantize: true,
-                    fadeBeats: 0,
                 },
             ];
             playheadPositionRef.current = 0;
@@ -1063,7 +1048,6 @@ describe('LoopStationPanel', () => {
                         loopCount: 0,
                         volume: 1,
                         quantize: true,
-                        fadeBeats: 0,
                     },
                     {
                         id: 'slot-stopped',
@@ -1072,11 +1056,10 @@ describe('LoopStationPanel', () => {
                         column: 0,
                         state: 'stopped',
                         lengthBeats: 4,
-                        layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                        layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '' }],
                         loopCount: 0,
                         volume: 1,
                         quantize: true,
-                        fadeBeats: 0,
                     },
                 ],
             };
@@ -1188,11 +1171,10 @@ describe('LoopStationPanel', () => {
                         column: 0,
                         state: 'playing',
                         lengthBeats: 4,
-                        layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                        layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '' }],
                         loopCount: 0,
                         volume: 1,
                         quantize: true,
-                        fadeBeats: 0,
                     },
                 ],
             };

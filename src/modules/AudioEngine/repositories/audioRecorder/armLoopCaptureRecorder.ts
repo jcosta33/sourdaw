@@ -9,7 +9,7 @@ import { type RecordingPartialReason, type RecordingSession } from './recordingS
 
 import type { cleanupNodesForRecordingSession } from './cleanupNodesForRecordingSession';
 
-type CaptureFrame = { sampleZeroContextFrame: number; sampleRate: number };
+type CaptureFrame = { sampleZeroContextFrame: number; sampleRate: number; inputLatencySeconds?: number | null };
 type StoppedCapture = CaptureFrame & { sampleCount: number; correctedQuanta: number };
 type CaptureNodes = Parameters<typeof cleanupNodesForRecordingSession>[0];
 type CaptureResources = CaptureNodes &
@@ -197,7 +197,7 @@ function bindWorkletStopListener(input: {
             return;
         }
         setStopped(captured);
-        publishFirstFrame(captured);
+        publishFirstFrame({ ...captured, inputLatencySeconds: format.inputLatencySeconds });
         worker.postMessage({ type: 'stop', expectedFinalSampleCount: captured.sampleCount });
         session.inputTrack?.removeEventListener('ended', session.inputEnded);
         retireCaptureNodes(session.resources);

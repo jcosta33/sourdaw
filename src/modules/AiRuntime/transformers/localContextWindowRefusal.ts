@@ -10,17 +10,21 @@ const ENGINE_CONTEXT_WINDOW_FIGURES = /number of prompt tokens: (\d+); context w
 
 export type LocalContextWindowShortfall = { neededTokens: number; windowTokens: number };
 
+export const HOSTED_PROJECT_EDIT_REMEDY =
+    'Local models cannot edit the project. To edit the project, add a hosted provider in Settings > AI > Hosted AI provider (desktop app) and choose Hosted provider as the AI execution backend. You can still ask questions in the chat.';
+
 /**
  * The user-visible refusal of a planning request made on a local model that does not plan.
  * `offeredPlannerNames` are the display names of the planning models this machine is offered;
- * with none, the refusal points to a hosted model alone.
+ * with none, the refusal explains that local models cannot edit the project and points to a hosted
+ * provider.
  */
 export function describeLocalPlannerRequired(activeModelId: string, offeredPlannerNames: readonly string[]): string {
+    if (offeredPlannerNames.length === 0) {
+        return HOSTED_PROJECT_EDIT_REMEDY;
+    }
     const active = WEBLLM_MODELS.find((model) => model.id === activeModelId)?.displayName ?? 'This';
     const refusal = `The ${active} local model cannot plan project edits.`;
-    if (offeredPlannerNames.length === 0) {
-        return `${refusal} Use a hosted model.`;
-    }
     const planners = offeredPlannerNames.map((name) => `the ${name} local model`);
     return `${refusal} Switch to ${planners.join(' or ')}, or use a hosted model.`;
 }

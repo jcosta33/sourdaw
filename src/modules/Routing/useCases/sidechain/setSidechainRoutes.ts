@@ -8,6 +8,7 @@ import {
     type SidechainRoute,
     type SidechainTapPoint,
 } from '../../models/SidechainRoute';
+import { copyVst3DetectorRoute, type Vst3DetectorRoute } from '../../models/Vst3DetectorRoute';
 import { sidechainStore, type SidechainStoreState } from '../../stores/sidechainStore';
 
 /**
@@ -25,7 +26,7 @@ type InputSidechainRoute = Omit<SidechainRoute, 'tap'> & { tap?: SidechainTapPoi
 
 export function setSidechainRoutes(
     routes: readonly InputSidechainRoute[],
-    clapDetectorRoute?: ClapDetectorRoute
+    hostedDetectorRoute?: ClapDetectorRoute | Vst3DetectorRoute
 ): SetSidechainRoutesResult {
     const state = sidechainStore.value;
     if (state) {
@@ -53,8 +54,12 @@ export function setSidechainRoutes(
         }));
 
     const next: SidechainStoreState = { routes: eligibleRoutes };
-    if (clapDetectorRoute) {
-        next.clapDetectorRoute = copyClapDetectorRoute(clapDetectorRoute);
+    if (hostedDetectorRoute) {
+        if ('vst3Detector' in hostedDetectorRoute) {
+            next.vst3DetectorRoute = copyVst3DetectorRoute(hostedDetectorRoute);
+        } else {
+            next.clapDetectorRoute = copyClapDetectorRoute(hostedDetectorRoute);
+        }
     }
     sidechainStore.set(next);
 

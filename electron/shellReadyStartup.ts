@@ -6,6 +6,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, session, type WebContents } 
 import { readGpuMemoryBudget, type NativeAddon, type NativeHost } from './native.js';
 import { PACKAGED_RUNTIME_MARKER } from './packagedRuntimeVersion.js';
 import { handleAppProtocol, resolveContentRoots } from './protocol.js';
+import { createSafeStartMarkerStore, type SafeStartMarkerStore } from './safeStartMarker.js';
 import { applyPermissionPolicy } from './security.js';
 
 import type {
@@ -13,6 +14,7 @@ import type {
     registerNativeMenuChannels,
     registerPathChannels,
     registerPluginFolderChannels,
+    registerSafeStartChannels,
     registerSystemChannels,
     registerWindowControlChannels,
 } from './appIpc.js';
@@ -29,7 +31,7 @@ export type StartShellReadyInput = {
     readonly isAllowedFrameUrl: (url: string | undefined) => boolean;
     readonly rebuildMacApplicationMenu: () => void;
     readonly startNativeSurface: () => void;
-    readonly createAndActivateWindow: () => void;
+    readonly createAndActivateWindow: (onShiftAtBoot?: () => void) => void;
     readonly nativeMenuProjectStateController: ReturnType<typeof createNativeMenuProjectStateController>;
     readonly nativeMenuActionDispatcher: ReturnType<typeof createNativeMenuActionDispatcher>;
     readonly windowCloseCoordinator: ReturnType<typeof createWindowCloseCoordinator>;
@@ -41,6 +43,8 @@ export type StartShellReadyInput = {
     readonly registerSystemChannels: typeof registerSystemChannels;
     readonly registerWindowControlChannels: typeof registerWindowControlChannels;
     readonly registerNativeMenuChannels: typeof registerNativeMenuChannels;
+    readonly registerSafeStartChannels: typeof registerSafeStartChannels;
+    readonly onSafeStartCrashPromoterReady?: (promote: () => void) => void;
 };
 
 const windowOfSender = (sender: unknown): BrowserWindow | null => {
@@ -50,7 +54,7 @@ const windowOfSender = (sender: unknown): BrowserWindow | null => {
     return null;
 };
 
-const registerShellIpcChannels = (input: StartShellReadyInput): void => {
+const registerShellIpcChannels = (input: StartShellReadyInput, safeStartStore: SafeStartMarkerStore): void => {
     const {
         getMainWindow,
         getNativeHost,
@@ -66,6 +70,7 @@ const registerShellIpcChannels = (input: StartShellReadyInput): void => {
         registerSystemChannels,
         registerWindowControlChannels,
         registerNativeMenuChannels,
+        registerSafeStartChannels,
     } = input;
 
     registerDialogChannels({
@@ -127,6 +132,11 @@ const registerShellIpcChannels = (input: StartShellReadyInput): void => {
             return senderWindow !== null && rendererSessionQuiescer.start(senderWindow, requestId);
         },
     });
+    registerSafeStartChannels({
+        ipcMain,
+        isTrustedFrameUrl: isAllowedFrameUrl,
+        store: safeStartStore,
+    });
 };
 
 export const startShellReady = (input: StartShellReadyInput): Promise<void> => {
@@ -158,10 +168,16 @@ export const startShellReady = (input: StartShellReadyInput): Promise<void> => {
             rebuildMacApplicationMenu();
         }
 
-        registerShellIpcChannels(input);
+        const safeStartStore = createSafeStartMarkerStore({
+            markerPath: join(app.getPath('userData'), 'safe-start-marker.json'),
+            requestedByLaunch: app.commandLine.hasSwitch('safe-start'),
+        });
+        input.onSafeStartCrashPromoterReady?.(() => safeStartStore.promoteActiveMarkerOnRendererCrash());
+
+        registerShellIpcChannels(input, safeStartStore);
         startNativeSurface();
 
-        createAndActivateWindow();
+        createAndActivateWindow(() => safeStartStore.noteLaunchSafeStartRequested());
         markRendererStartupComplete();
         return undefined;
     });

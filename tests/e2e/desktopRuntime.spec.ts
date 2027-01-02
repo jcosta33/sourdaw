@@ -165,6 +165,14 @@ test('launches a project through the window.sourdaw desktop-runtime contract', a
                 sessionQuiesced: () => Promise.resolve(),
                 sessionQuiesceStarted: () => Promise.resolve(true),
             },
+            safeStart: {
+                getLaunchState: async () => ({ crashMarker: null, requestedByLaunch: false }),
+                dismiss: async () => undefined,
+                beginProjectOpen: async () => undefined,
+                endProjectOpen: async () => undefined,
+                beginPluginLoad: async () => undefined,
+                endPluginLoad: async () => undefined,
+            },
         };
 
         Reflect.set(window, '__SOURDAW_BRIDGE_CALLS__', calls);

@@ -25,7 +25,9 @@ import { hasRoutingCycle } from '#/utils/routingCycle';
 import { selectDeviceChainDeltaOperation } from './selectDeviceChainDeltaOperation';
 
 type PadBinding = Readonly<{ toasterParentTrackId: string; padIndex: number }>;
-type ExternalPluginActivation = Promise<{ status: 'active' } | { status: 'failed'; reason: string }>;
+type ExternalPluginActivation = Promise<
+    { status: 'active' } | { status: 'disabled'; message: string } | { status: 'failed'; reason: string }
+>;
 type TrackFailure = Readonly<{ trackId: string; reason: string }>;
 
 export type ReconcileRuntimeStripsResult =

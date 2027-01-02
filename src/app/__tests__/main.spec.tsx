@@ -154,6 +154,7 @@ vi.mock('../initAudioBufferCacheAccess', () => ({ initAudioBufferCacheAccess: vi
 vi.mock('../configureDeviceRuntimeSink', () => ({ configureDeviceRuntimeSink: vi.fn() }));
 
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
+    initBootShiftDetector: vi.fn(),
     resetDisplayScaleForStartup: mocks.resetDisplayScaleForStartup,
     setWorkspaceEventBus: mocks.setWorkspaceEventBus,
 }));

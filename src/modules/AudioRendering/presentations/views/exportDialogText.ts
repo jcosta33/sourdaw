@@ -1,4 +1,5 @@
 import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
+import { withMinusSign } from '#/utils/withMinusSign';
 
 import { type ExportDither, type ExportFormat, type Mp3BitRate } from '../../models/ExportSettings';
 import { isBrowserExportAvailable } from '../../useCases/audioExport/isBrowserExportAvailable';
@@ -27,7 +28,35 @@ export const MP3_BIT_RATES: readonly Mp3BitRate[] = [96, 128, 192, 320];
 /** A level with at least one decimal, and every decimal it has. */
 export const padDecimal = (value: number): string => (Number.isInteger(value) ? value.toFixed(1) : String(value));
 
-export { withMinusSign } from '#/utils/withMinusSign';
+export { withMinusSign };
+
+export const formatExportLimitedWarning = (input: {
+    exportMode: 'mixdown' | 'stems';
+    itemName: string;
+    targetName: string;
+    targetLufs: number;
+    ceilingDbTp: number;
+    reason?: 'ceiling' | 'stem-peak';
+}): string => {
+    const ceiling = `${withMinusSign(padDecimal(input.ceilingDbTp))} dBTP`;
+    const loudness = `${withMinusSign(input.targetLufs)} LUFS`;
+    if (input.exportMode === 'stems') {
+        if (input.reason === 'stem-peak') {
+            return (
+                `${input.targetName} — a stem peaked above full scale at ${loudness}, ` +
+                `so all stems were turned down together below ${loudness} to keep their balance without clipping.`
+            );
+        }
+        return (
+            `${input.targetName} — the stem set needed more gain than the ${ceiling} ceiling allows, ` +
+            `so all stems were normalized together below ${loudness} to keep their balance without clipping.`
+        );
+    }
+    return (
+        `${input.itemName} — ${input.targetName} needed more gain than the ${ceiling} ceiling allows, ` +
+        `so it was normalized to the ceiling rather than to ${loudness}.`
+    );
+};
 
 export const isBrowserExportUnavailable = (mode: ExportMode): boolean =>
     mode !== 'render-to-clip' && !isNativeProjectRuntimeAvailable() && !isBrowserExportAvailable();

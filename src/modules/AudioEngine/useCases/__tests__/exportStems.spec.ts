@@ -10,6 +10,7 @@ import {
     restoreTimelineMapSnapshot,
     restoreTransportSnapshot,
 } from '#/modules/Transport/useCases';
+import { DEFAULT_PAN_LAW_DB } from '#/utils/audioLevelLaw';
 
 import { registeredParameterChase } from '../../ports/registeredParameterChase';
 import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
@@ -154,6 +155,7 @@ vi.mock('../offlineRender/resolveRenderContext', () => ({
 
 vi.mock('#/modules/Routing/stores', () => ({
     isSavedClapDetectorRoute: () => false,
+    isSavedVst3DetectorRoute: () => false,
     clapAuxReturnKey: () => 'null',
     readClapAuxReturn: (busId: string) => {
         const route = offlineRenderMocks.clapAuxReturnStore.value.route;
@@ -631,6 +633,7 @@ describe('exportStems', () => {
             cancellationSignal: expect.any(AbortSignal),
             refuseFailedFaustDevices: true,
             deviceLatencyMs: expect.any(Map),
+            panLawDb: DEFAULT_PAN_LAW_DB,
         });
         expect(offlineRenderMocks.createOfflineTrackStrip).toHaveBeenCalledWith(expect.anything(), padChild, {
             honorMuted: false,
@@ -638,6 +641,7 @@ describe('exportStems', () => {
             cancellationSignal: expect.any(AbortSignal),
             refuseFailedFaustDevices: true,
             deviceLatencyMs: expect.any(Map),
+            panLawDb: DEFAULT_PAN_LAW_DB,
         });
         expect(offlineRenderMocks.connectOfflineToasterPadRoutes).toHaveBeenCalledWith(
             expect.objectContaining({ tracks: groupedTracks })
@@ -701,6 +705,7 @@ describe('exportStems', () => {
             cancellationSignal: expect.any(AbortSignal),
             refuseFailedFaustDevices: true,
             deviceLatencyMs: expect.any(Map),
+            panLawDb: DEFAULT_PAN_LAW_DB,
         });
         expect(offlineRenderMocks.scheduleTrackClips).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -913,6 +918,7 @@ describe('exportStems', () => {
             cancellationSignal: expect.any(AbortSignal),
             refuseFailedFaustDevices: true,
             deviceLatencyMs: expect.any(Map),
+            panLawDb: DEFAULT_PAN_LAW_DB,
         });
         expect(offlineRenderMocks.connectOfflineToasterPadRoutes).toHaveBeenCalledWith(
             expect.objectContaining({ tracks: topology })

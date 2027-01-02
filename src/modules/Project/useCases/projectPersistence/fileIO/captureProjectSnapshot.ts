@@ -211,15 +211,17 @@ function readVcaTracksMigratedFlag(arrState: { vcaTracksMigrated?: boolean }): t
 
 function serializeProjectRouting(): Pick<
     ProjectData,
-    'version' | 'sidechainRoutes' | 'clapDetectorRoute' | 'clapAuxReturn'
+    'version' | 'sidechainRoutes' | 'clapDetectorRoute' | 'vst3DetectorRoute' | 'clapAuxReturn'
 > {
     const sidechainRoutes = getAllSidechainRoutes();
     const clapDetectorRoute = sidechainStore.value?.clapDetectorRoute;
+    const vst3DetectorRoute = sidechainStore.value?.vst3DetectorRoute;
     const clapAuxReturn = readPersistedClapAuxReturn();
     return {
         version: Array.isArray(clapAuxReturn) ? PAIRED_CLAP_RETURNS_PROJECT_VERSION : CANONICAL_PROJECT_ID_VERSION,
         sidechainRoutes,
         clapDetectorRoute,
+        vst3DetectorRoute,
         clapAuxReturn,
     };
 }

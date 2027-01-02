@@ -17,6 +17,7 @@ import {
     registerNativeMenuChannels,
     registerPathChannels,
     registerPluginFolderChannels,
+    registerSafeStartChannels,
     registerSystemChannels,
     registerWindowControlChannels,
 } from './appIpc.js';
@@ -69,6 +70,7 @@ let pluginWindowHost: PluginWindowHost | undefined;
 let destroyMainWindowAfterEditorsDetach: ((force?: boolean) => Promise<boolean>) | undefined;
 let closeSessionQuiescedWindow: BrowserWindow | undefined;
 let rendererStartupComplete = false;
+let promoteSafeStartOnRendererCrash: (() => void) | undefined;
 const rendererSessionLifecycle = createRendererSessionLifecycle();
 const hostedPluginDocument = createHostedPluginDocument((windowId, documentId) => {
     const host = nativeHost;
@@ -83,7 +85,7 @@ const rendererSessionQuiescer = createRendererSessionQuiescer(
     RENDERER_SESSION_QUIESCE_CANCEL_CHANNEL
 );
 
-const createAndActivateWindow = (): BrowserWindow => {
+const createAndActivateWindow = (onShiftAtBoot?: () => void): BrowserWindow => {
     // A new renderer session begins here, before anything can load into the
     // window: every retrospective arm the previous renderer left in flight is
     // stale from this moment, so it can never land over its successor's startup
@@ -111,6 +113,7 @@ const createAndActivateWindow = (): BrowserWindow => {
         isAllowedNavigation,
         isDevShell,
         probeExitMs,
+        onShiftAtBoot,
     });
     mainWindow = window;
     hostedPluginDocument.beginWindow(window);
@@ -294,6 +297,10 @@ if (isPrimaryApplicationInstance) {
         registerSystemChannels,
         registerWindowControlChannels,
         registerNativeMenuChannels,
+        registerSafeStartChannels,
+        onSafeStartCrashPromoterReady: (promote) => {
+            promoteSafeStartOnRendererCrash = promote;
+        },
     });
     void startup.catch((error: unknown) => {
         if (runtimeScope === undefined) {
@@ -357,6 +364,8 @@ app.on('render-process-gone', (_event, contents, details) => {
     if (crashedWindow !== mainWindow) {
         return;
     }
+
+    promoteSafeStartOnRendererCrash?.();
 
     // Captured before the replacement window rebinds teardown to itself:
     // destroying the new window after a crash would leave the dead parent —

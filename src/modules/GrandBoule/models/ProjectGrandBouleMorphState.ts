@@ -15,7 +15,7 @@ function interpolateModels(modelA: GrandBoulePianoModel, modelB: GrandBoulePiano
     };
 }
 
-function effectiveMorphPosition(morphPosition: number, layerBalance: number): number {
+export function effectiveMorphPosition(morphPosition: number, layerBalance: number): number {
     const position = Math.max(0, Math.min(1, morphPosition));
     const balance = Math.max(-1, Math.min(1, layerBalance));
     return balance <= 0 ? position * (balance + 1) : position + (1 - position) * balance;

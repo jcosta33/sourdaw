@@ -277,8 +277,16 @@ describe('startLoopStationCapture', () => {
         nodes[1]!.port.publish(200, 12);
         nodes[2]!.port.publish(300, 16);
         await vi.advanceTimersByTimeAsync(16);
-        await expect(a.firstFrame).resolves.toEqual({ sampleZeroContextFrame: 200, sampleRate: 48000 });
-        await expect(b.firstFrame).resolves.toEqual({ sampleZeroContextFrame: 300, sampleRate: 48000 });
+        await expect(a.firstFrame).resolves.toEqual({
+            sampleZeroContextFrame: 200,
+            sampleRate: 48000,
+            inputLatencySeconds: 0.004,
+        });
+        await expect(b.firstFrame).resolves.toEqual({
+            sampleZeroContextFrame: 300,
+            sampleRate: 48000,
+            inputLatencySeconds: 0.004,
+        });
 
         a.stop();
         expect(nodes[1]!.port.postMessage).toHaveBeenLastCalledWith({ type: 'stop' });

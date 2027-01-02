@@ -23,3 +23,4 @@ export {
 } from './externalPluginParameterStore';
 export type { ExternalPluginTailState } from './externalPluginTailStore';
 export { externalPluginTailStore, defaultExternalPluginTailState } from './externalPluginTailStore';
+export type { PluginSafeStartPolicy } from './pluginSafeStartStore';

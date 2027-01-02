@@ -66,8 +66,17 @@ import { serializeAudioGraphCommandBatch } from './serializeAudioGraphCommandBat
 
 export const NATIVE_LIVE_BACKEND_ID = 'native/live';
 
-type ClapDetectorAdmission = Readonly<{
-    command: Extract<NativeGraphWireCommand, { kind: 'connect-clap-detector' | 'disconnect-clap-detector' }>;
+type DetectorAdmission = Readonly<{
+    command: Extract<
+        NativeGraphWireCommand,
+        {
+            kind:
+                | 'connect-clap-detector'
+                | 'disconnect-clap-detector'
+                | 'connect-vst3-detector'
+                | 'disconnect-vst3-detector';
+        }
+    >;
     validate: () => void;
 }>;
 
@@ -562,7 +571,7 @@ type NativeMaterialApplyInput = Readonly<{
     captured: NativeMaterialCapture;
     validateAdmission: (() => void) | undefined;
     finalizeTransport?: () => NativeRollTransport;
-    detector?: ClapDetectorAdmission;
+    detector?: DetectorAdmission;
     admission: { unknown: boolean };
 }>;
 
@@ -662,7 +671,7 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
     async function apply(
         batch: AudioGraphCommandBatch,
         finalizeTransport?: () => NativeRollTransport,
-        detector?: ClapDetectorAdmission
+        detector?: DetectorAdmission
     ): Promise<AudioGraphApplyResult> {
         if (disposed) {
             return rejected('backend disposed');
@@ -710,7 +719,10 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
         async apply(batch: AudioGraphCommandBatch): Promise<AudioGraphApplyResult> {
             return announceApplied(deps.onBatchApplied, batch, await apply(batch));
         },
-        applyClapDetector(admission: ClapDetectorAdmission): Promise<AudioGraphApplyResult> {
+        applyClapDetector(admission: DetectorAdmission): Promise<AudioGraphApplyResult> {
+            return apply({ schemaVersion: 1, commands: [] }, undefined, admission);
+        },
+        applyVst3Detector(admission: DetectorAdmission): Promise<AudioGraphApplyResult> {
             return apply({ schemaVersion: 1, commands: [] }, undefined, admission);
         },
         /** A single roll's final position and carrier handoff, after material preparation. */

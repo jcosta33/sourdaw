@@ -23,7 +23,7 @@ export const ResetDefaultsQuestion = ({ open, onClose }: ResetDefaultsQuestionPr
         <DialogContent
             role="alertdialog"
             showCloseButton={false}
-            className="w-[380px] gap-0 px-6 pt-5 pb-6 sm:max-w-[380px]"
+            className="w-[380px] gap-0 overflow-y-auto px-6 pt-5 pb-6 sm:max-w-[380px]"
         >
             <DialogTitle className="text-xl leading-[26px]">Reset Defaults?</DialogTitle>
             <DialogDescription className="mt-2 mb-5 text-[13px] leading-[19px] text-balance text-text-secondary">

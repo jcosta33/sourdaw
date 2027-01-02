@@ -17,6 +17,7 @@ const clapAuxReturnStoreMock = vi.hoisted((): { value: { route: ProjectClapAuxRe
 }));
 vi.mock('#/modules/Routing/stores', () => ({
     isSavedClapDetectorRoute: () => false,
+    isSavedVst3DetectorRoute: () => false,
     sidechainStore: { value: { routes: [] } },
     readPersistedClapAuxReturn: () => clapAuxReturnStoreMock.value.route ?? undefined,
 }));
@@ -215,13 +216,10 @@ describe('buildProjectData', () => {
                             id: 'loop-layer',
                             layerIndex: 0,
                             recordedAt: '2026-12-10T12:00:00.000Z',
-                            muted: false,
-                            volume: 1,
                         },
                     ],
                     volume: 0.75,
                     quantize: false,
-                    fadeBeats: 0.25,
                 },
             ],
         };

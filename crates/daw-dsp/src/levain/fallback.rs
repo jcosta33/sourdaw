@@ -12,7 +12,7 @@
 use std::f32::consts::TAU;
 
 /// Maximum fallback voices.
-const MAX_FALLBACK_VOICES: usize = 16;
+pub(super) const MAX_FALLBACK_VOICES: usize = 16;
 
 // 12-TET anchor, restated per the TS↔Rust lockstep rule (no crate edge
 // exists to the owners): every copy of these three constants must agree on
@@ -29,6 +29,8 @@ const SEMITONES_PER_OCTAVE: f32 = 12.0;
 struct FallbackVoice {
     active: bool,
     note: u8,
+    channel: u8,
+    generation: u64,
     phase: f32,
     freq: f32,
     amp: f32,
@@ -43,6 +45,8 @@ impl FallbackVoice {
         Self {
             active: false,
             note: 0,
+            channel: 0,
+            generation: 0,
             phase: 0.0,
             freq: 440.0,
             amp: 0.0,
@@ -52,9 +56,11 @@ impl FallbackVoice {
         }
     }
 
-    fn trigger(&mut self, note: u8, velocity: f32, sample_rate: f32) {
+    fn trigger(&mut self, note: u8, channel: u8, generation: u64, velocity: f32, sample_rate: f32) {
         self.active = true;
         self.note = note;
+        self.channel = channel;
+        self.generation = generation;
         self.phase = 0.0;
         self.freq =
             STANDARD_A4_HZ * (2.0_f32).powf((note as f32 - A4_MIDI_NOTE) / SEMITONES_PER_OCTAVE);
@@ -127,26 +133,82 @@ impl FallbackToneEngine {
     }
 
     pub fn note_on(&mut self, note: u8, velocity: f32) {
+        self.note_on_with_identity(note, 0, 0, velocity);
+    }
+
+    pub fn note_on_with_identity(&mut self, note: u8, channel: u8, generation: u64, velocity: f32) {
         if !self.enabled {
             return;
         }
 
         let idx = self.find_free();
-        self.voices[idx].trigger(note, velocity, self.sample_rate);
+        self.voices[idx].trigger(note, channel, generation, velocity, self.sample_rate);
     }
 
     pub fn note_off(&mut self, note: u8) {
+        self.note_off_matching(note, None);
+    }
+
+    pub fn note_off_matching(&mut self, note: u8, channel: Option<u8>) {
         for voice in self.voices.iter_mut() {
-            if voice.active && voice.note == note && !voice.releasing {
+            if voice.active
+                && voice.note == note
+                && !voice.releasing
+                && channel.is_none_or(|target| voice.channel == target)
+            {
                 voice.release();
             }
         }
     }
 
+    pub fn release_generation(&mut self, note: u8, channel: Option<u8>, generation: u64) -> bool {
+        let mut released = false;
+        for voice in self.voices.iter_mut() {
+            if voice.active
+                && voice.note == note
+                && !voice.releasing
+                && voice.generation == generation
+                && channel.is_none_or(|target| voice.channel == target)
+            {
+                voice.release();
+                released = true;
+            }
+        }
+        released
+    }
+
     pub fn has_started_note(&self, note: u8) -> bool {
-        self.voices
-            .iter()
-            .any(|voice| voice.active && voice.note == note && !voice.releasing)
+        self.has_started_note_matching(note, None)
+    }
+
+    pub fn has_started_note_matching(&self, note: u8, channel: Option<u8>) -> bool {
+        self.voices.iter().any(|voice| {
+            voice.active
+                && voice.note == note
+                && !voice.releasing
+                && channel.is_none_or(|target| voice.channel == target)
+        })
+    }
+
+    pub(super) fn collect_held_matching(
+        &self,
+        note: u8,
+        channel: Option<u8>,
+        out: &mut [(u8, u64); MAX_FALLBACK_VOICES],
+    ) -> usize {
+        let mut count = 0;
+        for voice in self.voices.iter() {
+            if voice.active
+                && voice.note == note
+                && !voice.releasing
+                && channel.is_none_or(|target| voice.channel == target)
+                && count < out.len()
+            {
+                out[count] = (voice.channel, voice.generation);
+                count += 1;
+            }
+        }
+        count
     }
 
     pub fn release_all(&mut self) {

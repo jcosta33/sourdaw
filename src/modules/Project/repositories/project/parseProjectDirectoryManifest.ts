@@ -27,6 +27,7 @@ export type ProjectDirectoryManifest = {
     generation: string;
     document: StoredFile;
     snapshot: StoredFile;
+    branches?: StoredFile;
     media: ProjectMediaFile[];
     unavailableOriginals: string[];
     pcm: ProjectPcmBuffer[];
@@ -191,10 +192,20 @@ export function parseProjectDirectoryManifest(value: unknown, projectId: string)
     ) {
         throw new Error('Project manifest names an invalid document');
     }
+    let branches: StoredFile | undefined;
+    if (manifest.branches !== undefined) {
+        if (
+            !isStoredFile(manifest.branches) ||
+            manifest.branches.path !== fileNameForHash('branches', manifest.branches.sha256, 'json')
+        ) {
+            throw new Error('Project manifest names an invalid branch list');
+        }
+        branches = manifest.branches;
+    }
     const media = parseMedia(manifest.media);
     const unavailableOriginals = parseUnavailableOriginals(manifest.unavailableOriginals, media);
     const pcm = parsePcm(manifest.pcm);
-    return {
+    const result: ProjectDirectoryManifest = {
         format: PROJECT_DIRECTORY_FORMAT,
         projectId,
         generation: manifest.generation,
@@ -204,4 +215,8 @@ export function parseProjectDirectoryManifest(value: unknown, projectId: string)
         unavailableOriginals,
         pcm,
     };
+    if (branches !== undefined) {
+        result.branches = branches;
+    }
+    return result;
 }

@@ -74,6 +74,19 @@ const savedDetectorRoute = {
     },
 };
 
+const savedVst3DetectorRoute = {
+    id: 'saved-vst3-detector-route',
+    sourceTrackId: 'source',
+    targetTrackId: 'target',
+    targetDeviceId: 'vst3-detector-device',
+    vst3Detector: {
+        pluginId: 'harness-fx-vst3',
+        descriptorId: '5D0AF0E54A7C4F1B9C3E2B617E0DF4B5',
+        sourceChannel: 'right' as const,
+        portName: 'Key B',
+    },
+};
+
 describe('sidechain route action use cases', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -288,5 +301,50 @@ describe('sidechain route action use cases', () => {
             expect(result.status).toBe('conflict');
             expect(mockStoreValue.value).toEqual({ routes: [] });
         }
+    });
+
+    it('persists and removes a saved VST3 detector route keyed by an audio track', () => {
+        mocks.tracks = [
+            { id: 'source', kind: 'audio', devices: [] },
+            {
+                id: 'target',
+                kind: 'audio',
+                devices: [{ id: 'vst3-detector-device', type: 'external-plugin', externalPluginId: 'harness-fx-vst3' }],
+            },
+        ];
+        mockStoreValue.value = { routes: [] };
+
+        expect(addSidechainRouteSnapshot(savedVst3DetectorRoute)).toEqual({ status: 'written' });
+        expect(mockStoreValue.value).toEqual({ routes: [], vst3DetectorRoute: savedVst3DetectorRoute });
+
+        expect(removeSidechainRouteSnapshot(savedVst3DetectorRoute)).toEqual({ status: 'written' });
+        expect(mockStoreValue.value).toEqual({ routes: [] });
+    });
+
+    it('rejects a saved VST3 detector route when a CLAP detector route exists, closes a cycle, or has empty portName', () => {
+        mocks.tracks = [
+            { id: 'source', kind: 'audio', devices: [] },
+            {
+                id: 'target',
+                kind: 'audio',
+                devices: [{ id: 'vst3-detector-device', type: 'external-plugin', externalPluginId: 'harness-fx-vst3' }],
+            },
+        ];
+        mockStoreValue.value = { routes: [], clapDetectorRoute: savedDetectorRoute };
+        expect(addSidechainRouteSnapshot(savedVst3DetectorRoute)).toEqual({ status: 'conflict' });
+        expect(mockStoreValue.value).toEqual({ routes: [], clapDetectorRoute: savedDetectorRoute });
+
+        mockStoreValue.value = { routes: [] };
+        mocks.tracks[1]!.outputId = 'source';
+        expect(addSidechainRouteSnapshot(savedVst3DetectorRoute)).toEqual({ status: 'conflict' });
+        expect(mockStoreValue.value).toEqual({ routes: [] });
+
+        mocks.tracks[1]!.outputId = undefined;
+        const emptyPortRoute = {
+            ...savedVst3DetectorRoute,
+            vst3Detector: { ...savedVst3DetectorRoute.vst3Detector, portName: '' },
+        };
+        expect(addSidechainRouteSnapshot(emptyPortRoute)).toEqual({ status: 'conflict' });
+        expect(mockStoreValue.value).toEqual({ routes: [] });
     });
 });

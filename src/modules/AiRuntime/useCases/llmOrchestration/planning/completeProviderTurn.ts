@@ -235,6 +235,7 @@ async function generateBackendTurnOutcome(input: {
             answeringTurn: turn.answeringTurn,
             signal: turn.signal,
             waitForInference: turn.waitForInference,
+            readonlyAnswer: turn.hostedTurn?.readonlyAnswer === true,
         });
         if (local.status === 'refused') {
             const refusedResult = prepared.providerSource.finish({
@@ -249,7 +250,10 @@ async function generateBackendTurnOutcome(input: {
             turn.reportProviderResult(refusedResult);
             turn.logger.warn(`[AI Engine] (webllm) tool planning refused: ${local.reason}`);
             turn.settleRefusedAttempt(backend);
-            return { kind: 'refused', outcome: { status: 'rejected', reason: local.reason } };
+            return {
+                kind: 'refused',
+                outcome: { status: 'rejected', reason: local.reason, userFacingRefusal: true },
+            };
         }
         return { kind: 'generated', outcome: normalizeGeneratedToolPlanningOutcome(local.outcome) };
     }

@@ -27,7 +27,9 @@ type EnsureTrackStripsInput = {
     collectHostedEffectActivations?: boolean;
 };
 // Rebuild consumers share only status/reason; native failure stages stay internal.
-type ExternalPluginActivation = Promise<{ status: 'active' } | { status: 'failed'; reason: string }>;
+type ExternalPluginActivation = Promise<
+    { status: 'active' } | { status: 'disabled'; message: string } | { status: 'failed'; reason: string }
+>;
 type HostedEffectActivation = {
     instanceId: string;
     activation: Parameters<NonNullable<StripProjectionInput['onExternalPluginActivation']>>[0];

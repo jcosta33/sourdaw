@@ -1955,7 +1955,7 @@ describe('submitAdmittedPromptRequest', () => {
             expect(mocks.compileAgentActionExecution).not.toHaveBeenCalled();
         });
 
-        it('says how to enable a local model or a hosted provider when no backend can plan', async () => {
+        it('says how to connect a hosted provider when no backend can plan an edit', async () => {
             hostedLlmProviderStatusStore.set({
                 provider: 'anthropic',
                 model: 'hosted-model',
@@ -1988,10 +1988,12 @@ describe('submitAdmittedPromptRequest', () => {
             expect(notice).toContain(
                 'Automatic uses only the local model and never sends requests to a hosted provider.'
             );
-            expect(notice).toContain('load the local model in Settings > AI > AI Model Manager');
+            expect(notice).toContain('Local models cannot edit the project.');
+            expect(notice).not.toContain('load the local model');
             expect(notice).toContain(
                 'add a hosted provider in Settings > AI > Hosted AI provider (desktop app) and choose Hosted provider as the AI execution backend'
             );
+            expect(notice).toContain('You can still ask questions in the chat.');
             expect(notice).not.toMatch(/OpenAI|Anthropic|Claude|GPT|Gemini/iu);
         });
     });

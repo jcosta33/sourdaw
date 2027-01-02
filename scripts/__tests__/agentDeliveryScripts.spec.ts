@@ -2302,7 +2302,7 @@ describe('package scripts and gitignore', () => {
             'only the gate job may emit the stable Gate summary check name'
         );
         expect(gate.if).toBe(REQUIRED_GATE_CONDITION);
-        expect(workflowArrayAt(gate, 'needs')).toEqual(['scope', 'validation']);
+        expect(workflowArrayAt(gate, 'needs')).toEqual(['preflight', 'scope', 'validation']);
         const gateStep = workflowStep(gate, 'Require selected checks to succeed');
         expect(gateStep.if).toBe(REQUIRED_GATE_CONDITION);
         expect(workflowRecordAt(gateStep, 'env')).toEqual({
@@ -2311,6 +2311,7 @@ describe('package scripts and gitignore', () => {
         });
         expect(gateStep.run).not.toContain('E2E');
         expect(gateStep.run).not.toContain('e2e-build');
+        expect(gateStep.run).toContain('.preflight.result == "success"');
         expect(gateStep.run).toContain('.scope.result == "success"');
         expect(gateStep.run).toContain('.validation.result == "success"');
         expect(gateStep.run).not.toContain('affected');

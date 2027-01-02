@@ -3,20 +3,25 @@ import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeSto
 
 import { copyClapDetectorRoute, isClapDetectorRoute, type ClapDetectorRoute } from '../models/ClapDetectorRoute';
 import { isSidechainTapPoint, LEGACY_SIDECHAIN_TAP, type SidechainRoute } from '../models/SidechainRoute';
+import { copyVst3DetectorRoute, isVst3DetectorRoute, type Vst3DetectorRoute } from '../models/Vst3DetectorRoute';
 
 const DOC_PREFIX_ROOT = 'root';
 
 export type SidechainStoreState = {
     routes: SidechainRoute[];
     clapDetectorRoute?: ClapDetectorRoute;
+    vst3DetectorRoute?: Vst3DetectorRoute;
 };
 
 export const defaultSidechainStoreState: SidechainStoreState = { routes: [] };
 
 const SIDECHAIN_STORE_STATE_KEYS = ['routes'] as const;
 const HOSTED_SIDECHAIN_STORE_STATE_KEYS = ['routes', 'clapDetectorRoute'] as const;
+const VST3_SIDECHAIN_STORE_STATE_KEYS = ['routes', 'vst3DetectorRoute'] as const;
 const CLAP_ROUTE_KEYS = ['id', 'sourceTrackId', 'targetTrackId', 'targetDeviceId', 'clapDetector'] as const;
 const CLAP_ENDPOINT_KEYS = ['pluginId', 'descriptorId', 'sourceChannel', 'portId'] as const;
+const VST3_ROUTE_KEYS = ['id', 'sourceTrackId', 'targetTrackId', 'targetDeviceId', 'vst3Detector'] as const;
+const VST3_ENDPOINT_KEYS = ['pluginId', 'descriptorId', 'sourceChannel', 'portName'] as const;
 const SIDECHAIN_ROUTE_KEYS = [
     'id',
     'sourceTrackId',
@@ -155,16 +160,7 @@ function is_exact_sidechain_route_array(routes: unknown[]): routes is SidechainR
     );
 }
 
-function is_exact_sidechain_store_state(value: unknown): value is SidechainStoreState {
-    const routes = get_route_values(value);
-
-    const record = get_record(value);
-    if (!record || !routes || !is_exact_sidechain_route_array(routes) || !has_unique_sidechain_routes(routes)) {
-        return false;
-    }
-    if (!Object.hasOwn(record, 'clapDetectorRoute')) {
-        return has_exact_keys(record, SIDECHAIN_STORE_STATE_KEYS);
-    }
+function is_exact_clap_detector_route(record: Record<string, unknown>, routes: readonly SidechainRoute[]): boolean {
     const route = record.clapDetectorRoute;
     return (
         has_exact_keys(record, HOSTED_SIDECHAIN_STORE_STATE_KEYS) &&
@@ -173,6 +169,38 @@ function is_exact_sidechain_store_state(value: unknown): value is SidechainStore
         has_exact_keys(route.clapDetector, CLAP_ENDPOINT_KEYS) &&
         !routes.some(({ id }) => id === route.id)
     );
+}
+
+function is_exact_vst3_detector_route(record: Record<string, unknown>, routes: readonly SidechainRoute[]): boolean {
+    const route = record.vst3DetectorRoute;
+    return (
+        has_exact_keys(record, VST3_SIDECHAIN_STORE_STATE_KEYS) &&
+        isVst3DetectorRoute(route) &&
+        has_exact_keys(route, VST3_ROUTE_KEYS) &&
+        has_exact_keys(route.vst3Detector, VST3_ENDPOINT_KEYS) &&
+        !routes.some(({ id }) => id === route.id)
+    );
+}
+
+function is_exact_sidechain_store_state(value: unknown): value is SidechainStoreState {
+    const routes = get_route_values(value);
+
+    const record = get_record(value);
+    if (!record || !routes || !is_exact_sidechain_route_array(routes) || !has_unique_sidechain_routes(routes)) {
+        return false;
+    }
+    const hasClap = Object.hasOwn(record, 'clapDetectorRoute');
+    const hasVst3 = Object.hasOwn(record, 'vst3DetectorRoute');
+    if (hasClap && hasVst3) {
+        return false;
+    }
+    if (hasClap) {
+        return is_exact_clap_detector_route(record, routes);
+    }
+    if (hasVst3) {
+        return is_exact_vst3_detector_route(record, routes);
+    }
+    return has_exact_keys(record, SIDECHAIN_STORE_STATE_KEYS);
 }
 
 export function sanitize_sidechain_store_state(value: unknown): SidechainStoreState {
@@ -186,15 +214,24 @@ export function sanitize_sidechain_store_state(value: unknown): SidechainStoreSt
     }
 
     const canonicalRoutes = canonicalize_sidechain_routes(routes);
-    const route = get_record(value)?.clapDetectorRoute;
-    if (isClapDetectorRoute(route) && !canonicalRoutes.some(({ id }) => id === route.id)) {
-        return { routes: canonicalRoutes, clapDetectorRoute: copyClapDetectorRoute(route) };
+    const record = get_record(value);
+    const clapRoute = record?.clapDetectorRoute;
+    if (isClapDetectorRoute(clapRoute) && !canonicalRoutes.some(({ id }) => id === clapRoute.id)) {
+        return { routes: canonicalRoutes, clapDetectorRoute: copyClapDetectorRoute(clapRoute) };
+    }
+    const vst3Route = record?.vst3DetectorRoute;
+    if (isVst3DetectorRoute(vst3Route) && !canonicalRoutes.some(({ id }) => id === vst3Route.id)) {
+        return { routes: canonicalRoutes, vst3DetectorRoute: copyVst3DetectorRoute(vst3Route) };
     }
     return { routes: canonicalRoutes };
 }
 
 export function isSavedClapDetectorRoute(value: unknown): value is ClapDetectorRoute {
     return isClapDetectorRoute(value);
+}
+
+export function isSavedVst3DetectorRoute(value: unknown): value is Vst3DetectorRoute {
+    return isVst3DetectorRoute(value);
 }
 
 export const sidechainStore = createStore<SidechainStoreState>({

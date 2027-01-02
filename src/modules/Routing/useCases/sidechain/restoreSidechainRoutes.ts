@@ -40,7 +40,11 @@ export function restoreSidechainRoutes(
 
     const restored = [...state.routes];
     for (const route of routes) {
-        if (!restored.some(({ id }) => id === route.id) && state.clapDetectorRoute?.id !== route.id) {
+        if (
+            !restored.some(({ id }) => id === route.id) &&
+            state.clapDetectorRoute?.id !== route.id &&
+            state.vst3DetectorRoute?.id !== route.id
+        ) {
             const routeIds = restored.map(({ id }) => id);
             const index = resolveCapturedInsertionIndex(routeIds, route.id, options.capturedRouteOrder);
             restored.splice(index, 0, copyRoute(route));

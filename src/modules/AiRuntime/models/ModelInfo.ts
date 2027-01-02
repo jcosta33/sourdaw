@@ -41,8 +41,7 @@ export const WEBLLM_MODELS: ModelInfo[] = [
         id: 'Qwen3-1.7B-q4f16_1-MLC',
         displayName: 'Light',
         parameterCount: '1.7B',
-        description:
-            'Fast local chat and MIDI ideas. Cannot plan project edits: use the Pro local model or a hosted model.',
+        description: 'Fast local chat and MIDI ideas. Use a hosted model to edit the project.',
         downloadSize: '~0.99 GB',
         memoryGb: 2.7,
         tier: 'light',
@@ -51,8 +50,7 @@ export const WEBLLM_MODELS: ModelInfo[] = [
         id: 'Qwen3-4B-q4f16_1-MLC',
         displayName: 'Standard',
         parameterCount: '4B',
-        description:
-            'Balanced local chat and MIDI ideas. Cannot plan project edits: use the Pro local model or a hosted model.',
+        description: 'Balanced local chat and MIDI ideas. Use a hosted model to edit the project.',
         downloadSize: '~2.28 GB',
         memoryGb: 4.3,
         tier: 'standard',
@@ -62,7 +60,7 @@ export const WEBLLM_MODELS: ModelInfo[] = [
         displayName: 'Pro',
         parameterCount: '8B',
         description:
-            'The local model that plans project edits, with the best local chat and MIDI ideas. Needs a GPU with roughly 10 GB of memory. Recommended.',
+            'Stronger local chat and MIDI ideas. Needs a GPU with roughly 10 GB of memory. Use a hosted model to edit the project.',
         downloadSize: '~4.63 GB',
         memoryGb: 10.3,
         tier: 'pro',
@@ -72,7 +70,7 @@ export const WEBLLM_MODELS: ModelInfo[] = [
         displayName: 'Large',
         parameterCount: '70B',
         description:
-            'The largest local model: plans project edits like Pro, with stronger local chat and MIDI ideas. Needs a GPU with roughly 42 GB of memory.',
+            'The largest local model for local chat and MIDI ideas. Needs a GPU with roughly 42 GB of memory. Use a hosted model to edit the project.',
         downloadSize: '~31.80 GB',
         memoryGb: 42.1,
         tier: 'large',
@@ -98,14 +96,11 @@ export const WEBLLM_CONTEXT_WINDOW_TOKENS: Readonly<Record<string, number>> = {
 };
 
 /**
- * The local models that plan project edits. Planning needs a 7-8B model or larger: smaller ones do not plan
- * reliably, whatever their window holds, so a request that fits a smaller model's window is still
- * refused there.
+ * The local models allowed to plan project edits. Hosted models currently plan project edits while
+ * local WebLLM models only chat and answer questions in Explain; kept intact so local planners can
+ * be re-enabled later.
  */
-export const WEBLLM_PLANNING_MODEL_IDS: ReadonlySet<string> = new Set([
-    'Qwen3-8B-q4f16_1-MLC',
-    'Llama-3.1-70B-Instruct-q3f16_1-MLC',
-]);
+export const WEBLLM_PLANNING_MODEL_IDS: ReadonlySet<string> = new Set();
 
 /** The local models with a thinking block, the only ones `enable_thinking: false` means anything to: web-llm prepends an empty block to the reply of any model it is sent to. */
 export const WEBLLM_THINKING_MODEL_IDS: ReadonlySet<string> = new Set([
@@ -114,4 +109,4 @@ export const WEBLLM_THINKING_MODEL_IDS: ReadonlySet<string> = new Set([
     'Qwen3-8B-q4f16_1-MLC',
 ]);
 
-export const DEFAULT_WEBLLM_MODEL_ID = 'Qwen3-8B-q4f16_1-MLC';
+export const DEFAULT_WEBLLM_MODEL_ID = 'Qwen3-4B-q4f16_1-MLC';

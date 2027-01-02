@@ -53,8 +53,9 @@ function buildRoutingParticipant(): ProjectLifecycleParticipants[number] {
             restoreClapAuxReturnFromProject(null);
         },
         hydrateFromProjectData: (data) => {
-            if (data.clapDetectorRoute) {
-                setSidechainRoutes(data.sidechainRoutes ?? [], data.clapDetectorRoute);
+            const hostedDetectorRoute = data.clapDetectorRoute ?? data.vst3DetectorRoute;
+            if (hostedDetectorRoute) {
+                setSidechainRoutes(data.sidechainRoutes ?? [], hostedDetectorRoute);
             } else {
                 setSidechainRoutes(data.sidechainRoutes ?? []);
             }

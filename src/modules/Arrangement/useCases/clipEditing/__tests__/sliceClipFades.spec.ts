@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { sliceClipFades } from '#/utils/sliceClipFades';
+
 import { type TempoTimeline } from '../../../models/TempoTimeline';
 import { type Clip } from '../../../models/Track';
 import { applySlicedClipFades } from '../applySlicedClipFades';
-import { sliceClipFades } from '../sliceClipFades';
 
 const flatTimeline: TempoTimeline = {
     secondsAtBeat: (beat) => beat * 0.5, // 120 BPM

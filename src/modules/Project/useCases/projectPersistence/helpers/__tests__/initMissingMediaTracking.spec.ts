@@ -121,13 +121,10 @@ describe('initMissingMediaTracking', () => {
                             id: 'missing-loop',
                             layerIndex: 0,
                             recordedAt: '2026-01-01T00:00:00.000Z',
-                            muted: false,
-                            volume: 1,
                         },
                     ],
                     volume: 1,
                     quantize: true,
-                    fadeBeats: 0,
                 },
             ],
         };

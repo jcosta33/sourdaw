@@ -16,6 +16,7 @@ import { cn } from '#/utils/Styles/cn';
 import { SURFACE_FOCUS_CLASS_NAME } from '#/utils/UI/focusOutline';
 
 import { alphaNoticeStore } from '../../stores/alphaNoticeStore';
+import { safeStartPromptStore } from '../../stores/safeStartStore';
 import { AutoSaveFailureBanner } from '../components/AutoSaveFailureBanner';
 import { EngineFallbackNotice } from '../components/EngineFallbackNotice';
 import { ProjectMutationRefusedBanner } from '../components/ProjectMutationRefusedBanner';
@@ -28,6 +29,7 @@ import { useNativeApplicationMenu } from '../hooks/useNativeApplicationMenu';
 import { useProjectLoadFailure } from '../hooks/useProjectLoadFailure';
 import { useProjectMutationRefusal } from '../hooks/useProjectMutationRefusal';
 import { useProjectState } from '../hooks/useProjectState';
+import { useSafeStartChoice } from '../hooks/useSafeStartChoice';
 import { useShellTrackFacts } from '../hooks/useShellTrackFacts';
 import { useWorkspaceState } from '../hooks/useWorkspaceState';
 
@@ -70,6 +72,9 @@ const useShellState = (selectedClipId: string | null) => {
     const trackFacts = useShellTrackFacts(selectedClipId);
     const aiPanelOpen = useStoreSelector(aiStore, (state) => state?.isPanelOpen ?? false);
     const alphaDismissed = useStore(alphaNoticeStore);
+    const safeStartPrompt = useStore(safeStartPromptStore, null);
+    const safeStartChoice = useSafeStartChoice(safeStartPrompt);
+    const showProjectLoading = project.loading && safeStartPrompt === null;
     const showAlphaNotice = project.initialized && !alphaDismissed;
     const onboarding = useStore(onboardingStore, defaultOnboardingState);
     const { activePanel, closeActivePanel } = useActiveDevicePanel();
@@ -78,7 +83,7 @@ const useShellState = (selectedClipId: string | null) => {
     useGlobalKeyboardShortcuts();
     useNativeApplicationMenu(project);
 
-    const launch = useLaunchOverlay(project);
+    const launch = useLaunchOverlay(project, safeStartPrompt !== null);
     const viewportWidth = useShellViewportWidth();
     const bottomTabs = useBottomDockTabs({
         selectedClipId,
@@ -89,10 +94,11 @@ const useShellState = (selectedClipId: string | null) => {
         branchManagerOpen: workspaceState.branchManagerOpen,
         commandPaletteOpen: workspaceState.commandPaletteOpen,
         showAlphaNotice,
-        isProjectLoading: project.loading,
+        isProjectLoading: showProjectLoading,
         showLaunch: launch.showLaunch,
         onboardingActive: onboarding.active,
         hasLoadFailure: projectLoadFailure !== null,
+        hasSafeStartPrompt: safeStartPrompt !== null,
     });
     useOnboardingStart({ projectInitialized: project.initialized, alphaDismissed });
 
@@ -100,6 +106,9 @@ const useShellState = (selectedClipId: string | null) => {
         workspaceState,
         arrangementMinimumHeight,
         project,
+        safeStartPrompt,
+        safeStartChoice,
+        showProjectLoading,
         projectLoadFailure,
         projectMutationRefusal,
         autoSaveHealth,
@@ -173,7 +182,7 @@ type AppShellFrameProps = {
 };
 
 const isShellInert = (shell: ShellState): boolean =>
-    shell.project.loading ||
+    shell.showProjectLoading ||
     shell.projectLoadFailure !== null ||
     shell.dialogs.cheatSheetOpen ||
     shell.onboarding.active;
@@ -270,12 +279,14 @@ const AppShellFrame = (props: AppShellFrameProps): ReactElement => {
                     showLaunch={shell.launch.showLaunch}
                     launchExiting={shell.launch.launchExiting}
                     branchManagerOpen={shell.workspaceState.branchManagerOpen}
+                    safeStartPrompt={shell.safeStartPrompt}
+                    safeStartChoice={shell.safeStartChoice}
                 />
             </Stack>
 
             <AppShellGlobalChannels
                 cheatSheetOnOpenChange={shell.dialogs.setCheatSheetOpen}
-                isProjectLoading={shell.project.loading}
+                isProjectLoading={shell.showProjectLoading}
                 canRestoreFocusToWorkspace={!shellInert && !shell.dialogs.anyDialogOpen}
                 onboardingActive={shell.onboarding.active}
                 projectLoadFailure={shell.projectLoadFailure}

@@ -455,13 +455,10 @@ describe('track lifecycle and stem import session replay contracts (#8312 slice 
                     id: 'sentinel-loop-pcm',
                     layerIndex: 0,
                     recordedAt: '2026-12-10T12:00:00.000Z',
-                    muted: false,
-                    volume: 1,
                 },
             ],
             volume: 1,
             quantize: false,
-            fadeBeats: 0.25,
         };
         committedLoopStationStore.set({ slots: [loop] });
         flushAutomergeStorageWrites();

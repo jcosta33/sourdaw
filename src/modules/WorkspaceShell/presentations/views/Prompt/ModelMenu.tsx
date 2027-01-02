@@ -69,14 +69,14 @@ export function describeNoFittingModel(machineMemory: MachineMemoryReading): str
 }
 
 const TIER_LINES = {
-    light: 'Chat and MIDI ideas, no project edits',
-    standard: 'Better chat and MIDI ideas, no project edits',
-    pro: 'Plans project edits. Recommended',
+    light: 'Fast local chat and MIDI ideas',
+    standard: 'Balanced local chat and MIDI ideas',
+    pro: 'Larger context for local chat and MIDI ideas',
 } satisfies Record<Exclude<OfferedModel['tier'], 'large'>, string>;
 
 function describeTier(model: OfferedModel): string {
     if (model.tier === 'large') {
-        return `Plans project edits. Needs ${model.ramUsage} of GPU memory`;
+        return `Local chat and MIDI ideas. Needs ${model.ramUsage} of GPU memory`;
     }
     return TIER_LINES[model.tier];
 }
@@ -119,6 +119,11 @@ const ModelMenuContent = ({ source, engine, onLoad, onClose }: ModelMenuContentP
         >
             Use a hosted model…
         </DawMenuButton>
+        {source.backend === 'cloud' ? null : (
+            <p className="px-2 pb-1 text-caption leading-[15px] text-text-tertiary">
+                Local models chat; hosted models edit the project.
+            </p>
+        )}
         <DawMenuSeparator />
         <ModelMenuFoot source={source} engine={engine} onLoad={onLoad} onClose={onClose} />
     </>
