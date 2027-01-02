@@ -287,6 +287,7 @@ describe('affected unit execution', () => {
             expect(badResult.summary, badShard).toContain('- **Error:** `plan-shard-invalid`');
         }
 
+        writeSpec(root, ALPHA);
         writePlan(root, sealedPlan(head, 'affected', [ALPHA]));
         const emptyShardSingle = createRunner();
         const singleDefaultResult = await executeAffectedUnitPlan(

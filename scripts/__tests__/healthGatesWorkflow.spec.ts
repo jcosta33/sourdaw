@@ -2485,9 +2485,7 @@ print('fixture passed')
             );
         });
 
-        it(
-            'accepts only known affected-unit outcomes, enforces shardCount and matrix skipping, and records full and not-applicable honestly',
-            () => {
+        it('enforces fail-closed affected-unit-plan/matrix gate outcomes and records full honestly', () => {
             const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
             const runGate = (results: string, summary = '') => {
                 const result = spawnSync('bash', ['-c', validationGateRun], {
@@ -2596,9 +2594,7 @@ print('fixture passed')
             }
         });
 
-        it(
-            'pins the required affected-unit-plan and affected-unit matrix wiring, identity, artifacts, and timeout budgets',
-            () => {
+        it('pins affected-unit-plan and affected-unit matrix wiring, identity, artifacts, and timeouts', () => {
             const validationWorkflow = toObject(workflows['validation.yml'], 'validation workflow');
             const workflowEnvironment =
                 validationWorkflow.env === undefined ? {} : toObject(validationWorkflow.env, 'validation workflow env');
