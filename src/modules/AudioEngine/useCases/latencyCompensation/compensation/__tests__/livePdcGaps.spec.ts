@@ -77,7 +77,40 @@ describe('RT-6 — the built-in DynamicsCompressor lookahead reaches the compens
         expect(getCompensationDelay('vox')).toBe(0);
     });
 
-    it('counts the limiter and de-esser lookahead, and sums them along one chain', () => {
+    it('counts the limiter and compressor lookahead, and sums them along one chain', () => {
+        mockTrackStore.value = {
+            tracks: [
+                makeTrack({
+                    id: 'mix-bus',
+                    devices: [
+                        { id: 'dev-limit', type: 'builtin-limiter' },
+                        { id: 'dev-comp', type: 'builtin-compressor' },
+                    ],
+                }),
+                makeTrack({ id: 'drums' }),
+            ],
+        };
+
+        expect(getTrackLatency('mix-bus').deviceLatencyMs).toBeCloseTo(2 * DYNAMICS_COMPRESSOR_LOOKAHEAD_MS, 10);
+        expect(getCompensationDelay('drums')).toBeCloseTo((2 * DYNAMICS_COMPRESSOR_LOOKAHEAD_MS) / 1000, 10);
+    });
+
+    it('reports zero latency for the built-in de-esser without shifting neighbours or adding to a limiter chain', () => {
+        mockTrackStore.value = {
+            tracks: [
+                makeTrack({ id: 'vox', devices: [{ id: 'dev-dess', type: 'builtin-deesser' }] }),
+                makeTrack({ id: 'drums' }),
+            ],
+        };
+
+        expect(getTrackLatency('vox')).toEqual({
+            trackId: 'vox',
+            deviceLatencyMs: 0,
+            totalLatencyMs: 0,
+        });
+        expect(getCompensationDelay('drums')).toBe(0);
+        expect(getCompensationDelay('vox')).toBe(0);
+
         mockTrackStore.value = {
             tracks: [
                 makeTrack({
@@ -91,8 +124,8 @@ describe('RT-6 — the built-in DynamicsCompressor lookahead reaches the compens
             ],
         };
 
-        expect(getTrackLatency('mix-bus').deviceLatencyMs).toBeCloseTo(2 * DYNAMICS_COMPRESSOR_LOOKAHEAD_MS, 10);
-        expect(getCompensationDelay('drums')).toBeCloseTo((2 * DYNAMICS_COMPRESSOR_LOOKAHEAD_MS) / 1000, 10);
+        expect(getTrackLatency('mix-bus').deviceLatencyMs).toBeCloseTo(DYNAMICS_COMPRESSOR_LOOKAHEAD_MS, 10);
+        expect(getCompensationDelay('drums')).toBeCloseTo(DYNAMICS_COMPRESSOR_LOOKAHEAD_MS / 1000, 10);
     });
 
     it('drops the lookahead again when the compressor is bypassed', () => {
