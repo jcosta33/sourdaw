@@ -1,17 +1,21 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
 
 import {
     BOOTSTRAP_PATH,
-    commandEntries,
-    trustedDependencyPaths,
+    TRUSTED_COMMAND_CLOSURES_PATH,
+    parseTrustedCommandClosures,
     type TrustedGithubWriteCommand,
 } from './trusted-github/command-closures.ts';
-import { snapshotImportSpecifiers } from './trusted-github/import-scan.ts';
+import {
+    bareModuleSpecifiers,
+    localModuleDependencies,
+    snapshotImportSpecifiers,
+} from './trusted-github/import-scan.ts';
 import { trustedLocalImportClosure } from './trustedLocalImportClosure.ts';
 
 type BindingKind = 'require' | 'createRequire' | 'moduleNamespace' | 'other';
@@ -24,6 +28,7 @@ type ScanState = {
 const COMPUTED_IMPORT_SHAPE = 'import(...)';
 const COMPUTED_REQUIRE_SHAPE = 'require(...)';
 const COMPUTED_CREATE_REQUIRE_SHAPE = 'createRequire(...)(...)';
+const LOADER_EXEMPT_SPECIFIER = 'yaml';
 
 function unwrapExpression(expr: ts.Expression): ts.Expression {
     let current = expr;
@@ -380,42 +385,144 @@ export function findStaticModuleSpecifiers(source: string, fileName = 'source.ts
     return [...specifiers];
 }
 
-export function checkTrustedSnapshotClosures(repositoryRoot: string): void {
-    const readSource = (relativePath: string): string | undefined => {
-        const fullPath = resolve(repositoryRoot, relativePath);
+function createSourceReader(repositoryRoot: string): (relativePath: string) => string | undefined {
+    const rootResolved = resolve(repositoryRoot);
+    return (relativePath: string): string | undefined => {
+        const fullPath = resolve(rootResolved, relativePath);
+        const rel = relative(rootResolved, fullPath);
+        if (rel === '' || rel === '..' || rel.startsWith('../') || rel.startsWith('..\\') || isAbsolute(rel)) {
+            return undefined;
+        }
         return existsSync(fullPath) ? readFileSync(fullPath, 'utf8') : undefined;
     };
+}
 
-    const files = new Set<string>([BOOTSTRAP_PATH]);
-    for (const command of Object.keys(commandEntries) as TrustedGithubWriteCommand[]) {
-        for (const path of trustedDependencyPaths(command)) {
-            files.add(path);
-        }
-        for (const path of trustedLocalImportClosure(commandEntries[command].path, readSource)) {
-            files.add(path);
+function loadTrustedCommandManifest(
+    readSource: (relativePath: string) => string | undefined
+): ReturnType<typeof parseTrustedCommandClosures> {
+    const manifestSource = readSource(TRUSTED_COMMAND_CLOSURES_PATH);
+    if (manifestSource === undefined) {
+        throw new Error(
+            `Trusted snapshot closure check failed:\n${TRUSTED_COMMAND_CLOSURES_PATH}: cannot read manifest`
+        );
+    }
+    try {
+        const parsed: unknown = JSON.parse(manifestSource);
+        return parseTrustedCommandClosures(parsed);
+    } catch (error: unknown) {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new Error(`Trusted snapshot closure check failed:\n${TRUSTED_COMMAND_CLOSURES_PATH}: ${reason}`, {
+            cause: error,
+        });
+    }
+}
+
+function collectFoundationFiles(
+    runtimeFiles: readonly string[],
+    readSource: (relativePath: string) => string | undefined,
+    files: Set<string>,
+    violations: string[]
+): Set<string> {
+    const foundationFiles = new Set<string>();
+    for (const entry of [BOOTSTRAP_PATH, ...runtimeFiles]) {
+        files.add(entry);
+        try {
+            for (const path of trustedLocalImportClosure(entry, readSource)) {
+                foundationFiles.add(path);
+                files.add(path);
+            }
+        } catch (error: unknown) {
+            const reason = error instanceof Error ? error.message : String(error);
+            violations.push(`launcher: ${reason}`);
         }
     }
+    return foundationFiles;
+}
 
+function checkCommandClosureParity(
+    command: TrustedGithubWriteCommand,
+    manifest: ReturnType<typeof parseTrustedCommandClosures>,
+    foundationFiles: ReadonlySet<string>,
+    readSource: (relativePath: string) => string | undefined,
+    files: Set<string>,
+    violations: string[]
+): void {
+    const declaredSet = new Set(manifest.dependencyGraphs[command]);
+    for (const path of declaredSet) {
+        files.add(path);
+    }
+    const entry = manifest.entries[command].path;
+    const expectedSet = new Set<string>(foundationFiles);
+    let reached: ReadonlySet<string>;
+    try {
+        reached = trustedLocalImportClosure(entry, readSource);
+    } catch (error: unknown) {
+        const reason = error instanceof Error ? error.message : String(error);
+        violations.push(`${command}: ${reason}`);
+        return;
+    }
+    for (const path of reached) {
+        expectedSet.add(path);
+        files.add(path);
+    }
+    for (const path of [...expectedSet].sort()) {
+        if (!declaredSet.has(path)) {
+            violations.push(`${command}: reaches ${path}, which is missing from ${TRUSTED_COMMAND_CLOSURES_PATH}`);
+        }
+    }
+    for (const path of [...declaredSet].sort()) {
+        if (!expectedSet.has(path)) {
+            violations.push(
+                `${command}: declares ${path} in ${TRUSTED_COMMAND_CLOSURES_PATH}, which is not reached by its imports`
+            );
+        }
+    }
+}
+
+function checkSourceFileImports(path: string, source: string, violations: string[]): void {
+    for (const dependency of localModuleDependencies(path, source)) {
+        if (dependency === BOOTSTRAP_PATH) {
+            violations.push(`${path}: imports ${BOOTSTRAP_PATH}, which the trusted snapshot never executes`);
+        }
+    }
+    for (const specifier of bareModuleSpecifiers(source)) {
+        if (!(path === BOOTSTRAP_PATH && specifier === LOADER_EXEMPT_SPECIFIER)) {
+            violations.push(`${path}: imports ${specifier}, which does not resolve in the trusted snapshot`);
+        }
+    }
+    for (const shape of findComputedDynamicSpecifiers(source, path)) {
+        violations.push(
+            `${path}: loads a module through a computed ${shape} specifier, which the trusted snapshot cannot resolve`
+        );
+    }
+    const scannedSpecifiers = new Set(snapshotImportSpecifiers(source));
+    for (const specifier of findStaticModuleSpecifiers(source, path)) {
+        if (!scannedSpecifiers.has(specifier)) {
+            violations.push(
+                `${path}: static specifier "${specifier}" found by TypeScript AST was missed by snapshotImportSpecifiers`
+            );
+        }
+    }
+}
+
+export function checkTrustedSnapshotClosures(repositoryRoot: string): void {
+    const readSource = createSourceReader(repositoryRoot);
+    const manifest = loadTrustedCommandManifest(readSource);
     const violations: string[] = [];
+    const files = new Set<string>();
+    const foundationFiles = collectFoundationFiles(manifest.runtimeFiles, readSource, files, violations);
+
+    for (const command of (Object.keys(manifest.entries) as TrustedGithubWriteCommand[]).sort()) {
+        checkCommandClosureParity(command, manifest, foundationFiles, readSource, files, violations);
+    }
+
     for (const path of [...files].sort()) {
         const source = readSource(path);
         if (source === undefined) {
             violations.push(`${path}: cannot read source`);
             continue;
         }
-        for (const shape of findComputedDynamicSpecifiers(source, path)) {
-            violations.push(
-                `${path}: loads a module through a computed ${shape} specifier, which the trusted snapshot cannot resolve`
-            );
-        }
-        const scannedSpecifiers = new Set(snapshotImportSpecifiers(source));
-        for (const specifier of findStaticModuleSpecifiers(source, path)) {
-            if (!scannedSpecifiers.has(specifier)) {
-                violations.push(
-                    `${path}: static specifier "${specifier}" found by TypeScript AST was missed by snapshotImportSpecifiers`
-                );
-            }
-        }
+        checkSourceFileImports(path, source, violations);
     }
 
     if (violations.length > 0) {

@@ -1,9 +1,51 @@
-import { resolve } from 'node:path';
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import { checkTrustedSnapshotClosures, findComputedDynamicSpecifiers } from '../checkTrustedSnapshotClosure.ts';
+import { TRUSTED_COMMAND_CLOSURES_PATH, trustedDependencyGraphs } from '../trusted-github/command-closures.ts';
 import { bareModuleSpecifiers, snapshotImportSpecifiers } from '../trusted-github/import-scan.ts';
+
+const repositoryRoot = resolve(import.meta.dirname, '../..');
+
+function withTrustedClosuresFixture(fn: (tempRoot: string) => void): void {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'sourdaw-trusted-closure-'));
+    try {
+        const uniqueFiles = new Set<string>();
+        for (const files of Object.values(trustedDependencyGraphs)) {
+            for (const file of files) {
+                uniqueFiles.add(file);
+            }
+        }
+        for (const relativePath of uniqueFiles) {
+            const targetPath = join(tempRoot, relativePath);
+            mkdirSync(dirname(targetPath), { recursive: true });
+            copyFileSync(join(repositoryRoot, relativePath), targetPath);
+        }
+        fn(tempRoot);
+    } finally {
+        rmSync(tempRoot, { recursive: true, force: true });
+    }
+}
+
+function writeFixtureFile(tempRoot: string, relativePath: string, content: string): void {
+    const targetPath = join(tempRoot, relativePath);
+    mkdirSync(dirname(targetPath), { recursive: true });
+    writeFileSync(targetPath, content, 'utf8');
+}
+
+function expectClosureFailure(tempRoot: string): string {
+    let thrown: unknown;
+    try {
+        checkTrustedSnapshotClosures(tempRoot);
+    } catch (error: unknown) {
+        thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    return thrown instanceof Error ? thrown.message : String(thrown);
+}
 
 describe('snapshotImportSpecifiers', () => {
     it('ignores from, import, and dynamic-import shapes inside comments', () => {
@@ -256,8 +298,99 @@ describe('snapshotImportSpecifiers', () => {
 
 describe('checkTrustedSnapshotClosure', () => {
     it('passes on every real TrustedGithubWriteCommand closure and BOOTSTRAP_PATH', () => {
-        const repositoryRoot = resolve(import.meta.dirname, '../..');
         expect(() => checkTrustedSnapshotClosures(repositoryRoot)).not.toThrow();
+    });
+
+    it('fails closed without mutating command-closures.json when a trusted command reaches an unlisted script (#10607)', () => {
+        withTrustedClosuresFixture((tempRoot) => {
+            writeFixtureFile(tempRoot, 'scripts/unlistedAdvisory.ts', 'export const advisory = 1;\n');
+            appendFileSync(
+                join(tempRoot, 'scripts/publish-lane/ports.ts'),
+                "\nimport '../unlistedAdvisory.ts';\n",
+                'utf8'
+            );
+            const manifestPath = join(tempRoot, TRUSTED_COMMAND_CLOSURES_PATH);
+            const manifestBefore = readFileSync(manifestPath, 'utf8');
+
+            const message = expectClosureFailure(tempRoot);
+            expect(message).toContain('lane:publish');
+            expect(message).toContain('lane:sync-parent');
+            expect(message).toContain('scripts/unlistedAdvisory.ts');
+            expect(message).toContain('scripts/trusted-github/command-closures.json');
+            expect(readFileSync(manifestPath, 'utf8')).toBe(manifestBefore);
+        });
+    });
+
+    it('fails closed when a trusted command imports a file outside scripts/', () => {
+        withTrustedClosuresFixture((tempRoot) => {
+            writeFixtureFile(tempRoot, 'src/outsideScripts.ts', 'export const outside = 1;\n');
+            appendFileSync(
+                join(tempRoot, 'scripts/publish-lane/ports.ts'),
+                "\nimport '../../src/outsideScripts.ts';\n",
+                'utf8'
+            );
+
+            const message = expectClosureFailure(tempRoot);
+            expect(message).toContain('lane:publish');
+            expect(message).toContain('src/outsideScripts.ts');
+        });
+    });
+
+    it('fails closed when a trusted command dynamically imports an unlisted local file', () => {
+        withTrustedClosuresFixture((tempRoot) => {
+            writeFixtureFile(tempRoot, 'scripts/lazyHelper.ts', 'export const lazy = 1;\n');
+            appendFileSync(
+                join(tempRoot, 'scripts/publish-lane/ports.ts'),
+                "\nexport const loadLazy = () => import('../lazyHelper.ts');\n",
+                'utf8'
+            );
+
+            const message = expectClosureFailure(tempRoot);
+            expect(message).toContain('lane:publish');
+            expect(message).toContain('scripts/lazyHelper.ts');
+        });
+    });
+
+    it('fails closed when a trusted command imports a missing local target', () => {
+        withTrustedClosuresFixture((tempRoot) => {
+            appendFileSync(
+                join(tempRoot, 'scripts/publish-lane/ports.ts'),
+                "\nimport '../doesNotExist.ts';\n",
+                'utf8'
+            );
+
+            const message = expectClosureFailure(tempRoot);
+            expect(message).toContain('lane:publish');
+            expect(message).toContain('scripts/doesNotExist.ts');
+        });
+    });
+
+    it('fails closed when command-closures.json declares a stale unreached file', () => {
+        withTrustedClosuresFixture((tempRoot) => {
+            writeFixtureFile(tempRoot, 'scripts/staleDeclared.ts', 'export const stale = 1;\n');
+            const manifestPath = join(tempRoot, TRUSTED_COMMAND_CLOSURES_PATH);
+            const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+                commands: Record<string, { entry: string; runner: string; files: string[] }>;
+            };
+            const publishCommand = manifest.commands['lane:publish'];
+            expect(publishCommand).toBeDefined();
+            publishCommand?.files.push('scripts/staleDeclared.ts');
+            writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 4)}\n`, 'utf8');
+
+            const message = expectClosureFailure(tempRoot);
+            expect(message).toContain('lane:publish');
+            expect(message).toContain('scripts/staleDeclared.ts');
+        });
+    });
+
+    it('fails closed when a trusted command file imports a bare package specifier', () => {
+        withTrustedClosuresFixture((tempRoot) => {
+            appendFileSync(join(tempRoot, 'scripts/publish-lane/ports.ts'), "\nimport 'yaml';\n", 'utf8');
+
+            const message = expectClosureFailure(tempRoot);
+            expect(message).toContain('scripts/publish-lane/ports.ts');
+            expect(message).toContain('yaml');
+        });
     });
 
     it.each([
