@@ -3,8 +3,8 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { canonicalDestination } from '../customLanePath.ts';
 import { folderIsAbsent, isExpectedReviewLaneName } from '../laneOperationProbe.ts';
-import { fail } from '../prContract.ts';
 import { nativeGitWorktreePath } from '../pr-contract/shared.ts';
+import { fail } from '../prContract.ts';
 
 export type Worktree = {
     path: string;

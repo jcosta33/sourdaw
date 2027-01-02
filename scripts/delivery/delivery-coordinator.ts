@@ -252,6 +252,14 @@ export async function coordinateDelivery(
 
         return retryDeliveryClassification(deliverAttempt, boundary, number);
     });
+    finishLocalDelivery(primaryRoot, cleanupLane, dependencies);
+}
+
+function finishLocalDelivery(
+    primaryRoot: string,
+    cleanupLane: DeliveredLane | undefined,
+    dependencies: DeliveryCoordinatorDependencies
+): void {
     // Cleanup is local follow-up work. A retained lane must never turn a completed merge into failure.
     if (dependencies.cleanupAfterDelivery !== undefined && cleanupLane !== undefined) {
         try {

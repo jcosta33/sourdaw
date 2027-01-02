@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AUTHOR_LOCK_REASON, githubAuthorizationGitEnv } from '../githubAppIdentity.ts';
-import { CENSUS_ATTEMPTS, laneIsActive } from '../laneActivity.ts';
 import { type ShellRunner } from '../lane-removal/contracts.ts';
 import { capture as nativeCapture, shellPort } from '../lane-removal/shell.ts';
+import { CENSUS_ATTEMPTS, laneIsActive } from '../laneActivity.ts';
 
 function fixture() {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-lane-activity-')));

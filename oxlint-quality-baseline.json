@@ -245,11 +245,6 @@
             "count": 1
         }
     },
-    "scripts/__tests__/laneActivity.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 8
-        }
-    },
     "scripts/__tests__/laneAdoption.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 2

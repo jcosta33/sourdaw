@@ -19,6 +19,7 @@ import { dirname, join, relative } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 
+import { CleanupRefusal, prepareDeliveredLane, removeDeliveredLane } from '../deliveredLaneCleanup.ts';
 import {
     DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS,
     dispatchLedgerMeasurementOnPairBranch,
@@ -29,7 +30,6 @@ import {
     type LedgerMeasurementRefPort,
     type LedgerMeasurementRun,
 } from '../deliverLedgerMeasurement.ts';
-import { CleanupRefusal, prepareDeliveredLane, removeDeliveredLane } from '../deliveredLaneCleanup.ts';
 import { ledgerMeasurementRefShellPort } from '../deliverLedgerMeasurementShell.ts';
 import {
     coordinateDelivery,
@@ -79,6 +79,7 @@ import {
     REQUIRED_BASE_BRANCH,
     REVIEWER_BOT_NODE_ID,
     authenticateRole,
+    githubAuthorizationGitEnv,
     type GitHubJsonClient,
     type MintPermissions,
 } from '../githubAppIdentity.ts';
@@ -16993,6 +16994,8 @@ describe('delivered local lane cleanup', () => {
         'skip worktree',
         'detached operation',
         'ambient Git config',
+        'remove refused',
+        'registration dropped',
     ] as const)(
         'preserves unrelated work and handles a %s lane',
         (state) => {
@@ -17051,16 +17054,76 @@ describe('delivered local lane cleanup', () => {
                     git('worktree', 'unlock', lane);
                     git('worktree', 'lock', '--reason', 'foreign', lane);
                 }
+                const removalFailure = state === 'remove refused' || state === 'registration dropped';
+                const commands: string[][] = [];
+                const admin = git('-C', lane, 'rev-parse', '--absolute-git-dir');
+                const shell = {
+                    capture: (_command: string, args: string[], options?: { preserveStdout?: true }) => {
+                        commands.push([...args]);
+                        if (args[0] === 'worktree' && args[1] === 'remove') {
+                            if (state === 'registration dropped') {
+                                if (dirname(admin) !== join(root, '.git', 'worktrees')) {
+                                    throw new Error('fixture registration is outside the temporary repository');
+                                }
+                                rmSync(admin, { recursive: true, force: true });
+                            }
+                            throw new Error('simulated native removal failure');
+                        }
+                        const output = execFileSync('git', args, {
+                            cwd: root,
+                            encoding: 'utf8',
+                            env: githubAuthorizationGitEnv(),
+                        });
+                        return options?.preserveStdout ? output : output.trim();
+                    },
+                };
                 let result = 'removed';
+                let refusal = '';
                 try {
-                    removeDeliveredLane(root, expected);
+                    if (removalFailure) {
+                        removeDeliveredLane(root, expected, shell);
+                    } else {
+                        removeDeliveredLane(root, expected);
+                    }
                 } catch (error) {
                     result = error instanceof CleanupRefusal ? 'refused' : 'unexpected failure';
+                    refusal = error instanceof CleanupRefusal ? error.message : '';
                 } finally {
                     vi.unstubAllEnvs();
                 }
+                const registration = git('worktree', 'list', '--porcelain')
+                    .split('\n\n')
+                    .find((entry) => entry.startsWith(`worktree ${lane.replaceAll('\\', '/')}\n`));
+                const failureEvidence = removalFailure
+                    ? {
+                          refusal,
+                          mutations: commands.filter((args) =>
+                              args[0] === 'update-ref' ||
+                              (args[0] === 'worktree' && ['unlock', 'remove', 'lock'].includes(args[1] ?? ''))
+                          ),
+                          lock: registration?.includes(`locked ${AUTHOR_LOCK_REASON}`) ?? false,
+                          registration: registration !== undefined,
+                      }
+                    : undefined;
+                const expectedEvidence = removalFailure
+                    ? {
+                          refusal: state === 'registration dropped'
+                              ? 'Git dropped the registration during removal; inspect the remaining folder and local branch'
+                              : 'Git refused worktree removal; inspect the retained worktree and local branch',
+                          mutations: [
+                              ['worktree', 'unlock', lane],
+                              ['worktree', 'remove', lane],
+                              ...(state === 'remove refused'
+                                  ? [['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, lane]]
+                                  : []),
+                          ],
+                          lock: state === 'remove refused',
+                          registration: state === 'remove refused',
+                      }
+                    : undefined;
                 const removedStates = new Set(['clean', 'ambient Git config']);
                 const removed = removedStates.has(state);
+                expect(failureEvidence).toEqual(expectedEvidence);
                 expect(result).toBe(removed ? 'removed' : 'refused');
                 expect(existsSync(lane)).toBe(!removed);
                 expect(git('for-each-ref', '--format=%(objectname)', 'refs/heads/fix/example')).toBe(removed ? '' : head);
