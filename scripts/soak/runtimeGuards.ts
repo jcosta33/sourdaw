@@ -72,8 +72,11 @@ export function startSleepInhibitor(options: StartSleepInhibitorOptions = {}): S
                 stopped = true;
                 try {
                     child.kill();
-                } catch {
-                    // Process already exited.
+                } catch (error) {
+                    const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+                    if (code !== 'ESRCH') {
+                        throw error;
+                    }
                 }
             },
         };

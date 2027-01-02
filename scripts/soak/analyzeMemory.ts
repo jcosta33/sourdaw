@@ -187,13 +187,7 @@ export function analyzePostResetMemory(
     }
 
     const violations: SoakMemoryViolation[] = [];
-    const rssResult = findPostResetGrowthViolation(
-        postReset,
-        'rssBytes',
-        'postResetMemoryRss',
-        'RSS',
-        maxGrowthBytes
-    );
+    const rssResult = findPostResetGrowthViolation(postReset, 'rssBytes', 'postResetMemoryRss', 'RSS', maxGrowthBytes);
     if (rssResult.violation !== null) {
         violations.push(rssResult.violation);
     }
