@@ -201,6 +201,7 @@ describe('time-range keyboard shortcut write protection and dispatch integration
 
     beforeEach(() => {
         Container.clear();
+        fillActionDispatchRegisteredPorts();
         actionHarness.opens.length = 0;
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('time shortcut protection integration');
@@ -247,7 +248,6 @@ describe('time-range keyboard shortcut write protection and dispatch integration
         });
         setNotificationEventBus(notificationEventBus);
 
-        fillActionDispatchRegisteredPorts();
         clearUndoHistory();
         resetActionReplayAuthority();
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);
@@ -451,7 +451,7 @@ describe('time-range keyboard shortcut write protection and dispatch integration
             }
             trackStore.set({
                 tracks,
-                selectedTrackId: 'track-1',
+                selectedTrackId: firstTrack.id,
                 ghostClips: [],
             });
             clipSelectionStore.set({
