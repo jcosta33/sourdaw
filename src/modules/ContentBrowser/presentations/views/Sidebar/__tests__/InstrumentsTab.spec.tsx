@@ -4,7 +4,6 @@ import { describe, it, expect, vi } from 'vitest';
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
-
 import {
     type FactoryPresetMock,
     arrangementMocks,

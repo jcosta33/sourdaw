@@ -10,7 +10,6 @@ import {
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
-
 import {
     type FactoryPresetMock,
     arrangementMocks,
@@ -413,5 +412,4 @@ describe('InstrumentsTab', () => {
         expect(arrangementMocks.deleteUserPreset).toHaveBeenCalledExactlyOnceWith('stored-preset');
         expect(screen.getByText('No presets in this category.')).toBeInTheDocument();
     });
-
 });
