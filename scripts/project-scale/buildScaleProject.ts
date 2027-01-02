@@ -28,7 +28,11 @@ import {
     DEFAULT_DURATION_BEATS,
     DEFAULT_SCALE_SEED,
     type ScaleAudioAssetKey,
+    type ScaleAutomationLanePlan,
+    type ScaleBusPlan,
+    type ScaleClipPlan,
     type ScaleProjectPlan,
+    type ScaleTrackPlan,
 } from './projectPlan';
 import { bootScaleRuntimePorts, resetScaleStores, teardownScaleRuntimePorts } from './runtimePorts';
 
@@ -66,127 +70,142 @@ async function runCommand(action: AppAction): Promise<void> {
     }
 }
 
-async function applyPlanThroughCommands(plan: ScaleProjectPlan): Promise<void> {
-    for (const bus of plan.buses) {
+async function applyBusPlan(bus: ScaleBusPlan): Promise<void> {
+    await runCommand({
+        type: 'createBus',
+        payload: { busId: bus.id, name: bus.name, initialGain: bus.gain },
+    });
+    for (let devIdx = 0; devIdx < bus.deviceTypes.length; devIdx += 1) {
+        const deviceType = bus.deviceTypes[devIdx];
+        if (!deviceType) {
+            continue;
+        }
         await runCommand({
-            type: 'createBus',
-            payload: { busId: bus.id, name: bus.name, initialGain: bus.gain },
+            type: 'addDevice',
+            payload: { trackId: bus.id, deviceType, deviceId: `${bus.id}-dev-${devIdx + 1}` },
         });
-        for (let devIdx = 0; devIdx < bus.deviceTypes.length; devIdx += 1) {
-            const deviceType = bus.deviceTypes[devIdx];
-            if (!deviceType) {
-                continue;
-            }
+    }
+}
+
+async function applyTrackClips(trackId: string, clips: readonly ScaleClipPlan[]): Promise<void> {
+    for (const clip of clips) {
+        if (clip.type === 'audio') {
             await runCommand({
-                type: 'addDevice',
-                payload: { trackId: bus.id, deviceType, deviceId: `${bus.id}-dev-${devIdx + 1}` },
+                type: 'addClip',
+                payload: {
+                    id: clip.id,
+                    trackId,
+                    name: clip.name,
+                    startBeat: clip.startBeat,
+                    endBeat: clip.endBeat,
+                    type: 'audio',
+                    audioBufferId: `scale-asset-${clip.audioAssetKey}`,
+                },
+            });
+            continue;
+        }
+        await runCommand({
+            type: 'addClip',
+            payload: {
+                id: clip.id,
+                trackId,
+                name: clip.name,
+                startBeat: clip.startBeat,
+                endBeat: clip.endBeat,
+                type: 'midi',
+            },
+        });
+        await runCommand({
+            type: 'addNotes',
+            payload: {
+                clipId: clip.id,
+                notes: clip.notes.map((note) => ({
+                    id: note.id,
+                    pitch: note.pitch,
+                    startBeat: note.startBeat,
+                    duration: note.duration,
+                    velocity: note.velocity,
+                })),
+            },
+        });
+    }
+}
+
+async function applyTrackAutomation(trackId: string, lanes: readonly ScaleAutomationLanePlan[]): Promise<void> {
+    for (const lane of lanes) {
+        await runCommand({
+            type: 'addAutomationLane',
+            payload: {
+                trackId,
+                parameterId: lane.parameterId,
+                parameterName: lane.parameterName,
+                laneId: lane.id,
+            },
+        });
+        for (const point of lane.points) {
+            await runCommand({
+                type: 'addAutomationPoint',
+                payload: {
+                    laneId: lane.id,
+                    pointId: point.id,
+                    beat: point.beat,
+                    value: point.value,
+                    curve: 'linear',
+                },
             });
         }
     }
+}
 
+async function applyTrackPlan(track: ScaleTrackPlan): Promise<void> {
+    await runCommand({
+        type: 'addTrack',
+        payload: { id: track.id, name: track.name, kind: track.kind, select: false, withoutDefaultDevice: true },
+    });
+    const liveTrack = trackStore.value?.tracks.find((candidate) => candidate.id === track.id);
+    if (!liveTrack) {
+        throw new Error(`Track ${track.id} was not committed by addTrack`);
+    }
+    await runCommand({
+        type: 'setTrackGain',
+        payload: { trackId: track.id, gain: track.gain, expectedGain: liveTrack.gain },
+    });
+    await runCommand({
+        type: 'setTrackPan',
+        payload: { trackId: track.id, pan: track.pan, expectedPan: liveTrack.pan },
+    });
+    for (let devIdx = 0; devIdx < track.deviceTypes.length; devIdx += 1) {
+        const deviceType = track.deviceTypes[devIdx];
+        if (!deviceType) {
+            continue;
+        }
+        await runCommand({
+            type: 'addDevice',
+            payload: { trackId: track.id, deviceType, deviceId: `${track.id}-dev-${devIdx + 1}` },
+        });
+    }
+    for (const send of track.sends) {
+        await runCommand({
+            type: 'addSend',
+            payload: {
+                trackId: track.id,
+                busId: send.busId,
+                level: send.level,
+                preFader: send.preFader,
+                expectedAbsent: true,
+            },
+        });
+    }
+    await applyTrackClips(track.id, track.clips);
+    await applyTrackAutomation(track.id, track.automationLanes);
+}
+
+async function applyPlanThroughCommands(plan: ScaleProjectPlan): Promise<void> {
+    for (const bus of plan.buses) {
+        await applyBusPlan(bus);
+    }
     for (const track of plan.tracks) {
-        await runCommand({
-            type: 'addTrack',
-            payload: { id: track.id, name: track.name, kind: track.kind, select: false, withoutDefaultDevice: true },
-        });
-        const liveTrack = trackStore.value?.tracks.find((candidate) => candidate.id === track.id);
-        if (!liveTrack) {
-            throw new Error(`Track ${track.id} was not committed by addTrack`);
-        }
-        await runCommand({
-            type: 'setTrackGain',
-            payload: { trackId: track.id, gain: track.gain, expectedGain: liveTrack.gain },
-        });
-        await runCommand({
-            type: 'setTrackPan',
-            payload: { trackId: track.id, pan: track.pan, expectedPan: liveTrack.pan },
-        });
-        for (let devIdx = 0; devIdx < track.deviceTypes.length; devIdx += 1) {
-            const deviceType = track.deviceTypes[devIdx];
-            if (!deviceType) {
-                continue;
-            }
-            await runCommand({
-                type: 'addDevice',
-                payload: { trackId: track.id, deviceType, deviceId: `${track.id}-dev-${devIdx + 1}` },
-            });
-        }
-        for (const send of track.sends) {
-            await runCommand({
-                type: 'addSend',
-                payload: {
-                    trackId: track.id,
-                    busId: send.busId,
-                    level: send.level,
-                    preFader: send.preFader,
-                    expectedAbsent: true,
-                },
-            });
-        }
-        for (const clip of track.clips) {
-            if (clip.type === 'audio') {
-                await runCommand({
-                    type: 'addClip',
-                    payload: {
-                        id: clip.id,
-                        trackId: track.id,
-                        name: clip.name,
-                        startBeat: clip.startBeat,
-                        endBeat: clip.endBeat,
-                        type: 'audio',
-                        audioBufferId: `scale-asset-${clip.audioAssetKey}`,
-                    },
-                });
-            } else {
-                await runCommand({
-                    type: 'addClip',
-                    payload: {
-                        id: clip.id,
-                        trackId: track.id,
-                        name: clip.name,
-                        startBeat: clip.startBeat,
-                        endBeat: clip.endBeat,
-                        type: 'midi',
-                    },
-                });
-                await runCommand({
-                    type: 'addNotes',
-                    payload: {
-                        clipId: clip.id,
-                        notes: clip.notes.map((note) => ({
-                            id: note.id,
-                            pitch: note.pitch,
-                            startBeat: note.startBeat,
-                            duration: note.duration,
-                            velocity: note.velocity,
-                        })),
-                    },
-                });
-            }
-        }
-        for (const lane of track.automationLanes) {
-            await runCommand({
-                type: 'addAutomationLane',
-                payload: {
-                    trackId: track.id,
-                    parameterId: lane.parameterId,
-                    parameterName: lane.parameterName,
-                    laneId: lane.id,
-                },
-            });
-            for (const point of lane.points) {
-                await runCommand({
-                    type: 'addAutomationPoint',
-                    payload: {
-                        laneId: lane.id,
-                        pointId: point.id,
-                        beat: point.beat,
-                        value: point.value,
-                        curve: 'linear',
-                    },
-                });
-            }
-        }
+        await applyTrackPlan(track);
     }
 }
 

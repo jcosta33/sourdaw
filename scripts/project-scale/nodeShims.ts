@@ -64,7 +64,7 @@ function createMemoryLockManager(): Pick<LockManager, 'request'> {
     return { request };
 }
 
-function createStubAudioParam(initialValue = 1): AudioParam {
+function createStubAudioParam(initialValue = 1) {
     const param = {
         value: initialValue,
         defaultValue: initialValue,
@@ -79,10 +79,10 @@ function createStubAudioParam(initialValue = 1): AudioParam {
         cancelScheduledValues: () => param,
         cancelAndHoldAtTime: () => param,
     };
-    return param as unknown as AudioParam;
+    return param;
 }
 
-function createStubAudioNode(): AudioNode {
+function createStubAudioNode() {
     const node = {
         channelCount: 2,
         channelCountMode: 'max' as ChannelCountMode,
@@ -114,23 +114,11 @@ function createStubAudioNode(): AudioNode {
         getFloatFrequencyData: () => undefined,
         getFloatTimeDomainData: () => undefined,
     };
-    return node as unknown as AudioNode;
+    return node;
 }
 
-export function installNodeRuntimeShims(): () => void {
-    const saved: SavedGlobal[] = [];
-    saveAndSetGlobal(saved, 'indexedDB', new IDBFactory());
-    saveAndSetGlobal(saved, 'IDBKeyRange', IDBKeyRange);
-    const existingLocalStorage: unknown = Reflect.get(globalThis, 'localStorage');
-    if (existingLocalStorage === undefined) {
-        saveAndSetGlobal(saved, 'localStorage', createMemoryStorage());
-    }
-    const existingSessionStorage: unknown = Reflect.get(globalThis, 'sessionStorage');
-    if (existingSessionStorage === undefined) {
-        saveAndSetGlobal(saved, 'sessionStorage', createMemoryStorage());
-    }
+function installNavigatorLocksShim(saved: SavedGlobal[]): (() => void) | null {
     const existingNavigator: unknown = Reflect.get(globalThis, 'navigator');
-    let restoreLocks: (() => void) | null = null;
     if (typeof existingNavigator === 'object' && existingNavigator !== null) {
         const hadLocks = Object.hasOwn(existingNavigator, 'locks');
         const prevLocksDescriptor = Object.getOwnPropertyDescriptor(existingNavigator, 'locks');
@@ -139,43 +127,61 @@ export function installNodeRuntimeShims(): () => void {
             writable: true,
             value: createMemoryLockManager(),
         });
-        restoreLocks = () => {
+        return () => {
             if (!hadLocks) {
                 Reflect.deleteProperty(existingNavigator, 'locks');
             } else if (prevLocksDescriptor) {
                 Object.defineProperty(existingNavigator, 'locks', prevLocksDescriptor);
             }
         };
-    } else {
-        saveAndSetGlobal(saved, 'navigator', { locks: createMemoryLockManager() });
     }
+    saveAndSetGlobal(saved, 'navigator', { locks: createMemoryLockManager() });
+    return null;
+}
+
+function installOfflineAudioContextShim(saved: SavedGlobal[]): void {
     const existingOfflineAudioContext: unknown = Reflect.get(globalThis, 'OfflineAudioContext');
-    if (existingOfflineAudioContext === undefined) {
-        class StubOfflineAudioContext {
-            readonly sampleRate: number;
-            readonly currentTime = 0;
-            readonly destination = createStubAudioNode();
-            constructor(_channels: number, _length: number, sampleRate: number) {
-                this.sampleRate = sampleRate;
-            }
-            createGain = () => createStubAudioNode();
-            createStereoPanner = () => createStubAudioNode();
-            createAnalyser = () => createStubAudioNode();
-            createChannelSplitter = () => createStubAudioNode();
-            createChannelMerger = () => createStubAudioNode();
-            createBiquadFilter = () => createStubAudioNode();
-            createDynamicsCompressor = () => createStubAudioNode();
-            createDelay = () => createStubAudioNode();
-            createConvolver = () => createStubAudioNode();
-            createOscillator = () => createStubAudioNode();
-            createConstantSource = () => createStubAudioNode();
-            createBufferSource = () => createStubAudioNode();
-            addEventListener = () => undefined;
-            removeEventListener = () => undefined;
-            close = () => Promise.resolve();
-        }
-        saveAndSetGlobal(saved, 'OfflineAudioContext', StubOfflineAudioContext);
+    if (existingOfflineAudioContext !== undefined) {
+        return;
     }
+    class StubOfflineAudioContext {
+        readonly sampleRate: number;
+        readonly currentTime = 0;
+        readonly destination = createStubAudioNode();
+        constructor(_channels: number, _length: number, sampleRate: number) {
+            this.sampleRate = sampleRate;
+        }
+        createGain = () => createStubAudioNode();
+        createStereoPanner = () => createStubAudioNode();
+        createAnalyser = () => createStubAudioNode();
+        createChannelSplitter = () => createStubAudioNode();
+        createChannelMerger = () => createStubAudioNode();
+        createBiquadFilter = () => createStubAudioNode();
+        createDynamicsCompressor = () => createStubAudioNode();
+        createDelay = () => createStubAudioNode();
+        createConvolver = () => createStubAudioNode();
+        createOscillator = () => createStubAudioNode();
+        createConstantSource = () => createStubAudioNode();
+        createBufferSource = () => createStubAudioNode();
+        addEventListener = () => undefined;
+        removeEventListener = () => undefined;
+        close = () => Promise.resolve();
+    }
+    saveAndSetGlobal(saved, 'OfflineAudioContext', StubOfflineAudioContext);
+}
+
+export function installNodeRuntimeShims(): () => void {
+    const saved: SavedGlobal[] = [];
+    saveAndSetGlobal(saved, 'indexedDB', new IDBFactory());
+    saveAndSetGlobal(saved, 'IDBKeyRange', IDBKeyRange);
+    if (Reflect.get(globalThis, 'localStorage') === undefined) {
+        saveAndSetGlobal(saved, 'localStorage', createMemoryStorage());
+    }
+    if (Reflect.get(globalThis, 'sessionStorage') === undefined) {
+        saveAndSetGlobal(saved, 'sessionStorage', createMemoryStorage());
+    }
+    const restoreLocks = installNavigatorLocksShim(saved);
+    installOfflineAudioContextShim(saved);
 
     return () => {
         if (restoreLocks) {

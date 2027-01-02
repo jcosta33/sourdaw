@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -55,12 +56,72 @@ function parseCsvNumbers(raw: string, flag: string): number[] {
     return values;
 }
 
-function readNextArg(argv: readonly string[], index: number, flag: string): string {
-    const value = argv[index + 1];
-    if (value === undefined) {
-        throw new Error(`Missing value for ${flag}`);
+function parsePositiveFinite(value: string, flag: string): number {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+        throw new Error(`Invalid ${flag} '${value}'`);
     }
-    return value;
+    return parsed;
+}
+
+function parseNonNegativeInt(value: string, flag: string): number {
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed) || parsed < 0) {
+        throw new Error(`Invalid ${flag} '${value}'`);
+    }
+    return parsed;
+}
+
+function parseSharedMachineFlag(value: string): boolean {
+    if (value === 'true') {
+        return true;
+    }
+    if (value === 'false') {
+        return false;
+    }
+    throw new Error(`Invalid --shared-machine '${value}' (expected true|false)`);
+}
+
+function applyCliFlag(parsed: CliArgs, flag: string, value: string): void {
+    switch (flag) {
+        case '--tracks':
+            parsed.tracks = parseCsvNumbers(value, '--tracks');
+            return;
+        case '--seed':
+            parsed.seed = parseNonNegativeInt(value, '--seed');
+            return;
+        case '--buffer-sizes':
+            parsed.bufferSizes = parseCsvNumbers(value, '--buffer-sizes');
+            return;
+        case '--duration-seconds':
+            parsed.durationSeconds = parsePositiveFinite(value, '--duration-seconds');
+            return;
+        case '--duration-beats':
+            parsed.durationBeats = parsePositiveFinite(value, '--duration-beats');
+            return;
+        case '--out':
+            parsed.outDir = resolve(value);
+            return;
+        case '--series-dir':
+            parsed.seriesDir = resolve(value);
+            return;
+        case '--compare':
+            parsed.comparePath = resolve(value);
+            return;
+        case '--tolerance': {
+            const tolerance = parsePositiveFinite(value, '--tolerance');
+            if (tolerance > 1) {
+                throw new Error(`Invalid --tolerance '${value}' (expected (0, 1])`);
+            }
+            parsed.tolerance = tolerance;
+            return;
+        }
+        case '--shared-machine':
+            parsed.sharedMachineOverride = parseSharedMachineFlag(value);
+            return;
+        default:
+            throw new Error(`Unknown flag '${flag}'`);
+    }
 }
 
 export function parseProjectScaleArgs(argv: readonly string[]): CliArgs {
@@ -93,60 +154,12 @@ export function parseProjectScaleArgs(argv: readonly string[]): CliArgs {
             parsed.skipNative = true;
             continue;
         }
-        const value = readNextArg(rest, index, flag);
-        index += 1;
-        switch (flag) {
-            case '--tracks':
-                parsed.tracks = parseCsvNumbers(value, '--tracks');
-                break;
-            case '--seed':
-                parsed.seed = Number(value);
-                if (!Number.isInteger(parsed.seed) || parsed.seed < 0) {
-                    throw new Error(`Invalid --seed '${value}'`);
-                }
-                break;
-            case '--buffer-sizes':
-                parsed.bufferSizes = parseCsvNumbers(value, '--buffer-sizes');
-                break;
-            case '--duration-seconds':
-                parsed.durationSeconds = Number(value);
-                if (!Number.isFinite(parsed.durationSeconds) || parsed.durationSeconds <= 0) {
-                    throw new Error(`Invalid --duration-seconds '${value}'`);
-                }
-                break;
-            case '--duration-beats':
-                parsed.durationBeats = Number(value);
-                if (!Number.isFinite(parsed.durationBeats) || parsed.durationBeats <= 0) {
-                    throw new Error(`Invalid --duration-beats '${value}'`);
-                }
-                break;
-            case '--out':
-                parsed.outDir = resolve(value);
-                break;
-            case '--series-dir':
-                parsed.seriesDir = resolve(value);
-                break;
-            case '--compare':
-                parsed.comparePath = resolve(value);
-                break;
-            case '--tolerance':
-                parsed.tolerance = Number(value);
-                if (!Number.isFinite(parsed.tolerance) || parsed.tolerance <= 0 || parsed.tolerance > 1) {
-                    throw new Error(`Invalid --tolerance '${value}' (expected (0, 1])`);
-                }
-                break;
-            case '--shared-machine':
-                if (value === 'true') {
-                    parsed.sharedMachineOverride = true;
-                } else if (value === 'false') {
-                    parsed.sharedMachineOverride = false;
-                } else {
-                    throw new Error(`Invalid --shared-machine '${value}' (expected true|false)`);
-                }
-                break;
-            default:
-                throw new Error(`Unknown flag '${flag}'`);
+        const value = rest[index + 1];
+        if (value === undefined) {
+            throw new Error(`Missing value for ${flag}`);
         }
+        index += 1;
+        applyCliFlag(parsed, flag, value);
     }
 
     return parsed;
@@ -165,35 +178,38 @@ function loadBaselineForTrackCount(comparePath: string, trackCount: number): Sca
     if (!isScaleRunRecord(raw)) {
         throw new Error(`Invalid baseline record schema in ${comparePath}`);
     }
+    if (raw.trackCount !== trackCount) {
+        throw new Error(
+            `Baseline trackCount mismatch in ${comparePath}: expected ${String(trackCount)}, found ${String(raw.trackCount)}`
+        );
+    }
     return raw;
 }
 
-export async function runProjectScaleCli(argv: readonly string[]): Promise<number> {
-    const args = parseProjectScaleArgs(argv);
-
-    if (args.subcommand === 'generate') {
-        const baseOut = args.outDir ?? resolve('.agents/artifacts/sourdaw/project-scale/generated');
-        const generated = [];
-        for (const trackCount of args.tracks) {
-            const built = await buildScaleProject({
-                trackCount,
-                seed: args.seed,
-                durationBeats: args.durationBeats,
-            });
-            const tierDir = join(baseOut, `tier-${trackCount}`);
-            const paths = writeScaleProjectBundle(tierDir, built);
-            generated.push({
-                trackCount,
-                seed: args.seed,
-                sdawBytes: built.sdawBytes.byteLength,
-                loadTimeMs: built.loadTimeMs,
-                ...paths,
-            });
-        }
-        console.log(JSON.stringify({ subcommand: 'generate', tiers: generated }, null, 2));
-        return 0;
+async function runGenerateSubcommand(args: CliArgs): Promise<number> {
+    const baseOut = args.outDir ?? join(tmpdir(), 'sourdaw-project-scale', 'generated');
+    const generated = [];
+    for (const trackCount of args.tracks) {
+        const built = await buildScaleProject({
+            trackCount,
+            seed: args.seed,
+            durationBeats: args.durationBeats,
+        });
+        const tierDir = join(baseOut, `tier-${trackCount}`);
+        const paths = writeScaleProjectBundle(tierDir, built);
+        generated.push({
+            trackCount,
+            seed: args.seed,
+            sdawBytes: built.sdawBytes.byteLength,
+            loadTimeMs: built.loadTimeMs,
+            ...paths,
+        });
     }
+    console.log(JSON.stringify({ subcommand: 'generate', tiers: generated }, null, 2));
+    return 0;
+}
 
+async function runMeasureSubcommand(args: CliArgs): Promise<number> {
     const machine = detectMachineProfile({ sharedMachineOverride: args.sharedMachineOverride });
     const records: ScaleRunRecord[] = [];
     const comparisons: ScaleComparisonResult[] = [];
@@ -244,9 +260,6 @@ export async function runProjectScaleCli(argv: readonly string[]): Promise<numbe
         }
         records.push(record);
 
-        if (args.seriesDir !== null) {
-            appendMachineSeriesEntry(args.seriesDir, record);
-        }
         if (args.comparePath !== null) {
             const baseline = loadBaselineForTrackCount(args.comparePath, trackCount);
             const comparison = compareScaleRuns(baseline, record, { tolerance: args.tolerance });
@@ -255,10 +268,21 @@ export async function runProjectScaleCli(argv: readonly string[]): Promise<numbe
                 hasFailure = true;
             }
         }
+        if (args.seriesDir !== null) {
+            appendMachineSeriesEntry(args.seriesDir, record);
+        }
     }
 
     console.log(JSON.stringify({ subcommand: 'measure', machine, records, comparisons }, null, 2));
     return hasFailure ? 1 : 0;
+}
+
+export async function runProjectScaleCli(argv: readonly string[]): Promise<number> {
+    const args = parseProjectScaleArgs(argv);
+    if (args.subcommand === 'generate') {
+        return runGenerateSubcommand(args);
+    }
+    return runMeasureSubcommand(args);
 }
 
 const isEntrypoint =

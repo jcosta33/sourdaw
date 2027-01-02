@@ -3,57 +3,31 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { arch, cpus, platform, totalmem } from 'node:os';
 import { join } from 'node:path';
 
-import { type BlockLoadMetrics, type MemorySnapshot, type ScrollSmoothnessMetrics } from './metrics';
+import {
+    isMachineScaleSeries,
+    isSafeMachineId,
+    isScaleRunRecord,
+    SCALE_SERIES_SCHEMA,
+    type MachineProfile,
+    type MachineScaleSeries,
+    type ScaleNativeBufferMetric,
+    type ScaleNativeRunSummary,
+    type ScaleRunRecord,
+} from './seriesSchema';
 
-export const SCALE_SERIES_SCHEMA = 'sourdaw.project-scale-series/v1' as const;
+export {
+    isMachineScaleSeries,
+    isScaleRunRecord,
+    SCALE_SERIES_SCHEMA,
+    type MachineProfile,
+    type MachineScaleSeries,
+    type ScaleNativeBufferMetric,
+    type ScaleNativeRunSummary,
+    type ScaleRunRecord,
+};
 
 const CI_ENV_KEYS = ['CI', 'GITHUB_ACTIONS', 'BUILDKITE', 'JENKINS_URL', 'CIRCLECI', 'GITLAB_CI'] as const;
-
-export type MachineProfile = {
-    machineId: string;
-    os: string;
-    arch: string;
-    cpuModel: string;
-    cpuCores: number;
-    totalMemoryBytes: number;
-    sharedMachine: boolean;
-    sharedMachineReason: string | null;
-};
-
-export type ScaleNativeBufferMetric = BlockLoadMetrics & {
-    wallClockMs: number;
-    exportSpeedRatio: number;
-};
-
-export type ScaleNativeRunSummary = {
-    admittedTracks: number;
-    refusedTracks: number;
-    maxEngineTracks: number;
-    engineCapacityExceeded: boolean;
-    bufferSizes: ScaleNativeBufferMetric[];
-};
-
-export type ScaleRunRecord = {
-    schemaVersion: typeof SCALE_SERIES_SCHEMA;
-    recordedAt: string;
-    machine: MachineProfile;
-    trackCount: number;
-    seed: number;
-    durationBeats: number;
-    durationSeconds: number;
-    sampleRate: number;
-    sdawBytes: number;
-    loadTimeMs: number;
-    memory: MemorySnapshot;
-    scroll: ScrollSmoothnessMetrics;
-    native?: ScaleNativeRunSummary;
-};
-
-export type MachineScaleSeries = {
-    schemaVersion: typeof SCALE_SERIES_SCHEMA;
-    machine: MachineProfile;
-    entries: ScaleRunRecord[];
-};
+const RELATIVE_EPSILON = 1e-12;
 
 export type ScaleRegression = {
     metric: string;
@@ -65,7 +39,7 @@ export type ScaleRegression = {
 
 export type ScaleComparisonResult = {
     ok: boolean;
-    status: 'pass' | 'regressed' | 'refused-cross-machine';
+    status: 'pass' | 'regressed' | 'refused-cross-machine' | 'refused-mismatched-scenario';
     tolerance: number;
     baselineMachineId: string;
     currentMachineId: string;
@@ -126,41 +100,14 @@ export function detectMachineProfile(options?: DetectMachineProfileOptions): Mac
 }
 
 function seriesFilePath(seriesDir: string, machineId: string): string {
+    if (!isSafeMachineId(machineId)) {
+        throw new Error(`Invalid machineId '${machineId}'`);
+    }
     return join(seriesDir, `${machineId}.json`);
 }
 
 function isErrnoWithCode(error: unknown, code: string): boolean {
     return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-export function isScaleRunRecord(value: unknown): value is ScaleRunRecord {
-    return (
-        isRecord(value) &&
-        value.schemaVersion === SCALE_SERIES_SCHEMA &&
-        isRecord(value.machine) &&
-        typeof value.machine.machineId === 'string' &&
-        typeof value.trackCount === 'number' &&
-        typeof value.loadTimeMs === 'number' &&
-        isRecord(value.memory) &&
-        typeof value.memory.rssBytes === 'number' &&
-        isRecord(value.scroll) &&
-        typeof value.scroll.measured === 'boolean'
-    );
-}
-
-export function isMachineScaleSeries(value: unknown): value is MachineScaleSeries {
-    return (
-        isRecord(value) &&
-        value.schemaVersion === SCALE_SERIES_SCHEMA &&
-        isRecord(value.machine) &&
-        typeof value.machine.machineId === 'string' &&
-        Array.isArray(value.entries) &&
-        value.entries.every(isScaleRunRecord)
-    );
 }
 
 export function readMachineSeries(seriesDir: string, machineId: string): MachineScaleSeries | null {
@@ -179,6 +126,9 @@ export function readMachineSeries(seriesDir: string, machineId: string): Machine
     if (!isMachineScaleSeries(parsed)) {
         throw new Error(`Invalid project-scale series schema in ${filePath}`);
     }
+    if (parsed.machine.machineId !== machineId) {
+        throw new Error(`Series file ${filePath} machineId mismatch: ${parsed.machine.machineId} !== ${machineId}`);
+    }
     return parsed;
 }
 
@@ -186,6 +136,9 @@ export function appendMachineSeriesEntry(
     seriesDir: string,
     record: ScaleRunRecord
 ): { filePath: string; series: MachineScaleSeries } {
+    if (!isSafeMachineId(record.machine.machineId)) {
+        throw new Error(`Invalid machineId '${record.machine.machineId}'`);
+    }
     mkdirSync(seriesDir, { recursive: true });
     const existing = readMachineSeries(seriesDir, record.machine.machineId);
     const series: MachineScaleSeries = existing
@@ -204,6 +157,12 @@ export function appendMachineSeriesEntry(
     return { filePath, series };
 }
 
+function assertNonNegativeFinite(value: number, label: string): void {
+    if (!Number.isFinite(value) || value < 0) {
+        throw new Error(`${label} must be finite and non-negative, received ${String(value)}`);
+    }
+}
+
 function checkRelativeIncrease(
     regressions: ScaleRegression[],
     metric: string,
@@ -211,11 +170,22 @@ function checkRelativeIncrease(
     current: number,
     tolerance: number
 ): void {
-    if (baseline <= 0) {
+    assertNonNegativeFinite(baseline, `baseline ${metric}`);
+    assertNonNegativeFinite(current, `current ${metric}`);
+    if (baseline === 0) {
+        if (current > 0) {
+            regressions.push({
+                metric,
+                baseline,
+                current,
+                relativeChange: Number.POSITIVE_INFINITY,
+                detail: `${metric} increased from 0 to ${String(current)}`,
+            });
+        }
         return;
     }
     const relativeChange = (current - baseline) / baseline;
-    if (relativeChange > tolerance) {
+    if (relativeChange > tolerance + RELATIVE_EPSILON) {
         regressions.push({
             metric,
             baseline,
@@ -233,11 +203,13 @@ function checkRelativeDrop(
     current: number,
     tolerance: number
 ): void {
-    if (baseline <= 0) {
+    assertNonNegativeFinite(baseline, `baseline ${metric}`);
+    assertNonNegativeFinite(current, `current ${metric}`);
+    if (baseline === 0) {
         return;
     }
     const relativeDrop = (baseline - current) / baseline;
-    if (relativeDrop > tolerance) {
+    if (relativeDrop > tolerance + RELATIVE_EPSILON) {
         regressions.push({
             metric,
             baseline,
@@ -245,6 +217,66 @@ function checkRelativeDrop(
             relativeChange: -relativeDrop,
             detail: `${metric} dropped by ${(relativeDrop * 100).toFixed(1)}% (limit ${(tolerance * 100).toFixed(1)}%)`,
         });
+    }
+}
+
+function compareNativeSummaries(
+    regressions: ScaleRegression[],
+    baseline: ScaleNativeRunSummary,
+    current: ScaleNativeRunSummary,
+    tolerance: number
+): void {
+    if (current.refusedTracks > baseline.refusedTracks) {
+        regressions.push({
+            metric: 'native.refusedTracks',
+            baseline: baseline.refusedTracks,
+            current: current.refusedTracks,
+            relativeChange: current.refusedTracks - baseline.refusedTracks,
+            detail: `native.refusedTracks increased from ${String(baseline.refusedTracks)} to ${String(current.refusedTracks)}`,
+        });
+    }
+    if (!baseline.engineCapacityExceeded && current.engineCapacityExceeded) {
+        regressions.push({
+            metric: 'native.engineCapacityExceeded',
+            baseline: 0,
+            current: 1,
+            relativeChange: 1,
+            detail: 'native.engineCapacityExceeded flipped from false to true',
+        });
+    }
+    const baselineByFrames = new Map<number, ScaleNativeBufferMetric>();
+    for (const item of baseline.bufferSizes) {
+        baselineByFrames.set(item.blockFrames, item);
+    }
+    for (const curItem of current.bufferSizes) {
+        const baseItem = baselineByFrames.get(curItem.blockFrames);
+        if (!baseItem) {
+            continue;
+        }
+        const prefix = `native.buffer[${String(curItem.blockFrames)}]`;
+        checkRelativeIncrease(
+            regressions,
+            `${prefix}.peakLoadRatio`,
+            baseItem.peakLoadRatio,
+            curItem.peakLoadRatio,
+            tolerance
+        );
+        checkRelativeDrop(
+            regressions,
+            `${prefix}.exportSpeedRatio`,
+            baseItem.exportSpeedRatio,
+            curItem.exportSpeedRatio,
+            tolerance
+        );
+        if (curItem.dropoutCount > baseItem.dropoutCount) {
+            regressions.push({
+                metric: `${prefix}.dropoutCount`,
+                baseline: baseItem.dropoutCount,
+                current: curItem.dropoutCount,
+                relativeChange: curItem.dropoutCount - baseItem.dropoutCount,
+                detail: `${prefix}.dropoutCount increased from ${String(baseItem.dropoutCount)} to ${String(curItem.dropoutCount)}`,
+            });
+        }
     }
 }
 
@@ -270,6 +302,22 @@ export function compareScaleRuns(
         };
     }
 
+    const sameScenario =
+        baseline.trackCount === current.trackCount &&
+        baseline.sampleRate === current.sampleRate &&
+        baseline.durationSeconds === current.durationSeconds;
+    if (!sameScenario) {
+        return {
+            ok: false,
+            status: 'refused-mismatched-scenario',
+            tolerance,
+            baselineMachineId: baseline.machine.machineId,
+            currentMachineId: current.machine.machineId,
+            reason: `Mismatched scenario: trackCount/sampleRate/durationSeconds differ`,
+            regressions: [],
+        };
+    }
+
     const regressions: ScaleRegression[] = [];
     checkRelativeIncrease(regressions, 'loadTimeMs', baseline.loadTimeMs, current.loadTimeMs, tolerance);
     checkRelativeIncrease(regressions, 'memory.rssBytes', baseline.memory.rssBytes, current.memory.rssBytes, tolerance);
@@ -279,40 +327,7 @@ export function compareScaleRuns(
     }
 
     if (baseline.native && current.native) {
-        const baselineByFrames = new Map<number, ScaleNativeBufferMetric>();
-        for (const item of baseline.native.bufferSizes) {
-            baselineByFrames.set(item.blockFrames, item);
-        }
-        for (const curItem of current.native.bufferSizes) {
-            const baseItem = baselineByFrames.get(curItem.blockFrames);
-            if (!baseItem) {
-                continue;
-            }
-            const prefix = `native.buffer[${String(curItem.blockFrames)}]`;
-            checkRelativeIncrease(
-                regressions,
-                `${prefix}.peakLoadRatio`,
-                baseItem.peakLoadRatio,
-                curItem.peakLoadRatio,
-                tolerance
-            );
-            checkRelativeDrop(
-                regressions,
-                `${prefix}.exportSpeedRatio`,
-                baseItem.exportSpeedRatio,
-                curItem.exportSpeedRatio,
-                tolerance
-            );
-            if (curItem.dropoutCount > baseItem.dropoutCount) {
-                regressions.push({
-                    metric: `${prefix}.dropoutCount`,
-                    baseline: baseItem.dropoutCount,
-                    current: curItem.dropoutCount,
-                    relativeChange: curItem.dropoutCount - baseItem.dropoutCount,
-                    detail: `${prefix}.dropoutCount increased from ${String(baseItem.dropoutCount)} to ${String(curItem.dropoutCount)}`,
-                });
-            }
-        }
+        compareNativeSummaries(regressions, baseline.native, current.native, tolerance);
     }
 
     return {

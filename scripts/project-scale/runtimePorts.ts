@@ -1,7 +1,6 @@
 import { configureAudioEngineRuntime } from '#/app/configureAudioEngineRuntime';
 import { configureDeviceRuntimeSink } from '#/app/configureDeviceRuntimeSink';
 import { configureOfflineRenderProjections } from '#/app/configureOfflineRenderProjections';
-import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { initAudioBufferCacheAccess } from '#/app/initAudioBufferCacheAccess';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
@@ -17,6 +16,7 @@ import {
     takeLaneStore,
 } from '#/modules/Arrangement/stores';
 import {
+    getArrangementHandlers,
     getPluginById,
     quantiseDeviceParameterValue,
     setArrangementEventBus,
@@ -29,7 +29,7 @@ import {
     updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
-import { setModulationDependencies } from '#/modules/Automation/useCases';
+import { getAutomationHandlers, setModulationDependencies } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -53,7 +53,7 @@ import {
     sessionUndoWitnessStampPort,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultMidiStoreState } from '#/modules/MIDI/stores';
-import { setMidiStoreState } from '#/modules/MIDI/useCases';
+import { getMidiNoteTransformHandlers, setMidiStoreState } from '#/modules/MIDI/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { setSidechainRoutes } from '#/modules/Routing/useCases';
 import {
@@ -162,7 +162,11 @@ export function bootScaleRuntimePorts(): void {
     });
     clearUndoHistory();
     clearHandlerRegistry();
-    registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
+    registerProductionCommandHandlers([
+        getArrangementHandlers(),
+        getAutomationHandlers(),
+        getMidiNoteTransformHandlers(),
+    ]);
 }
 
 export async function teardownScaleRuntimePorts(): Promise<void> {

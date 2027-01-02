@@ -10,22 +10,30 @@ import {
 describe('project-scale metrics', () => {
     it('drives peakLoadRatio and dropoutCount from worst-case block rather than mean', () => {
         // 128 frames at 48 kHz -> budgetMs = 2.666667 ms.
-        // Mean is ~0.68 ms (< budget) and p95 is 1.1 ms (< budget), while one
+        // Mean is 0.68 ms (< budget) and p95 is 1.1 ms (< budget), while one
         // unsorted spike of 3.2 ms exceeds the budget and causes 1 dropout.
         const durations = [
-            0.4, 0.8, 0.5, 3.2, 0.6, 0.4, 0.7, 0.5, 0.3, 0.9, 0.5, 0.4, 1.1, 0.6, 0.5, 0.4, 0.6, 0.5, 0.4, 0.5,
+            0.4, 0.6, 0.5, 3.2, 0.6, 0.4, 0.7, 0.5, 0.3, 0.9, 0.5, 0.4, 1.1, 0.6, 0.5, 0.4, 0.6, 0.5, 0.4, 0.5,
         ];
 
         const metrics = computeBlockLoadMetrics(durations, 128, 48_000);
 
         expect(metrics.totalBlocks).toBe(20);
         expect(metrics.budgetMs).toBeCloseTo((128 / 48_000) * 1000, 6);
-        expect(metrics.meanBlockMs).toBeLessThan(metrics.budgetMs);
-        expect(metrics.p95BlockMs).toBeLessThan(metrics.budgetMs);
+        expect(metrics.meanBlockMs).toBeCloseTo(0.68, 6);
+        expect(metrics.p95BlockMs).toBe(1.1);
         expect(metrics.maxBlockMs).toBe(3.2);
         expect(metrics.peakLoadRatio).toBeCloseTo(3.2 / metrics.budgetMs, 6);
         expect(metrics.peakLoadRatio).toBeGreaterThan(1);
         expect(metrics.dropoutCount).toBe(1);
+    });
+
+    it('treats durations equal to budgetMs as zero dropouts and peakLoadRatio 1', () => {
+        const budgetMs = (128 / 48_000) * 1000;
+        const metrics = computeBlockLoadMetrics([budgetMs * 0.5, budgetMs], 128, 48_000);
+
+        expect(metrics.peakLoadRatio).toBe(1);
+        expect(metrics.dropoutCount).toBe(0);
     });
 
     it('rejects invalid block load inputs', () => {

@@ -66,9 +66,10 @@ describe('project-scale deterministic maker', () => {
         for (const midiTrack of midiTracks) {
             for (const clip of midiTrack.clips) {
                 expect(clip.type).toBe('midi');
-                if (clip.type === 'midi') {
-                    expect(clip.notes.length).toBeGreaterThanOrEqual(4);
+                if (clip.type !== 'midi') {
+                    throw new Error(`Expected midi clip, got ${clip.type}`);
                 }
+                expect(clip.notes.length).toBeGreaterThanOrEqual(4);
             }
         }
     });
