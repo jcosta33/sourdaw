@@ -75,14 +75,17 @@ test.describe('Session view — slot and key layout', () => {
 
         await clip.focus();
 
+        const keyBoxAfterFocus = await firstKey.boundingBox();
+        const keysEdgeAfterFocus = (keyBoxAfterFocus?.x ?? 0) + (keyBoxAfterFocus?.width ?? 0);
         const clipBox = await clip.boundingBox();
         const scrollerBox = await heads.evaluate((list) => {
             const rect = list.parentElement?.parentElement?.getBoundingClientRect();
             return rect ? { x: rect.x, width: rect.width } : null;
         });
+        expect(keyBoxAfterFocus).not.toBeNull();
         expect(clipBox).not.toBeNull();
         expect(scrollerBox).not.toBeNull();
-        expect(clipBox?.x).toBeGreaterThanOrEqual(keysEdge);
+        expect(clipBox?.x).toBeGreaterThanOrEqual(keysEdgeAfterFocus);
         expect((clipBox?.x ?? 0) + (clipBox?.width ?? 0)).toBeLessThanOrEqual(
             (scrollerBox?.x ?? 0) + (scrollerBox?.width ?? 0)
         );
@@ -101,10 +104,19 @@ test.describe('Session view — slot and key layout', () => {
             }
         }
         await expect(clip).toBeFocused();
+        const keyBoxAfterTab = await firstKey.boundingBox();
+        const keysEdgeAfterTab = (keyBoxAfterTab?.x ?? 0) + (keyBoxAfterTab?.width ?? 0);
         const tabClipBox = await clip.boundingBox();
-        expect(tabClipBox?.x).toBeGreaterThanOrEqual(keysEdge);
+        const tabScrollerBox = await heads.evaluate((list) => {
+            const rect = list.parentElement?.parentElement?.getBoundingClientRect();
+            return rect ? { x: rect.x, width: rect.width } : null;
+        });
+        expect(keyBoxAfterTab).not.toBeNull();
+        expect(tabClipBox).not.toBeNull();
+        expect(tabScrollerBox).not.toBeNull();
+        expect(tabClipBox?.x).toBeGreaterThanOrEqual(keysEdgeAfterTab);
         expect((tabClipBox?.x ?? 0) + (tabClipBox?.width ?? 0)).toBeLessThanOrEqual(
-            (scrollerBox?.x ?? 0) + (scrollerBox?.width ?? 0)
+            (tabScrollerBox?.x ?? 0) + (tabScrollerBox?.width ?? 0)
         );
 
         const scrollLeftAtClip = await heads.evaluate((list) => list.parentElement?.parentElement?.scrollLeft ?? -1);
@@ -153,15 +165,21 @@ test.describe('Session view — slot and key layout', () => {
 
             await clip.focus();
 
+            const keyBoxAfter = await firstKey.boundingBox();
+            const keysEdgeAfter = (keyBoxAfter?.x ?? 0) + (keyBoxAfter?.width ?? 0);
+            const headsBoxAfter = await heads.boundingBox();
+            const headsFootAfter = (headsBoxAfter?.y ?? 0) + (headsBoxAfter?.height ?? 0);
             const clearBox = await clip.boundingBox();
             const scrollerBox = await heads.evaluate((list) => {
                 const rect = list.parentElement?.parentElement?.getBoundingClientRect();
                 return rect ? { x: rect.x, width: rect.width } : null;
             });
+            expect(keyBoxAfter).not.toBeNull();
+            expect(headsBoxAfter).not.toBeNull();
             expect(clearBox).not.toBeNull();
             expect(scrollerBox).not.toBeNull();
-            expect(clearBox?.x).toBeGreaterThanOrEqual(keysEdge);
-            expect(clearBox?.y).toBeGreaterThanOrEqual(headsFoot);
+            expect(clearBox?.x).toBeGreaterThanOrEqual(keysEdgeAfter);
+            expect(clearBox?.y).toBeGreaterThanOrEqual(headsFootAfter);
             expect((clearBox?.x ?? 0) + (clearBox?.width ?? 0)).toBeLessThanOrEqual(
                 (scrollerBox?.x ?? 0) + (scrollerBox?.width ?? 0)
             );
