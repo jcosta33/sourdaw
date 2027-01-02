@@ -21,12 +21,16 @@ import { pausedProjectDirectoryWrites } from '../helpers/pausedProjectDirectoryW
 import { savedProjectWitness } from '../helpers/savedProjectWitness';
 import { migrateActiveProjectIdentity } from '../migrateActiveProjectIdentity';
 
-import { applyLockedSnapshotResult } from './applyLockedSnapshotResult';
+import { applyLockedSnapshotResult, type LockedSnapshotFolderResult } from './applyLockedSnapshotResult';
 import { buildPreparedProjectSaveData } from './buildPreparedProjectSaveData';
 import { buildRecentProjectBranchBundle } from './buildRecentProjectBranchBundle';
 import { captureExternalPluginStates } from './captureExternalPluginStates';
-import { commitProjectDirectory, type DirectoryCommitOutcome } from './commitProjectDirectory';
-import { folderSaveFailureNotice, ProjectFolderSaveError } from './folderSaveFailureNotice';
+import { commitProjectDirectory } from './commitProjectDirectory';
+import {
+    folderSaveFailureNotice,
+    ProjectFolderAndBrowserSaveError,
+    ProjectFolderSaveError,
+} from './folderSaveFailureNotice';
 import { pluginStateEditCount } from './pluginStateEditCount';
 import { ProjectSnapshotSupersededError } from './ProjectSnapshotSupersededError';
 
@@ -160,25 +164,41 @@ async function commitLockedProjectSnapshot(input: {
             assertSnapshotContinuation: () => assertSnapshotContinuation(audioDurabilityReceipt),
         });
 
-        let folderOutcome: DirectoryCommitOutcome = 'none';
+        let folderResult: LockedSnapshotFolderResult = { status: 'none' };
         if (context.folderSave) {
-            folderOutcome = await commitProjectDirectory({
-                projectId: context.projectId,
-                createdAt: persistedProject.createdAt,
-                recentKey,
-                selectedRoot: context.selectedRoot,
-                requireFolderSelection: context.requireFolderSelection,
-                built,
-                assertSnapshotContinuation: () => assertSnapshotContinuation(audioDurabilityReceipt),
-            });
-        }
-        if (folderOutcome === 'selection-cancelled') {
-            return false;
+            try {
+                const folderOutcome = await commitProjectDirectory({
+                    projectId: context.projectId,
+                    createdAt: persistedProject.createdAt,
+                    recentKey,
+                    selectedRoot: context.selectedRoot,
+                    requireFolderSelection: context.requireFolderSelection,
+                    built,
+                    assertSnapshotContinuation: () => assertSnapshotContinuation(audioDurabilityReceipt),
+                });
+                if (folderOutcome === 'selection-cancelled') {
+                    return false;
+                }
+                folderResult = { status: folderOutcome };
+            } catch (error) {
+                if (!(error instanceof ProjectFolderSaveError)) {
+                    throw error;
+                }
+                assertSnapshotContinuation(audioDurabilityReceipt);
+                folderResult = { status: 'write-failed', error };
+            }
         }
 
         // Awaited, so a rejected transaction reaches the catch below
         // rather than being reported as a successful save.
-        await writeNamedProjectJsonByKey(recentKey, JSON.stringify(built.data), branchBundle);
+        try {
+            await writeNamedProjectJsonByKey(recentKey, JSON.stringify(built.data), branchBundle);
+        } catch (browserWriteError) {
+            if (folderResult.status === 'write-failed') {
+                throw new ProjectFolderAndBrowserSaveError(folderResult.error, browserWriteError);
+            }
+            throw browserWriteError;
+        }
         assertSnapshotContinuation(audioDurabilityReceipt);
 
         // Only record the recent-projects entry once the snapshot
@@ -187,7 +207,7 @@ async function commitLockedProjectSnapshot(input: {
         assertSnapshotContinuation(audioDurabilityReceipt);
 
         const committed = applyLockedSnapshotResult({
-            folderOutcome,
+            folderResult,
             projectId: context.projectId,
             sessionIdentity: context.sessionIdentity,
             settledTakesAtSnapshot: context.settledTakesAtSnapshot,
@@ -195,6 +215,7 @@ async function commitLockedProjectSnapshot(input: {
             pluginEditsAtCapture: context.pluginEditsAtCapture,
             explicitUserSave: context.explicitUserSave,
             canNotifyFailure: canNotifyFolderFailure(context.outgoing, context.isCurrent),
+            retrySave: () => saveProject({ requestFolderSelection: true }),
             chooseFolder: () => saveProject({ requestFolderSelection: true, forceFolderSelection: true }),
         });
         if (committed && projectStore.value?.dirty === false) {
@@ -440,12 +461,11 @@ function shouldNotifyOutgoingSaveFailure(outgoing: OutgoingSave | undefined): bo
 function handlePersistProjectFailure(input: {
     error: unknown;
     projectId: string | undefined;
-    sessionIdentity: string;
     outgoing: OutgoingSave | undefined;
     explicitUserSave: boolean;
     isCurrent: () => boolean;
 }): false {
-    const { error, projectId, sessionIdentity, outgoing, explicitUserSave, isCurrent } = input;
+    const { error, projectId, outgoing, explicitUserSave, isCurrent } = input;
     const isSuperseded = folderSaveFailureNotice
         .collectErrorChain(error)
         .some((candidate) => candidate instanceof ProjectSnapshotSupersededError);
@@ -456,19 +476,20 @@ function handlePersistProjectFailure(input: {
         );
         return false;
     }
-    if (error instanceof ProjectFolderSaveError) {
-        logger.warn('[saveProject] Project folder persistence failed:', error.cause ?? error);
+    if (error instanceof ProjectFolderAndBrowserSaveError) {
+        logger.warn('[saveProject] Project folder persistence failed:', error.folderError.cause ?? error.folderError);
+        logger.warn('[saveProject] Named browser copy persistence failed:', error.browserError);
         if (canNotifyFolderFailure(outgoing, isCurrent) && projectId) {
-            folderSaveFailureNotice.reportWriteFailure({
+            folderSaveFailureNotice.reportWriteAndBrowserFailure({
                 projectId,
-                sessionIdentity,
-                folderName: error.folderName,
-                reason: error.reason,
-                explicitUserSave,
+                folderName: error.folderError.folderName,
+                reason: error.folderError.reason,
                 retrySave: () => saveProject({ requestFolderSelection: true }),
                 chooseAnotherFolder: () => saveProject({ requestFolderSelection: true, forceFolderSelection: true }),
                 downloadCopy: exportProjectFile,
             });
+        } else if (!projectId && shouldNotifyOutgoingSaveFailure(outgoing)) {
+            notifyUser('Save failed — your latest changes could not be persisted.', 'error');
         }
         return false;
     }
@@ -730,7 +751,6 @@ async function persistProjectSnapshot(input: {
         return handlePersistProjectFailure({
             error,
             projectId: activeProjectId,
-            sessionIdentity,
             outgoing,
             explicitUserSave,
             isCurrent,

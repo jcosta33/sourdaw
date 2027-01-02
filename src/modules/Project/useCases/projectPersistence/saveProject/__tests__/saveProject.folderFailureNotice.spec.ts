@@ -4,12 +4,15 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 import { type NotificationAction } from '#/utils/Notification/notificationEventBus';
 
 import { CURRENT_PROJECT_VERSION, type ProjectData } from '../../../../models/ProjectData';
+import { RECENT_PROJECT_BRANCHES_FORMAT_VERSION } from '../../../../models/RecentProjectBranches';
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
+import { savedProjectWitness } from '../../helpers/savedProjectWitness';
 import { folderSaveFailureNotice } from '../folderSaveFailureNotice';
 import { ProjectSnapshotSupersededError } from '../ProjectSnapshotSupersededError';
 import { saveProject } from '../saveProject';
 
 import type { ensureCachedAudioBuffersDurable } from '#/modules/AudioEngine/useCases';
+import type { BranchStoreState } from '#/modules/CrdtDocument/stores/branchStore';
 import type { inspectCurrentAgentProjectRepairState } from '#/modules/CrdtDocument/useCases';
 import type { ProjectStoreState } from '../../../../stores/projectStore';
 import type { BuiltProjectData } from '../../fileIO/buildProjectData';
@@ -44,6 +47,7 @@ const mocks = vi.hoisted(() => {
         migrateActiveProjectIdentity: vi.fn(() => Promise.resolve(false)),
         repairState,
         actionHistory: { value: null },
+        branchStoreValue: null as unknown,
         writeNamedProjectJsonByKey: vi.fn<(key: string, json: string, branchBundle?: unknown) => Promise<void>>(),
         readNamedProjectJson: vi.fn<(key: string) => Promise<string | null>>(),
         ensureCachedAudioBuffersDurable: vi.fn<typeof ensureCachedAudioBuffersDurable>(() =>
@@ -131,7 +135,7 @@ vi.mock('../../fileIO/exportProjectFile', () => ({
 }));
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
-    captureDurableDocumentWitness: vi.fn(() => ''),
+    captureDurableDocumentWitness: vi.fn(() => 'clean-witness'),
     captureProjectIdentity: mocks.captureProjectIdentity,
     durableDocumentMatchesLiveIgnoringSaveWrites: vi.fn(() => true),
     exportSdawFile: vi.fn(() => new Blob([new Uint8Array([1, 2, 3])])),
@@ -143,7 +147,11 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
 vi.mock('#/modules/CrdtDocument/stores', () => ({
     agentProjectRepairStateStore: mocks.repairState,
     actionHistoryStore: mocks.actionHistory,
-    branchStore: { value: null },
+    branchStore: {
+        get value() {
+            return mocks.branchStoreValue;
+        },
+    },
     captureProjectIdentity: vi.fn(() => 'project-identity'),
     captureProjectRootIdentity: vi.fn(() => 'project-root-identity'),
 }));
@@ -259,8 +267,34 @@ function readNotifyCall(index: number): NotifyCall {
 }
 
 describe('saveProject folder save failure notices', () => {
+    let recordCleanWitnessSpy: ReturnType<typeof vi.spyOn>;
+
+    function expectBrowserCopyWrittenWhileDirty(): void {
+        expect(mocks.writeNamedProjectJsonByKey).toHaveBeenCalledOnce();
+        expect(mocks.writeNamedProjectJsonByKey).toHaveBeenCalledWith(
+            'sourdaw:project:1700000000000',
+            expect.any(String),
+            null
+        );
+        const writtenJson = mocks.writeNamedProjectJsonByKey.mock.calls[0]?.[1];
+        expect(typeof writtenJson).toBe('string');
+        const parsed = JSON.parse(writtenJson ?? '{}') as { meta?: { projectId?: string; name?: string } };
+        expect(parsed.meta?.projectId).toBe(PROJECT_ID);
+        expect(parsed.meta?.name).toBe('My Song');
+        expect(mocks.addToRecentProjects).toHaveBeenCalledOnce();
+        expect(mocks.addToRecentProjects).toHaveBeenCalledWith('My Song', 'sourdaw:project:1700000000000', PROJECT_ID);
+        expect(mocks.projectStoreSet).toHaveBeenLastCalledWith(
+            expect.objectContaining({ dirty: true, identityPersistencePending: false })
+        );
+        expect(mocks.projectStoreValue.value?.dirty).toBe(true);
+        expect(recordCleanWitnessSpy).not.toHaveBeenCalled();
+    }
+
     beforeEach(() => {
         vi.clearAllMocks();
+        recordCleanWitnessSpy = vi
+            .spyOn(savedProjectWitness, 'recordCleanProjectWitness')
+            .mockResolvedValue(undefined);
         folderSaveFailureNotice.clear();
         const lockManager = createControlledLockManager();
         vi.stubGlobal('navigator', { ...navigator, locks: lockManager.locks });
@@ -283,6 +317,7 @@ describe('saveProject folder save failure notices', () => {
         mocks.migrateActiveProjectIdentity.mockResolvedValue(false);
         mocks.repairState.value = null;
         mocks.actionHistory.value = null;
+        mocks.branchStoreValue = null;
         mocks.writeNamedProjectJsonByKey.mockResolvedValue(undefined);
         mocks.readNamedProjectJson.mockResolvedValue(null);
         mocks.exportProjectFile.mockResolvedValue('written');
@@ -296,6 +331,7 @@ describe('saveProject folder save failure notices', () => {
     });
 
     afterEach(() => {
+        recordCleanWitnessSpy.mockRestore();
         Reflect.deleteProperty(window, 'showDirectoryPicker');
         vi.unstubAllGlobals();
     });
@@ -308,6 +344,8 @@ describe('saveProject folder save failure notices', () => {
         expect(mocks.projectStoreSet).toHaveBeenLastCalledWith(
             expect.objectContaining({ dirty: false, identityPersistencePending: false })
         );
+        expect(recordCleanWitnessSpy).toHaveBeenCalledOnce();
+        expect(recordCleanWitnessSpy).toHaveBeenCalledWith(PROJECT_ID, 'clean-witness');
         expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
@@ -321,6 +359,7 @@ describe('saveProject folder save failure notices', () => {
         expect(mocks.projectStoreSet).toHaveBeenLastCalledWith(
             expect.objectContaining({ dirty: true, identityPersistencePending: false })
         );
+        expect(recordCleanWitnessSpy).not.toHaveBeenCalled();
         expect(mocks.notifyUser).toHaveBeenCalledOnce();
         const [message, level, primary, secondary] = readNotifyCall(0);
         expect(message).toBe('Saved in the browser. The project folder could not be reached.');
@@ -334,6 +373,8 @@ describe('saveProject folder save failure notices', () => {
         expect(mocks.beginProjectDirectorySelection).toHaveBeenCalledOnce();
         expect(mocks.projectDirectoryWrite).toHaveBeenCalledOnce();
         expect(mocks.projectStoreSet).toHaveBeenLastCalledWith(expect.objectContaining({ dirty: false }));
+        expect(recordCleanWitnessSpy).toHaveBeenCalledOnce();
+        expect(recordCleanWitnessSpy).toHaveBeenCalledWith(PROJECT_ID, 'clean-witness');
 
         mocks.exportProjectFile.mockResolvedValueOnce('written');
         await expect(secondary?.[0]?.execute()).resolves.toBe(true);
@@ -342,14 +383,13 @@ describe('saveProject folder save failure notices', () => {
         expect(mocks.exportProjectFile).toHaveBeenCalledTimes(2);
     });
 
-    it('reports permission withdrawal naming the folder without writing the named browser copy', async () => {
+    it('reports permission withdrawal naming the folder while writing the named browser copy', async () => {
         mocks.loadProjectDirectoryRoot.mockResolvedValue(makeDirectoryHandle('Studio Mixes'));
         mocks.openProjectDirectory.mockRejectedValueOnce(new DOMException('Permission denied', 'NotAllowedError'));
 
         await expect(saveProject()).resolves.toBe(false);
 
-        expect(mocks.writeNamedProjectJsonByKey).not.toHaveBeenCalled();
-        expect(mocks.projectStoreValue.value?.dirty).toBe(true);
+        expectBrowserCopyWrittenWhileDirty();
         expect(mocks.notifyUser).toHaveBeenCalledOnce();
         const [message, level, primary, secondary] = readNotifyCall(0);
         expect(message).toBe(
@@ -360,32 +400,31 @@ describe('saveProject folder save failure notices', () => {
         expect(secondary?.map((action) => action.label)).toEqual(['Choose another folder', 'Download copy']);
     });
 
-    it('classifies openProjectDirectory permission unavailable errors as permission-denied', async () => {
+    it('classifies openProjectDirectory permission unavailable errors as permission-denied while writing the named browser copy', async () => {
         mocks.loadProjectDirectoryRoot.mockResolvedValue(makeDirectoryHandle('Client Tracks'));
         mocks.openProjectDirectory.mockRejectedValueOnce(new Error('Project folder permission is unavailable'));
 
         await expect(saveProject()).resolves.toBe(false);
 
-        expect(mocks.writeNamedProjectJsonByKey).not.toHaveBeenCalled();
-        expect(mocks.notifyUser).toHaveBeenCalledWith(
-            'Could not save to folder "Client Tracks" — permission was withdrawn. Your changes are still unsaved for this folder.',
-            'error',
-            expect.objectContaining({ label: 'Try again' }),
-            expect.arrayContaining([
-                expect.objectContaining({ label: 'Choose another folder' }),
-                expect.objectContaining({ label: 'Download copy' }),
-            ])
+        expectBrowserCopyWrittenWhileDirty();
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        const [message, level, primary, secondary] = readNotifyCall(0);
+        expect(message).toBe(
+            'Could not save to folder "Client Tracks" — permission was withdrawn. Your changes are still unsaved for this folder.'
         );
+        expect(level).toBe('error');
+        expect(primary?.label).toBe('Try again');
+        expect(secondary?.map((action) => action.label)).toEqual(['Choose another folder', 'Download copy']);
     });
 
-    it('reports disconnected drive errors naming the folder without writing the named browser copy', async () => {
+    it('reports disconnected drive errors naming the folder while writing the named browser copy', async () => {
         mocks.loadProjectDirectoryRoot.mockResolvedValue(makeDirectoryHandle('External SSD'));
         mocks.projectDirectoryWrite.mockRejectedValueOnce(new DOMException('Entry not found', 'NotFoundError'));
 
         await expect(saveProject()).resolves.toBe(false);
 
-        expect(mocks.writeNamedProjectJsonByKey).not.toHaveBeenCalled();
-        expect(mocks.projectStoreValue.value?.dirty).toBe(true);
+        expectBrowserCopyWrittenWhileDirty();
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
         const [message, level, primary, secondary] = readNotifyCall(0);
         expect(message).toBe(
             'Could not save to folder "External SSD" — the drive or folder is not connected. Your changes are still unsaved for this folder.'
@@ -395,14 +434,14 @@ describe('saveProject folder save failure notices', () => {
         expect(secondary?.map((action) => action.label)).toEqual(['Choose another folder', 'Download copy']);
     });
 
-    it('reports disk-full errors naming the folder without writing the named browser copy', async () => {
+    it('reports disk-full errors naming the folder while writing the named browser copy', async () => {
         mocks.loadProjectDirectoryRoot.mockResolvedValue(makeDirectoryHandle('Backup Drive'));
         mocks.projectDirectoryWrite.mockRejectedValueOnce(new DOMException('Quota exceeded', 'QuotaExceededError'));
 
         await expect(saveProject()).resolves.toBe(false);
 
-        expect(mocks.writeNamedProjectJsonByKey).not.toHaveBeenCalled();
-        expect(mocks.projectStoreValue.value?.dirty).toBe(true);
+        expectBrowserCopyWrittenWhileDirty();
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
         const [message, level, primary, secondary] = readNotifyCall(0);
         expect(message).toBe(
             'Could not save to folder "Backup Drive" — the drive is full. Your changes are still unsaved for this folder.'
@@ -410,6 +449,165 @@ describe('saveProject folder save failure notices', () => {
         expect(level).toBe('error');
         expect(primary?.label).toBe('Try again');
         expect(secondary?.map((action) => action.label)).toEqual(['Choose another folder', 'Download copy']);
+    });
+
+    it('persists multi-branch companion bundle in the named browser copy when folder write fails', async () => {
+        const forkedBranchState: BranchStoreState = {
+            branches: [
+                {
+                    branchId: 'main',
+                    name: 'Main',
+                    rootDocId: 'root',
+                    sourceBranchId: null,
+                    createdAt: 1700000000000,
+                    createdFromHeads: [],
+                    note: '',
+                },
+                {
+                    branchId: 'dub',
+                    name: 'Dub',
+                    rootDocId: 'branch_dub',
+                    sourceBranchId: 'main',
+                    createdAt: 1700000001000,
+                    createdFromHeads: ['head-1'],
+                    note: '',
+                },
+            ],
+            activeBranchId: 'dub',
+        };
+        mocks.branchStoreValue = forkedBranchState;
+        mocks.loadProjectDirectoryRoot.mockResolvedValue(makeDirectoryHandle('External SSD'));
+        mocks.projectDirectoryWrite.mockRejectedValueOnce(new DOMException('Entry not found', 'NotFoundError'));
+
+        await expect(saveProject()).resolves.toBe(false);
+
+        expect(mocks.writeNamedProjectJsonByKey).toHaveBeenCalledOnce();
+        expect(mocks.writeNamedProjectJsonByKey).toHaveBeenCalledWith(
+            'sourdaw:project:1700000000000',
+            expect.any(String),
+            {
+                formatVersion: RECENT_PROJECT_BRANCHES_FORMAT_VERSION,
+                projectId: PROJECT_ID,
+                updatedAt: expect.any(Number),
+                sdaw: new Uint8Array([1, 2, 3]),
+                branchState: forkedBranchState,
+            }
+        );
+        expect(mocks.addToRecentProjects).toHaveBeenCalledOnce();
+        expect(mocks.addToRecentProjects).toHaveBeenCalledWith('My Song', 'sourdaw:project:1700000000000', PROJECT_ID);
+        expect(mocks.projectStoreValue.value?.dirty).toBe(true);
+        expect(recordCleanWitnessSpy).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+    });
+
+    it('reports double failure honestly without saving recent or clean witness when both folder and browser copy writes fail', async () => {
+        const folderError = new DOMException('Entry not found', 'NotFoundError');
+        const browserError = new DOMException('Quota exceeded', 'QuotaExceededError');
+        mocks.loadProjectDirectoryRoot.mockResolvedValue(makeDirectoryHandle('External SSD'));
+        mocks.projectDirectoryWrite.mockRejectedValueOnce(folderError);
+        mocks.writeNamedProjectJsonByKey.mockRejectedValueOnce(browserError);
+
+        await expect(saveProject()).resolves.toBe(false);
+
+        expect(mocks.projectStoreSet).not.toHaveBeenCalledWith(expect.objectContaining({ dirty: false }));
+        expect(mocks.projectStoreValue.value?.dirty).toBe(true);
+        expect(mocks.addToRecentProjects).not.toHaveBeenCalled();
+        expect(recordCleanWitnessSpy).not.toHaveBeenCalled();
+        expect(mocks.loggerWarn).toHaveBeenCalledWith('[saveProject] Project folder persistence failed:', folderError);
+        expect(mocks.loggerWarn).toHaveBeenCalledWith(
+            '[saveProject] Named browser copy persistence failed:',
+            browserError
+        );
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        const [message, level, primary, secondary] = readNotifyCall(0);
+        expect(message).toBe(
+            'Could not save to folder "External SSD" — the drive or folder is not connected — and the browser copy could not be saved either. Your changes are still unsaved.'
+        );
+        expect(message).not.toContain('Saved in the browser');
+        expect(level).toBe('error');
+        expect(primary?.label).toBe('Try again');
+        expect(secondary?.map((action) => action.label)).toEqual(['Choose another folder', 'Download copy']);
+    });
+
+    it('formats unknown folder error with browser copy failure without claiming a browser save', async () => {
+        const folderError = new Error('disk error');
+        const browserError = new DOMException('Quota exceeded', 'QuotaExceededError');
+        mocks.loadProjectDirectoryRoot.mockResolvedValue(makeDirectoryHandle('External SSD'));
+        mocks.projectDirectoryWrite.mockRejectedValueOnce(folderError);
+        mocks.writeNamedProjectJsonByKey.mockRejectedValueOnce(browserError);
+
+        await expect(saveProject()).resolves.toBe(false);
+
+        expect(mocks.projectStoreSet).not.toHaveBeenCalledWith(expect.objectContaining({ dirty: false }));
+        expect(mocks.projectStoreValue.value?.dirty).toBe(true);
+        expect(mocks.addToRecentProjects).not.toHaveBeenCalled();
+        expect(recordCleanWitnessSpy).not.toHaveBeenCalled();
+        expect(mocks.loggerWarn).toHaveBeenCalledWith('[saveProject] Project folder persistence failed:', folderError);
+        expect(mocks.loggerWarn).toHaveBeenCalledWith(
+            '[saveProject] Named browser copy persistence failed:',
+            browserError
+        );
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        const [message, level, primary, secondary] = readNotifyCall(0);
+        expect(message).toBe(
+            'Could not save to folder "External SSD", and the browser copy could not be saved either. Your changes are still unsaved.'
+        );
+        expect(message).not.toContain('Saved in the browser');
+        expect(level).toBe('error');
+        expect(primary?.label).toBe('Try again');
+        expect(secondary?.map((action) => action.label)).toEqual(['Choose another folder', 'Download copy']);
+    });
+
+    it('does not deduplicate a double failure away after a preceding folder-only failure with the same folder and reason', async () => {
+        mocks.loadProjectDirectoryRoot.mockResolvedValue(makeDirectoryHandle('External SSD'));
+        mocks.projectDirectoryWrite.mockRejectedValue(new DOMException('Entry not found', 'NotFoundError'));
+
+        await expect(saveProject()).resolves.toBe(false);
+        expect(mocks.notifyUser).toHaveBeenCalledTimes(1);
+
+        mocks.writeNamedProjectJsonByKey.mockRejectedValue(new DOMException('Quota exceeded', 'QuotaExceededError'));
+        await expect(saveProject()).resolves.toBe(false);
+        expect(mocks.notifyUser).toHaveBeenCalledTimes(2);
+
+        await expect(saveProject()).resolves.toBe(false);
+        expect(mocks.notifyUser).toHaveBeenCalledTimes(3);
+    });
+
+    it('suppresses the double-failure notice when an outgoing save stops continuing or project identity switches mid-save', async () => {
+        let shouldContinue = true;
+        const outgoingGate = Promise.withResolvers<void>();
+        mocks.loadProjectDirectoryRoot.mockResolvedValue(makeDirectoryHandle('External SSD'));
+        mocks.projectDirectoryWrite.mockRejectedValueOnce(new DOMException('Entry not found', 'NotFoundError'));
+        mocks.writeNamedProjectJsonByKey.mockImplementationOnce(async () => {
+            await outgoingGate.promise;
+            throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        });
+
+        const outgoingSave = saveProject({ outgoingProject: { shouldContinue: () => shouldContinue } });
+        await vi.waitFor(() => expect(mocks.writeNamedProjectJsonByKey).toHaveBeenCalledOnce());
+
+        shouldContinue = false;
+        outgoingGate.resolve();
+
+        await expect(outgoingSave).resolves.toBe(false);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+
+        const switchGate = Promise.withResolvers<void>();
+        mocks.captureProjectIdentity.mockReturnValue('session-before-switch');
+        mocks.projectDirectoryWrite.mockRejectedValueOnce(new DOMException('Entry not found', 'NotFoundError'));
+        mocks.writeNamedProjectJsonByKey.mockImplementationOnce(async () => {
+            await switchGate.promise;
+            throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        });
+
+        const nonOutgoingSave = saveProject();
+        await vi.waitFor(() => expect(mocks.writeNamedProjectJsonByKey).toHaveBeenCalledTimes(2));
+
+        mocks.captureProjectIdentity.mockReturnValue('session-after-switch');
+        switchGate.resolve();
+
+        await expect(nonOutgoingSave).resolves.toBe(false);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
     it('deduplicates identical background autosave failures, notifies on explicit save or change, and resets on success', async () => {
@@ -538,6 +736,9 @@ describe('saveProject folder save failure notices', () => {
 
         await expect(saveProject()).resolves.toBe(false);
 
+        expect(mocks.writeNamedProjectJsonByKey).not.toHaveBeenCalled();
+        expect(mocks.addToRecentProjects).not.toHaveBeenCalled();
+        expect(recordCleanWitnessSpy).not.toHaveBeenCalled();
         expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
@@ -557,6 +758,9 @@ describe('saveProject folder save failure notices', () => {
         );
 
         await expect(saveProject()).resolves.toBe(false);
+        expect(mocks.writeNamedProjectJsonByKey).not.toHaveBeenCalled();
+        expect(mocks.addToRecentProjects).not.toHaveBeenCalled();
+        expect(recordCleanWitnessSpy).not.toHaveBeenCalled();
         expect(mocks.notifyUser).not.toHaveBeenCalled();
 
         mocks.projectDirectoryWrite.mockRejectedValueOnce(
@@ -569,6 +773,42 @@ describe('saveProject folder save failure notices', () => {
         expect(message).toBe(
             'Could not save to folder "Studio Mixes" — the drive is full. Your changes are still unsaved for this folder.'
         );
+    });
+
+    it('refuses stale save without writing browser copy when revision moves during projectDirectory.write before a folder write error', async () => {
+        let revision = 'saved-revision';
+        mocks.captureProjectRevision.mockImplementation(() => revision);
+        mocks.loadProjectDirectoryRoot.mockResolvedValue(makeDirectoryHandle('External SSD'));
+        mocks.projectDirectoryWrite.mockImplementationOnce(async () => {
+            revision = 'newer-revision';
+            throw new DOMException('Entry not found', 'NotFoundError');
+        });
+
+        await expect(saveProject()).resolves.toBe(false);
+
+        expect(mocks.writeNamedProjectJsonByKey).not.toHaveBeenCalled();
+        expect(mocks.addToRecentProjects).not.toHaveBeenCalled();
+        expect(recordCleanWitnessSpy).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+        expect(mocks.projectStoreValue.value?.dirty).toBe(true);
+    });
+
+    it('refuses stale save without registering recent entry or notifying when revision moves during browser copy write after folder write failure', async () => {
+        let revision = 'saved-revision';
+        mocks.captureProjectRevision.mockImplementation(() => revision);
+        mocks.loadProjectDirectoryRoot.mockResolvedValue(makeDirectoryHandle('External SSD'));
+        mocks.projectDirectoryWrite.mockRejectedValueOnce(new DOMException('Entry not found', 'NotFoundError'));
+        mocks.writeNamedProjectJsonByKey.mockImplementationOnce(async () => {
+            revision = 'newer-revision';
+        });
+
+        await expect(saveProject()).resolves.toBe(false);
+
+        expect(mocks.writeNamedProjectJsonByKey).toHaveBeenCalledOnce();
+        expect(mocks.addToRecentProjects).not.toHaveBeenCalled();
+        expect(recordCleanWitnessSpy).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+        expect(mocks.projectStoreValue.value?.dirty).toBe(true);
     });
 
     it('resets deduplication when captureProjectIdentity changes across close and reopen of the same projectId', async () => {
@@ -611,6 +851,7 @@ describe('saveProject folder save failure notices', () => {
         mocks.projectDirectoryWrite.mockRejectedValueOnce(new DOMException('Entry not found', 'NotFoundError'));
 
         await expect(saveProject()).resolves.toBe(false);
+        expect(mocks.writeNamedProjectJsonByKey).toHaveBeenCalledOnce();
 
         const [, , , secondary] = readNotifyCall(0);
         const chooseAnother = secondary?.[0];
@@ -619,6 +860,7 @@ describe('saveProject folder save failure notices', () => {
         }
 
         // Now no folder is bound, and the user cancels the picker.
+        mocks.writeNamedProjectJsonByKey.mockClear();
         mocks.loadProjectDirectoryRoot.mockResolvedValueOnce(null);
         mocks.beginProjectDirectorySelection.mockRejectedValueOnce(new DOMException('Aborted', 'AbortError'));
 
