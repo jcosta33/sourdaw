@@ -17,6 +17,8 @@ import {
     takeLaneStore,
 } from '#/modules/Arrangement/stores';
 import {
+    getAutomationParameterRange,
+    getAutomationParameterUnavailableReason,
     getPluginById,
     quantiseDeviceParameterValue,
     setArrangementEventBus,
@@ -29,7 +31,7 @@ import {
     updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
-import { setModulationDependencies } from '#/modules/Automation/useCases';
+import { setAutomationParameterRangeResolver, setModulationDependencies } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -146,6 +148,7 @@ export function bootScaleRuntimePorts(): void {
     configureDeviceRuntimeSink();
     configureOfflineRenderProjections();
     configureAudioEngineRuntime();
+    setAutomationParameterRangeResolver(getAutomationParameterRange, getAutomationParameterUnavailableReason);
     setModulationDependencies({
         resolveAutomationValues: engineParameterAdmissionRegistry.resolveAutomation,
         updateDeviceParam,

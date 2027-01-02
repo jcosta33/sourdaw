@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -201,13 +202,24 @@ async function applyPlanThroughCommands(plan: ScaleProjectPlan): Promise<void> {
     }
 }
 
+function deriveScaleProjectId(trackCount: number, seed: number): string {
+    const hex = createHash('sha256').update(`sourdaw-scale-${trackCount}-${seed}`).digest('hex');
+    const variant = ((Number.parseInt(hex.slice(16, 17), 16) & 3) | 8).toString(16);
+    const timeLow = hex.slice(0, 8);
+    const timeMid = hex.slice(8, 12);
+    const timeHiAndVersion = `8${hex.slice(13, 16)}`;
+    const clockSeq = `${variant}${hex.slice(17, 20)}`;
+    const node = hex.slice(20, 32);
+    return `${timeLow}-${timeMid}-${timeHiAndVersion}-${clockSeq}-${node}`;
+}
+
 export async function buildScaleProject({
     trackCount,
     seed = DEFAULT_SCALE_SEED,
     durationBeats = DEFAULT_DURATION_BEATS,
 }: BuildScaleProjectOptions): Promise<BuiltScaleProject> {
     const plan = createScaleProjectPlan({ trackCount, seed, durationBeats });
-    const projectId = `sourdaw-scale-${plan.trackCount}-${plan.seed}`;
+    const projectId = deriveScaleProjectId(plan.trackCount, plan.seed);
     const restoreShims = installNodeRuntimeShims();
 
     try {
