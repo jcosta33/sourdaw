@@ -137,6 +137,78 @@ const PerNoteLanesAndKeyboard = ({ available, geometry }: PerNoteLanesAndKeyboar
     );
 };
 
+type PerNoteMapSvgProps = {
+    svgRef: { current: SVGSVGElement | null };
+    selectedKey: number;
+    selectedNoteName: string;
+    velocity: number;
+    available: boolean;
+    geometry: PerNoteMapGeometry;
+    onPointerDown: (event: ReactPointerEvent<SVGSVGElement>) => void;
+};
+
+const PerNoteMapSvg = ({
+    svgRef,
+    selectedKey,
+    selectedNoteName,
+    velocity,
+    available,
+    geometry,
+    onPointerDown,
+}: PerNoteMapSvgProps): ReactElement => (
+    <svg
+        ref={svgRef}
+        viewBox={`0 0 ${PER_NOTE_MAP_WIDTH} ${PER_NOTE_MAP_HEIGHT}`}
+        width={PER_NOTE_MAP_WIDTH}
+        height={PER_NOTE_MAP_HEIGHT}
+        role="img"
+        aria-label="Partials and per-note settings of all 88 keys. Click a key to choose it."
+        className="select-none"
+        onPointerDown={onPointerDown}
+    >
+        <path d={geometry.gridPath} stroke="var(--gb-grid)" />
+        <rect
+            x={perNoteKeyX(selectedKey)}
+            y={34}
+            width={12.15}
+            height={geometry.selectedColumnHeight}
+            fill="var(--gb-pick)"
+        />
+        {geometry.unselectedPartials.map((layer) => (
+            <path key={layer.opacity} d={layer.d} fill="var(--gb-dev)" fillOpacity={layer.opacity} />
+        ))}
+        <PerNoteInset
+            available={available}
+            selectedNoteName={selectedNoteName}
+            asBuiltBarsPath={geometry.asBuiltBarsPath}
+            nowBarsPath={geometry.nowBarsPath}
+        />
+        {geometry.selectedPartials.map((layer) => (
+            <path key={layer.opacity} d={layer.d} fill="var(--gb-play)" fillOpacity={layer.opacity} />
+        ))}
+        <PerNoteLanesAndKeyboard available={available} geometry={geometry} />
+        {available ? null : (
+            <text
+                className="gb-on"
+                x={(PER_NOTE_X0 + PER_NOTE_MAP_WIDTH - 11) / 2}
+                y={302}
+                textAnchor="middle"
+                style={{ fontSize: '12.5px' }}
+            >
+                {PER_NOTE_UNAVAILABLE_NOTICE}
+            </text>
+        )}
+        <text x={12} y={22}>
+            {`Partials at the strike, velocity ${velocity}`}
+        </text>
+        {RATIO_LABELS.map((ratio) => (
+            <text key={ratio} x={PER_NOTE_X0 - 10} y={perNotePartialY(ratio) + 4} textAnchor="end">
+                {`${ratio}\u00D7`}
+            </text>
+        ))}
+    </svg>
+);
+
 export const GrandBoulePerNoteMap = ({
     selectedKey,
     velocity,
@@ -177,57 +249,15 @@ export const GrandBoulePerNoteMap = ({
 
     return (
         <section className="grand-boule-pn-screen" aria-label="All keys">
-            <svg
-                ref={svgRef}
-                viewBox={`0 0 ${PER_NOTE_MAP_WIDTH} ${PER_NOTE_MAP_HEIGHT}`}
-                width={PER_NOTE_MAP_WIDTH}
-                height={PER_NOTE_MAP_HEIGHT}
-                role="img"
-                aria-label="Partials and per-note settings of all 88 keys. Click a key to choose it."
-                className="select-none"
+            <PerNoteMapSvg
+                svgRef={svgRef}
+                selectedKey={selectedKey}
+                selectedNoteName={selectedNoteName}
+                velocity={velocity}
+                available={available}
+                geometry={geometry}
                 onPointerDown={handleSvgPointerDown}
-            >
-                <path d={geometry.gridPath} stroke="var(--gb-grid)" />
-                <rect
-                    x={perNoteKeyX(selectedKey)}
-                    y={34}
-                    width={12.15}
-                    height={geometry.selectedColumnHeight}
-                    fill="var(--gb-pick)"
-                />
-                {geometry.unselectedPartials.map((layer) => (
-                    <path key={layer.opacity} d={layer.d} fill="var(--gb-dev)" fillOpacity={layer.opacity} />
-                ))}
-                <PerNoteInset
-                    available={available}
-                    selectedNoteName={selectedNoteName}
-                    asBuiltBarsPath={geometry.asBuiltBarsPath}
-                    nowBarsPath={geometry.nowBarsPath}
-                />
-                {geometry.selectedPartials.map((layer) => (
-                    <path key={layer.opacity} d={layer.d} fill="var(--gb-play)" fillOpacity={layer.opacity} />
-                ))}
-                <PerNoteLanesAndKeyboard available={available} geometry={geometry} />
-                {available ? null : (
-                    <text
-                        className="gb-on"
-                        x={(PER_NOTE_X0 + PER_NOTE_MAP_WIDTH - 11) / 2}
-                        y={302}
-                        textAnchor="middle"
-                        style={{ fontSize: '12.5px' }}
-                    >
-                        {PER_NOTE_UNAVAILABLE_NOTICE}
-                    </text>
-                )}
-                <text x={12} y={22}>
-                    {`Partials at the strike, velocity ${velocity}`}
-                </text>
-                {RATIO_LABELS.map((ratio) => (
-                    <text key={ratio} x={PER_NOTE_X0 - 10} y={perNotePartialY(ratio) + 4} textAnchor="end">
-                        {`${ratio}\u00d7`}
-                    </text>
-                ))}
-            </svg>
+            />
             <div
                 className="grand-boule-pn-keybed"
                 role="slider"

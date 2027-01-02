@@ -133,8 +133,7 @@ function buildModalBank({
         const r = Math.exp((-Math.PI * prompt) / REFERENCE_SAMPLE_RATE);
         const s = Math.exp((-Math.PI * after) / REFERENCE_SAMPLE_RATE);
         const gain =
-            (((Math.abs(Math.sin(n * Math.PI * strikeAt)) / n) * n ** (toneBrightness - 1) * (1 - r * r)) *
-                Math.sin(w)) /
+            ((Math.abs(Math.sin(n * Math.PI * strikeAt)) / n) * n ** (toneBrightness - 1) * (1 - r * r) * Math.sin(w)) /
             2;
 
         bank.push({
@@ -250,14 +249,8 @@ function resolveStrikeOverrides(overrides?: Partial<GrandBoulePerNoteValues>): G
 }
 
 export function simulateKeyStrike(input: KeyStrikeInput): SimulatedKeyStrike {
-    const {
-        hammerHardness,
-        hammerMass,
-        stringStiffness,
-        strikePosition,
-        toneBrightness,
-        bridgeCoupling,
-    } = resolveStrikeOverrides(input.overrides);
+    const { hammerHardness, hammerMass, stringStiffness, strikePosition, toneBrightness, bridgeCoupling } =
+        resolveStrikeOverrides(input.overrides);
 
     const t = (input.key - 1) / 87;
     const scales = resolveHammerScales(input.morph);

@@ -13,7 +13,7 @@ describe('grandBouleSpectrumModel', () => {
     it('maps 528 pitch rows (A0..C8) to monotonically increasing FFT bin positions', () => {
         const map = buildSpectrumRowBinMap(SPECTRUM_FFT_SIZE, 48_000);
         expect(map).toHaveLength(SPECTRUM_PLOT_HEIGHT);
-        expect(map[0]).toBeCloseTo((27.5 * 2 ** ((0.5 / 6 - 0.5) / 12) / 48_000) * SPECTRUM_FFT_SIZE, 3);
+        expect(map[0]).toBeCloseTo(((27.5 * 2 ** ((0.5 / 6 - 0.5) / 12)) / 48_000) * SPECTRUM_FFT_SIZE, 3);
         expect(map[SPECTRUM_PLOT_HEIGHT - 1]).toBeGreaterThan(1400);
 
         for (let row = 1; row < map.length; row += 1) {

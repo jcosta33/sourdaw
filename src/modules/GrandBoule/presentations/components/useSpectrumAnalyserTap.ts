@@ -19,8 +19,8 @@ export function useSpectrumAnalyserTap(sourceAnalyser: AnalyserNode | null, acti
             return undefined;
         }
 
-        const context: AnalyserContextLike | undefined = sourceAnalyser.context;
-        if (context === undefined || typeof context.createAnalyser !== 'function') {
+        const context: AnalyserContextLike = sourceAnalyser.context;
+        if (typeof context.createAnalyser !== 'function') {
             return undefined;
         }
 

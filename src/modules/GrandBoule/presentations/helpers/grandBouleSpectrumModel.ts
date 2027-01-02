@@ -76,11 +76,7 @@ export function interpolateSpectrumColor(stops: readonly RgbTriplet[], normalize
     const frac = scaled - index;
     const from = stops[index] ?? [0, 0, 0];
     const to = stops[index + 1] ?? from;
-    return [
-        from[0] + (to[0] - from[0]) * frac,
-        from[1] + (to[1] - from[1]) * frac,
-        from[2] + (to[2] - from[2]) * frac,
-    ];
+    return [from[0] + (to[0] - from[0]) * frac, from[1] + (to[1] - from[1]) * frac, from[2] + (to[2] - from[2]) * frac];
 }
 
 export function computeScrollColumns(deltaMs: number): number {

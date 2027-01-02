@@ -128,7 +128,7 @@ const PerNoteGroupSection = ({
                         defaultValue={spec.defaultValue}
                         arcOrigin={1}
                         label={spec.label}
-                        readout={`${value.toFixed(2)}\u00d7`}
+                        readout={`${value.toFixed(2)}\u00D7`}
                         arcColor={`var(${spec.tone})`}
                         dead={dead}
                         deadTitle={deadTitle}
@@ -165,14 +165,7 @@ const PerNoteResultSection = ({ available, rows }: PerNoteResultSectionProps): R
     );
 };
 
-export const GrandBoulePerNoteTab = ({ panel, isVisible }: GrandBoulePerNoteTabProps): ReactElement | null => {
-    const [selectedKey, setSelectedKey] = useState(40);
-
-    if (!isVisible) {
-        return null;
-    }
-
-    const available = GRAND_BOULE_PER_NOTE_AVAILABLE;
+function computePerNoteTabData(panel: GrandBoulePanelModel, selectedKey: number, available: boolean) {
     const displayVelocity = panel.lastVelocity ?? PER_NOTE_DEFAULT_VELOCITY;
     const strikes = computeAllKeysStrikes({
         velocity: displayVelocity / 127,
@@ -198,8 +191,7 @@ export const GrandBoulePerNoteTab = ({ panel, isVisible }: GrandBoulePerNoteTabP
     }
     const keyValues = keyOverrides ?? createDefaultPerNoteValues();
     const hasOverrides =
-        keyOverrides !== undefined &&
-        PER_NOTE_KNOB_SPECS.some((spec) => keyOverrides[spec.id] !== spec.defaultValue);
+        keyOverrides !== undefined && PER_NOTE_KNOB_SPECS.some((spec) => keyOverrides[spec.id] !== spec.defaultValue);
 
     const plainChosen = strikes.asBuilt[selectedKey - 1];
     const currentChosen = strikes.current[selectedKey - 1];
@@ -216,6 +208,23 @@ export const GrandBoulePerNoteTab = ({ panel, isVisible }: GrandBoulePerNoteTabP
             damperFirmness: keyValues.damperFirmness,
         });
     }
+
+    return { displayVelocity, mapGeometry, keyValues, hasOverrides, resultRows };
+}
+
+export const GrandBoulePerNoteTab = ({ panel, isVisible }: GrandBoulePerNoteTabProps): ReactElement | null => {
+    const [selectedKey, setSelectedKey] = useState(40);
+
+    if (!isVisible) {
+        return null;
+    }
+
+    const available = GRAND_BOULE_PER_NOTE_AVAILABLE;
+    const { displayVelocity, mapGeometry, keyValues, hasOverrides, resultRows } = computePerNoteTabData(
+        panel,
+        selectedKey,
+        available
+    );
 
     return (
         <div className="grand-boule-per-note">

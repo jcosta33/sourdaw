@@ -306,6 +306,88 @@ const StringsViewContent = ({ keyboardHandlers, ...svgProps }: StringsViewConten
     </>
 );
 
+type StringsScreenBodyProps = {
+    view: StringsViewMode;
+    svgRef: { current: SVGSVGElement | null };
+    preview: ReturnType<typeof useVerticalKeyboardPreview>;
+    singleLinePerKey: boolean;
+    deviceId: string;
+    activeNotes: ReadonlyMap<number, number>;
+    lastNote: GrandBouleLastNote | null;
+    engineReady: boolean;
+    stretchAmount: number;
+    temperament: TemperamentIndex;
+    sustain: number;
+    sustainThreshold: number;
+    analyser: AnalyserNode | null;
+    sampleRate: number | undefined;
+    isVisible: boolean;
+    onPreviewNote: (midiNote: number, velocity: number) => (() => void) | undefined;
+    onPreviewHoldChange: (held: boolean) => void;
+};
+
+const StringsScreenBody = ({
+    view,
+    svgRef,
+    preview,
+    singleLinePerKey,
+    deviceId,
+    activeNotes,
+    lastNote,
+    engineReady,
+    stretchAmount,
+    temperament,
+    sustain,
+    sustainThreshold,
+    analyser,
+    sampleRate,
+    isVisible,
+    onPreviewNote,
+    onPreviewHoldChange,
+}: StringsScreenBodyProps): ReactElement => {
+    if (view === 'strings') {
+        const geometry = buildStringsGeometry({
+            activeNotes,
+            engineReady,
+            stretchAmount,
+            temperament,
+            sustain,
+            sustainThreshold,
+            singleLinePerKey,
+        });
+        return (
+            <StringsViewContent
+                svgRef={svgRef}
+                geometry={geometry}
+                focusedKey={preview.focusedKey}
+                keyboardFocused={preview.keyboardFocused}
+                pointerHandlers={preview.pointerHandlers}
+                keyboardHandlers={preview.keyboardHandlers}
+                lastNote={lastNote}
+                engineReady={engineReady}
+                stretchAmount={stretchAmount}
+                temperament={temperament}
+                sustain={sustain}
+                sustainThreshold={sustainThreshold}
+            />
+        );
+    }
+    return (
+        <GrandBouleSpectrumView
+            deviceId={deviceId}
+            activeNotes={activeNotes}
+            engineReady={engineReady}
+            sustain={sustain}
+            sustainThreshold={sustainThreshold}
+            analyser={analyser}
+            sampleRate={sampleRate}
+            active={isVisible}
+            onPreviewNote={onPreviewNote}
+            onPreviewHoldChange={onPreviewHoldChange}
+        />
+    );
+};
+
 export const GrandBouleStringsScreen = ({
     deviceId,
     activeNotes,
@@ -332,53 +414,27 @@ export const GrandBouleStringsScreen = ({
         active: isVisible && view === 'strings',
     });
 
-    let content: ReactElement;
-    if (view === 'strings') {
-        const geometry = buildStringsGeometry({
-            activeNotes,
-            engineReady,
-            stretchAmount,
-            temperament,
-            sustain,
-            sustainThreshold,
-            singleLinePerKey,
-        });
-        content = (
-            <StringsViewContent
+    return (
+        <section className="grand-boule-strings-screen" aria-label={view === 'spectrum' ? 'Spectrum' : 'Strings'}>
+            <StringsScreenBody
+                view={view}
                 svgRef={svgRef}
-                geometry={geometry}
-                focusedKey={preview.focusedKey}
-                keyboardFocused={preview.keyboardFocused}
-                pointerHandlers={preview.pointerHandlers}
-                keyboardHandlers={preview.keyboardHandlers}
+                preview={preview}
+                singleLinePerKey={singleLinePerKey}
+                deviceId={deviceId}
+                activeNotes={activeNotes}
                 lastNote={lastNote}
                 engineReady={engineReady}
                 stretchAmount={stretchAmount}
                 temperament={temperament}
                 sustain={sustain}
                 sustainThreshold={sustainThreshold}
-            />
-        );
-    } else {
-        content = (
-            <GrandBouleSpectrumView
-                deviceId={deviceId}
-                activeNotes={activeNotes}
-                engineReady={engineReady}
-                sustain={sustain}
-                sustainThreshold={sustainThreshold}
                 analyser={analyser}
                 sampleRate={sampleRate}
-                active={isVisible}
+                isVisible={isVisible}
                 onPreviewNote={onPreviewNote}
                 onPreviewHoldChange={onPreviewHoldChange}
             />
-        );
-    }
-
-    return (
-        <section className="grand-boule-strings-screen" aria-label={view === 'spectrum' ? 'Spectrum' : 'Strings'}>
-            {content}
             <div className="grand-boule-strings-seg" role="group" aria-label="Display">
                 <button type="button" aria-pressed={view === 'strings'} onClick={() => setView('strings')}>
                     Strings
