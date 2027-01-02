@@ -46,6 +46,10 @@ export type ValidatedAffectedUnitPlan = {
     reasons: ValidatedPlanReason[];
 };
 
+function failPlan(code: string, message: string): never {
+    throw new AffectedUnitExecutionError(code, message);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -59,23 +63,23 @@ export function readPlanManifest(root: string): Record<string, unknown> {
     try {
         text = readFileSync(join(root, PLAN_FILE_NAME), 'utf8');
     } catch (error) {
-        throw new AffectedUnitExecutionError('plan-unreadable', `could not read ${PLAN_FILE_NAME}: ${errorDetail(error)}`);
+        failPlan('plan-unreadable', `could not read ${PLAN_FILE_NAME}: ${errorDetail(error)}`);
     }
     let raw: unknown;
     try {
         raw = JSON.parse(text);
     } catch {
-        throw new AffectedUnitExecutionError('plan-invalid-json', `${PLAN_FILE_NAME} is not valid JSON`);
+        failPlan('plan-invalid-json', `${PLAN_FILE_NAME} is not valid JSON`);
     }
     if (!isRecord(raw)) {
-        throw new AffectedUnitExecutionError('plan-invalid', `${PLAN_FILE_NAME} must be a JSON object`);
+        failPlan('plan-invalid', `${PLAN_FILE_NAME} must be a JSON object`);
     }
     return raw;
 }
 
 function readSha(value: unknown, code: string, label: string): string {
     if (typeof value !== 'string' || !SHA_PATTERN.test(value)) {
-        throw new AffectedUnitExecutionError(code, `${label} must be a 40-character lowercase SHA`);
+        failPlan(code, `${label} must be a 40-character lowercase SHA`);
     }
     return value;
 }
@@ -169,15 +173,22 @@ function validateLimitations(value: unknown): void {
 }
 
 function readSelectedSpecs(value: unknown): string[] {
-    if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string')) {
-        throw new AffectedUnitExecutionError('plan-invalid', 'selectedSpecs must be an array of strings');
+    if (!Array.isArray(value)) {
+        failPlan('plan-invalid', 'selectedSpecs must be an array of strings');
     }
-    return [...value];
+    const specs: string[] = [];
+    for (const entry of value) {
+        if (typeof entry !== 'string') {
+            failPlan('plan-invalid', 'selectedSpecs must be an array of strings');
+        }
+        specs.push(entry);
+    }
+    return specs;
 }
 
 function readSelectedCount(value: unknown): number {
     if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
-        throw new AffectedUnitExecutionError('plan-invalid', 'selectedCount must be a non-negative integer');
+        failPlan('plan-invalid', 'selectedCount must be a non-negative integer');
     }
     return value;
 }
@@ -188,23 +199,20 @@ function validateSelectedSpecs(
     selectedCount: number
 ): void {
     if (selectedSpecs.length === 0) {
-        throw new AffectedUnitExecutionError(
-            'plan-selection-empty',
-            `outcome ${outcome} requires a non-empty selectedSpecs list`
-        );
+        failPlan('plan-selection-empty', `outcome ${outcome} requires a non-empty selectedSpecs list`);
     }
     let previous: string | undefined;
     for (const current of selectedSpecs) {
         if (previous !== undefined) {
             const order = compareText(previous, current);
             if (order === 0) {
-                throw new AffectedUnitExecutionError(
+                failPlan(
                     'plan-selection-duplicate',
                     `selectedSpecs contains duplicate path ${JSON.stringify(current)}`
                 );
             }
             if (order > 0) {
-                throw new AffectedUnitExecutionError(
+                failPlan(
                     'plan-selection-unsorted',
                     `selectedSpecs must be sorted; ${JSON.stringify(current)} follows ${JSON.stringify(previous)}`
                 );
@@ -213,7 +221,7 @@ function validateSelectedSpecs(
         previous = current;
     }
     if (selectedCount !== selectedSpecs.length) {
-        throw new AffectedUnitExecutionError(
+        failPlan(
             'plan-selection-count-mismatch',
             `selectedCount ${selectedCount} does not match selectedSpecs length ${selectedSpecs.length}`
         );
@@ -229,13 +237,13 @@ function validateSelection(
     if (outcome === 'affected' || outcome === 'partial') {
         validateSelectedSpecs(outcome, selectedSpecs, selectedCount);
         if (outcome === 'affected' && affectedCount !== selectedCount) {
-            throw new AffectedUnitExecutionError(
+            failPlan(
                 'plan-affected-count-mismatch',
                 `outcome affected requires affectedCount ${selectedCount}, received ${String(affectedCount)}`
             );
         }
         if (outcome === 'partial' && (affectedCount === null || affectedCount < selectedCount)) {
-            throw new AffectedUnitExecutionError(
+            failPlan(
                 'plan-affected-count-invalid',
                 `outcome partial requires affectedCount at least selectedCount ${selectedCount}, received ${String(affectedCount)}`
             );
@@ -243,19 +251,19 @@ function validateSelection(
         return;
     }
     if (selectedSpecs.length > 0 || selectedCount !== 0) {
-        throw new AffectedUnitExecutionError(
+        failPlan(
             'plan-selection-invalid',
             `outcome ${outcome} requires an empty selectedSpecs list and selectedCount 0`
         );
     }
     if (outcome === 'not-applicable' && affectedCount !== null && affectedCount !== 0) {
-        throw new AffectedUnitExecutionError(
+        failPlan(
             'plan-affected-count-invalid',
             `outcome not-applicable requires affectedCount null or 0, received ${String(affectedCount)}`
         );
     }
     if (outcome === 'full' && affectedCount !== null) {
-        throw new AffectedUnitExecutionError(
+        failPlan(
             'plan-affected-count-invalid',
             `outcome full requires affectedCount null, received ${String(affectedCount)}`
         );
@@ -272,27 +280,27 @@ function validatePlanCounts(
     const requiresUnitPopulation = outcome === 'affected' || outcome === 'partial';
     if (totalUnitSpecs === null) {
         if (requiresUnitPopulation) {
-            throw new AffectedUnitExecutionError('plan-count-invalid', `outcome ${outcome} requires a numeric totalUnitSpecs`);
+            failPlan('plan-count-invalid', `outcome ${outcome} requires a numeric totalUnitSpecs`);
         }
         if (skippedCount !== null) {
-            throw new AffectedUnitExecutionError('plan-count-invalid', 'skippedCount must be null when totalUnitSpecs is null');
+            failPlan('plan-count-invalid', 'skippedCount must be null when totalUnitSpecs is null');
         }
         return;
     }
     if (skippedCount === null) {
-        throw new AffectedUnitExecutionError('plan-count-invalid', 'skippedCount must be numeric when totalUnitSpecs is numeric');
+        failPlan('plan-count-invalid', 'skippedCount must be numeric when totalUnitSpecs is numeric');
     }
     if (selectedCount > totalUnitSpecs) {
-        throw new AffectedUnitExecutionError('plan-count-invalid', `selectedCount ${selectedCount} exceeds totalUnitSpecs ${totalUnitSpecs}`);
+        failPlan('plan-count-invalid', `selectedCount ${selectedCount} exceeds totalUnitSpecs ${totalUnitSpecs}`);
     }
     if (skippedCount !== totalUnitSpecs - selectedCount) {
-        throw new AffectedUnitExecutionError(
+        failPlan(
             'plan-count-mismatch',
             `skippedCount ${skippedCount} does not equal totalUnitSpecs ${totalUnitSpecs} minus selectedCount ${selectedCount}`
         );
     }
     if (affectedCount !== null && affectedCount > totalUnitSpecs) {
-        throw new AffectedUnitExecutionError('plan-count-invalid', `affectedCount ${affectedCount} exceeds totalUnitSpecs ${totalUnitSpecs}`);
+        failPlan('plan-count-invalid', `affectedCount ${affectedCount} exceeds totalUnitSpecs ${totalUnitSpecs}`);
     }
 }
 
@@ -301,22 +309,16 @@ function validateGitCheckoutIdentity(root: string, checkout: string, envCheckout
     try {
         gitHead = git(root, ['rev-parse', 'HEAD']).trim();
     } catch (error) {
-        throw new AffectedUnitExecutionError('plan-git-unavailable', `git rev-parse HEAD failed: ${errorDetail(error)}`);
+        failPlan('plan-git-unavailable', `git rev-parse HEAD failed: ${errorDetail(error)}`);
     }
     if (!SHA_PATTERN.test(gitHead)) {
-        throw new AffectedUnitExecutionError(
-            'plan-git-unavailable',
-            `git HEAD ${JSON.stringify(gitHead)} is not a 40-character lowercase SHA`
-        );
+        failPlan('plan-git-unavailable', `git HEAD ${JSON.stringify(gitHead)} is not a 40-character lowercase SHA`);
     }
     if (gitHead !== checkout) {
-        throw new AffectedUnitExecutionError('plan-checkout-mismatch', `git HEAD ${gitHead} does not match manifest checkout ${checkout}`);
+        failPlan('plan-checkout-mismatch', `git HEAD ${gitHead} does not match manifest checkout ${checkout}`);
     }
     if (envCheckout !== checkout) {
-        throw new AffectedUnitExecutionError(
-            'plan-checkout-mismatch',
-            `GITHUB_SHA ${envCheckout} does not match manifest checkout ${checkout}`
-        );
+        failPlan('plan-checkout-mismatch', `GITHUB_SHA ${envCheckout} does not match manifest checkout ${checkout}`);
     }
 }
 
@@ -326,13 +328,10 @@ export function validatePlan(
     env: Readonly<Record<string, string | undefined>>
 ): ValidatedAffectedUnitPlan {
     if (raw.version !== AFFECTED_UNIT_PLAN_VERSION) {
-        throw new AffectedUnitExecutionError(
-            'plan-version',
-            `expected version ${AFFECTED_UNIT_PLAN_VERSION}, received ${String(raw.version)}`
-        );
+        failPlan('plan-version', `expected version ${AFFECTED_UNIT_PLAN_VERSION}, received ${String(raw.version)}`);
     }
     if (!manifestDigestMatches(raw)) {
-        throw new AffectedUnitExecutionError('plan-digest-mismatch', 'manifest SHA-256 digest does not match its content');
+        failPlan('plan-digest-mismatch', 'manifest SHA-256 digest does not match its content');
     }
 
     const base = readSha(raw.base, 'plan-identity-invalid', 'base');
@@ -344,10 +343,10 @@ export function validatePlan(
     const environmentHead = readSha(env.HEAD_SHA, 'plan-environment-invalid', 'HEAD_SHA');
     const environmentCheckout = readSha(env.GITHUB_SHA, 'plan-environment-invalid', 'GITHUB_SHA');
     if (environmentBase !== base) {
-        throw new AffectedUnitExecutionError('plan-base-mismatch', `BASE_SHA ${environmentBase} does not match manifest base ${base}`);
+        failPlan('plan-base-mismatch', `BASE_SHA ${environmentBase} does not match manifest base ${base}`);
     }
     if (environmentHead !== head) {
-        throw new AffectedUnitExecutionError('plan-head-mismatch', `HEAD_SHA ${environmentHead} does not match manifest head ${head}`);
+        failPlan('plan-head-mismatch', `HEAD_SHA ${environmentHead} does not match manifest head ${head}`);
     }
     validateGitCheckoutIdentity(root, checkout, environmentCheckout);
 

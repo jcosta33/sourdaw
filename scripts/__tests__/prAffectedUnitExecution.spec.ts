@@ -223,7 +223,7 @@ describe('affected unit execution', () => {
         expect(result.summary).toContain('the complete unit suite is covered by Nightly');
     });
 
-    it('runs only the requested shard on a multi-shard plan and rejects missing or invalid shard selection', async () => {
+    it('runs only the requested shard on a multi-shard plan and rejects invalid shard selection', async () => {
         const { root, head } = temporaryGitRoot();
         const specs = Array.from(
             { length: 121 },
@@ -261,18 +261,20 @@ describe('affected unit execution', () => {
         expect(shard2Result.summary).toContain('121 selected v1 unit specs from the sealed plan');
         expect(shard2Result.annotations[0]).toContain('Shard 2/2');
 
-        const missingShard = createRunner();
-        const missingResult = await executeAffectedUnitPlan(
-            root,
-            environmentFor(head),
-            missingShard.runner,
-            echoSelectedSpecs
-        );
-        expect(missingShard.calls).toHaveLength(0);
-        expect(missingResult.status).toBe('error');
-        expect(missingResult.summary).toContain('- **Error:** `plan-shard-required`');
+        for (const omittedShard of [undefined, ''] as const) {
+            const missingShard = createRunner();
+            const missingResult = await executeAffectedUnitPlan(
+                root,
+                environmentFor(head, { AFFECTED_UNIT_SHARD: omittedShard }),
+                missingShard.runner,
+                echoSelectedSpecs
+            );
+            expect(missingShard.calls).toHaveLength(0);
+            expect(missingResult.status).toBe('error');
+            expect(missingResult.summary).toContain('- **Error:** `plan-shard-required`');
+        }
 
-        for (const badShard of ['0', '3', 'abc', '1.5']) {
+        for (const badShard of ['0', '01', '-1', ' 1 ', '1e1', '3', 'abc', '1.5']) {
             const badRunner = createRunner();
             const badResult = await executeAffectedUnitPlan(
                 root,
@@ -284,6 +286,29 @@ describe('affected unit execution', () => {
             expect(badResult.status, badShard).toBe('error');
             expect(badResult.summary, badShard).toContain('- **Error:** `plan-shard-invalid`');
         }
+
+        writePlan(root, sealedPlan(head, 'affected', [ALPHA]));
+        const emptyShardSingle = createRunner();
+        const singleDefaultResult = await executeAffectedUnitPlan(
+            root,
+            environmentFor(head, { AFFECTED_UNIT_SHARD: '' }),
+            emptyShardSingle.runner,
+            echoSelectedSpecs
+        );
+        expect(singleDefaultResult.exitCode).toBe(0);
+        expect(emptyShardSingle.calls).toHaveLength(1);
+        expect(singleDefaultResult.summary).toContain('- **Shard:** Shard 1/1');
+
+        const outOfRangeSingle = createRunner();
+        const singleOutOfRangeResult = await executeAffectedUnitPlan(
+            root,
+            environmentFor(head, { AFFECTED_UNIT_SHARD: '2' }),
+            outOfRangeSingle.runner,
+            echoSelectedSpecs
+        );
+        expect(outOfRangeSingle.calls).toHaveLength(0);
+        expect(singleOutOfRangeResult.status).toBe('error');
+        expect(singleOutOfRangeResult.summary).toContain('- **Error:** `plan-shard-invalid`');
     });
 
     it('runs only the bounded selected subset for partial and states the omitted affected specs', async () => {
@@ -472,6 +497,93 @@ describe('affected unit execution', () => {
                     writeRawPlan(root, {
                         ...sealedPlan(head, 'affected', [ALPHA]),
                         shards: [{ index: 1, specs: [ALPHA], estimatedMs: 0 }],
+                    });
+                },
+            },
+            {
+                name: 'negative shard estimatedMs',
+                code: 'plan-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'affected', [ALPHA]),
+                        shards: [{ index: 1, specs: [ALPHA], estimatedMs: -1 }],
+                    });
+                },
+            },
+            {
+                name: 'non-integer shard estimatedMs',
+                code: 'plan-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'affected', [ALPHA]),
+                        shards: [{ index: 1, specs: [ALPHA], estimatedMs: 1.5 }],
+                    });
+                },
+            },
+            {
+                name: 'empty shard specs',
+                code: 'plan-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'affected', [ALPHA]),
+                        shards: [{ index: 1, specs: [], estimatedMs: 1800 }],
+                    });
+                },
+            },
+            {
+                name: 'wrong shard index',
+                code: 'plan-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'affected', [ALPHA]),
+                        shards: [{ index: 2, specs: [ALPHA], estimatedMs: 1800 }],
+                    });
+                },
+            },
+            {
+                name: 'unsorted specs within shard',
+                code: 'plan-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'affected', [ALPHA, BETA]),
+                        shards: [{ index: 1, specs: [BETA, ALPHA], estimatedMs: 3600 }],
+                    });
+                },
+            },
+            {
+                name: 'duplicate spec within one shard',
+                code: 'plan-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'affected', [ALPHA]),
+                        shards: [{ index: 1, specs: [ALPHA, ALPHA], estimatedMs: 3600 }],
+                    });
+                },
+            },
+            {
+                name: 'out-of-union spec in shard',
+                code: 'plan-invalid',
+                write: (root, head) => {
+                    writeRawPlan(root, {
+                        ...sealedPlan(head, 'affected', [ALPHA]),
+                        shards: [{ index: 1, specs: [BETA], estimatedMs: 1800 }],
+                    });
+                },
+            },
+            {
+                name: 'more than 8 shards',
+                code: 'plan-invalid',
+                write: (root, head) => {
+                    const nine = Array.from(
+                        { length: 9 },
+                        (_, idx) => `src/modules/Sample/__tests__/nine-${idx}.spec.ts`
+                    ).sort();
+                    const base = sealAffectedUnitPlan(
+                        makePlanContent('affected', [], nine, resolveIdentity(head), 9, ENGINES)
+                    );
+                    writeRawPlan(root, {
+                        ...base,
+                        shards: nine.map((spec, idx) => ({ index: idx + 1, specs: [spec], estimatedMs: 1800 })),
                     });
                 },
             },
@@ -1181,10 +1293,7 @@ describe('affected unit execution', () => {
 
     it('accepts an error outcome that records the complete affected count and fails closed', async () => {
         const { root, head } = temporaryGitRoot();
-        writePlan(
-            root,
-            sealedPlan(head, 'error', [], [{ code: 'graph-selection-failed' }], 2)
-        );
+        writePlan(root, sealedPlan(head, 'error', [], [{ code: 'graph-selection-failed' }], 2));
         const { runner, calls } = createRunner();
 
         const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);

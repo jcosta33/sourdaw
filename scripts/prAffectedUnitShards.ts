@@ -35,7 +35,11 @@ export function compareText(left: string, right: string): number {
 }
 
 export function estimateAffectedUnitSpecCostMs(spec: string): number {
-    return prUnitTestDurationsMs.get(spec) ?? BASE_UNIT_SPEC_COST_MS;
+    const measured = prUnitTestDurationsMs.get(spec);
+    if (measured === undefined || !Number.isFinite(measured) || measured <= 0) {
+        return BASE_UNIT_SPEC_COST_MS;
+    }
+    return Math.max(1, Math.ceil(measured));
 }
 
 export function estimateAffectedUnitCostMs(selectedSpecs: readonly string[]): number {
@@ -79,7 +83,7 @@ function binCountForRegular(items: readonly SpecCost[], maxBins: number): number
         Math.ceil(totalCost / TARGET_AFFECTED_UNIT_SHARD_MS),
         Math.ceil(items.length / SINGLE_SHARD_MAX_SPECS)
     );
-    return Math.min(maxBins, desired);
+    return Math.min(maxBins, items.length, desired);
 }
 
 export function partitionAffectedUnitShards(selectedSpecs: readonly string[]): AffectedUnitShard[] {
@@ -155,11 +159,7 @@ function validateSingleShard(
     if (entry.index !== expectedIndex) {
         throw makeError('plan-invalid', `shard ${expectedIndex} must have index ${expectedIndex}`);
     }
-    if (
-        typeof entry.estimatedMs !== 'number' ||
-        !Number.isInteger(entry.estimatedMs) ||
-        entry.estimatedMs <= 0
-    ) {
+    if (typeof entry.estimatedMs !== 'number' || !Number.isInteger(entry.estimatedMs) || entry.estimatedMs <= 0) {
         throw makeError('plan-invalid', `shard ${expectedIndex} estimatedMs must be a positive integer`);
     }
     if (!Array.isArray(entry.specs) || entry.specs.length === 0) {
@@ -197,10 +197,7 @@ export function validatePlanShards(
         return [];
     }
     if (!Array.isArray(rawShards) || rawShards.length === 0 || rawShards.length > MAX_AFFECTED_UNIT_SHARDS) {
-        throw makeError(
-            'plan-invalid',
-            `outcome ${outcome} requires 1..${MAX_AFFECTED_UNIT_SHARDS} shards`
-        );
+        throw makeError('plan-invalid', `outcome ${outcome} requires 1..${MAX_AFFECTED_UNIT_SHARDS} shards`);
     }
     const seenSpecs = new Set<string>();
     const shards = rawShards.map((entry, idx) => validateSingleShard(entry, idx + 1, seenSpecs, makeError));
@@ -236,8 +233,5 @@ export function resolveShardSelection(
         }
         return { shardIndex: 1, shardCount: 1, specs: [...onlyShard.specs] };
     }
-    throw makeError(
-        'plan-shard-required',
-        `AFFECTED_UNIT_SHARD is required when plan has ${shards.length} shards`
-    );
+    throw makeError('plan-shard-required', `AFFECTED_UNIT_SHARD is required when plan has ${shards.length} shards`);
 }

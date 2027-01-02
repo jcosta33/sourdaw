@@ -101,8 +101,7 @@ function selectAffectedUnits(
             .filter((path) => affected.has(path))
             .map((path): AffectedUnitReason => ({ code: 'changed-spec-selected', path })),
     ];
-    const outcome =
-        coverageGaps.length > 0 || classification.excludedSpecReasons.length > 0 ? 'partial' : 'affected';
+    const outcome = coverageGaps.length > 0 || classification.excludedSpecReasons.length > 0 ? 'partial' : 'affected';
     return { outcome, reasons, selectedSpecs, affectedCount };
 }
 

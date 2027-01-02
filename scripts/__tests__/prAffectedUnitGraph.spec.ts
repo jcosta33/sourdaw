@@ -410,6 +410,7 @@ describe('affected unit graph adapter', () => {
         const extraSpecs = Array.from({ length: 401 }, (_, index) => `src/specs/extra-${index}.spec.ts`);
         const broadGraph: AffectedUnitGraph = {
             ...current,
+            totalUnitSpecs: current.totalUnitSpecs + extraSpecs.length,
             selectAffected: async (paths) => {
                 const selection = await current.selectAffected(paths);
                 return { ...selection, selectedSpecs: [...selection.selectedSpecs, ...extraSpecs] };

@@ -2102,6 +2102,49 @@ describe('affected unit shard partitioning', () => {
         expect(estimateAffectedUnitCostMs([expensive, SPEC_A, SPEC_B])).toBe(1_236_000 + 2 * BASE_UNIT_SPEC_COST_MS);
         expect(partitionAffectedUnitShards([SPEC_B, expensive, SPEC_A])).toEqual(shards);
     });
+
+    it('guards invalid measured durations and rounds positive finite durations up', () => {
+        const originalGet = prUnitTestDurationsMs.get.bind(prUnitTestDurationsMs);
+        const spy = vi.spyOn(prUnitTestDurationsMs, 'get').mockImplementation((path) => {
+            if (path === 'src/zero.spec.ts') {
+                return 0;
+            }
+            if (path === 'src/negative.spec.ts') {
+                return -50;
+            }
+            if (path === 'src/nan.spec.ts') {
+                return Number.NaN;
+            }
+            if (path === 'src/fractional.spec.ts') {
+                return 1_234.2;
+            }
+            return originalGet(path);
+        });
+        try {
+            expect(estimateAffectedUnitSpecCostMs('src/zero.spec.ts')).toBe(BASE_UNIT_SPEC_COST_MS);
+            expect(estimateAffectedUnitSpecCostMs('src/negative.spec.ts')).toBe(BASE_UNIT_SPEC_COST_MS);
+            expect(estimateAffectedUnitSpecCostMs('src/nan.spec.ts')).toBe(BASE_UNIT_SPEC_COST_MS);
+            expect(estimateAffectedUnitSpecCostMs('src/fractional.spec.ts')).toBe(1_235);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    it('isolates 2 oversized specs and packs 150 regular specs into the remaining shards', () => {
+        const oversizedA = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+        const oversizedB = 'scripts/__tests__/oxlintPluginMigration.spec.ts';
+        const regular = Array.from(
+            { length: 150 },
+            (_, index) => `src/mixed/__tests__/reg${String(index).padStart(3, '0')}.spec.ts`
+        );
+        const shards = partitionAffectedUnitShards([oversizedA, oversizedB, ...regular]);
+        expect(shards).toHaveLength(4);
+        expect(shards[0]).toEqual({ index: 1, specs: [oversizedA], estimatedMs: 1_236_000 });
+        expect(shards[1]).toEqual({ index: 2, specs: [oversizedB], estimatedMs: 472_000 });
+        expect(shards[2]?.specs).toHaveLength(75);
+        expect(shards[3]?.specs).toHaveLength(75);
+        expect(shards.flatMap((shard) => shard.specs).sort()).toEqual([oversizedA, oversizedB, ...regular].sort());
+    });
 });
 
 describe('affected unit plan content', () => {

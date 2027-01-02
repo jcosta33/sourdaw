@@ -2445,7 +2445,9 @@ print('fixture passed')
             expect(planJob.name).toBe('Plan affected unit tests');
             expect(planJob['continue-on-error']).toBeUndefined();
             const job = getJob(workflows, 'validation.yml', 'affected-unit');
-            expect(job.name).toBe('Affected unit tests ${{ matrix.shard }}/${{ needs.affected-unit-plan.outputs.shardCount }}');
+            expect(job.name).toBe(
+                'Affected unit tests ${{ matrix.shard }}/${{ needs.affected-unit-plan.outputs.shardCount }}'
+            );
             expect(job['continue-on-error']).toBeUndefined();
 
             const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
@@ -2483,7 +2485,9 @@ print('fixture passed')
             );
         });
 
-        it('accepts only known affected-unit outcomes, enforces shardCount and matrix skipping, and records full and not-applicable honestly', () => {
+        it(
+            'accepts only known affected-unit outcomes, enforces shardCount and matrix skipping, and records full and not-applicable honestly',
+            () => {
             const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
             const runGate = (results: string, summary = '') => {
                 const result = spawnSync('bash', ['-c', validationGateRun], {
@@ -2592,7 +2596,9 @@ print('fixture passed')
             }
         });
 
-        it('pins the required affected-unit-plan and affected-unit matrix wiring, identity, artifacts, and timeout budgets', () => {
+        it(
+            'pins the required affected-unit-plan and affected-unit matrix wiring, identity, artifacts, and timeout budgets',
+            () => {
             const validationWorkflow = toObject(workflows['validation.yml'], 'validation workflow');
             const workflowEnvironment =
                 validationWorkflow.env === undefined ? {} : toObject(validationWorkflow.env, 'validation workflow env');
@@ -2666,7 +2672,9 @@ print('fixture passed')
             });
 
             const job = getJob(workflows, 'validation.yml', 'affected-unit');
-            expect(job.name).toBe('Affected unit tests ${{ matrix.shard }}/${{ needs.affected-unit-plan.outputs.shardCount }}');
+            expect(job.name).toBe(
+                'Affected unit tests ${{ matrix.shard }}/${{ needs.affected-unit-plan.outputs.shardCount }}'
+            );
             expect(toArray(job.needs, 'affected-unit needs')).toEqual(['decide', 'affected-unit-plan']);
             expect(job.if).toBe(
                 "needs.decide.outputs.web == 'true' && (needs.affected-unit-plan.outputs.outcome == 'affected' || needs.affected-unit-plan.outputs.outcome == 'partial')"
@@ -2946,7 +2954,14 @@ print('fixture passed')
                     code: 'true',
                 },
                 codeOnlyStaticSelected: true,
-                selectedJobs: ['static', 'lint', 'affected-unit-plan', 'affected-unit', 'dependency-review', 'pr-secrets'],
+                selectedJobs: [
+                    'static',
+                    'lint',
+                    'affected-unit-plan',
+                    'affected-unit',
+                    'dependency-review',
+                    'pr-secrets',
+                ],
             },
             {
                 label: 'broad boundary-input pull request',
