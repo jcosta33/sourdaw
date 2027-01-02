@@ -75,7 +75,101 @@ test.describe('Session view — slot and key layout', () => {
 
         await clip.focus();
 
-        expect((await clip.boundingBox())?.x).toBeGreaterThanOrEqual(keysEdge);
+        const clipBox = await clip.boundingBox();
+        const scrollerBox = await heads.evaluate((list) => {
+            const rect = list.parentElement?.parentElement?.getBoundingClientRect();
+            return rect ? { x: rect.x, width: rect.width } : null;
+        });
+        expect(clipBox).not.toBeNull();
+        expect(scrollerBox).not.toBeNull();
+        expect(clipBox?.x).toBeGreaterThanOrEqual(keysEdge);
+        expect((clipBox?.x ?? 0) + (clipBox?.width ?? 0)).toBeLessThanOrEqual(
+            (scrollerBox?.x ?? 0) + (scrollerBox?.width ?? 0)
+        );
+
+        await heads.evaluate((list) => {
+            list.parentElement?.parentElement?.scrollTo({ left: 40 });
+        });
+        await firstKey.focus();
+        expect(await heads.evaluate((list) => list.parentElement?.parentElement?.scrollLeft ?? -1)).toBe(40);
+
+        for (let step = 0; step < 16; step += 1) {
+            await page.keyboard.press('Tab');
+            const activeLabel = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
+            if (activeLabel.startsWith('MIDI 1 scene 1 - ')) {
+                break;
+            }
+        }
+        await expect(clip).toBeFocused();
+        const tabClipBox = await clip.boundingBox();
+        expect(tabClipBox?.x).toBeGreaterThanOrEqual(keysEdge);
+        expect((tabClipBox?.x ?? 0) + (tabClipBox?.width ?? 0)).toBeLessThanOrEqual(
+            (scrollerBox?.x ?? 0) + (scrollerBox?.width ?? 0)
+        );
+
+        const scrollLeftAtClip = await heads.evaluate((list) => list.parentElement?.parentElement?.scrollLeft ?? -1);
+        for (let step = 0; step < 16; step += 1) {
+            await page.keyboard.press('Shift+Tab');
+            const activeLabel = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
+            if (activeLabel === 'Launch scene 1') {
+                break;
+            }
+        }
+        await expect(firstKey).toBeFocused();
+        expect(await heads.evaluate((list) => list.parentElement?.parentElement?.scrollLeft ?? -1)).toBe(
+            scrollLeftAtClip
+        );
+    });
+
+    test('a focused clip clears pinned headers and scene keys at 200% zoom', async ({ page }) => {
+        const heads = page.getByRole('list', { name: 'Session tracks' });
+        const clip = page.getByRole('button', { name: /^MIDI 1 scene 1 - / });
+        const firstKey = page.getByRole('button', { name: 'Launch scene 1' });
+
+        await page.keyboard.press(`${MOD}+k`);
+        await page.getByPlaceholder('Type a command...', { exact: true }).fill('Add MIDI Track');
+        await page.getByRole('option', { name: 'Add MIDI Track' }).click();
+        await expect(heads.getByRole('listitem')).toHaveCount(2);
+
+        await page.evaluate(() => {
+            document.documentElement.style.zoom = '2';
+        });
+        try {
+            await heads.evaluate((list) => {
+                const scroller = list.parentElement?.parentElement;
+                if (scroller) {
+                    scroller.style.width = '250px';
+                    scroller.scrollTo({ left: 40, top: 30 });
+                }
+            });
+
+            const keyBox = await firstKey.boundingBox();
+            const keysEdge = (keyBox?.x ?? 0) + (keyBox?.width ?? 0);
+            const headsBox = await heads.boundingBox();
+            const headsFoot = (headsBox?.y ?? 0) + (headsBox?.height ?? 0);
+            const occludedBox = await clip.boundingBox();
+            expect(occludedBox?.x).toBeLessThan(keysEdge);
+            expect(occludedBox?.y).toBeLessThan(headsFoot);
+
+            await clip.focus();
+
+            const clearBox = await clip.boundingBox();
+            const scrollerBox = await heads.evaluate((list) => {
+                const rect = list.parentElement?.parentElement?.getBoundingClientRect();
+                return rect ? { x: rect.x, width: rect.width } : null;
+            });
+            expect(clearBox).not.toBeNull();
+            expect(scrollerBox).not.toBeNull();
+            expect(clearBox?.x).toBeGreaterThanOrEqual(keysEdge);
+            expect(clearBox?.y).toBeGreaterThanOrEqual(headsFoot);
+            expect((clearBox?.x ?? 0) + (clearBox?.width ?? 0)).toBeLessThanOrEqual(
+                (scrollerBox?.x ?? 0) + (scrollerBox?.width ?? 0)
+            );
+        } finally {
+            await page.evaluate(() => {
+                document.documentElement.style.zoom = '';
+            });
+        }
     });
 });
 

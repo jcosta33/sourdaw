@@ -4,6 +4,8 @@ import { LED } from '#/components/daw/LED';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
+import { SESSION_SCENE_RAIL_WIDTH_PX } from '../helpers/sessionGridLayout';
+
 type SessionSceneKeyProps = {
     sceneIndex: number;
     launched: boolean;
@@ -36,7 +38,8 @@ export const SessionSceneKey = ({ sceneIndex, launched, onLaunch }: SessionScene
                 size="bare"
                 type="button"
                 // The rail never leaves the left edge, so the scroller's left padding must not move it on focus.
-                className={cn('h-10 w-[74px] scroll-ml-[-81px] justify-start gap-0 rounded-sm', paddingClass)}
+                className={cn('h-10 w-[74px] justify-start gap-0 rounded-sm', paddingClass)}
+                style={{ scrollMarginLeft: -SESSION_SCENE_RAIL_WIDTH_PX }}
                 aria-label={`Launch scene ${sceneNumber}`}
                 aria-pressed={launched || undefined}
                 onClick={onLaunch}

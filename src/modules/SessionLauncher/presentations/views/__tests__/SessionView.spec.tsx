@@ -91,6 +91,73 @@ function press(name: string): void {
     });
 }
 
+type RectInit = { left: number; top: number; width: number; height: number };
+
+type ScrollerBoxOptions = {
+    rect: RectInit;
+    offsetWidth?: number;
+    offsetHeight?: number;
+    clientWidth?: number;
+    clientHeight?: number;
+    clientLeft?: number;
+    clientTop?: number;
+    scrollLeft?: number;
+    scrollTop?: number;
+};
+
+function makeDomRect({ left, top, width, height }: RectInit): DOMRect {
+    return {
+        x: left,
+        y: top,
+        left,
+        top,
+        width,
+        height,
+        right: left + width,
+        bottom: top + height,
+        toJSON: () => ({}),
+    };
+}
+
+function mockElementBox(element: HTMLElement, rect: RectInit): void {
+    vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(makeDomRect(rect));
+}
+
+function mockScrollerBox(scroller: HTMLElement, options: ScrollerBoxOptions): void {
+    mockElementBox(scroller, options.rect);
+    const offsetWidth = options.offsetWidth ?? options.rect.width;
+    const offsetHeight = options.offsetHeight ?? options.rect.height;
+    const clientWidth = options.clientWidth ?? offsetWidth;
+    const clientHeight = options.clientHeight ?? offsetHeight;
+    Object.defineProperties(scroller, {
+        offsetWidth: { configurable: true, value: offsetWidth },
+        offsetHeight: { configurable: true, value: offsetHeight },
+        clientWidth: { configurable: true, value: clientWidth },
+        clientHeight: { configurable: true, value: clientHeight },
+        clientLeft: { configurable: true, value: options.clientLeft ?? 0 },
+        clientTop: { configurable: true, value: options.clientTop ?? 0 },
+    });
+    scroller.scrollLeft = options.scrollLeft ?? 0;
+    scroller.scrollTop = options.scrollTop ?? 0;
+}
+
+function getSessionGridElements(): {
+    scroller: HTMLElement;
+    grid: HTMLElement;
+    floor: HTMLElement;
+    shadow: HTMLElement;
+} {
+    const headerList = screen.getByRole('list', { name: 'Session tracks' });
+    const grid = headerList.parentElement;
+    const scroller = grid?.parentElement;
+    const floor = scroller?.previousElementSibling;
+    const shadow = scroller?.nextElementSibling;
+    if (!grid || !scroller || !(floor instanceof HTMLElement) || !(shadow instanceof HTMLElement)) {
+        throw new Error('Expected Session grid, scroller, floor, and shadow elements');
+    }
+    return { scroller, grid, floor, shadow };
+}
+
 describe('SessionView', () => {
     beforeEach(() => {
         sessionLaunchStore.set({ activeSlots: {} });
@@ -560,5 +627,188 @@ describe('SessionView', () => {
         expect(screen.getByText('No session tracks yet')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Stop all clips' })).toBeDisabled();
         expect(launchedSlots()).toEqual({ 'track-1': 'clip-a' });
+    });
+
+    it('binds the shared sticky rail and track-head geometry constants across the session grid and empty state', () => {
+        const { rerender } = render(<SessionView />);
+
+        const { scroller, grid, floor, shadow } = getSessionGridElements();
+        expect(scroller.style.scrollPaddingLeft).toBe('81px');
+        expect(scroller.style.scrollPaddingTop).toBe('30px');
+        expect(grid.style.gridTemplateColumns).toBe('81px auto');
+        expect(grid.style.gridTemplateRows).toBe('30px auto');
+        expect(columnHeads().map((head) => head.style.height)).toEqual(['30px', '30px']);
+        expect(floor.style.top).toBe('30px');
+        expect(floor.style.left).toBe('80px');
+        expect(shadow.style.top).toBe('30px');
+        expect(shadow.style.left).toBe('80px');
+        expect(screen.getByRole('button', { name: 'Launch scene 1' }).style.scrollMarginLeft).toBe('-81px');
+
+        showTracks([]);
+        rerender(<SessionView />);
+
+        const emptyContainer = screen.getByText('No session tracks yet').closest<HTMLElement>('.daw-recess');
+        expect(emptyContainer?.style.top).toBe('30px');
+    });
+
+    it('scrolls a left-occluded focused clip clear of the sticky scene rail', () => {
+        render(<SessionView />);
+        const { scroller } = getSessionGridElements();
+        const clip = screen.getByRole('button', { name: 'Audio 1 scene 1 - Intro' });
+        mockScrollerBox(scroller, {
+            rect: { left: 240, top: 0, width: 250, height: 200 },
+            offsetWidth: 250,
+            clientWidth: 250,
+            scrollLeft: 40,
+        });
+        mockElementBox(clip, { left: 283, top: 33, width: 102, height: 40 });
+
+        fireEvent.focus(clip);
+
+        expect(scroller.scrollLeft).toBe(2);
+    });
+
+    it('scales viewport coordinates under 200% CSS zoom before adjusting scrollLeft', () => {
+        render(<SessionView />);
+        const { scroller } = getSessionGridElements();
+        const clip = screen.getByRole('button', { name: 'Audio 1 scene 1 - Intro' });
+        mockScrollerBox(scroller, {
+            rect: { left: 480, top: 0, width: 500, height: 400 },
+            offsetWidth: 250,
+            offsetHeight: 200,
+            clientWidth: 250,
+            clientHeight: 200,
+            scrollLeft: 40,
+        });
+        mockElementBox(clip, { left: 566, top: 66, width: 204, height: 80 });
+
+        fireEvent.focus(clip);
+
+        expect(scroller.scrollLeft).toBe(2);
+    });
+
+    it('scrolls a right-clipped focused clip left into view while staying clear of the scene rail', () => {
+        render(<SessionView />);
+        const { scroller } = getSessionGridElements();
+        const clip = screen.getByRole('button', { name: 'Audio 1 scene 1 - Intro' });
+        mockScrollerBox(scroller, {
+            rect: { left: 0, top: 0, width: 250, height: 200 },
+            offsetWidth: 250,
+            clientWidth: 250,
+            scrollLeft: 0,
+        });
+        mockElementBox(clip, { left: 188, top: 33, width: 102, height: 40 });
+
+        fireEvent.focus(clip);
+
+        expect(scroller.scrollLeft).toBe(40);
+    });
+
+    it('keeps the start edge of a wide focused clip clear of the sticky scene rail', () => {
+        render(<SessionView />);
+        const { scroller } = getSessionGridElements();
+        const clip = screen.getByRole('button', { name: 'Audio 1 scene 1 - Intro' });
+        mockScrollerBox(scroller, {
+            rect: { left: 0, top: 0, width: 150, height: 200 },
+            offsetWidth: 150,
+            clientWidth: 150,
+            scrollLeft: 0,
+        });
+        mockElementBox(clip, { left: 83, top: 33, width: 102, height: 40 });
+
+        fireEvent.focus(clip);
+
+        expect(scroller.scrollLeft).toBe(2);
+    });
+
+    it('leaves scrollLeft and scrollTop unchanged when a focused clip is already unobstructed', () => {
+        render(<SessionView />);
+        const { scroller } = getSessionGridElements();
+        const clip = screen.getByRole('button', { name: 'Audio 1 scene 1 - Intro' });
+        mockScrollerBox(scroller, {
+            rect: { left: 0, top: 0, width: 250, height: 200 },
+            offsetWidth: 250,
+            offsetHeight: 200,
+            clientWidth: 250,
+            clientHeight: 200,
+            scrollLeft: 12,
+            scrollTop: 18,
+        });
+        mockElementBox(clip, { left: 81, top: 30, width: 102, height: 40 });
+
+        fireEvent.focus(clip);
+
+        expect(scroller.scrollLeft).toBe(12);
+        expect(scroller.scrollTop).toBe(18);
+    });
+
+    it('scrolls a vertically occluded or bottom-clipped focused clip clear of heads and bottom', () => {
+        render(<SessionView />);
+        const { scroller } = getSessionGridElements();
+        const clip = screen.getByRole('button', { name: 'Audio 1 scene 1 - Intro' });
+
+        mockScrollerBox(scroller, {
+            rect: { left: 0, top: 0, width: 250, height: 251 },
+            offsetWidth: 250,
+            offsetHeight: 251,
+            clientWidth: 250,
+            clientHeight: 251,
+            scrollTop: 30,
+        });
+        mockElementBox(clip, { left: 81, top: 3, width: 102, height: 40 });
+        fireEvent.focus(clip);
+        expect(scroller.scrollTop).toBe(3);
+
+        mockScrollerBox(scroller, {
+            rect: { left: 0, top: 0, width: 250, height: 100 },
+            offsetWidth: 250,
+            offsetHeight: 100,
+            clientWidth: 250,
+            clientHeight: 100,
+            scrollTop: 0,
+        });
+        mockElementBox(clip, { left: 81, top: 75, width: 102, height: 40 });
+        fireEvent.focus(clip);
+        expect(scroller.scrollTop).toBe(15);
+    });
+
+    it('does not scroll horizontally when focusing a scene key', () => {
+        render(<SessionView />);
+        const { scroller } = getSessionGridElements();
+        const sceneKey = screen.getByRole('button', { name: 'Launch scene 1' });
+        mockScrollerBox(scroller, {
+            rect: { left: 240, top: 0, width: 250, height: 200 },
+            offsetWidth: 250,
+            clientWidth: 250,
+            scrollLeft: 40,
+        });
+        mockElementBox(sceneKey, { left: 241, top: 33, width: 74, height: 40 });
+
+        fireEvent.focus(sceneKey);
+
+        expect(scroller.scrollLeft).toBe(40);
+    });
+
+    it('accounts for non-zero clientLeft and clientTop border offsets when scrolling a focused clip', () => {
+        render(<SessionView />);
+        const { scroller } = getSessionGridElements();
+        const clip = screen.getByRole('button', { name: 'Audio 1 scene 1 - Intro' });
+        mockScrollerBox(scroller, {
+            rect: { left: 100, top: 50, width: 252, height: 204 },
+            offsetWidth: 252,
+            offsetHeight: 204,
+            clientWidth: 250,
+            clientHeight: 200,
+            clientLeft: 1,
+            clientTop: 2,
+            scrollLeft: 40,
+            scrollTop: 30,
+        });
+        mockElementBox(clip, { left: 144, top: 55, width: 102, height: 40 });
+
+        fireEvent.focus(clip);
+
+        expect(scroller.scrollLeft).toBe(2);
+        expect(scroller.scrollTop).toBe(3);
     });
 });
