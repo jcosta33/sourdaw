@@ -232,7 +232,7 @@ describe('local chat and hosted edits', () => {
             expect(result.requiresConfirmation).toBe(false);
             expect(result.planningOutcome).toMatchObject({
                 kind: 'answer',
-                answer: 'The project has one audio track named Bass.',
+                text: 'The project has one audio track named Bass.',
             });
         }
     );
@@ -328,12 +328,12 @@ describe('local chat and hosted edits', () => {
 
     it('never sends an Automatic request to a configured hosted provider, even when local editing is refused', async () => {
         await cloudSession.replace_runtime({
-            provider: 'anthropic',
+            provider: 'openai-compatible',
             model: 'claude-hosted',
-            authentication: 'api-key',
-            session_id: 'session-00000000000000000000000000000000',
+            base_url: 'http://localhost:1',
+            authentication: 'none',
+            session_id: null,
         });
-        hostedLlmProviderStatusStore.set(HOSTED_STATUS);
         aiBackendPreferenceStore.set('auto');
 
         const editResult = await parsePromptToActions({

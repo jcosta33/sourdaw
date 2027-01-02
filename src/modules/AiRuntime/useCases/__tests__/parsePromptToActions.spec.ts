@@ -22,6 +22,7 @@ import { LocalModelDownloadRequiredError } from '../../errors/LocalModelDownload
 import { type AgentRunProviderProposal } from '../../models/AgentRun';
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type StemImportPromptScope } from '../../models/StemImportCapability';
+import { engineState } from '../../repositories/webLlm/engineLifecycleState';
 import { aiBackendPreferenceStore } from '../../stores/aiBackendPreferenceStore';
 import { hostedLlmProviderStatusStore } from '../../stores/hostedLlmProviderStatusStore';
 import { llmStatusStore } from '../../stores/llmStatusStore';
@@ -2165,6 +2166,7 @@ describe('parsePromptToActions', () => {
             const previousTrack = structuredClone(trackStore.value);
             const previousMidi = structuredClone(midiStore.value);
             const previousProject = structuredClone(projectStore.value);
+            const previousActiveModelId = engineState.activeModelId;
             const networkTrap = vi.fn(() => {
                 throw new Error('The planner must not reach the network');
             });
@@ -2263,6 +2265,7 @@ describe('parsePromptToActions', () => {
                 let finalHostedHistory: readonly unknown[] = [];
                 let finalLocalMessage = '';
                 if (backend === 'webllm') {
+                    engineState.activeModelId = 'Qwen3-8B-q4f16_1-MLC';
                     providerDouble.chain = ['webllm'];
                     mockGenerateWebLlmToolCalls.mockImplementation((_system: string, userMessage: string) => {
                         finalLocalMessage = userMessage;
@@ -2325,6 +2328,7 @@ describe('parsePromptToActions', () => {
                 });
                 expect(networkTrap).not.toHaveBeenCalled();
             } finally {
+                engineState.activeModelId = previousActiveModelId;
                 providerDouble.chain = null;
                 hostedLlmProviderStatusStore.set(null);
                 clearPianoRollSelection();

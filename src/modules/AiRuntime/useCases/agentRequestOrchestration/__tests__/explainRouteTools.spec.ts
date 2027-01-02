@@ -36,6 +36,7 @@ import { transportStore } from '#/modules/Transport/stores';
 
 import { AiRuntimeConfigurationChangedError } from '../../../errors/AiRuntimeConfigurationChangedError';
 import { DEFAULT_AGENT_RESOURCE_LIMITS } from '../../../models/AgentResourceLimits';
+import { DEFAULT_WEBLLM_MODEL_ID } from '../../../models/ModelInfo';
 import { type ToolCallResult } from '../../../models/ToolCallResult';
 import { type ToolSchema } from '../../../models/ToolDefinitions';
 import { WORKFLOW_ACTION_TOOL_NAMES } from '../../../models/WorkflowCapability';
@@ -112,22 +113,25 @@ const answer: ToolCallResult = {
 function response(calls: ToolCallResult[]) {
     return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(calls) } }] };
 }
+function cloudResponse(calls: ToolCallResult[]) {
+    return {
+        providerRequestId: `fixture-${calls[0]?.id}`,
+        calls,
+        assistantItems: calls,
+        strictToolSchemas: false,
+        usage: {
+            inputTokens: 20,
+            outputTokens: 10,
+            cacheReadInputTokens: null,
+            cacheWriteInputTokens: null,
+            reasoningTokens: null,
+        },
+    };
+}
 function script(turns: ToolCallResult[][]) {
     for (const calls of turns) {
         provider.mockResolvedValueOnce(response(calls));
-        boundary.cloud.mockResolvedValueOnce({
-            providerRequestId: `fixture-${calls[0]?.id}`,
-            calls,
-            assistantItems: calls,
-            strictToolSchemas: false,
-            usage: {
-                inputTokens: 20,
-                outputTokens: 10,
-                cacheReadInputTokens: null,
-                cacheWriteInputTokens: null,
-                reasoningTokens: null,
-            },
-        });
+        boundary.cloud.mockResolvedValueOnce(cloudResponse(calls));
     }
 }
 async function selectHostedFixture() {
@@ -299,6 +303,7 @@ beforeEach(async () => {
             detectedAt: 0,
         },
     });
+    engineState.activeModelId = 'Qwen3-8B-q4f16_1-MLC';
     engineState.activeArtifactSetDigest = getWebLlmArtifactManifestModel(engineState.activeModelId).artifactSetDigest;
     engineState.engine = { interruptGenerate: vi.fn(), chat: { completions: { create: provider } } };
     llmStatusStore.set({ state: 'ready', backend: 'webllm', modelId: engineState.activeModelId });
@@ -322,6 +327,7 @@ afterEach(async () => {
     clearChatMessages();
     agentRunLifecycle.clear();
     engineState.engine = null;
+    engineState.activeModelId = DEFAULT_WEBLLM_MODEL_ID;
     engineState.activeArtifactSetDigest = null;
     await cloudSession.clear();
     aiBackendPreferenceStore.set('auto');
@@ -949,6 +955,7 @@ describe('Explain reaches the shared answer kernel', () => {
     });
 
     it('shows a current Prompt Bar answer with its real query evidence', async () => {
+        await selectHostedFixture();
         const notice = vi.spyOn(answerNotice, 'notifyAiAnswer');
         script([
             [query],
@@ -979,6 +986,7 @@ describe('Explain reaches the shared answer kernel', () => {
     });
 
     it('publishes measured Prompt Bar prose and evidence through the shared answer tool', async () => {
+        await selectHostedFixture();
         const notify = vi.spyOn(answerNotice, 'notifyAiAnswer');
         script([[query, section], [measure, recipe], [answer]]);
         const verifyProject = observeProject();
@@ -1000,6 +1008,7 @@ describe('Explain reaches the shared answer kernel', () => {
     });
 
     it('does not publish a Prompt Bar answer when Stop arrives during resource release', async () => {
+        await selectHostedFixture();
         const controller = new AbortController();
         const notice = vi.spyOn(answerNotice, 'notifyAiAnswer');
         const settle = agentRunWorkLease.settle;
@@ -1031,6 +1040,7 @@ describe('Explain reaches the shared answer kernel', () => {
     });
 
     it('does not publish a Prompt Bar answer when its project is replaced during resource release', async () => {
+        await selectHostedFixture();
         const notice = vi.spyOn(answerNotice, 'notifyAiAnswer');
         const settle = agentRunWorkLease.settle;
         vi.spyOn(agentRunWorkLease, 'settle').mockImplementation((input) => {
@@ -1061,12 +1071,13 @@ describe('Explain reaches the shared answer kernel', () => {
     });
 
     it('does not publish a Prompt Bar answer after a real project edit', async () => {
+        await selectHostedFixture();
         const started = Promise.withResolvers<void>();
         const released = Promise.withResolvers<unknown>();
         const notice = vi.spyOn(answerNotice, 'notifyAiAnswer');
-        provider.mockResolvedValueOnce(response([query]));
-        provider.mockResolvedValueOnce(response([measure]));
-        provider.mockImplementationOnce(async () => {
+        boundary.cloud.mockResolvedValueOnce(cloudResponse([query]));
+        boundary.cloud.mockResolvedValueOnce(cloudResponse([measure]));
+        boundary.cloud.mockImplementationOnce(async () => {
             started.resolve();
             return released.promise;
         });
@@ -1082,7 +1093,7 @@ describe('Explain reaches the shared answer kernel', () => {
             await executeAppAction({ type: 'renameTrack', payload: { trackId: vocalId, name: 'Changed Vocal' } });
             const afterEdit = truth();
             released.resolve(
-                response([
+                cloudResponse([
                     {
                         ...answer,
                         arguments: {
@@ -1105,12 +1116,22 @@ describe('Explain reaches the shared answer kernel', () => {
         async (mode) => {
             const started = Promise.withResolvers<void>();
             const released = Promise.withResolvers<unknown>();
-            provider.mockResolvedValueOnce(response([query]));
-            provider.mockResolvedValueOnce(response([measure]));
-            provider.mockImplementationOnce(async () => {
-                started.resolve();
-                return released.promise;
-            });
+            if (mode === 'plan') {
+                await selectHostedFixture();
+                boundary.cloud.mockResolvedValueOnce(cloudResponse([query]));
+                boundary.cloud.mockResolvedValueOnce(cloudResponse([measure]));
+                boundary.cloud.mockImplementationOnce(async () => {
+                    started.resolve();
+                    return released.promise;
+                });
+            } else {
+                provider.mockResolvedValueOnce(response([query]));
+                provider.mockResolvedValueOnce(response([measure]));
+                provider.mockImplementationOnce(async () => {
+                    started.resolve();
+                    return released.promise;
+                });
+            }
             clearHandlerRegistry();
             registerHandlerMap(getArrangementHandlers());
             setArrangementEventBus({ emit: () => Promise.resolve() });
@@ -1119,17 +1140,16 @@ describe('Explain reaches the shared answer kernel', () => {
                 await started.promise;
                 await executeAppAction({ type: 'renameTrack', payload: { trackId: vocalId, name: 'Changed Vocal' } });
                 const afterEdit = truth();
-                released.resolve(
-                    response([
-                        {
-                            ...answer,
-                            arguments: {
-                                answer: answerText,
-                                receiptIds: ['measure'],
-                            },
+                const finalCalls: ToolCallResult[] = [
+                    {
+                        ...answer,
+                        arguments: {
+                            answer: answerText,
+                            receiptIds: ['measure'],
                         },
-                    ])
-                );
+                    },
+                ];
+                released.resolve(mode === 'plan' ? cloudResponse(finalCalls) : response(finalCalls));
                 await pending;
                 flushAutomergeStorageWrites();
                 expect(chatStore.value?.messages.some((message) => message.answerEvidence !== undefined)).toBe(false);
