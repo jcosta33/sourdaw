@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { type NotificationAction } from '#/utils/Notification/notificationEventBus';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { CURRENT_PROJECT_VERSION, type ProjectData } from '../../../../models/ProjectData';
 import { RECENT_PROJECT_BRANCHES_FORMAT_VERSION } from '../../../../models/RecentProjectBranches';
@@ -12,12 +13,13 @@ import { ProjectSnapshotSupersededError } from '../ProjectSnapshotSupersededErro
 import { saveProject } from '../saveProject';
 
 import type { ensureCachedAudioBuffersDurable } from '#/modules/AudioEngine/useCases';
-import type { BranchStoreState } from '#/modules/CrdtDocument/stores/branchStore';
+import type { branchStore } from '#/modules/CrdtDocument/stores';
 import type { inspectCurrentAgentProjectRepairState } from '#/modules/CrdtDocument/useCases';
 import type { ProjectStoreState } from '../../../../stores/projectStore';
 import type { BuiltProjectData } from '../../fileIO/buildProjectData';
 import type { ExportProjectFileOutcome } from '../../fileIO/exportProjectFile';
 
+type BranchStoreState = NonNullable<typeof branchStore.value>;
 type ProjectRepairState = Exclude<ReturnType<typeof inspectCurrentAgentProjectRepairState>, null>;
 
 const PROJECT_ID = '11111111-2222-4333-8444-555555555555';
@@ -47,7 +49,7 @@ const mocks = vi.hoisted(() => {
         migrateActiveProjectIdentity: vi.fn(() => Promise.resolve(false)),
         repairState,
         actionHistory: { value: null },
-        branchStoreValue: null as unknown,
+        branchStoreValue: null as BranchStoreState | null,
         writeNamedProjectJsonByKey: vi.fn<(key: string, json: string, branchBundle?: unknown) => Promise<void>>(),
         readNamedProjectJson: vi.fn<(key: string) => Promise<string | null>>(),
         ensureCachedAudioBuffersDurable: vi.fn<typeof ensureCachedAudioBuffersDurable>(() =>
@@ -267,7 +269,7 @@ function readNotifyCall(index: number): NotifyCall {
 }
 
 describe('saveProject folder save failure notices', () => {
-    let recordCleanWitnessSpy: ReturnType<typeof vi.spyOn>;
+    let recordCleanWitnessSpy: ReturnType<typeof vi.spyOn<typeof savedProjectWitness, 'recordCleanProjectWitness'>>;
 
     function expectBrowserCopyWrittenWhileDirty(): void {
         expect(mocks.writeNamedProjectJsonByKey).toHaveBeenCalledOnce();
@@ -277,10 +279,15 @@ describe('saveProject folder save failure notices', () => {
             null
         );
         const writtenJson = mocks.writeNamedProjectJsonByKey.mock.calls[0]?.[1];
-        expect(typeof writtenJson).toBe('string');
-        const parsed = JSON.parse(writtenJson ?? '{}') as { meta?: { projectId?: string; name?: string } };
-        expect(parsed.meta?.projectId).toBe(PROJECT_ID);
-        expect(parsed.meta?.name).toBe('My Song');
+        if (typeof writtenJson !== 'string') {
+            throw new Error('Expected writeNamedProjectJsonByKey to be called with serialized JSON');
+        }
+        const parsed: unknown = JSON.parse(writtenJson);
+        if (!isRecord(parsed) || !isRecord(parsed.meta)) {
+            throw new Error('Expected serialized project JSON to contain a meta record');
+        }
+        expect(parsed.meta.projectId).toBe(PROJECT_ID);
+        expect(parsed.meta.name).toBe('My Song');
         expect(mocks.addToRecentProjects).toHaveBeenCalledOnce();
         expect(mocks.addToRecentProjects).toHaveBeenCalledWith('My Song', 'sourdaw:project:1700000000000', PROJECT_ID);
         expect(mocks.projectStoreSet).toHaveBeenLastCalledWith(
