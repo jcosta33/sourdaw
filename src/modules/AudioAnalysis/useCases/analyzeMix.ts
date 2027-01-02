@@ -22,6 +22,7 @@ import { measureAgentScopeRender } from './measureAgentScopeRender';
 const MAX_MIX_ANALYSIS_SECONDS = 600;
 const MIX_ANALYSIS_SAMPLE_RATE = 48_000;
 const CLIP_THRESHOLD_DBTP = -0.5;
+const SILENT_TRACK_REFUSAL_CODES = new Set(['empty-render', 'muted-contributor', 'disabled-contributor']);
 
 const REQUIRED_FREQUENCY_BANDS: readonly FrequencyBand[] = [
     'sub',
@@ -155,12 +156,16 @@ function silentTrackSummary(track: {
 
 function resolveMeasurementRange(): MixMeasurementRange | null {
     const arrangementEndBeat = getLastClipEndBeat();
-    if (arrangementEndBeat <= 0) {
+    if (!Number.isFinite(arrangementEndBeat) || arrangementEndBeat <= 0) {
         return null;
     }
 
     const startSeconds = readSecondsAtBeat({ beat: 0 });
     const fullSeconds = readSecondsAtBeat({ beat: arrangementEndBeat }) - startSeconds;
+    if (!Number.isFinite(fullSeconds) || fullSeconds <= 0) {
+        return null;
+    }
+
     let measuredEndBeat = arrangementEndBeat;
     let truncated = false;
     let durationSeconds = fullSeconds;
@@ -170,15 +175,15 @@ function resolveMeasurementRange(): MixMeasurementRange | null {
             samples: Math.floor(MAX_MIX_ANALYSIS_SECONDS * MIX_ANALYSIS_SAMPLE_RATE),
             sampleRate: MIX_ANALYSIS_SAMPLE_RATE,
         });
-        if (cappedBeat > 0 && cappedBeat < arrangementEndBeat) {
-            measuredEndBeat = cappedBeat;
-            truncated = true;
-            durationSeconds = readSecondsAtBeat({ beat: measuredEndBeat }) - startSeconds;
+        if (!Number.isFinite(cappedBeat) || cappedBeat <= 0) {
+            return null;
         }
-    }
-
-    if (measuredEndBeat <= 0) {
-        return null;
+        measuredEndBeat = Math.min(arrangementEndBeat, cappedBeat);
+        truncated = measuredEndBeat < arrangementEndBeat;
+        durationSeconds = readSecondsAtBeat({ beat: measuredEndBeat }) - startSeconds;
+        if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+            return null;
+        }
     }
 
     return {
@@ -260,15 +265,15 @@ export async function analyzeMix(signal?: AbortSignal): Promise<AnalyzeMixOutput
             abortWithSignal(signal);
         }
         if (trackRender.status === 'refused') {
-            if (trackRender.code === 'stale-revision') {
-                return buildInsufficientResult('stale-revision', range);
+            if (SILENT_TRACK_REFUSAL_CODES.has(trackRender.code)) {
+                trackLevels.push(silentTrackSummary(track));
+                continue;
             }
-            trackLevels.push(silentTrackSummary(track));
-            continue;
+            return buildInsufficientResult(mapRefusalReason(trackRender.code), range);
         }
 
         const trackTarget = trackRender.targets[0];
-        if (!trackTarget) {
+        if (!trackTarget || trackTarget.liveAudibility === 'solo-suppressed') {
             trackLevels.push(silentTrackSummary(track));
             continue;
         }

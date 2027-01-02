@@ -29,8 +29,10 @@ vi.mock('../../components/mixAnalysis/MixAnalysisSections', () => ({
     EvidenceStatus: ({ status }: any) => (
         <div data-testid="evidence-status">Availability: {status?.availability ?? 'unknown'}</div>
     ),
-    OverallLevel: ({ level }: any) => <div data-testid="overall-level">Level: {level}</div>,
-    FrequencyBalance: ({ bands }: any) => <div data-testid="freq-balance">Bands: {bands?.length || 0}</div>,
+    OverallLevel: ({ level }: any) => <div data-testid="overall-level">Level: {level?.peakDb ?? '—'}</div>,
+    FrequencyBalance: ({ bands }: any) => (
+        <div data-testid="freq-balance">Bands: {Object.keys(bands ?? {}).length}</div>
+    ),
     TrackLevelsList: ({ trackLevels }: any) => <div data-testid="track-levels">Tracks: {trackLevels?.length || 0}</div>,
     IssuesList: ({ issues }: any) => <div data-testid="issues-list">Issues: {issues?.length || 0}</div>,
     SuggestionsList: ({ suggestions }: any) => (

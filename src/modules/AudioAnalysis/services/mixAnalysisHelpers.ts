@@ -131,6 +131,14 @@ const INSUFFICIENT_SUGGESTIONS: Record<InsufficientReason, string> = {
     'stale-revision': 'Refresh mix analysis once edits finish to measure the current project',
 };
 
+function powerAverageDb(a: number, b: number): number {
+    const meanPower = (10 ** (a / 10) + 10 ** (b / 10)) / 2;
+    if (!Number.isFinite(meanPower) || meanPower <= 0) {
+        return SILENCE_FLOOR_DB;
+    }
+    return Math.max(SILENCE_FLOOR_DB, 10 * Math.log10(meanPower));
+}
+
 export type DetectIssuesInput = {
     masterLevels: LevelReading;
     bands: FrequencyBands;
@@ -174,8 +182,8 @@ export function detectIssues({ masterLevels, bands, trackLevels, status }: Detec
     // A band comparison only runs when every band it compares was resolvable;
     // null means "not measured", and advice on unmeasured bands is invented.
     if (lowBands.every((band) => band !== null) && highBands.every((band) => band !== null)) {
-        const lowEnergy = (bands.sub! + bands.bass!) / 2;
-        const highEnergy = (bands.mid! + bands.high!) / 2;
+        const lowEnergy = powerAverageDb(bands.sub!, bands.bass!);
+        const highEnergy = powerAverageDb(bands.mid!, bands.high!);
         if (lowEnergy - highEnergy > 6) {
             issues.push({
                 severity: 'warning',
@@ -260,8 +268,8 @@ export function generateSuggestions({
     }
 
     if (bands.sub !== null && bands.bass !== null && bands.mid !== null && bands.high !== null) {
-        const lowEnergy = (bands.sub + bands.bass) / 2;
-        const highEnergy = (bands.mid + bands.high) / 2;
+        const lowEnergy = powerAverageDb(bands.sub, bands.bass);
+        const highEnergy = powerAverageDb(bands.mid, bands.high);
         if (lowEnergy - highEnergy > 6) {
             suggestions.push('Consider applying a high-pass filter on non-bass tracks to reduce low-end buildup');
         }

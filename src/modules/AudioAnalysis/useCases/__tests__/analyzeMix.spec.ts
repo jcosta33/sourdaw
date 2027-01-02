@@ -101,7 +101,12 @@ function makeSilentBuffer(frames = SAMPLE_RATE, channels = 2): AudioBuffer {
     return MockAudioBuffer.create(channels, frames, SAMPLE_RATE);
 }
 
-function renderedScope(buffer: AudioBuffer, targetId = 'master', targetKind: 'master' | 'track' = 'master') {
+function renderedScope(
+    buffer: AudioBuffer,
+    targetId = 'master',
+    targetKind: 'master' | 'track' = 'master',
+    liveAudibility: 'audible' | 'muted' | 'solo-suppressed' | 'disabled' = 'audible'
+) {
     return {
         status: 'rendered' as const,
         soloActive: false,
@@ -110,7 +115,7 @@ function renderedScope(buffer: AudioBuffer, targetId = 'master', targetKind: 'ma
                 targetId,
                 targetKind,
                 route: targetKind === 'master' ? ('mixdown' as const) : ('isolated-subgraph' as const),
-                liveAudibility: 'audible' as const,
+                liveAudibility,
                 buffer,
                 artifact: {
                     contentAddress: `addr-${targetId}`,
@@ -342,6 +347,64 @@ describe('analyzeMix', () => {
             });
         const staleOut = await analyzeMix();
         expect(staleOut.status).toMatchObject({ availability: 'insufficient', reason: 'stale-revision' });
+    });
+
+    it('returns insufficient on per-track render-busy and render-failed refusals', async () => {
+        const pink = makePinkBuffer();
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 'active-1', name: 'Lead', kind: 'audio', muted: false, soloed: false, disabled: false }],
+            selectedTrackId: null,
+        });
+
+        for (const code of ['render-busy', 'render-failed'] as const) {
+            mocks.renderAgentMeasurementScope
+                .mockResolvedValueOnce(renderedScope(pink, 'master', 'master'))
+                .mockResolvedValueOnce({
+                    status: 'refused',
+                    code,
+                    targetId: 'active-1',
+                    contributorId: null,
+                });
+
+            const out = await analyzeMix();
+            expect(out.status).toEqual({
+                availability: 'insufficient',
+                reason: code,
+                provenance: 'offline-render',
+                range: { startBeat: 0, endBeat: 16, durationSeconds: 8, truncated: false },
+            });
+        }
+    });
+
+    it('treats solo-suppressed tracks as silent and non-clipping even when their isolated render is hot', async () => {
+        const pink = makePinkBuffer();
+        const hotSuppressed = makeSummedSineBuffer([{ hz: 1000, amplitude: 1.2 }]);
+        const suppressedRender = renderedScope(hotSuppressed, 'suppressed-1', 'track', 'solo-suppressed');
+
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                { id: 'solo-1', name: 'Solo', kind: 'audio', muted: false, soloed: true, disabled: false },
+                { id: 'suppressed-1', name: 'Suppressed', kind: 'audio', muted: false, soloed: false, disabled: false },
+            ],
+            selectedTrackId: null,
+        });
+        mocks.renderAgentMeasurementScope
+            .mockResolvedValueOnce(renderedScope(pink, 'master', 'master'))
+            .mockResolvedValueOnce(renderedScope(makeSummedSineBuffer([{ hz: 440, amplitude: 0.25 }]), 'solo-1', 'track'))
+            .mockResolvedValueOnce(suppressedRender);
+
+        const out = await analyzeMix();
+
+        expect(out.status.availability).toBe('measured');
+        expect(out.trackLevels).toHaveLength(2);
+        expect(out.trackLevels[1]).toMatchObject({
+            trackId: 'suppressed-1',
+            peakDb: SILENCE_FLOOR_DB,
+            rmsDb: SILENCE_FLOOR_DB,
+            loudnessLufs: null,
+            isClipping: false,
+        });
+        expect(out.issues.some((issue) => issue.severity === 'critical')).toBe(false);
     });
 
     it('withholds spectral balance when the rendered buffer is shorter than one FFT frame', async () => {

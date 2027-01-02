@@ -289,6 +289,24 @@ describe('mixAnalysisHelpers', () => {
             expect(issues[0]!.message).toContain('muddy');
         });
 
+        it('triggers muddy on high-passed muddy mixes and avoids false positives on dark-but-balanced mixes', () => {
+            const highPassedMuddy = detectIssues({
+                ...measured,
+                masterLevels: { peakDb: -5, rmsDb: -15, loudnessLufs: -14 },
+                bands: { sub: -100, bass: -10, lowMid: -20, mid: -30, highMid: -30, high: -30 },
+                trackLevels: [],
+            });
+            expect(highPassedMuddy.some((issue) => issue.message.includes('muddy'))).toBe(true);
+
+            const darkBalanced = detectIssues({
+                ...measured,
+                masterLevels: { peakDb: -5, rmsDb: -15, loudnessLufs: -14 },
+                bands: { sub: -20, bass: -20, lowMid: -20, mid: -20, highMid: -20, high: -100 },
+                trackLevels: [],
+            });
+            expect(darkBalanced.some((issue) => issue.message.includes('muddy'))).toBe(false);
+        });
+
         it('withholds the muddy comparison when a compared band was unresolvable', () => {
             const input: DetectIssuesInput = {
                 ...measured,
