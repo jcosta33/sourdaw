@@ -352,11 +352,26 @@ describe('Loop Station playback replacement', () => {
         loop.stop();
     });
 
-    it.each([-1, 1.5, Number.NaN])('rejects invalid anchorFrame %s before connecting audio nodes', (anchorFrame) => {
-        expect(() => schedule({ trackId: 'track', buffer: pcm(), volume: 1, anchorFrame })).toThrow(
-            'The loop anchor frame must be a non-negative safe integer.'
-        );
-        expect(gain.connect).not.toHaveBeenCalled();
-        expect(context.createBufferSource).not.toHaveBeenCalled();
+    it('treats anchorFrame 0 as a valid anchor rather than omitting it', () => {
+        const base = source();
+        context.createBufferSource.mockReturnValueOnce(base);
+        context.currentTime = 0.05;
+        context.baseLatency = 0.01;
+
+        const loop = schedule({ trackId: 'track', buffer: pcm(), volume: 1, anchorFrame: 0 });
+        expect(loop.startFrame).toBe(0);
+        expect(base.start).toHaveBeenCalledExactlyOnceWith(0.07, 0.07);
+        loop.stop();
     });
+
+    it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+        'rejects invalid anchorFrame %s before connecting audio nodes',
+        (anchorFrame) => {
+            expect(() => schedule({ trackId: 'track', buffer: pcm(), volume: 1, anchorFrame })).toThrow(
+                'The loop anchor frame must be a non-negative safe integer.'
+            );
+            expect(gain.connect).not.toHaveBeenCalled();
+            expect(context.createBufferSource).not.toHaveBeenCalled();
+        }
+    );
 });

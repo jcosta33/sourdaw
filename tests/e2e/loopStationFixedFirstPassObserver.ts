@@ -248,12 +248,19 @@ export async function readFixedReplay(
     await expect
         .poll(
             () =>
-                page.evaluate((period) => {
-                    const witness = (window as FixedPassWindow).__fixedReplay;
-                    const launch = witness?.launches.at(0);
-                    return !!witness && !!launch && Atomics.load(witness.tap.stamps, 0) >= launch.frame + 2 * period;
-                }, expected.period),
-            { timeout: 12_000 }
+                page.evaluate(
+                    ({ end, period }) => {
+                        const witness = (window as FixedPassWindow).__fixedReplay;
+                        const launch = witness?.launches.at(0);
+                        if (!witness || !launch) {
+                            return false;
+                        }
+                        const firstFullPassStart = end + Math.ceil((launch.frame - end) / period) * period;
+                        return Atomics.load(witness.tap.stamps, 0) >= firstFullPassStart + 2 * period;
+                    },
+                    { end: expected.end, period: expected.period }
+                ),
+            { timeout: 16_000 }
         )
         .toBe(true);
 
@@ -294,13 +301,16 @@ export async function readFixedReplay(
             return spans;
         }
 
+        const firstFullPassStart = end + Math.ceil((launch.frame - end) / period) * period;
+
         return {
             launch,
+            firstFullPassStart,
             launchCount: witness.launches.length,
             offset: witness.offset,
             input: scan(2, start - rate, end),
             reference: scan(4, start - rate, end + rate),
-            output: scan(0, launch.frame, launch.frame + 2 * period),
+            output: scan(0, firstFullPassStart, firstFullPassStart + 2 * period),
         };
     }, expected);
 }
