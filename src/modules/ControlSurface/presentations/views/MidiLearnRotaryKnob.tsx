@@ -18,14 +18,14 @@ import { stopMidiLearn } from '../../useCases/midiLearn/stopMidiLearn';
 import { formatMidiMappingSummary } from './formatMidiMappingSummary';
 
 // Discriminated on `targetType` so an incomplete target cannot type-check
-// (F-11): `fermenterGlobalParam` is the only variant that needs neither
-// `trackId` nor `deviceId` (handleMidiMessage routes it by device presence,
-// not by track), so it is the only one with a default and no required
-// companion props. No `trackId` sentinel is substituted for it — a consumer
-// that means `trackGain`/`trackPan`/`deviceParam` must supply the props that
-// target actually requires, or the JSX fails to compile.
+// (F-11): `fermenterGlobalParam` accepts optional `deviceId` to target a
+// specific Fermenter instance (omitted only for unaddressed/legacy usage) and
+// requires no `trackId`, so it is the only variant with a default and no
+// required companion props. No `trackId` sentinel is substituted for it — a
+// consumer that means `trackGain`/`trackPan`/`deviceParam` must supply the
+// props that target actually requires, or the JSX fails to compile.
 type MidiLearnRotaryKnobTarget =
-    | { targetType?: 'fermenterGlobalParam'; trackId?: string; deviceId?: undefined }
+    | { targetType?: 'fermenterGlobalParam'; trackId?: string; deviceId?: string }
     | { targetType: 'trackGain' | 'trackPan'; trackId: string; deviceId?: undefined }
     | { targetType: 'deviceParam'; trackId: string; deviceId: string };
 

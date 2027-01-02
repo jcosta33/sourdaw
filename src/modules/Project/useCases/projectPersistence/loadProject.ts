@@ -37,12 +37,12 @@ import { setAutoSaveHandle } from './helpers/autoSaveHandle';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
 import { finishLoadedProjectDirtyState } from './helpers/finishLoadedProjectDirtyState';
 import {
-    type IncomingProjectSourceResult,
     loadIncomingProjectSource,
     type PreparedDirectoryAudio,
 } from './helpers/loadIncomingProjectSource';
 import { markProjectDurabilityPending } from './helpers/markProjectDurabilityPending';
 import { migrateLoadedLegacyVcaGroups } from './helpers/migrateLoadedLegacyVcaGroups';
+import { migrateModuleStoresAfterProjection } from './helpers/migrateModuleStoresAfterProjection';
 import { prepareBrowserAudioWithFolderFallback } from './helpers/prepareBrowserAudioWithFolderFallback';
 import { type OutgoingProjectDisposition } from './helpers/replaceCrdtProjectWithTransportStopped';
 import { resetModuleStoresToDefault } from './helpers/resetModuleStoresToDefault';
@@ -196,6 +196,7 @@ async function hydrateLoadedProject({
             migrateAbsoluteMidiNotes();
             migrateTrimmedClipPassTakes();
             migrateLoadedLegacyVcaGroups();
+            migrateModuleStoresAfterProjection();
 
             // Buffers that failed to resolve out of IndexedDB are simply absent from
             // the cache — nothing above throws for them. Scan the hydrated track
@@ -304,15 +305,6 @@ async function runLegacyChordTrackMigration(
     }
     migration.remove();
     return true;
-}
-
-function notifyIncomingSourceDeclined(
-    status: Exclude<IncomingProjectSourceResult['status'], 'ready'>,
-    onUserDeclined: LoadProjectInput['onUserDeclined']
-): void {
-    if (status === 'declined') {
-        onUserDeclined?.();
-    }
 }
 
 async function prepareLoadedAudioBuffers(input: {
@@ -447,7 +439,9 @@ export async function loadProject({
         transaction,
     });
     if (sourceOutcome.status !== 'ready') {
-        notifyIncomingSourceDeclined(sourceOutcome.status, onUserDeclined);
+        if (sourceOutcome.status === 'declined') {
+            onUserDeclined?.();
+        }
         return false;
     }
 

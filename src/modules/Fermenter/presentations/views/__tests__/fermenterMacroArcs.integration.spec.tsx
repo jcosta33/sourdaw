@@ -463,6 +463,7 @@ describe('Fermenter macro arcs', () => {
 
         expect(midiLearnStore.value?.learningTarget).toEqual({
             targetType: 'fermenterGlobalParam',
+            deviceId: DEVICE,
             paramId: 'oscLevel',
         });
         expect(arcOf('Level')).not.toBeNull();

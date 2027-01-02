@@ -290,6 +290,144 @@ describe('handleMidiMessage', () => {
         expect(deps.recordAutomationValue).toHaveBeenCalledTimes(1);
         expect(deps.recordAutomationValue).toHaveBeenCalledWith('track2', 'ferm1:mix', 1, 4);
     });
+
+    it('routes fermenterGlobalParam with deviceId to that specific Fermenter even when another comes first', () => {
+        const firstFermenterTrack = makeTrack({
+            id: 'track2',
+            automationMode: 'write',
+            devices: [{ id: 'ferm1', name: 'Fermenter 1', type: 'fermenter', bypassed: false, parameterValues: {} }],
+        });
+        const secondFermenterTrack = makeTrack({
+            id: 'track3',
+            automationMode: 'write',
+            devices: [{ id: 'ferm2', name: 'Fermenter 2', type: 'fermenter', bypassed: false, parameterValues: {} }],
+        });
+        deps.getAllTracks.mockReturnValue([firstFermenterTrack, secondFermenterTrack]);
+        deps.getTransportIsPlaying.mockReturnValue(true);
+        deps.getTransportPlayheadPosition.mockReturnValue(8);
+        midiLearnStore.set({
+            mappingsSchemaVersion: 1,
+            mappings: [{ ...baseMapping, targetType: 'fermenterGlobalParam', deviceId: 'ferm2', paramId: 'mix' }],
+            isLearning: false,
+            learningTarget: null,
+        });
+
+        handleMidiMessage(0, 7, 127);
+
+        expect(deps.setFermenterMappedParam).toHaveBeenCalledTimes(1);
+        expect(deps.setFermenterMappedParam).toHaveBeenCalledWith({ deviceId: 'ferm2', paramId: 'mix', value: 1 });
+        expect(deps.recordAutomationValue).toHaveBeenCalledTimes(1);
+        expect(deps.recordAutomationValue).toHaveBeenCalledWith('track3', 'ferm2:mix', 1, 8);
+    });
+
+    it('keeps routing fermenterGlobalParam to its bound deviceId after tracks are reordered', () => {
+        const firstFermenterTrack = makeTrack({
+            id: 'track2',
+            automationMode: 'write',
+            devices: [{ id: 'ferm1', name: 'Fermenter 1', type: 'fermenter', bypassed: false, parameterValues: {} }],
+        });
+        const secondFermenterTrack = makeTrack({
+            id: 'track3',
+            automationMode: 'write',
+            devices: [{ id: 'ferm2', name: 'Fermenter 2', type: 'fermenter', bypassed: false, parameterValues: {} }],
+        });
+        deps.getAllTracks.mockReturnValue([secondFermenterTrack, firstFermenterTrack]);
+        deps.getTransportIsPlaying.mockReturnValue(true);
+        deps.getTransportPlayheadPosition.mockReturnValue(10);
+        midiLearnStore.set({
+            mappingsSchemaVersion: 1,
+            mappings: [{ ...baseMapping, targetType: 'fermenterGlobalParam', deviceId: 'ferm1', paramId: 'mix' }],
+            isLearning: false,
+            learningTarget: null,
+        });
+
+        handleMidiMessage(0, 7, 127);
+
+        expect(deps.setFermenterMappedParam).toHaveBeenCalledTimes(1);
+        expect(deps.setFermenterMappedParam).toHaveBeenCalledWith({ deviceId: 'ferm1', paramId: 'mix', value: 1 });
+        expect(deps.recordAutomationValue).toHaveBeenCalledTimes(1);
+        expect(deps.recordAutomationValue).toHaveBeenCalledWith('track2', 'ferm1:mix', 1, 10);
+    });
+
+    it('targets the matching Fermenter when two Fermenter devices live on the same track', () => {
+        const dualFermenterTrack = makeTrack({
+            id: 'track2',
+            automationMode: 'write',
+            devices: [
+                { id: 'ferm1', name: 'Fermenter 1', type: 'fermenter', bypassed: false, parameterValues: {} },
+                { id: 'ferm2', name: 'Fermenter 2', type: 'fermenter', bypassed: false, parameterValues: {} },
+            ],
+        });
+        deps.getAllTracks.mockReturnValue([dualFermenterTrack]);
+        deps.getTransportIsPlaying.mockReturnValue(true);
+        deps.getTransportPlayheadPosition.mockReturnValue(6);
+        midiLearnStore.set({
+            mappingsSchemaVersion: 1,
+            mappings: [{ ...baseMapping, targetType: 'fermenterGlobalParam', deviceId: 'ferm2', paramId: 'mix' }],
+            isLearning: false,
+            learningTarget: null,
+        });
+
+        handleMidiMessage(0, 7, 127);
+
+        expect(deps.setFermenterMappedParam).toHaveBeenCalledTimes(1);
+        expect(deps.setFermenterMappedParam).toHaveBeenCalledWith({ deviceId: 'ferm2', paramId: 'mix', value: 1 });
+        expect(deps.recordAutomationValue).toHaveBeenCalledWith('track2', 'ferm2:mix', 1, 6);
+    });
+
+    it('follows a bound Fermenter device after it is moved to another track', () => {
+        const movedFermenterTrack = makeTrack({
+            id: 'track5',
+            automationMode: 'write',
+            devices: [{ id: 'ferm1', name: 'Fermenter 1', type: 'fermenter', bypassed: false, parameterValues: {} }],
+        });
+        deps.getAllTracks.mockReturnValue([baseTrack, movedFermenterTrack]);
+        deps.getTransportIsPlaying.mockReturnValue(true);
+        deps.getTransportPlayheadPosition.mockReturnValue(14);
+        midiLearnStore.set({
+            mappingsSchemaVersion: 1,
+            mappings: [{ ...baseMapping, targetType: 'fermenterGlobalParam', deviceId: 'ferm1', paramId: 'mix' }],
+            isLearning: false,
+            learningTarget: null,
+        });
+
+        handleMidiMessage(0, 7, 127);
+
+        expect(deps.setFermenterMappedParam).toHaveBeenCalledWith({ deviceId: 'ferm1', paramId: 'mix', value: 1 });
+        expect(deps.recordAutomationValue).toHaveBeenCalledWith('track5', 'ferm1:mix', 1, 14);
+    });
+
+    it.each(['ferm-deleted', ''])(
+        'does not fall back to another Fermenter when bound deviceId %j is missing',
+        (missingDeviceId) => {
+            const firstFermenterTrack = makeTrack({
+                id: 'track2',
+                automationMode: 'write',
+                devices: [{ id: 'ferm1', name: 'Fermenter 1', type: 'fermenter', bypassed: false, parameterValues: {} }],
+            });
+            deps.getAllTracks.mockReturnValue([firstFermenterTrack]);
+            deps.getTransportIsPlaying.mockReturnValue(true);
+            deps.getTransportPlayheadPosition.mockReturnValue(16);
+            midiLearnStore.set({
+                mappingsSchemaVersion: 1,
+                mappings: [
+                    {
+                        ...baseMapping,
+                        targetType: 'fermenterGlobalParam',
+                        deviceId: missingDeviceId,
+                        paramId: 'mix',
+                    },
+                ],
+                isLearning: false,
+                learningTarget: null,
+            });
+
+            handleMidiMessage(0, 7, 127);
+
+            expect(deps.setFermenterMappedParam).not.toHaveBeenCalled();
+            expect(deps.recordAutomationValue).not.toHaveBeenCalled();
+        }
+    );
 });
 
 describe('scaleMidiValue', () => {
