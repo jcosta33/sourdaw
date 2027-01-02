@@ -1940,4 +1940,427 @@ describe('VirtualKeyboard', () => {
             expect(offMock).not.toHaveBeenCalled();
         });
     });
+
+    describe('keyboard navigation and playing on the keybed', () => {
+        const onMock = vi.mocked(triggerLiveNoteOn);
+        const offMock = vi.mocked(triggerLiveNoteOff);
+        const resumeMock = vi.mocked(resumeEngine);
+        const setOctaveMock = vi.mocked(setVirtualKeyboardOctave);
+
+        const bubbleKeydowns: KeyboardEvent[] = [];
+        const bubbleKeyups: KeyboardEvent[] = [];
+        const recordBubbleKeydown = (event: KeyboardEvent): void => {
+            bubbleKeydowns.push(event);
+        };
+        const recordBubbleKeyup = (event: KeyboardEvent): void => {
+            bubbleKeyups.push(event);
+        };
+
+        let originalScrollIntoViewDescriptor: PropertyDescriptor | undefined;
+
+        beforeEach(() => {
+            bubbleKeydowns.length = 0;
+            bubbleKeyups.length = 0;
+            originalScrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(
+                HTMLElement.prototype,
+                'scrollIntoView'
+            );
+            window.addEventListener('keydown', recordBubbleKeydown);
+            window.addEventListener('keyup', recordBubbleKeyup);
+        });
+
+        afterEach(() => {
+            window.removeEventListener('keydown', recordBubbleKeydown);
+            window.removeEventListener('keyup', recordBubbleKeyup);
+            if (originalScrollIntoViewDescriptor) {
+                Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoViewDescriptor);
+            } else {
+                Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+            }
+        });
+
+        const keyByMidi = (midiNote: number): HTMLElement => {
+            const key = panelRegion().querySelector<HTMLElement>(`[data-midi-note="${midiNote}"]`);
+            if (key === null) {
+                throw new Error(`Expected key for MIDI ${midiNote}`);
+            }
+            return key;
+        };
+
+        const allKeys = (): HTMLElement[] =>
+            Array.from(panelRegion().querySelectorAll<HTMLElement>('[data-midi-note]'));
+
+        it('maintains a single roving tab stop across all 109 keys', () => {
+            render(<VirtualKeyboard />);
+            const keys = allKeys();
+            expect(keys).toHaveLength(109);
+
+            const c4 = keyByMidi(60);
+            const cs4 = keyByMidi(61);
+            const e4 = keyByMidi(64);
+
+            expect(c4).toHaveAttribute('tabindex', '0');
+            for (const key of keys) {
+                if (key !== c4) {
+                    expect(key).toHaveAttribute('tabindex', '-1');
+                }
+            }
+
+            act(() => {
+                c4.focus();
+            });
+            expect(c4).toHaveFocus();
+
+            fireEvent.keyDown(c4, { key: 'ArrowRight', code: 'ArrowRight' });
+            expect(cs4).toHaveFocus();
+            expect(cs4).toHaveAttribute('tabindex', '0');
+            expect(c4).toHaveAttribute('tabindex', '-1');
+
+            act(() => {
+                e4.focus();
+            });
+            expect(e4).toHaveFocus();
+            expect(e4).toHaveAttribute('tabindex', '0');
+            expect(cs4).toHaveAttribute('tabindex', '-1');
+        });
+
+        it('traverses white and black keys in semitone order with ArrowRight and ArrowLeft and consumes navigation keys', () => {
+            render(<VirtualKeyboard />);
+            const c4 = keyByMidi(60);
+            const cs4 = keyByMidi(61);
+            const d4 = keyByMidi(62);
+
+            act(() => {
+                c4.focus();
+            });
+
+            expect(fireEvent.keyDown(c4, { key: 'ArrowRight', code: 'ArrowRight' })).toBe(false);
+            expect(cs4).toHaveFocus();
+            expect(fireEvent.keyDown(cs4, { key: 'ArrowRight', code: 'ArrowRight' })).toBe(false);
+            expect(d4).toHaveFocus();
+            expect(fireEvent.keyDown(d4, { key: 'ArrowLeft', code: 'ArrowLeft' })).toBe(false);
+            expect(cs4).toHaveFocus();
+            expect(fireEvent.keyDown(cs4, { key: 'ArrowLeft', code: 'ArrowLeft' })).toBe(false);
+            expect(c4).toHaveFocus();
+            expect(bubbleKeydowns).toHaveLength(0);
+        });
+
+        it('moves by octaves with PageUp and PageDown and clamps at MIDI 0 and 108', () => {
+            render(<VirtualKeyboard />);
+            const c4 = keyByMidi(60);
+
+            act(() => {
+                c4.focus();
+            });
+
+            expect(fireEvent.keyDown(c4, { key: 'PageUp', code: 'PageUp' })).toBe(false);
+            expect(keyByMidi(72)).toHaveFocus();
+            expect(fireEvent.keyDown(keyByMidi(72), { key: 'PageDown', code: 'PageDown' })).toBe(false);
+            expect(c4).toHaveFocus();
+
+            const fMinus1 = keyByMidi(5);
+            act(() => {
+                fMinus1.focus();
+            });
+            expect(fireEvent.keyDown(fMinus1, { key: 'PageDown', code: 'PageDown' })).toBe(false);
+            expect(keyByMidi(0)).toHaveFocus();
+
+            const fs7 = keyByMidi(102);
+            act(() => {
+                fs7.focus();
+            });
+            expect(fireEvent.keyDown(fs7, { key: 'PageUp', code: 'PageUp' })).toBe(false);
+            expect(keyByMidi(108)).toHaveFocus();
+        });
+
+        it('jumps to MIDI 0 and 108 with Home and End and clamps ArrowLeft and ArrowRight at the ends', () => {
+            render(<VirtualKeyboard />);
+            const c4 = keyByMidi(60);
+            act(() => {
+                c4.focus();
+            });
+
+            expect(fireEvent.keyDown(c4, { key: 'Home', code: 'Home' })).toBe(false);
+            const cMinus1 = screen.getByRole('button', { name: 'C minus 1 (MIDI 0)' });
+            expect(cMinus1).toHaveFocus();
+            expect(fireEvent.keyDown(cMinus1, { key: 'ArrowLeft', code: 'ArrowLeft' })).toBe(false);
+            expect(cMinus1).toHaveFocus();
+
+            expect(fireEvent.keyDown(cMinus1, { key: 'End', code: 'End' })).toBe(false);
+            const c8 = screen.getByRole('button', { name: 'C8 (MIDI 108)' });
+            expect(c8).toHaveFocus();
+            expect(fireEvent.keyDown(c8, { key: 'ArrowRight', code: 'ArrowRight' })).toBe(false);
+            expect(c8).toHaveFocus();
+            expect(bubbleKeydowns).toHaveLength(0);
+        });
+
+        it('announces negative octaves with spoken minus while preserving C0 and higher octaves', () => {
+            render(<VirtualKeyboard />);
+            expect(keyByMidi(0)).toHaveAttribute('aria-label', 'C minus 1 (MIDI 0)');
+            expect(keyByMidi(1)).toHaveAttribute('aria-label', 'C# minus 1 (MIDI 1)');
+            expect(keyByMidi(11)).toHaveAttribute('aria-label', 'B minus 1 (MIDI 11)');
+            expect(keyByMidi(12)).toHaveAttribute('aria-label', 'C0 (MIDI 12)');
+        });
+
+        it.each([
+            ['Enter', { key: 'Enter', code: 'Enter' }, 0, 'C minus 1 (MIDI 0)'],
+            ['Space', { key: ' ', code: 'Space' }, 60, 'C4 (MIDI 60)'],
+        ])('plays and releases a focused key with %s and ignores key repeat', (_label, keyInit, midiNote, name) => {
+            render(<VirtualKeyboard />);
+            const target = screen.getByRole('button', { name });
+            act(() => {
+                target.focus();
+            });
+
+            expect(fireEvent.keyDown(target, keyInit)).toBe(false);
+            expect(resumeMock).toHaveBeenCalledTimes(1);
+            expect(onMock).toHaveBeenCalledExactlyOnceWith(0, midiNote, 100);
+            expect(target).toHaveAttribute('aria-pressed', 'true');
+
+            expect(fireEvent.keyDown(target, { ...keyInit, repeat: true })).toBe(false);
+            expect(onMock).toHaveBeenCalledTimes(1);
+
+            expect(fireEvent.keyUp(target, keyInit)).toBe(false);
+            expect(offMock).toHaveBeenCalledExactlyOnceWith(0, midiNote);
+            expect(target).toHaveAttribute('aria-pressed', 'false');
+            expect(bubbleKeydowns).toHaveLength(0);
+            expect(bubbleKeyups).toHaveLength(0);
+        });
+
+        it.each([
+            ['Enter', { key: 'Enter', code: 'Enter' }],
+            ['Space', { key: ' ', code: 'Space' }],
+        ])('releases a key held with %s when the key loses focus', (_label, keyInit) => {
+            render(<VirtualKeyboard />);
+            const c4 = keyByMidi(60);
+            act(() => {
+                c4.focus();
+            });
+
+            fireEvent.keyDown(c4, keyInit);
+            expect(c4).toHaveAttribute('aria-pressed', 'true');
+            offMock.mockClear();
+
+            fireEvent.blur(c4);
+            expect(offMock).toHaveBeenCalledExactlyOnceWith(0, 60);
+            expect(c4).toHaveAttribute('aria-pressed', 'false');
+        });
+
+        it('releases C4 on blur without starting or releasing C#4 when pressing ArrowRight while holding Space', () => {
+            render(<VirtualKeyboard />);
+            const c4 = keyByMidi(60);
+            const cs4 = keyByMidi(61);
+            act(() => {
+                c4.focus();
+            });
+
+            fireEvent.keyDown(c4, { key: ' ', code: 'Space' });
+            expect(onMock).toHaveBeenCalledExactlyOnceWith(0, 60, 100);
+            onMock.mockClear();
+            offMock.mockClear();
+
+            fireEvent.keyDown(c4, { key: 'ArrowRight', code: 'ArrowRight' });
+            expect(cs4).toHaveFocus();
+            expect(offMock).toHaveBeenCalledExactlyOnceWith(0, 60);
+            expect(onMock).not.toHaveBeenCalled();
+
+            offMock.mockClear();
+            fireEvent.keyUp(cs4, { key: ' ', code: 'Space' });
+            expect(offMock).not.toHaveBeenCalled();
+        });
+
+        it('keeps the focused key sounding when Enter and Space are both held until both are released', () => {
+            render(<VirtualKeyboard />);
+            const c4 = keyByMidi(60);
+            act(() => {
+                c4.focus();
+            });
+
+            fireEvent.keyDown(c4, { key: 'Enter', code: 'Enter' });
+            fireEvent.keyDown(c4, { key: ' ', code: 'Space' });
+            expect(onMock).toHaveBeenCalledTimes(2);
+            expect(c4).toHaveAttribute('aria-pressed', 'true');
+
+            fireEvent.keyUp(c4, { key: 'Enter', code: 'Enter' });
+            expect(offMock).not.toHaveBeenCalled();
+            expect(c4).toHaveAttribute('aria-pressed', 'true');
+
+            fireEvent.keyUp(c4, { key: ' ', code: 'Space' });
+            expect(offMock).toHaveBeenCalledExactlyOnceWith(0, 60);
+            expect(c4).toHaveAttribute('aria-pressed', 'false');
+        });
+
+        it('clears held activation state on window blur so Space retriggers after refocus', () => {
+            render(<VirtualKeyboard />);
+            const c4 = keyByMidi(60);
+            act(() => {
+                c4.focus();
+            });
+
+            fireEvent.keyDown(c4, { key: ' ', code: 'Space' });
+            expect(onMock).toHaveBeenCalledTimes(1);
+            onMock.mockClear();
+            offMock.mockClear();
+
+            fireEvent(window, new Event('blur'));
+            expect(offMock).toHaveBeenCalledExactlyOnceWith(0, 60);
+            expect(c4).toHaveAttribute('aria-pressed', 'false');
+
+            fireEvent.keyDown(c4, { key: ' ', code: 'Space' });
+            expect(onMock).toHaveBeenCalledExactlyOnceWith(0, 60, 100);
+        });
+
+        it('releases a Space-held keybed note on Meta keyup without releasing a mouse-held note', () => {
+            render(<VirtualKeyboard />);
+            const c4 = keyByMidi(60);
+            const d4 = keyByMidi(62);
+            fireEvent.pointerDown(d4, { pointerId: 1 });
+            act(() => {
+                c4.focus();
+            });
+            fireEvent.keyDown(c4, { key: ' ', code: 'Space' });
+            offMock.mockClear();
+
+            fireEvent.keyUp(document.body, { code: 'MetaLeft', key: 'Meta' });
+            expect(offMock).toHaveBeenCalledExactlyOnceWith(0, 60);
+            expect(c4).toHaveAttribute('aria-pressed', 'false');
+            expect(d4).toHaveAttribute('aria-pressed', 'true');
+        });
+
+        it('ignores keybed activation while project is loading while still releasing pre-loading notes', () => {
+            render(<VirtualKeyboard />);
+            const c4 = keyByMidi(60);
+            const cs4 = keyByMidi(61);
+            act(() => {
+                c4.focus();
+            });
+
+            fireEvent.keyDown(c4, { key: ' ', code: 'Space' });
+            expect(onMock).toHaveBeenCalledExactlyOnceWith(0, 60, 100);
+            onMock.mockClear();
+            offMock.mockClear();
+
+            projectValueSpy?.mockReturnValue({ ...defaultProjectStoreState, loading: true });
+
+            fireEvent.keyDown(cs4, { key: 'Enter', code: 'Enter' });
+            expect(onMock).not.toHaveBeenCalled();
+            fireEvent.keyUp(cs4, { key: 'Enter', code: 'Enter' });
+            expect(offMock).not.toHaveBeenCalled();
+
+            fireEvent.keyUp(c4, { key: ' ', code: 'Space' });
+            expect(offMock).toHaveBeenCalledExactlyOnceWith(0, 60);
+        });
+
+        it.each([
+            ['Meta', { metaKey: true }],
+            ['Ctrl', { ctrlKey: true }],
+            ['Alt', { altKey: true }],
+        ])('does not consume %s-modified Enter, Space, or ArrowRight as keybed playback or navigation', (_mod, modInit) => {
+            render(<VirtualKeyboard />);
+            const c4 = keyByMidi(60);
+            act(() => {
+                c4.focus();
+            });
+
+            for (const keyInit of [
+                { key: 'Enter', code: 'Enter' },
+                { key: ' ', code: 'Space' },
+                { key: 'ArrowRight', code: 'ArrowRight' },
+            ]) {
+                expect(fireEvent.keyDown(c4, { ...keyInit, ...modInit })).toBe(true);
+            }
+
+            expect(onMock).not.toHaveBeenCalled();
+            expect(c4).toHaveFocus();
+            if ('metaKey' in modInit || 'ctrlKey' in modInit) {
+                expect(bubbleKeydowns).toHaveLength(3);
+            }
+        });
+
+        it('scrolls the target key into view on white-key, black-key, repeated-boundary, and direct focus', () => {
+            const scrollCalls: Array<{ target: HTMLElement; arg: unknown }> = [];
+            Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+                configurable: true,
+                writable: true,
+                value: function (this: HTMLElement, arg?: unknown): void {
+                    scrollCalls.push({ target: this, arg });
+                },
+            });
+
+            render(<VirtualKeyboard />);
+            const cMinus1 = keyByMidi(0);
+            const csMinus1 = keyByMidi(1);
+            const c4 = keyByMidi(60);
+            const d4 = keyByMidi(62);
+
+            scrollCalls.length = 0;
+            act(() => {
+                c4.focus();
+            });
+            expect(scrollCalls).toEqual([{ target: c4, arg: { block: 'nearest', inline: 'nearest' } }]);
+
+            scrollCalls.length = 0;
+            fireEvent.keyDown(c4, { key: 'Home', code: 'Home' });
+            expect(scrollCalls).toEqual([{ target: cMinus1, arg: { block: 'nearest', inline: 'nearest' } }]);
+
+            scrollCalls.length = 0;
+            fireEvent.keyDown(cMinus1, { key: 'Home', code: 'Home' });
+            expect(scrollCalls).toEqual([{ target: cMinus1, arg: { block: 'nearest', inline: 'nearest' } }]);
+
+            scrollCalls.length = 0;
+            fireEvent.keyDown(cMinus1, { key: 'ArrowRight', code: 'ArrowRight' });
+            expect(scrollCalls).toEqual([{ target: csMinus1, arg: { block: 'nearest', inline: 'nearest' } }]);
+
+            scrollCalls.length = 0;
+            act(() => {
+                d4.focus();
+            });
+            expect(scrollCalls).toEqual([{ target: d4, arg: { block: 'nearest', inline: 'nearest' } }]);
+        });
+
+        it('keeps computer-keyboard shortcuts working while a piano key has focus', () => {
+            const onClose = vi.fn();
+            render(<VirtualKeyboard onClose={onClose} />);
+            const c4 = keyByMidi(60);
+            act(() => {
+                c4.focus();
+            });
+
+            fireEvent.keyDown(c4, { code: 'KeyA', key: 'a' });
+            expect(onMock).toHaveBeenCalledExactlyOnceWith(0, 60, 100);
+
+            fireEvent.keyDown(c4, { code: 'KeyZ', key: 'z' });
+            expect(setOctaveMock).toHaveBeenCalledExactlyOnceWith(3);
+
+            fireEvent.keyDown(c4, { code: 'Escape', key: 'Escape' });
+            expect(onClose).toHaveBeenCalledTimes(1);
+        });
+
+        it('ships focus-visible outline rules for white and black keys in normal and forced-colors modes', () => {
+            const rules = stylesheetRules();
+            const hasOutline = (selector: string, conditionalQuery = ''): boolean =>
+                rules.some(
+                    (rule) =>
+                        rule.conditional.join() === conditionalQuery &&
+                        rule.selector
+                            .split(',')
+                            .map((part) => part.trim())
+                            .includes(selector) &&
+                        rule.declarations.some(
+                            (decl) => decl.property === 'outline' && decl.value !== 'none'
+                        )
+                );
+
+            expect(hasOutline('.virtual-keyboard-white:focus-visible')).toBe(true);
+            expect(hasOutline('.virtual-keyboard-black:focus-visible')).toBe(true);
+            expect(hasOutline(".virtual-keyboard-white[aria-pressed='true']:focus-visible")).toBe(true);
+            expect(hasOutline(".virtual-keyboard-black[aria-pressed='true']:focus-visible")).toBe(true);
+
+            const forcedColors = '@media (forced-colors: active)';
+            expect(hasOutline('.virtual-keyboard-white:focus-visible', forcedColors)).toBe(true);
+            expect(hasOutline('.virtual-keyboard-black:focus-visible', forcedColors)).toBe(true);
+            expect(hasOutline(".virtual-keyboard-white[aria-pressed='true']:focus-visible", forcedColors)).toBe(true);
+            expect(hasOutline(".virtual-keyboard-black[aria-pressed='true']:focus-visible", forcedColors)).toBe(true);
+        });
+    });
 });

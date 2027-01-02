@@ -27,6 +27,7 @@ type KeyboardInputContext = {
     keyboardInputRef: RefObject<KeyboardInputSnapshot>;
     heldKeysRef: RefObject<Set<string>>;
     heldKeyNotesRef: RefObject<Map<string, number>>;
+    heldKeybedNotesRef: RefObject<Map<string, number>>;
 };
 
 /**
@@ -36,11 +37,24 @@ type KeyboardInputContext = {
  */
 const releaseKeyboardHeldNotes = (context: KeyboardInputContext): void => {
     const heldNotes = [...context.heldKeyNotesRef.current.values()];
+    const heldKeybedNotes = new Set(context.heldKeybedNotesRef.current.values());
     context.heldKeysRef.current.clear();
     context.heldKeyNotesRef.current.clear();
+    context.heldKeybedNotesRef.current.clear();
     for (const midiNote of heldNotes) {
         context.keyboardInputRef.current.triggerNoteOff(midiNote);
     }
+    for (const midiNote of heldKeybedNotes) {
+        context.keyboardInputRef.current.triggerNoteOff(midiNote);
+    }
+};
+
+const resumeVirtualKeyboardEngine = (): void => {
+    // Consuming the key starves the window gesture listener that resumes a
+    // suspended AudioContext, so the keyboard resumes the engine itself.
+    Promise.resolve(resumeEngine()).catch((error: unknown) => {
+        logger.warn('[Audio] Virtual keyboard engine resume failed:', error);
+    });
 };
 
 const handleOctaveKey = (event: KeyboardEvent, context: KeyboardInputContext): void => {
@@ -59,11 +73,7 @@ const handleNoteKey = (event: KeyboardEvent, context: KeyboardInputContext): voi
     context.heldKeysRef.current.add(code);
     const midiNote = (context.keyboardInputRef.current.octave + 1) * 12 + semitone;
     context.heldKeyNotesRef.current.set(code, midiNote);
-    // Consuming the key starves the window gesture listener that resumes a
-    // suspended AudioContext, so the keyboard resumes the engine itself.
-    Promise.resolve(resumeEngine()).catch((error: unknown) => {
-        logger.warn('[Audio] Virtual keyboard engine resume failed:', error);
-    });
+    resumeVirtualKeyboardEngine();
     context.keyboardInputRef.current.triggerNoteOn(midiNote);
 };
 
@@ -130,6 +140,9 @@ type VirtualKeyboardInputArgs = {
 
 export type VirtualKeyboardInput = {
     clearHeldKeyboardState: () => void;
+    triggerKeybedNoteOn: (activationKey: string, midiNote: number) => void;
+    triggerKeybedNoteOff: (activationKey: string) => void;
+    releaseKeybedNotes: () => void;
 };
 
 export const useVirtualKeyboardInput = ({
@@ -146,6 +159,8 @@ export const useVirtualKeyboardInput = ({
      * is held does not leak the original noteOn by computing a noteOff at the new octave.
      */
     const heldKeyNotesRef = useRef<Map<string, number>>(new Map());
+    // Separate from heldKeyNotesRef so keybed blur never releases computer-keyboard or pointer notes.
+    const heldKeybedNotesRef = useRef<Map<string, number>>(new Map());
     /**
      * The long-lived window listeners read the latest render's values through this
      * ref, so they subscribe once instead of re-subscribing on every octave change
@@ -159,7 +174,13 @@ export const useVirtualKeyboardInput = ({
     // Capture phase on window runs before any target or bubble listener, which is what lets
     // the open keyboard claim keys from the global shortcut layer and every other surface.
     useEffect(() => {
-        const context: KeyboardInputContext = { panelRef, keyboardInputRef, heldKeysRef, heldKeyNotesRef };
+        const context: KeyboardInputContext = {
+            panelRef,
+            keyboardInputRef,
+            heldKeysRef,
+            heldKeyNotesRef,
+            heldKeybedNotesRef,
+        };
         const onKeyDown = (event: KeyboardEvent): void => handleKeyDown(event, context);
         const onKeyUp = (event: KeyboardEvent): void => handleKeyUp(event, context);
         const onControlKeyDown = (event: KeyboardEvent): void => handleControlKeyDown(event, context);
@@ -177,6 +198,38 @@ export const useVirtualKeyboardInput = ({
         clearHeldKeyboardState: () => {
             heldKeysRef.current.clear();
             heldKeyNotesRef.current.clear();
+            heldKeybedNotesRef.current.clear();
+        },
+        triggerKeybedNoteOn: (activationKey: string, midiNote: number) => {
+            if (projectStore.value?.loading === true || heldKeybedNotesRef.current.has(activationKey)) {
+                return;
+            }
+            heldKeybedNotesRef.current.set(activationKey, midiNote);
+            resumeVirtualKeyboardEngine();
+            keyboardInputRef.current.triggerNoteOn(midiNote);
+        },
+        triggerKeybedNoteOff: (activationKey: string) => {
+            const heldNote = heldKeybedNotesRef.current.get(activationKey);
+            if (heldNote === undefined) {
+                return;
+            }
+            heldKeybedNotesRef.current.delete(activationKey);
+            for (const remainingNote of heldKeybedNotesRef.current.values()) {
+                if (remainingNote === heldNote) {
+                    return;
+                }
+            }
+            keyboardInputRef.current.triggerNoteOff(heldNote);
+        },
+        releaseKeybedNotes: () => {
+            if (heldKeybedNotesRef.current.size === 0) {
+                return;
+            }
+            const heldNotes = new Set(heldKeybedNotesRef.current.values());
+            heldKeybedNotesRef.current.clear();
+            for (const midiNote of heldNotes) {
+                keyboardInputRef.current.triggerNoteOff(midiNote);
+            }
         },
     };
 };

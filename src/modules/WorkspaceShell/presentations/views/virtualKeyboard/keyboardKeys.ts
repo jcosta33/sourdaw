@@ -24,6 +24,8 @@ const WHITES_PER_OCT = 7;
  * That's 9 full octaves + 1 trailing C = 9*7+1 = 64 white keys.
  */
 const TOTAL_OCTAVES = 9;
+export const MIN_MIDI_NOTE = 0;
+export const MAX_MIDI_NOTE = TOTAL_OCTAVES * 12;
 export const TOTAL_WHITE_KEYS = TOTAL_OCTAVES * WHITES_PER_OCT + 1;
 export const TOTAL_WIDTH_PX = TOTAL_WHITE_KEYS * KEY_W;
 
@@ -65,7 +67,31 @@ export type BlackKeyDef = {
 /** The name a key announces: its pitch and octave, then its MIDI number. */
 export function keyAriaLabel(midiNote: number): string {
     const pitchName = formatMidiNoteName(midiNote);
-    return pitchName === null ? `MIDI ${midiNote}` : `${pitchName} (MIDI ${midiNote})`;
+    if (pitchName === null) {
+        return `MIDI ${midiNote}`;
+    }
+    const spokenPitchName = pitchName.includes('-') ? pitchName.replace('-', ' minus ') : pitchName;
+    return `${spokenPitchName} (MIDI ${midiNote})`;
+}
+
+/** Target MIDI note for roving-tabindex navigation within the keybed, or null for other keys. */
+export function keybedNavigationTarget(currentMidiNote: number, key: string): number | null {
+    switch (key) {
+        case 'ArrowLeft':
+            return Math.max(MIN_MIDI_NOTE, currentMidiNote - 1);
+        case 'ArrowRight':
+            return Math.min(MAX_MIDI_NOTE, currentMidiNote + 1);
+        case 'PageDown':
+            return Math.max(MIN_MIDI_NOTE, currentMidiNote - 12);
+        case 'PageUp':
+            return Math.min(MAX_MIDI_NOTE, currentMidiNote + 12);
+        case 'Home':
+            return MIN_MIDI_NOTE;
+        case 'End':
+            return MAX_MIDI_NOTE;
+        default:
+            return null;
+    }
 }
 
 /** Convert a white-key index within the full keyboard (0 = C-1) to its MIDI note number */
