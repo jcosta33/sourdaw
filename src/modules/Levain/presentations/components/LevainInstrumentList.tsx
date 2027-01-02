@@ -398,6 +398,107 @@ const POPOVER_SURFACE_CLASS =
 const TIP_SURFACE_CLASS =
     'daw-floating-surface pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full rounded-[5px] px-[7px] py-1 text-[11px] leading-[14px] whitespace-nowrap text-text-primary [--sheet-edge:var(--color-edge-sheet)] [--sheet-shadow:var(--shadow-sheet-tooltip)]';
 
+const SeatingPlanTip = ({ wedge }: { wedge: LevainSeatingWedge | null }): ReactElement | null => {
+    if (wedge === null) {
+        return null;
+    }
+    return (
+        <div
+            aria-hidden="true"
+            className={TIP_SURFACE_CLASS}
+            style={{
+                left: `${(wedge.tipAnchor.x / LEVAIN_PLAN_WIDTH) * 100}%`,
+                top: `${(wedge.tipAnchor.y / LEVAIN_PLAN_HEIGHT) * 100}%`,
+            }}
+        >
+            {wedge.articulationSummary}
+        </div>
+    );
+};
+
+type SeatingPlanPopoverBodyProps = {
+    idPrefix: string;
+    instrumentId: InstrumentId;
+    hoveredId: InstrumentId | null;
+    focusedId: InstrumentId | null;
+    family: 'All' | LevainSeatingFamily;
+    search: string;
+    sampleLoadProgress: number | null;
+    loadedMicPositions: readonly (MicPositionType | null)[] | null;
+    loadFailure: LevainLoadFailure | null;
+    onSearchChange: (search: string) => void;
+    onSelectFamily: (family: 'All' | LevainSeatingFamily) => void;
+    onHoverChange: (id: InstrumentId, entering: boolean) => void;
+    onFocusChange: (id: InstrumentId, focused: boolean) => void;
+    onChooseInstrument: (id: InstrumentId, name: string) => void;
+};
+
+const SeatingPlanPopoverBody = ({
+    idPrefix,
+    instrumentId,
+    hoveredId,
+    focusedId,
+    family,
+    search,
+    sampleLoadProgress,
+    loadedMicPositions,
+    loadFailure,
+    onSearchChange,
+    onSelectFamily,
+    onHoverChange,
+    onFocusChange,
+    onChooseInstrument,
+}: SeatingPlanPopoverBodyProps): ReactElement => {
+    const noResults = !LEVAIN_SEATING_WEDGES.some((wedge) => matchesSeatingFilter(wedge, family, search));
+    const status = getSampleStatusReadout(sampleLoadProgress, loadedMicPositions, loadFailure);
+    const tipWedge = findSeatingWedge(hoveredId ?? focusedId);
+
+    return (
+        <>
+            <div className="absolute top-2 left-2 z-10 w-[196px]">
+                <DawSearchInput
+                    value={search}
+                    onChange={onSearchChange}
+                    placeholder="Find an instrument"
+                    aria-label="Search Levain instruments"
+                />
+            </div>
+            <SeatingPlanFamilies family={family} onSelectFamily={onSelectFamily} />
+            <p
+                aria-live="polite"
+                className={cn(
+                    'pointer-events-none absolute top-[15px] right-[18px] z-10 w-[170px] text-right text-[11px] leading-[14px]',
+                    status.isError ? 'text-state-danger' : 'text-text-tertiary'
+                )}
+            >
+                {status.text}
+            </p>
+            <SeatingStatusNote noResults={noResults} loadFailure={loadFailure} />
+            <SeatingPlanSvg
+                idPrefix={idPrefix}
+                instrumentId={instrumentId}
+                hoveredId={hoveredId}
+                focusedId={focusedId}
+                family={family}
+                search={search}
+                sampleLoadProgress={sampleLoadProgress}
+                loadFailure={loadFailure}
+                onHoverChange={onHoverChange}
+                onChoose={onChooseInstrument}
+            />
+            <SeatingPlanTip wedge={tipWedge} />
+            <SeatingPlanAccessibleList
+                idPrefix={idPrefix}
+                instrumentId={instrumentId}
+                family={family}
+                search={search}
+                onFocusChange={onFocusChange}
+                onChoose={onChooseInstrument}
+            />
+        </>
+    );
+};
+
 /** The Instruments button and the orchestral seating plan popover it opens. */
 export const LevainInstrumentList = ({
     instrumentId,
@@ -440,10 +541,6 @@ export const LevainInstrumentList = ({
         setFocusedId((prev) => (prev === id ? null : prev));
     };
 
-    const noResults = !LEVAIN_SEATING_WEDGES.some((wedge) => matchesSeatingFilter(wedge, family, search));
-    const status = getSampleStatusReadout(sampleLoadProgress, loadedMicPositions, loadFailure);
-    const tipWedge = findSeatingWedge(hoveredId ?? focusedId);
-
     return (
         <Popover open={isOpen} onOpenChange={handleOpenChange}>
             <PopoverTrigger asChild>
@@ -463,26 +560,7 @@ export const LevainInstrumentList = ({
                     }
                 }}
             >
-                <div className="absolute top-2 left-2 z-10 w-[196px]">
-                    <DawSearchInput
-                        value={search}
-                        onChange={setSearch}
-                        placeholder="Find an instrument"
-                        aria-label="Search Levain instruments"
-                    />
-                </div>
-                <SeatingPlanFamilies family={family} onSelectFamily={setFamily} />
-                <p
-                    aria-live="polite"
-                    className={cn(
-                        'pointer-events-none absolute top-[15px] right-[18px] z-10 w-[170px] text-right text-[11px] leading-[14px]',
-                        status.isError ? 'text-state-danger' : 'text-text-tertiary'
-                    )}
-                >
-                    {status.text}
-                </p>
-                <SeatingStatusNote noResults={noResults} loadFailure={loadFailure} />
-                <SeatingPlanSvg
+                <SeatingPlanPopoverBody
                     idPrefix={idPrefix}
                     instrumentId={instrumentId}
                     hoveredId={hoveredId}
@@ -490,29 +568,13 @@ export const LevainInstrumentList = ({
                     family={family}
                     search={search}
                     sampleLoadProgress={sampleLoadProgress}
+                    loadedMicPositions={loadedMicPositions}
                     loadFailure={loadFailure}
+                    onSearchChange={setSearch}
+                    onSelectFamily={setFamily}
                     onHoverChange={handleHoverChange}
-                    onChoose={onChooseInstrument}
-                />
-                {tipWedge === null ? null : (
-                    <div
-                        aria-hidden="true"
-                        className={TIP_SURFACE_CLASS}
-                        style={{
-                            left: `${(tipWedge.tipAnchor.x / LEVAIN_PLAN_WIDTH) * 100}%`,
-                            top: `${(tipWedge.tipAnchor.y / LEVAIN_PLAN_HEIGHT) * 100}%`,
-                        }}
-                    >
-                        {tipWedge.articulationSummary}
-                    </div>
-                )}
-                <SeatingPlanAccessibleList
-                    idPrefix={idPrefix}
-                    instrumentId={instrumentId}
-                    family={family}
-                    search={search}
                     onFocusChange={handleFocusChange}
-                    onChoose={onChooseInstrument}
+                    onChooseInstrument={onChooseInstrument}
                 />
             </PopoverContent>
         </Popover>
