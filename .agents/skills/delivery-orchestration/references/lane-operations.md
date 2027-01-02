@@ -66,52 +66,25 @@ with the ordinary environment and hooks, inheriting its output and returning its
 
 ## Local cleanup after delivery
 
-Successful delivery queues local cleanup after merge, receipt and tracker bookkeeping and after the
-delivery lock is released. A delivered PR stays delivered when its lane is protected or cleanup is
-pending. The deterministic `pnpm lane:cleanup` worker also discovers missed deliveries and merged
-legacy detached lanes under `.agents/review-worktrees/`; it never creates review worktrees.
-The explicit `pnpm lane:cleanup --retry-queued` retries only existing nonterminal records, respecting
-record and shared inspection deadlines without discovering new lanes.
-It reuses `lane:remove` with fresh exact-head merge or native supersession proof, a directory identity
-fence, clean/untracked/ignored-data checks, no active Git operation, and a complete open-file/process
-inspection. Unknown activity, unavailable GitHub inspection, foreign locks and changed identities
-retain work. Safety refusals recheck on the normal schedule; unavailable inspection uses capped
-backoff. Successful delivery wakes its matching head without bypassing shared inspection backoff.
-An old queued identity never authorizes a replacement
-lane; discovery gives the replacement its own record and fresh proof after a delay.
-Cleanup also retires registered lanes whose folders are gone by binding them to their surviving
-administration directory identity, without ever treating a recreated folder as the same lane.
-The explicit `pnpm lane:cleanup --reconcile <record-key>` records terminal reconciliation only for
-an exact protected replaced identity whose path and registration are freshly absent; it preserves
-the record and all guard, branch, index, archive, and lock custody and performs no removal.
+A fresh successful delivery attempts to remove only its identified local worktree and unchanged
+local branch after receipt and tracker writes and release of the delivery lock. Git removes the
+worktree without force. Changed, dirty, locked or otherwise protected lanes are retained.
+A registered lane refused by Git remains available for inspection. When the exact lane remains
+registered and clean, use `pnpm lane:remove <path>` from outside it after verifying its PR or
+supersession proof. Remove the local branch separately when it is no longer needed.
 
-Install or refresh the macOS user job with `pnpm lane:cleanup:install` from an approved current
-checkout. It runs at login and periodically, using a verified `origin/main` runtime under the primary
-checkout's gitignored `.agents/lane-cleanup/`, independent of removed author lanes and primary
-working-tree drift. Installation may refresh only the protected primary
-trusted GitHub-write bootstrap module from approved Git objects when it matches HEAD/index or the
-exact previously installed approved blob; local launcher edits and staged changes refuse. This is
-the sole tracked-primary installation exception; every other primary edit survives. The installed
-job performs no dependency install. The worker preserves common Git exclude entries while
-excluding only its operational namespace when the primary's tracked ignore rules are older. Inspect
-`pnpm lane:cleanup --status` from a current checkout, the records and historical logs in that
-directory, `~/Library/Logs/Sourdaw/lane-cleanup/worker.log` and `worker-error.log` for current
-worker output, and `launchctl print gui/$(id -u)/com.sourdaw.lane-cleanup` plus the macOS system log
-for launchd initialization failures. The job starts with the canonical home as its working directory
-and opens its logs on that volume before Node accesses the primary checkout. Grant the pinned Node
-binary Removable Volumes access for an external primary only when the macOS privacy log identifies
-its denial; use Full Disk Access only when that denial requires it. The worker can run directly
-where process inspection is available; the scheduler installer explicitly requires macOS.
+Windows can also leave a folder after Git drops its registration. Keep the folder and branch for
+owner inspection. Automatic delivery records no remainder ownership. Manual removal can recover
+only previously recorded native remainders, and its Unix activity census is unavailable on Windows.
+A cleanup failure does not undo delivery.
 
-If launchd cannot initialize the new job, the installer boots it out, restores and re-bootstraps
-the previous plist when one existed, or removes it otherwise, then fails with the remediation.
-After verifying the first launch, it prunes superseded runtimes. Each worker execution checks
-the runtime and manifest against approved Git objects and requires only Node and existing Git and
-GitHub CLI executables.
-
-The worker serializes through Git compare-and-swap. It recovers only a proven-dead worker and
-writes pending, protected, or removed records before attempting removal. The records authorize no
-deletions. Failed delivery never attempts cleanup.
+The copied macOS launchd job remains runnable until its authorized owner disables and boots out
+`com.sourdaw.lane-cleanup`. Its installed plist is
+`~/Library/LaunchAgents/com.sourdaw.lane-cleanup.plist`. The owner can inspect it with
+`launchctl print gui/$(id -u)/com.sourdaw.lane-cleanup` and
+`plutil -p ~/Library/LaunchAgents/com.sourdaw.lane-cleanup.plist`. After verifying the job,
+the owner can use `launchctl disable gui/$(id -u)/com.sourdaw.lane-cleanup` and
+`launchctl bootout gui/$(id -u)/com.sourdaw.lane-cleanup`. This change performs no teardown.
 
 ## Remove or strand a lane
 
@@ -142,7 +115,7 @@ When `lane:remove` unlocks an author-locked branch lane or an owned detached rev
 the worktree registration while leaving the directory on disk (with or without `.git`), it records
 durable remainder ownership under the common Git directory (`sourdaw-failed-removal-ownership/`),
 including the incomplete-deletion digest and failure reason. Retrying `pnpm lane:remove <path>` (or
-`pnpm lane:cleanup`) re-proves live PR/supersession ownership (or merged-to-`main` PR proof for
+the manual removal command re-proves live PR/supersession ownership (or merged-to-`main` PR proof for
 detached review lanes) and deletes only that exact unchanged directory, refusing unknown owners,
 foreign locks, symlinked roots or targets, replaced, recreated, tampered, or dirty-changed
 remainders.

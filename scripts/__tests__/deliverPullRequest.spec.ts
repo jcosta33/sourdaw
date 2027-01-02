@@ -19,6 +19,7 @@ import { dirname, join, relative } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parse, stringify } from 'yaml';
 
+import { CleanupRefusal, prepareDeliveredLane, removeDeliveredLane } from '../deliveredLaneCleanup.ts';
 import {
     DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS,
     dispatchLedgerMeasurementOnPairBranch,
@@ -70,6 +71,7 @@ import {
 import { classifiedDeliveryPort, retryDeliveryClassification } from '../deliveryRemoteInspection.ts';
 import {
     AUTHOR_BOT_NODE_ID,
+    AUTHOR_LOCK_REASON,
     AUTHOR_MINT_PERMISSIONS,
     DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
     ORCHESTRATOR_USER_NODE_ID,
@@ -77,9 +79,11 @@ import {
     REQUIRED_BASE_BRANCH,
     REVIEWER_BOT_NODE_ID,
     authenticateRole,
+    githubAuthorizationGitEnv,
     type GitHubJsonClient,
     type MintPermissions,
 } from '../githubAppIdentity.ts';
+import { parseWorktrees } from '../lane-removal/targets.ts';
 import { reviewBundlePath } from '../reviewBundleLocator.ts';
 import { summarizeGateWorkflow } from '../trusted-github/gate-workflow.ts';
 
@@ -12037,29 +12041,25 @@ describe('delivery author authentication', () => {
             'dispose',
         ]);
     }, 30_000);
-    it.each([
-        ['success', undefined, true, undefined],
-        ['already merged', undefined, true, undefined],
-        ['delivery failure', undefined, false, undefined],
-        ['cleanup coded failure before enrollment', 'EACCES', false, true],
-        ['cleanup generic failure before enrollment', undefined, false, true],
-        ['cleanup non-Error failure before enrollment', null, false, true],
-        ['cleanup unreadable code before enrollment', 'THROWING_ACCESSOR', false, true],
-        ['cleanup reported queued before unknown failure', 'PRIVATE_CODE', true, true],
-    ] as const)(
-        'post-delivery cleanup: %s preserves the delivery boundary',
-        async (scenario, cleanupCode, reportedQueued, cleanupFails) => {
+    it.each(['fresh', 'already merged', 'failed', 'cleanup failed', 'cleanup refused'] as const)(
+        'cleans only after a fresh completed delivery and lock release: %s',
+        async (scenario) => {
             const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-cleanup-'));
             const events: string[] = [];
             try {
                 const { baseSha, headSha } = commitRange(root, undefined);
-                const { dependencies } = classificationDependencies({
-                    root,
-                    baseSha,
-                    headSha,
-                    events,
-                    authorMints: [],
+                const { dependencies } = classificationDependencies({ root, baseSha, headSha, events: [], authorMints: [] });
+                const snapshot = pullRequest({
+                    state: scenario === 'already merged' ? 'MERGED' : 'OPEN',
+                    body: relationshipBody('None.'),
+                    mergedByActorNodeId: AUTHOR_BOT_NODE_ID,
+                    baseRefOid: baseSha,
+                    headRefOid: headSha,
                 });
+                const fake = fakePort({ primary: [snapshot, snapshot], dependentSets: [[]], receipts: [] });
+                dependencies.deliveryPort = () => fake.port;
+                dependencies.deliver = (number, port, tracker, mark, _report, fresh) =>
+                    deliverPullRequestWithTracker(number, port, tracker, mark, manualReportFixture(headSha), fresh);
                 let locked = false;
                 dependencies.serializeDelivery = async (_root, _number, operation) => {
                     locked = true;
@@ -12074,84 +12074,67 @@ describe('delivery author authentication', () => {
                         events.push('released');
                     }
                 };
-                if (scenario === 'already merged') {
-                    const snapshot = pullRequest({
-                        state: 'MERGED',
-                        body: relationshipBody('None.'),
-                        mergedByActorNodeId: AUTHOR_BOT_NODE_ID,
-                        baseRefOid: baseSha,
-                        headRefOid: headSha,
-                    });
-                    const merged = fakePort({
-                        // Classification consumes one snapshot before the real merged-recovery route.
-                        primary: [snapshot, snapshot],
-                        dependentSets: [[]],
-                        receipts: [],
-                        persistedReceiptAuthority: undefined,
-                    });
-                    dependencies.deliveryPort = () => merged.port;
-                    dependencies.deliver = (number, port) => {
-                        const deliveredHead = deliverPullRequest(number, port, merged.tracker);
-                        expect(merged.calls).toContain('PR #42 was already merged; repaired 0 remaining dependent(s)');
-                        events.push('recovered merged delivery');
-                        return deliveredHead;
+                dependencies.prepareCleanup = (_root, current) => {
+                    events.push('prepared');
+                    return {
+                        path: '/fixture', head: current.headRefOid, branch: current.headRefName,
+                        detached: false, directory: { dev: 1, ino: 1, birthtimeMs: 1 },
                     };
-                } else {
-                    dependencies.deliver = () => {
-                        events.push('delivered');
-                        if (scenario === 'delivery failure') {
-                            throw new Error('delivery refused');
-                        }
-                        return headSha;
-                    };
-                }
-                dependencies.cleanupAfterDelivery = async (primary, head) => {
-                    expect(locked).toBe(false);
-                    expect(primary).toBe(root);
-                    expect(head).toBe(headSha);
-                    expect(events.at(-1)).toBe('released');
-                    events.push('cleanup attempted');
-                    if (reportedQueued) {
-                        events.push('cleanup queued');
+                };
+                const cleanups: { locked: boolean; previous: string | undefined; head: string }[] = [];
+                dependencies.cleanupAfterDelivery = (_root, lane) => {
+                    cleanups.push({ locked, previous: events.at(-1), head: lane.head });
+                    events.push('cleaned');
+                    if (scenario === 'cleanup failed') {
+                        throw new Error('private diagnostic');
                     }
-                    if (cleanupFails === true) {
-                        if (cleanupCode === undefined) {
-                            throw new Error('private diagnostic\nsecond line');
-                        }
-                        if (cleanupCode === null) {
-                            const rejectCleanup = vi.fn<() => Promise<void>>();
-                            rejectCleanup.mockRejectedValue('private diagnostic\nsecond line');
-                            await rejectCleanup();
-                            return;
-                        }
-                        if (cleanupCode === 'THROWING_ACCESSOR') {
-                            const error = new Error('private diagnostic\nsecond line');
-                            Object.defineProperty(error, 'code', {
-                                get: () => {
-                                    throw new Error('private accessor failure');
-                                },
-                            });
-                            throw error;
-                        }
-                        throw Object.assign(new Error('private diagnostic\nsecond line'), { code: cleanupCode });
+                    if (scenario === 'cleanup refused') {
+                        throw new CleanupRefusal('worktree has changes');
                     }
                 };
                 dependencies.reportCleanupFailure = (message) => events.push(message);
-                const warning =
-                    'Delivery completed; lane cleanup attempt failed; cleanup queue enrollment is unverified. Inspect pnpm lane:cleanup --status and worker-error.log.';
-                if (scenario === 'delivery failure') {
-                    await expect(coordinateDelivery(PR_NUMBER, dependencies)).rejects.toThrow('delivery refused');
-                    expect(events).not.toContain('cleanup attempted');
-                } else {
-                    await expect(coordinateDelivery(PR_NUMBER, dependencies)).resolves.toBeUndefined();
-                    expect(events.includes('cleanup queued')).toBe(reportedQueued);
-                    if (cleanupFails === true) {
-                        expect(events.at(-1)).toBe(warning);
-                    }
+                if (scenario === 'failed') {
+                    dependencies.deliver = () => {
+                        throw new Error('delivery refused');
+                    };
                 }
-                expect(events.join('\n')).not.toContain('private diagnostic');
-                expect(events.join('\n')).not.toContain('private accessor failure');
-                expect(events.join('\n')).not.toContain('PRIVATE_CODE');
+                const outcome = await coordinateDelivery(PR_NUMBER, dependencies).then(
+                    () => 'fulfilled',
+                    (error: unknown) => {
+                        if (error instanceof Error) {
+                            return error.message;
+                        }
+                        return 'unknown failure';
+                    }
+                );
+                const expectedEvents: Record<typeof scenario, string[]> = {
+                    fresh: ['prepared', 'released', 'cleaned'],
+                    'already merged': ['released'],
+                    failed: ['released'],
+                    'cleanup failed': [
+                        'prepared',
+                        'released',
+                        'cleaned',
+                        'Delivery completed; local cleanup stopped for /fixture: Git or filesystem operation failed. Inspect the lane and branch before manual cleanup.',
+                    ],
+                    'cleanup refused': [
+                        'prepared',
+                        'released',
+                        'cleaned',
+                        'Delivery completed; local cleanup stopped for /fixture: worktree has changes. Inspect the lane and branch before manual cleanup.',
+                    ],
+                };
+                const fresh = scenario !== 'already merged' && scenario !== 'failed';
+                const expectedOutcomes: Record<typeof scenario, string> = {
+                    fresh: 'fulfilled',
+                    'already merged': 'fulfilled',
+                    failed: 'delivery refused',
+                    'cleanup failed': 'fulfilled',
+                    'cleanup refused': 'fulfilled',
+                };
+                expect(outcome).toBe(expectedOutcomes[scenario]);
+                expect(events).toEqual(expectedEvents[scenario]);
+                expect(cleanups).toEqual(fresh ? [{ locked: false, previous: 'released', head: headSha }] : []);
             } finally {
                 rmSync(root, { recursive: true, force: true });
             }
@@ -12180,9 +12163,6 @@ describe('delivery author authentication', () => {
                 }
                 return headSha;
             };
-            dependencies.cleanupAfterDelivery = async () => {
-                events.push('cleanup');
-            };
             dependencies.refreshCommitGraph = (primary) => {
                 events.push(`refresh:${primary}`);
                 options.refresh(primary);
@@ -12195,14 +12175,13 @@ describe('delivery author authentication', () => {
         }
     }
 
-    it('refreshes the commit-graph once, with the primary root, after cleanup', async () => {
+    it('refreshes the commit-graph once with the primary root', async () => {
         const { root, events, outcome } = await coordinateWithGraphRefresh({
             deliveryFails: false,
             refresh: () => {},
         });
         expect(outcome.status).toBe('fulfilled');
         expect(events.filter((event) => event === 'cleanup' || event.startsWith('refresh:'))).toEqual([
-            'cleanup',
             `refresh:${root}`,
         ]);
     }, 30_000);
@@ -17064,4 +17043,176 @@ describe('delivery while main moves', () => {
             expect(deliveryLockExists(root, 42)).toBe(true);
         });
     }, 30_000);
+});
+
+function deliveredLaneFixture() {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-delivered-lane-')));
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+    git('init', '-b', 'main');
+    git('config', 'core.autocrlf', 'input');
+    git('config', 'user.name', 'Fixture');
+    git('config', 'user.email', 'fixture@example.com');
+    writeFileSync(join(root, '.gitignore'), '.env\n');
+    git('add', '.gitignore');
+    git('commit', '--no-gpg-sign', '-m', 'chore: base');
+    const head = git('rev-parse', 'HEAD');
+    const parent = join(root, '.agents', 'worktrees');
+    mkdirSync(parent, { recursive: true });
+    const lane = join(parent, 'fix--example');
+    const other = join(parent, 'fix--other');
+    git('worktree', 'add', '-b', 'fix/example', lane, head);
+    git('worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, lane);
+    git('worktree', 'add', '-b', 'fix/other', other, head);
+    git('worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, other);
+    const prepare = () => {
+        const expected = prepareDeliveredLane(
+            root,
+            pullRequest({
+                headRefName: 'fix/example',
+                headRefOid: head,
+                isCrossRepository: false,
+            })
+        );
+        if (expected === undefined) {
+            throw new Error('fixture lane not identified');
+        }
+        return expected;
+    };
+    const worktrees = () =>
+        parseWorktrees(
+            execFileSync('git', ['worktree', 'list', '--porcelain', '-z'], {
+                cwd: root,
+                encoding: 'utf8',
+                env: githubAuthorizationGitEnv(),
+            })
+        );
+    return { root, git, head, parent, lane, other, prepare, worktrees };
+}
+
+describe('delivered local lane cleanup', () => {
+    it.each([
+        'clean',
+        'dirty',
+        'ignored',
+        'changed lock',
+        'assume unchanged',
+        'skip worktree',
+        'detached operation',
+        'ambient Git config',
+    ] as const)(
+        'preserves unrelated work and handles a %s lane',
+        (state) => {
+            const { root, git, head, parent, lane, other, prepare } = deliveredLaneFixture();
+            try {
+                if (state === 'ambient Git config') {
+                    vi.stubEnv('GIT_CONFIG_COUNT', '1');
+                    vi.stubEnv('GIT_CONFIG_KEY_0', 'credential.helper');
+                    vi.stubEnv('GIT_CONFIG_VALUE_0', 'fixture-helper');
+                }
+                const expected = prepare();
+                if (state === 'dirty') {
+                    writeFileSync(join(lane, 'untracked.txt'), 'keep');
+                }
+                if (state === 'ignored') {
+                    writeFileSync(join(lane, '.env'), 'keep');
+                }
+                if (state === 'assume unchanged' || state === 'skip worktree') {
+                    const flag = state === 'assume unchanged' ? '--assume-unchanged' : '--skip-worktree';
+                    git('-C', lane, 'update-index', flag, '.gitignore');
+                    writeFileSync(join(lane, '.gitignore'), 'keep');
+                }
+                if (state === 'detached operation') {
+                    const detached = join(parent, 'detached');
+                    git('worktree', 'add', '--detach', detached, head);
+                    const admin = git('-C', detached, 'rev-parse', '--absolute-git-dir');
+                    writeFileSync(join(admin, 'BISECT_START'), 'fix/example');
+                }
+                if (state === 'changed lock') {
+                    git('worktree', 'unlock', lane);
+                    git('worktree', 'lock', '--reason', 'foreign', lane);
+                }
+                let result = 'removed';
+                try {
+                    removeDeliveredLane(root, expected);
+                } catch (error) {
+                    result = error instanceof CleanupRefusal ? 'refused' : 'unexpected failure';
+                }
+                const removed = new Set(['clean', 'ambient Git config']).has(state);
+                expect(result).toBe(removed ? 'removed' : 'refused');
+                expect(existsSync(lane)).toBe(!removed);
+                expect(git('for-each-ref', '--format=%(objectname)', 'refs/heads/fix/example')).toBe(removed ? '' : head);
+                expect(existsSync(other)).toBe(true);
+                expect(git('rev-parse', 'refs/heads/fix/other')).toBe(head);
+            } finally {
+                vi.unstubAllEnvs();
+                rmSync(root, { recursive: true, force: true });
+            }
+        },
+        30_000
+    );
+
+    it.each(['remove refused', 'registration dropped'] as const)(
+        'retains the branch and folder when removal ends with %s',
+        (state) => {
+            const { root, git, head, lane, other, prepare, worktrees } = deliveredLaneFixture();
+            try {
+                const expected = prepare();
+                const admin = realpathSync(git('-C', lane, 'rev-parse', '--absolute-git-dir'));
+                const commands: string[][] = [];
+                const shell = {
+                    capture: (_command: string, args: string[], options?: { preserveStdout?: true }) => {
+                        commands.push([...args]);
+                        if (args[0] === 'worktree' && args[1] === 'remove') {
+                            if (state === 'registration dropped') {
+                                if (dirname(admin) !== join(root, '.git', 'worktrees')) {
+                                    throw new Error('fixture registration is outside the temporary repository');
+                                }
+                                rmSync(admin, { recursive: true, force: true });
+                            }
+                            throw new Error('simulated native removal failure');
+                        }
+                        const output = execFileSync('git', args, {
+                            cwd: root,
+                            encoding: 'utf8',
+                            env: githubAuthorizationGitEnv(),
+                        });
+                        return options?.preserveStdout ? output : output.trim();
+                    },
+                };
+                let refusal = '';
+                try {
+                    removeDeliveredLane(root, expected, shell);
+                } catch (error) {
+                    refusal = error instanceof CleanupRefusal ? error.message : 'unexpected failure';
+                }
+                const registration = worktrees().find((entry) => entry.path === lane);
+                const retained = state === 'remove refused';
+                const mutations = commands.filter(
+                    (args) =>
+                        args[0] === 'update-ref' ||
+                        (args[0] === 'worktree' && ['unlock', 'remove', 'lock'].includes(args[1] ?? ''))
+                );
+                const expectedMutations = [['worktree', 'unlock', lane], ['worktree', 'remove', lane]];
+                if (retained) {
+                    expectedMutations.push(['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, lane]);
+                }
+                expect(refusal).toBe(
+                    retained
+                        ? 'Git refused worktree removal; inspect the retained worktree and local branch'
+                        : 'Git dropped the registration during removal; inspect the remaining folder and local branch'
+                );
+                expect(mutations).toEqual(expectedMutations);
+                expect(registration?.locked ?? false).toBe(retained);
+                expect(registration?.lockReason).toBe(retained ? AUTHOR_LOCK_REASON : undefined);
+                expect(registration !== undefined).toBe(retained);
+                expect(existsSync(lane)).toBe(true);
+                expect(git('rev-parse', 'refs/heads/fix/example')).toBe(head);
+                expect(existsSync(other)).toBe(true);
+                expect(git('rev-parse', 'refs/heads/fix/other')).toBe(head);
+            } finally {
+                rmSync(root, { recursive: true, force: true });
+            }
+        },
+        30_000
+    );
 });

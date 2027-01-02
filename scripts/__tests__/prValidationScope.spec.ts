@@ -422,14 +422,11 @@ describe('required validation plan classification', () => {
         });
     });
 
-    it.each(['cleanupLanes', 'installCleanupLanes', 'laneActivity'])(
-        'selects cleanup tooling and its exact spec for %s',
-        (name) => {
-            for (const path of [`scripts/${name}.ts`, `scripts/__tests__/${name}.spec.ts`]) {
-                expect(selectValidationPlan([path]), path).toMatchObject({ profile: 'tooling' });
-            }
+    it('selects cleanup tooling and its exact spec for laneActivity', () => {
+        for (const path of ['scripts/laneActivity.ts', 'scripts/__tests__/laneActivity.spec.ts']) {
+            expect(selectValidationPlan([path]), path).toMatchObject({ profile: 'tooling' });
         }
-    );
+    });
 
     it.each(NEW_REVIEW_TOOLING_PATHS)('recognizes added review tooling path %s', (path) => {
         expect(selectValidationPlan([path])).toMatchObject({ profile: 'tooling' });
@@ -1098,8 +1095,6 @@ describe('required validation plan command', () => {
             const known = {
                 test: 'node scripts/other.ts',
                 'retarget:plan': 'node scripts/retargetCapabilitySnapshot.ts',
-                'lane:cleanup': 'node scripts/cleanupLanesCli.ts',
-                'lane:cleanup:install': 'node scripts/installCleanupLanes.ts',
             };
             const baseline = { test: 'node scripts/other.ts' };
             const writePackage = (contents: string | null) => {

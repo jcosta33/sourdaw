@@ -148,11 +148,6 @@
             "count": 1
         }
     },
-    "scripts/__tests__/cleanupLanes.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 8
-        }
-    },
     "scripts/__tests__/deliverPullRequest.spec.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 11
@@ -167,7 +162,7 @@
             "count": 1
         },
         "vitest/no-conditional-expect": {
-            "count": 35
+            "count": 29
         }
     },
     "scripts/__tests__/dependencyLicenseInputProjection.spec.ts": {
@@ -243,14 +238,6 @@
     "scripts/__tests__/hostedWasmArtifacts.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 1
-        }
-    },
-    "scripts/__tests__/installCleanupLanes.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        },
-        "vitest/no-conditional-expect": {
-            "count": 2
         }
     },
     "scripts/__tests__/isolatedGitTransport.spec.ts": {
@@ -544,11 +531,6 @@
             "count": 1
         }
     },
-    "scripts/cleanupLanes.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 4
-        }
-    },
     "scripts/deliveryRemoteInspection.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
@@ -652,11 +634,6 @@
     },
     "scripts/hostedWasmArtifacts.ts": {
         "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
-    "scripts/installCleanupLanes.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
             "count": 1
         }
     },

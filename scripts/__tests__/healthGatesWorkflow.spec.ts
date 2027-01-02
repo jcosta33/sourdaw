@@ -2898,7 +2898,6 @@ print('fixture passed')
                 'scripts/__tests__/publishLane.spec.ts',
                 'scripts/__tests__/adoptedLanePublication.spec.ts',
                 'scripts/__tests__/removeLane.spec.ts',
-                'scripts/__tests__/cleanupLanesCli.spec.ts',
             ]) {
                 expect(UNIT_SHARD_EXCLUDED_SPECS).not.toContain(spec);
             }

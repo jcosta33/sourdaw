@@ -4,8 +4,18 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { canonicalDestination } from '../customLanePath.ts';
 import { folderIsAbsent, isExpectedReviewLaneName } from '../laneOperationProbe.ts';
 import { nativeGitWorktreePath } from '../pr-contract/shared.ts';
+import { fail } from '../prContract.ts';
 
-import { fail, type Worktree } from './contracts.ts';
+export type Worktree = {
+    path: string;
+    head: string;
+    branch?: string;
+    bare: boolean;
+    detached: boolean;
+    locked: boolean;
+    lockReason?: string;
+    prunable: boolean;
+};
 
 export function inside(parent: string, candidate: string): boolean {
     const path = relative(parent, candidate);

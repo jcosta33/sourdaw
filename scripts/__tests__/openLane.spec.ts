@@ -15,7 +15,6 @@ import { dirname, join } from 'node:path';
 
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
-import { cleanupCandidate, cleanupLanes, readCleanupRecords } from '../cleanupLanes.ts';
 import { githubAuthorizationGitEnv } from '../githubAppIdentity.ts';
 import {
     laneDirectoryName,
@@ -249,7 +248,6 @@ describe('explicit lane checkout paths', () => {
                 throw new Error(`lane missing from Git's worktree registry: ${path}`);
             }
             expect(worktree).toMatchObject({ branch, lockReason: 'active:sourdaw-author' });
-            expect(cleanupCandidate(fixture.root, worktree)).toBe(true);
             expect(fixture.gitAt(path, ['config', '--worktree', 'commit.gpgsign'])).toBe('false');
         }
         const firstGuard = detectAuthorLane(first);
@@ -321,55 +319,21 @@ describe('explicit lane checkout paths', () => {
         };
     }
 
-    it('retires the targeted external checkout and only its bound receipt, then strands its sibling', () => {
+    it('strands one external lane without consuming its sibling or the sibling receipt', () => {
         const fixture = creationFixture();
         const { first, second } = externalLanes(fixture);
         const firstReceipt = recordGuardFailure(first);
         const secondReceipt = recordGuardFailure(second);
         const removal = localRemovalPort(fixture);
 
-        const outcomes = cleanupLanes(
-            {
-                primaryRoot: fixture.root,
-                now: () => 1000,
-                log: () => {},
-                serialize: (operation) => operation(),
-                removal: {
-                    ...removal,
-                    pullRequests: (branch) => {
-                        if (branch !== first.branch) {
-                            return [];
-                        }
-                        return [
-                            {
-                                number: 42,
-                                state: 'MERGED',
-                                isDraft: false,
-                                headRefName: first.branch,
-                                headRefOid: first.headSha,
-                                headRepository: 'jcosta33/sourdaw',
-                                baseRefName: 'main',
-                                mergedAt: '2026-11-24T00:00:00Z',
-                            },
-                        ];
-                    },
-                },
-            },
-            first.headSha
-        );
-
-        expect(outcomes).toContainEqual(expect.objectContaining({ lane: first.worktreePath, status: 'removed' }));
-        expect(readCleanupRecords(fixture.root)).toContainEqual(
-            expect.objectContaining({
-                identity: expect.objectContaining({ path: first.worktreePath, customLaneId: first.laneName }),
-            })
-        );
+        strandLane(first.worktreePath, 'fixture verifies external stranding', removal);
         expect(existsSync(first.worktreePath)).toBe(false);
         expect(existsSync(firstReceipt)).toBe(false);
         expect(existsSync(second.worktreePath)).toBe(true);
         expect(existsSync(secondReceipt)).toBe(true);
+        expect(fixture.git('rev-parse', `refs/sourdaw/strands/${first.laneName}`)).toBe(first.headSha);
 
-        strandLane(second.worktreePath, 'fixture verifies external stranding', removal);
+        strandLane(second.worktreePath, 'fixture verifies sibling stranding', removal);
         expect(existsSync(second.worktreePath)).toBe(false);
         expect(existsSync(secondReceipt)).toBe(false);
         expect(fixture.git('rev-parse', `refs/sourdaw/strands/${second.laneName}`)).toBe(second.headSha);

@@ -764,19 +764,15 @@ describe('planReviewRisk', () => {
         'scripts/buildNativeAddon.ts',
         'scripts/ensurePinnedRustToolchain.sh',
         'scripts/prepareReviewEntry.ts',
-        'scripts/installCleanupLanes.ts',
         '.github/CODEOWNERS',
         '.github/dependabot.yml',
-    ])(
-        'should plan the dependency, toolchain, review-tooling or cleanup-installer surface %s alone native-security',
-        (path) => {
-            const result = planNumstat([`5\t5\t${path}`]);
+    ])('should plan the dependency, toolchain, review-tooling surface %s alone native-security', (path) => {
+        const result = planNumstat([`5\t5\t${path}`]);
 
-            expect(result.riskClasses).toEqual(['native-security']);
-            expect(result.triggers).toEqual([`native-security:${path}`]);
-            expect(reviewStanceFloor(result)).toBe(3);
-        }
-    );
+        expect(result.riskClasses).toEqual(['native-security']);
+        expect(result.triggers).toEqual([`native-security:${path}`]);
+        expect(reviewStanceFloor(result)).toBe(3);
+    });
 
     it('classifies the shared WASM builder for audio and security review', () => {
         const result = planNumstat(['5\t5\tscripts/buildWasmPackage.ts']);

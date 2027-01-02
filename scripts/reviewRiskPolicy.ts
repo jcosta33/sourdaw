@@ -106,7 +106,7 @@ const CARGO_WORKSPACE_PATHS = ['Cargo.lock', 'Cargo.toml'] as const;
  * toolchain and build flags, the JavaScript dependency manifests, the native addon build, the
  * packaging config with its fuse and entitlement wiring, the bundled sandboxed preload, the pinned
  * Electron runtime with its provenance check, the review tooling that admits CI or feeds the
- * review bundle, and the installer of the user launchd job that deletes delivered lane worktrees.
+ * review bundle.
  * `.cargo/config` and `rust-toolchain` are the extensionless legacy names: Cargo
  * still reads `.cargo/config` and prefers it when both forms exist, and rustup reads
  * `rust-toolchain` and prefers it over `rust-toolchain.toml` in the same directory, so either name
@@ -131,8 +131,6 @@ const NATIVE_SECURITY_PATHS = [
     'scripts/buildElectronPreload.ts',
     'scripts/electronRuntimeContract.ts',
     'scripts/checkElectronRuntimeProvenance.ts',
-    'scripts/installCleanupLanes.ts',
-    'scripts/cleanupLanesCli.ts',
 ] as const;
 /** macOS entitlement files the packaging config signs with, `build/entitlements.mac.plist` and kin. */
 const ENTITLEMENTS_PATTERN = /^build\/entitlements[^/]*\.plist$/u;
@@ -150,8 +148,6 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/acceptReview.ts',
     'scripts/canonicalRecord.ts',
     'scripts/claimTrackerIssue.ts',
-    'scripts/cleanupLaneBookkeeping.ts',
-    'scripts/cleanupLanes.ts',
     'scripts/confirmReviewRepairs.ts',
     'scripts/customLanePath.ts',
     'scripts/cutRelease.ts',
@@ -162,6 +158,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/deliverCliArgs.ts',
     'scripts/uniqueKeyJson.ts',
     'scripts/deliveryReceipt.ts',
+    'scripts/deliveredLaneCleanup.ts',
     'scripts/deliverPullRequest.ts',
     'scripts/delivery/contracts.ts',
     'scripts/delivery/delivery-cli.ts',

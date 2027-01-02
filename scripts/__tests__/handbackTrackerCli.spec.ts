@@ -162,7 +162,7 @@ it('refuses a delivered worktree through the normal CLI without tracker mutation
             authenticate: () => ({ env: {}, dispose: () => {} }),
             port: () => port,
         })
-    ).rejects.toThrow(/pnpm lane:cleanup --status from the protected primary checkout/);
+    ).rejects.toThrow(/pnpm lane:remove/);
     expect(writeIntent).not.toHaveBeenCalled();
     expect(writeCompletion).not.toHaveBeenCalled();
     expect(releaseClaim).not.toHaveBeenCalled();

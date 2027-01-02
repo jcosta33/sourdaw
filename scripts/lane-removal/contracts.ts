@@ -1,18 +1,9 @@
 import { LaneSafetyRefusal } from '../laneOperationProbe.ts';
-
 import type { FailedRemovalOwnershipPort } from '../laneRemovalOwnership.ts';
 import type { IssueComment, PullRequestStateEvent, ReplacementPullRequest } from '../supersessionReceipt.ts';
+import type { Worktree } from './targets.ts';
 
-export type Worktree = {
-    path: string;
-    head: string;
-    branch?: string;
-    bare: boolean;
-    detached: boolean;
-    locked: boolean;
-    lockReason?: string;
-    prunable: boolean;
-};
+export type { Worktree } from './targets.ts';
 
 export type PullRequest = {
     number: number;

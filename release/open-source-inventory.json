@@ -2150,11 +2150,6 @@
         },
         {
             "surface": "project-source",
-            "file": "scripts/cleanupLanes.ts",
-            "value": "https://github.com/jcosta33/sourdaw.git"
-        },
-        {
-            "surface": "project-source",
             "file": "scripts/deliverLedgerMeasurementShell.ts",
             "value": "https://github.com/${slot}/actions/runs/",
             "templateSha256": "9ac168c64ea64b1a76a193ba4bf176e5e3ec413d7be10f946a45f8356047e0ea"
@@ -2283,17 +2278,6 @@
             "surface": "project-source",
             "file": "scripts/guestKernelArchives.py",
             "value": "http://archive.ubuntu.com/ubuntu/"
-        },
-        {
-            "surface": "project-source",
-            "file": "scripts/installCleanupLanes.ts",
-            "value": "https://github.com/jcosta33/sourdaw.git"
-        },
-        {
-            "surface": "project-source",
-            "file": "scripts/installCleanupLanes.ts",
-            "value": "https://github.com/jcosta33/sourdaw.git",
-            "templateSha256": "68aa8cc68e506f8e2810c79c1f38601ee5aebd8a807f657695034ffe29dd37c6"
         },
         {
             "surface": "levain-sample-bank",

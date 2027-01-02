@@ -324,8 +324,7 @@ are unchanged: the original unedited current claim, the merged related PR and it
 native delivery receipt are required; a claim and PR created in the same timestamp second are
 refused because their order cannot be proven. Legacy v1 or multiple receipts, newer claims,
 successor work and incomplete inventories refuse. If a retained delivered worktree blocks handback,
-inspect `pnpm lane:cleanup --status` from the protected primary checkout, preserve the lane and claim
-while its owner reconciles the blocker, and replay the same handback only after native cleanup succeeds;
+preserve the lane and claim while its owner uses `pnpm lane:remove <path>` when safe. Replay the same handback only after native cleanup succeeds;
 the exact delivered branch ref may remain.
 
 Handback holds the same-primary sanctioned lease across the operation. It releases only the exact
