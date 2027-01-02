@@ -1,4 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 
 vi.mock('../../../transformers/quantizeMidiNotes', () => ({
     quantizeMidiNotes: vi.fn(),
@@ -38,6 +41,11 @@ const mockedPrepare = vi.mocked(prepareMidiNoteTransformUndo);
 
 beforeEach(() => {
     vi.clearAllMocks();
+    trackStore.set(structuredClone(defaultTrackState));
+});
+
+afterEach(() => {
+    trackStore.set(structuredClone(defaultTrackState));
 });
 
 describe('handleQuantizeNotes — execute', () => {
@@ -120,6 +128,7 @@ describe('handleQuantizeNotes — describe', () => {
             strength: 0.8,
             swing: 0.1,
             noteIds: ['n1', 'n2'],
+            gridOriginBeat: 0,
         });
     });
 
@@ -140,6 +149,49 @@ describe('handleQuantizeNotes — describe', () => {
             strength: 1,
             swing: 0,
             noteIds: undefined,
+            gridOriginBeat: 0,
+        });
+    });
+
+    it('passes the clip song grid origin when clip c1 is placed at startBeat 5.37 in trackStore', () => {
+        const track = {
+            ...createTrack({ id: 'track-1', kind: 'midi', name: 'MIDI', withoutDefaultDevice: true }),
+            clips: [
+                {
+                    id: 'c1',
+                    trackId: 'track-1',
+                    name: 'Clip 1',
+                    type: 'midi' as const,
+                    startBeat: 5.37,
+                    endBeat: 9.37,
+                    fadeInBeats: 0,
+                    fadeOutBeats: 0,
+                    gain: 1,
+                    color: '#00aaff',
+                    locked: false,
+                    muted: false,
+                },
+            ],
+        };
+        trackStore.set({ ...defaultTrackState, tracks: [track] });
+
+        handleQuantizeNotes.describe({
+            type: 'quantizeNotes',
+            payload: { clipId: 'c1', gridSize: 0.25, strength: 1, swing: 0 },
+        });
+        const prepareCall = mockedPrepare.mock.calls[0];
+        const transform = prepareCall?.[0]?.transform;
+        expect(transform).toBeDefined();
+
+        const sampleNotes: MidiNote[] = [];
+        transform?.(sampleNotes);
+        expect(mockedQuantizeTransformer).toHaveBeenCalledWith({
+            notes: sampleNotes,
+            gridSize: 0.25,
+            strength: 1,
+            swing: 0,
+            noteIds: undefined,
+            gridOriginBeat: 5.37,
         });
     });
 });

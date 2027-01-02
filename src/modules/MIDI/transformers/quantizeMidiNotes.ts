@@ -8,6 +8,7 @@ type QuantizeMidiNotesInput = {
     strength?: number;
     swing?: number;
     noteIds?: readonly string[];
+    gridOriginBeat?: number;
 };
 
 export function quantizeMidiNotes({
@@ -16,13 +17,21 @@ export function quantizeMidiNotes({
     strength = 1,
     swing = 0,
     noteIds,
+    gridOriginBeat = 0,
 }: QuantizeMidiNotesInput): MidiNote[] {
     const targetIds = noteIds && noteIds.length > 0 ? new Set(noteIds) : null;
+    const origin = Number.isFinite(gridOriginBeat) ? gridOriginBeat : 0;
     return notes.map((note) => {
         if (targetIds && !targetIds.has(note.id)) {
             return note;
         }
-        const startBeat = quantizeBeatToGrid({ beat: note.startBeat, gridSize, strength, swing });
+        const quantizedSongBeat = quantizeBeatToGrid({
+            beat: note.startBeat + origin,
+            gridSize,
+            strength,
+            swing,
+        });
+        const startBeat = quantizedSongBeat - origin;
 
         return { ...note, startBeat };
     });

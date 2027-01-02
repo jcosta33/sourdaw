@@ -13,6 +13,7 @@ import {
     insertFrozenNote,
     isStampedCell,
     resolveInteractionClipFloor,
+    resolveInteractionSongGridOrigin,
     snapToGrid,
 } from './interactionModel';
 
@@ -42,9 +43,10 @@ export function insertStepInputNote(ctx: PianoRollInteractionContext, pitch: num
 export function beginPaintNoteGesture(ctx: PianoRollInteractionContext, x: number, pitch: number, noteY: number): void {
     const { args, refs, targets } = ctx;
     const floor = resolveInteractionClipFloor(args, targets.targetClipId);
+    const gridOrigin = resolveInteractionSongGridOrigin(args, targets.targetClipId);
     const beat = Math.max(
         floor,
-        cellStartAtPointer(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0))
+        cellStartAtPointer(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0), gridOrigin)
     );
     refs.stampedByClickRef.current = { pitch, beat };
     const velocity = getDefaultNoteVelocity();
@@ -86,15 +88,16 @@ export function beginPaintNoteGesture(ctx: PianoRollInteractionContext, x: numbe
 export function handlePaintPointerMove(ctx: PianoRollInteractionContext, drag: DragState, x: number): void {
     const { args, refs, targets } = ctx;
     const floor = resolveInteractionClipFloor(args, targets.targetClipId);
+    const gridOrigin = resolveInteractionSongGridOrigin(args, targets.targetClipId);
     const currentBeat = Math.max(
         floor,
-        cellStartAtPointer(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0))
+        cellStartAtPointer(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0), gridOrigin)
     );
     const lowBeat = Math.min(drag.origBeat, currentBeat);
     const highBeat = Math.max(drag.origBeat, currentBeat);
-    const startCell = cellStartAtPointer(args.gridSnap, lowBeat);
+    const startCell = cellStartAtPointer(args.gridSnap, lowBeat, gridOrigin);
     for (let beat = startCell; beat <= highBeat + 1e-9; beat += args.gridSnap) {
-        const snappedBeat = Math.max(floor, snapToGrid(args.gridSnap, beat));
+        const snappedBeat = Math.max(floor, snapToGrid(args.gridSnap, beat, gridOrigin));
         // Dedupe against the clip being painted into, or a pass back
         // over crossed cells would double-add into the focused clip.
         const exists = targets.targetClipNotes.some(
@@ -126,8 +129,13 @@ export function handlePaintPointerMove(ctx: PianoRollInteractionContext, drag: D
 }
 
 export function handleDrawPointerMove(ctx: PianoRollInteractionContext, drag: DragState, x: number): void {
-    const { args } = ctx;
-    const currentBeat = snapToGrid(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0));
+    const { args, targets } = ctx;
+    const gridOrigin = resolveInteractionSongGridOrigin(args, targets.targetClipId);
+    const currentBeat = snapToGrid(
+        args.gridSnap,
+        pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0),
+        gridOrigin
+    );
     args.drawPreviewRef.current = {
         beat: drag.origBeat,
         pitch: drag.origPitch,

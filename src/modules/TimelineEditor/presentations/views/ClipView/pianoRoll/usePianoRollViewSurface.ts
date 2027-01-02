@@ -291,6 +291,7 @@ function buildInteractionArgs(input: SurfaceModelsInput, refs: PianoRollGestureR
         clipId: props.clipId,
         trackId: props.trackId,
         originBeat: projection.originBeat,
+        gridOriginBeat: projection.gridOriginBeat,
         notes: projection.notes,
         openedClipNotes: projection.openedClipNotes,
         takeProjections: projection.takeProjections,

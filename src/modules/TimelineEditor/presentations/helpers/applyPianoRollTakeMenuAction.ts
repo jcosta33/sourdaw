@@ -1,3 +1,4 @@
+import { trackStore } from '#/modules/Arrangement/stores';
 import { copyPianoRollNotes, getCopiedPianoRollNotes } from '#/modules/Arrangement/useCases';
 import {
     getMidiClipNotesSnapshot,
@@ -11,6 +12,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type MidiNote } from '../../models/MidiNoteViewTypes';
 
+import { resolveClipSongGridOriginForTracks } from './audibleNoteWindow';
 import { baseRowAction, executeRows, rowAction, type RowAction, type BaseRowAction } from './pianoRollTakeRowActions';
 
 type PianoRollTakeNotes = ReturnType<typeof projectPianoRollTakeNotes>;
@@ -219,6 +221,47 @@ function executeChangedRows(actions: readonly (RowAction | BaseRowAction)[], lab
     );
 }
 
+function buildBaseTakeRowActions(
+    projection: PianoRollTakeNotes,
+    clipId: string,
+    selectedNoteIds: ReadonlySet<string>,
+    transform: Exclude<MenuTransform, StrumTransform>
+): BaseRowAction[] | null {
+    const baseRows = uniqueBaseRows(projection, selectedNoteIds);
+    let resolvedBaseTransform = transform;
+    if (transform.kind === 'quantize') {
+        resolvedBaseTransform = {
+            ...transform,
+            gridOriginBeat: resolveClipSongGridOriginForTracks(clipId, trackStore.value?.tracks ?? []),
+        };
+    }
+    const transformedBase = projectMidiNoteMenuTransform(baseRows, resolvedBaseTransform);
+    const actions: BaseRowAction[] = [];
+    for (const [index, row] of baseRows.entries()) {
+        const output = transformedBase[index];
+        if (!output) {
+            return null;
+        }
+        let resized = row;
+        if (output.duration !== row.duration) {
+            resized = sliceMidiTakeNoteForEdit(row, {
+                fromOffset: output.startBeat - row.startBeat,
+                duration: output.duration,
+            });
+        }
+        actions.push(
+            baseRowAction(clipId, row, {
+                ...resized,
+                startBeat: output.startBeat,
+                duration: output.duration,
+                pitch: output.pitch,
+                velocity: output.velocity,
+            })
+        );
+    }
+    return actions;
+}
+
 /** Transform each original row once on the recorded source/pass grid, then project all aliases from it. */
 export async function transformPianoRollTakeNotes(
     projection: PianoRollTakeNotes,
@@ -254,31 +297,11 @@ export async function transformPianoRollTakeNotes(
         }
         actions.push(rowAction(owner, editedSourceRow(owner, output)));
     }
-    const baseRows = uniqueBaseRows(projection, selectedNoteIds);
-    const transformedBase = projectMidiNoteMenuTransform(baseRows, transform);
-    for (const [index, row] of baseRows.entries()) {
-        const output = transformedBase[index];
-        if (!output) {
-            return false;
-        }
-        let resized = row;
-        if (output.duration !== row.duration) {
-            resized = sliceMidiTakeNoteForEdit(row, {
-                fromOffset: output.startBeat - row.startBeat,
-                duration: output.duration,
-            });
-        }
-        actions.push(
-            baseRowAction(clipId, row, {
-                ...resized,
-                startBeat: output.startBeat,
-                duration: output.duration,
-                pitch: output.pitch,
-                velocity: output.velocity,
-            })
-        );
+    const baseActions = buildBaseTakeRowActions(projection, clipId, selectedNoteIds, transform);
+    if (!baseActions) {
+        return false;
     }
-    return executeChangedRows(actions, label);
+    return executeChangedRows([...actions, ...baseActions], label);
 }
 
 function selectedUniquePianoRollNotes(

@@ -75,4 +75,14 @@ describe('projectMidiNoteMenuTransform', () => {
         expect(result.map((note) => note.id)).toEqual(['late', 'early']);
         expect(result[0]!.velocity).toBeLessThan(result[1]!.velocity);
     });
+
+    it('quantizes notes against the provided gridOriginBeat', () => {
+        const notes = [{ id: 'late', pitch: 60, startBeat: 0.65, duration: 1, velocity: 80 }];
+        const result = projectMidiNoteMenuTransform(notes, {
+            kind: 'quantize',
+            gridSize: 0.25,
+            gridOriginBeat: 5.37,
+        });
+        expect(result[0]!.startBeat).toBeCloseTo(0.63, 10);
+    });
 });

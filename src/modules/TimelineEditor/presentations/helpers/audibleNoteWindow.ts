@@ -1,4 +1,9 @@
-import { type ClipAudibleWindow, resolveClipAudibleWindow, resolveClipBeatOrigin } from '#/utils/clipLoopOrigin';
+import {
+    type ClipAudibleWindow,
+    resolveClipAudibleWindow,
+    resolveClipBeatOrigin,
+    resolveClipSongGridOrigin,
+} from '#/utils/clipLoopOrigin';
 
 /** The arrangement placement fields that decide which stored notes play. */
 export type ClipPlacement = {
@@ -51,30 +56,56 @@ type OriginTrackClip = {
     loopOriginBeat?: number;
 };
 
+function findTrackClipById(
+    clipId: string | null,
+    tracks: readonly { clips: readonly OriginTrackClip[] }[]
+): OriginTrackClip | undefined {
+    if (!clipId) {
+        return undefined;
+    }
+    for (const track of tracks) {
+        const clip = track.clips.find((candidate) => candidate.id === clipId);
+        if (clip) {
+            return clip;
+        }
+    }
+    return undefined;
+}
+
 /** Resolves `originBeat` for `clipId` from a track list, falling back to `0`. */
 export function resolveClipBeatOriginForTracks(
     clipId: string | null,
     tracks: readonly { clips: readonly OriginTrackClip[] }[]
 ): number {
-    if (!clipId) {
+    const clip = findTrackClipById(clipId, tracks);
+    if (!clip || clip.startBeat === undefined || clip.endBeat === undefined) {
         return 0;
     }
-    for (const track of tracks) {
-        const clip = track.clips.find((candidate) => candidate.id === clipId);
-        if (!clip) {
-            continue;
-        }
-        if (clip.startBeat === undefined || clip.endBeat === undefined) {
-            return 0;
-        }
-        return resolveClipBeatOrigin({
-            startBeat: clip.startBeat,
-            endBeat: clip.endBeat,
-            midiOffsetBeats: clip.midiOffsetBeats,
-            loopEnabled: clip.loopEnabled,
-            loopLength: clip.loopLength,
-            loopOriginBeat: clip.loopOriginBeat,
-        });
+    return resolveClipBeatOrigin({
+        startBeat: clip.startBeat,
+        endBeat: clip.endBeat,
+        midiOffsetBeats: clip.midiOffsetBeats,
+        loopEnabled: clip.loopEnabled,
+        loopLength: clip.loopLength,
+        loopOriginBeat: clip.loopOriginBeat,
+    });
+}
+
+/** Resolves the song-beat grid origin for `clipId` from a track list, falling back to `0`. */
+export function resolveClipSongGridOriginForTracks(
+    clipId: string | null,
+    tracks: readonly { clips: readonly OriginTrackClip[] }[]
+): number {
+    const clip = findTrackClipById(clipId, tracks);
+    if (!clip || clip.startBeat === undefined) {
+        return 0;
     }
-    return 0;
+    return resolveClipSongGridOrigin({
+        startBeat: clip.startBeat,
+        endBeat: clip.endBeat,
+        midiOffsetBeats: clip.midiOffsetBeats,
+        loopEnabled: clip.loopEnabled,
+        loopLength: clip.loopLength,
+        loopOriginBeat: clip.loopOriginBeat,
+    });
 }

@@ -13,7 +13,7 @@ import { strumMidiNotes } from '../../transformers/strumMidiNotes';
 import { transposeMidiNotes } from '../../transformers/transposeMidiNotes';
 
 export type MidiNoteMenuTransform =
-    | { kind: 'quantize'; gridSize: number }
+    | { kind: 'quantize'; gridSize: number; gridOriginBeat?: number }
     | { kind: 'quantize-length'; gridSize: number }
     | { kind: 'transpose'; semitones: number }
     | { kind: 'invert' }
@@ -50,7 +50,7 @@ function projectHumanizeMenuNotes(
 export function projectMidiNoteMenuTransform(notes: readonly MidiNote[], transform: MidiNoteMenuTransform): MidiNote[] {
     switch (transform.kind) {
         case 'quantize':
-            return quantizeMidiNotes({ notes, gridSize: transform.gridSize });
+            return quantizeMidiNotes({ notes, gridSize: transform.gridSize, gridOriginBeat: transform.gridOriginBeat });
         case 'quantize-length':
             return quantizeMidiNoteLengths({ notes, gridSize: transform.gridSize });
         case 'transpose':
