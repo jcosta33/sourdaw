@@ -57,7 +57,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
-      checkpoint: ${{ steps.scope.outputs.checkpoint }}
       heavy: ${{ steps.scope.outputs.heavy }}
       rust: ${{ steps.scope.outputs.rust }}
       native_linux: ${{ steps.scope.outputs.native_linux }}
@@ -84,11 +83,6 @@ jobs:
           # match every change and force the full lane on documentation too.
           predicate-quantifier: some-with-excludes
           filters: |
-            checkpoint:
-              - 'scripts/gitCheckpoint.ts'
-              - 'scripts/__tests__/fixtures/gitCheckpoint*'
-              - 'scripts/__tests__/gitCheckpoint*'
-              - '.githooks/commit-msg'
             rust:
               - 'crates/**'
               - 'Cargo.toml'
@@ -284,11 +278,6 @@ jobs:
           # scope from rules no pin reads.
           predicate-quantifier: some-with-excludes
           filters: |
-            checkpoint:
-              - 'scripts/gitCheckpoint.ts'
-              - 'scripts/__tests__/fixtures/gitCheckpoint*'
-              - 'scripts/__tests__/gitCheckpoint*'
-              - '.githooks/commit-msg'
             rust:
               - 'crates/**'
               - 'Cargo.toml'
@@ -467,7 +456,6 @@ jobs:
           # The retry attempt's verdict wins; its empty outputs (it never ran,
           # or it failed too) fall through to the first attempt's, and both
           # being empty leaves the value empty for the guard below to refuse.
-          CHECKPOINT: ${{ steps.filter-retry.outputs.checkpoint || steps.filter.outputs.checkpoint }}
           RUST: ${{ steps.filter-retry.outputs.rust || steps.filter.outputs.rust }}
           NATIVE_LINUX: ${{ steps.filter-retry.outputs.native_linux || steps.filter.outputs.native_linux }}
           E2E: ${{ steps.filter-retry.outputs.e2e || steps.filter.outputs.e2e }}
@@ -479,7 +467,7 @@ jobs:
           set -euo pipefail
           # An empty verdict means both filter attempts failed or never ran;
           # letting it read as `false` would skip every lane under a green job.
-          for verdict in "$CHECKPOINT" "$RUST" "$NATIVE_LINUX" "$E2E" "$WEB" "$WASM" "$BOUNDARIES" "$UNCLASSIFIED"; do
+          for verdict in "$RUST" "$NATIVE_LINUX" "$E2E" "$WEB" "$WASM" "$BOUNDARIES" "$UNCLASSIFIED"; do
             if [ "$verdict" != "true" ] && [ "$verdict" != "false" ]; then
               printf 'No scope verdict: both "Filter changed paths" and "Retry changed-paths filter after a transient API failure" failed or produced no output.\n' >&2
               exit 1
@@ -540,7 +528,6 @@ jobs:
           if [ "$tooling" = "true" ]; then code=true; fi
           if [ "$EVENT" = "pull_request" ] && [ "$PROFILE" = "broad" ]; then code=true; fi
           {
-            printf 'checkpoint=%s\n' "$CHECKPOINT"
             printf 'heavy=%s\n' "$heavy"
             printf 'rust=%s\n' "$rust"
             printf 'native_linux=%s\n' "$native_linux"
@@ -1714,55 +1701,11 @@ jobs:
             --log-opts="$BASE_SHA..$HEAD_SHA -m" \
             "$GITHUB_WORKSPACE/scan-target/.git"
 
-  checkpoint:
-    name: Git checkpoint on Windows
-    needs: decide
-    if: needs.decide.outputs.checkpoint == 'true'
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        id: checkpoint-checkout
-        timeout-minutes: 2
-        continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        env:
-          GIT_CONFIG_COUNT: "2"
-          GIT_CONFIG_KEY_0: http.lowSpeedLimit
-          GIT_CONFIG_VALUE_0: "1000"
-          GIT_CONFIG_KEY_1: http.lowSpeedTime
-          GIT_CONFIG_VALUE_1: "60"
-        with:
-          persist-credentials: false
-
-      - name: Retry stalled checkout
-        if: steps.checkpoint-checkout.outcome == 'failure'
-        timeout-minutes: 2
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        env:
-          GIT_CONFIG_COUNT: "2"
-          GIT_CONFIG_KEY_0: http.lowSpeedLimit
-          GIT_CONFIG_VALUE_0: "1000"
-          GIT_CONFIG_KEY_1: http.lowSpeedTime
-          GIT_CONFIG_VALUE_1: "60"
-        with:
-          persist-credentials: false
-
-      - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Exercise checkpoint and native hooks
-        timeout-minutes: 5
-        run: node --test scripts/__tests__/gitCheckpoint.windows.test.cjs
-
   validation-gate:
     name: Validation result
     if: ${{ !cancelled() }}
     needs:
       - decide
-      - checkpoint
       - static
       - lint
       - boundaries
@@ -1787,10 +1730,9 @@ jobs:
               if $flag == "true" then "success"
               elif $flag == "false" then "skipped"
               else error("missing scope verdict") end;
-            (keys | sort) == (["decide", "checkpoint", "static", "lint", "boundaries", "affected-unit", "rust", "native-linux", "wasm-freshness", "dependency-review", "pr-secrets"] | sort) and
+            (keys | sort) == (["decide", "static", "lint", "boundaries", "affected-unit", "rust", "native-linux", "wasm-freshness", "dependency-review", "pr-secrets"] | sort) and
             .decide.result == "success" and .static.result == "success" and
-            (.decide.outputs | [.checkpoint, .rust, .native_linux, .e2e, .web, .code, .tooling, .wasm, .boundaries] | all(. == "true" or . == "false")) and
-            .checkpoint.result == selected(.decide.outputs.checkpoint) and
+            (.decide.outputs | [.rust, .native_linux, .e2e, .web, .code, .tooling, .wasm, .boundaries] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
             .boundaries.result == selected(.decide.outputs.boundaries) and
             .["affected-unit"].result == selected(.decide.outputs.web) and

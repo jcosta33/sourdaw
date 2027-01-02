@@ -76,7 +76,6 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
     },
     'validation.yml': {
         'affected-unit': ['Checkout', 'Retry stalled checkout'],
-        checkpoint: ['Checkout', 'Retry stalled checkout'],
         boundaries: ['Checkout', 'Retry stalled checkout'],
         'native-linux': ['Checkout', 'Retry stalled checkout'],
         'pr-secrets': [
