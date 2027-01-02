@@ -442,6 +442,17 @@ function BufferAndSampleRateRows({
     );
 }
 
+function resolveSelectedOutputId(
+    deviceStatus: NativeAudioDeviceStatus | null,
+    savedSettings: NativeAudioSettingsState['savedSettings']
+): string {
+    const fallbackNotice = deviceStatus?.outputFallbackNotice ?? null;
+    if (fallbackNotice !== null) {
+        return deviceStatus?.grantedOutputDeviceId ?? fallbackNotice.grantedDeviceId ?? '';
+    }
+    return deviceStatus?.requestedOutputDevice?.id ?? savedSettings.outputDevice?.id ?? '';
+}
+
 /** Pure presentation panel for native desktop audio device, buffer size, and sample rate controls. */
 export const NativeAudioDeviceSettingsPanel = ({
     state,
@@ -452,11 +463,7 @@ export const NativeAudioDeviceSettingsPanel = ({
     onSelectSampleRate,
 }: NativeAudioDeviceSettingsPanelProps): ReactElement => {
     const { inventory, deviceStatus, bufferStatus, savedSettings, loading, reconfiguring, lastError } = state;
-    const fallbackNotice = deviceStatus?.outputFallbackNotice ?? null;
-    const selectedOutputId =
-        fallbackNotice !== null
-            ? (deviceStatus?.grantedOutputDeviceId ?? fallbackNotice.grantedDeviceId ?? '')
-            : (deviceStatus?.requestedOutputDevice?.id ?? savedSettings.outputDevice?.id ?? '');
+    const selectedOutputId = resolveSelectedOutputId(deviceStatus, savedSettings);
     const selectedInputId = deviceStatus?.requestedInputDevice?.id ?? savedSettings.inputDevice?.id ?? '';
     const activeBufferFrames = bufferStatus?.requestedBufferFrames ?? savedSettings.bufferFrames;
     const selectedBufferValue = activeBufferFrames !== null ? String(activeBufferFrames) : '';

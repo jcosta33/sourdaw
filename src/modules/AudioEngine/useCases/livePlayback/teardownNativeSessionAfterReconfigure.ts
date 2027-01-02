@@ -30,6 +30,7 @@ function resetSessionAfterEngineRetirement(): void {
     nativeLiveGraphSession.orphanedBackend = null;
 
     nativeLiveGraphSession.rolling = false;
+    nativeLiveGraphSession.rearmClaimed = false;
     nativeLiveGraphSession.audibleCarrier = false;
     nativeLiveGraphSession.programmeCarrier = false;
     nativeLiveGraphSession.inputMonitorTrackIds = [];

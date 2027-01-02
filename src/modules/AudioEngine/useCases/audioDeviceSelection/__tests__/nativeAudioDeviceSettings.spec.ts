@@ -204,6 +204,7 @@ describe('nativeAudioDeviceSettings use cases', () => {
         const disposeBackend = vi.fn();
         nativeLiveGraphSession.backend = { dispose: disposeBackend } as unknown as typeof nativeLiveGraphSession.backend;
         nativeLiveGraphSession.rolling = true;
+        nativeLiveGraphSession.rearmClaimed = true;
         nativeLiveGraphSession.audibleCarrier = true;
         nativeLiveGraphSession.programmeCarrier = true;
         nativeLiveGraphSession.inputMonitorTrackIds = ['track-1'];
@@ -225,6 +226,7 @@ describe('nativeAudioDeviceSettings use cases', () => {
         expect(disposeBackend).toHaveBeenCalledOnce();
         expect(nativeLiveGraphSession.backend).toBeNull();
         expect(nativeLiveGraphSession.rolling).toBe(false);
+        expect(nativeLiveGraphSession.rearmClaimed).toBe(false);
         expect(nativeLiveGraphSession.audibleCarrier).toBe(false);
         expect(nativeLiveGraphSession.programmeCarrier).toBe(false);
         expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
