@@ -1282,6 +1282,81 @@ fn fermenter_unison_sweep_does_not_allocate() {
 }
 
 #[test]
+fn fermenter_stereo_unison_and_granular_filtering_do_not_allocate() {
+    use daw_dsp::fermenter::FermenterInstance;
+
+    let mut unison = FermenterInstance::new(SAMPLE_RATE, 8);
+    unison.set_param("unison_voices", 7.0);
+    unison.set_param("unison_detune", 20.0);
+    unison.set_param("unison_spread", 1.0);
+    unison.set_param("cutoff", 400.0);
+    unison.set_param("filter_drive", 1.5);
+    unison.set_param("voice_drive", 0.5);
+    unison.set_param("reverb_mix", 0.0);
+    unison.note_on(45, 100);
+
+    let mut granular = FermenterInstance::new(SAMPLE_RATE, 8);
+    granular.set_param("engine", 4.0);
+    granular.set_param("grain_pan_spread", 1.0);
+    granular.set_param("cutoff", 400.0);
+    granular.set_param("filter_drive", 1.5);
+    granular.set_param("voice_drive", 0.5);
+    granular.set_param("reverb_mix", 0.0);
+    granular.note_on(60, 100);
+
+    for _ in 0..8 {
+        // SAFETY: `process` returns `left_buf`, allocated at
+        // `FERMENTER_BLOCK_FRAMES` (128) samples in `FermenterInstance::new`
+        // and never resized, which equals `BLOCK`; nothing touches the instance
+        // until the read finishes.
+        let warmup_unison = unsafe { read_output(unison.process(BLOCK as u32), BLOCK) };
+        assert_all_finite(&warmup_unison, "fermenter stereo unison");
+        // SAFETY: `process` returns `left_buf`, allocated at
+        // `FERMENTER_BLOCK_FRAMES` (128) samples in `FermenterInstance::new`
+        // and never resized, which equals `BLOCK`; nothing touches the instance
+        // until the read finishes.
+        let warmup_granular = unsafe { read_output(granular.process(BLOCK as u32), BLOCK) };
+        assert_all_finite(&warmup_granular, "fermenter stereo granular");
+    }
+
+    assert_no_alloc(|| {
+        for _ in 0..GUARDED_BLOCKS {
+            unison.process(BLOCK as u32);
+            granular.process(BLOCK as u32);
+        }
+    });
+
+    for (label, instance) in [("unison", &mut unison), ("granular", &mut granular)] {
+        // SAFETY: `process` returns `left_buf`, allocated at
+        // `FERMENTER_BLOCK_FRAMES` (128) samples in `FermenterInstance::new`
+        // and never resized, which equals `BLOCK`; nothing touches the instance
+        // until the read finishes.
+        let left = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
+        // SAFETY: `get_right_ptr` returns `right_buf`, allocated at
+        // `FERMENTER_BLOCK_FRAMES` (128) samples in `FermenterInstance::new`
+        // and never resized, which equals `BLOCK`; `process` just filled it and
+        // nothing touches the instance until the read finishes.
+        let right = unsafe { read_output(instance.get_right_ptr(), BLOCK) };
+
+        assert_all_finite(&left, &format!("fermenter stereo {label} left"));
+        assert_all_finite(&right, &format!("fermenter stereo {label} right"));
+        assert!(
+            peak(&left) > 1e-4 && peak(&right) > 1e-4,
+            "fermenter stereo {label} fell silent, so the guarded region did \
+             not exercise dual-channel filtering"
+        );
+        let stereo_diff = left
+            .iter()
+            .zip(right.iter())
+            .fold(0.0_f32, |acc, (l, r)| acc.max((l - r).abs()));
+        assert!(
+            stereo_diff > 1e-4,
+            "fermenter stereo {label} collapsed to mono (peak |L-R|={stereo_diff:.6})"
+        );
+    }
+}
+
+#[test]
 fn gluten_process_does_not_allocate_while_compressing() {
     use daw_dsp::gluten::GlutenInstance;
 

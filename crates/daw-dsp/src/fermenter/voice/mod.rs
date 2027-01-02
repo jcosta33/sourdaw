@@ -3,7 +3,8 @@ use super::additive::AdditiveEngine;
 use super::chaos::{LorenzMod, PerlinMod};
 use super::envelope::{AdsrTimes, Envelope};
 use super::filter::{
-    DiodeLadder, FilterMode, FormantFilter, MoogLadder, Ms20Filter, SemFilter, SvfFilter,
+    formant_morph_from_cutoff, DiodeLadder, FilterMode, FormantFilter, MoogLadder, Ms20Filter,
+    SemFilter, SvfFilter,
 };
 use super::fm::FmEngine;
 use super::granular::GranularEngine;
@@ -22,10 +23,86 @@ mod render;
 #[cfg(test)]
 mod tests;
 
-/// Smallest `|osc_l| + |osc_r|` the stereo balance in `Voice::render` will
-/// divide by. Purely a division-safety invariant — see the comment at the use
-/// site for why it is unreachable in the current gate and why it is still here.
-const MIN_BALANCE_SUM: f32 = 1e-6;
+/// Per-channel bank of all six selectable filter models for one voice.
+///
+/// Stereo voices (`unison_voices > 1` or stereo granular) run independent left
+/// and right banks so each channel's filter states stay uncorrupted; mono
+/// voices run only the left bank.
+#[derive(Clone)]
+struct VoiceFilterBank {
+    svf: SvfFilter,
+    moog: MoogLadder,
+    diode: DiodeLadder,
+    formant: FormantFilter,
+    ms20: Ms20Filter,
+    sem: SemFilter,
+}
+
+impl VoiceFilterBank {
+    fn new() -> Self {
+        Self {
+            svf: SvfFilter::new(),
+            moog: MoogLadder::new(),
+            diode: DiodeLadder::new(),
+            formant: FormantFilter::new(),
+            ms20: Ms20Filter::new(),
+            sem: SemFilter::new(),
+        }
+    }
+
+    pub(super) fn set_block_params(&mut self, drive: f32, mode: FilterMode) {
+        self.svf.set_drive(drive);
+        self.svf.set_mode(mode);
+        self.moog.set_drive(drive);
+        self.diode.set_drive(drive);
+        self.formant.set_drive(drive);
+        self.ms20.set_drive(drive);
+        self.sem.set_drive(drive);
+    }
+
+    fn reset(&mut self) {
+        self.svf.reset();
+        self.moog.reset();
+        self.diode.reset();
+        self.formant.reset();
+        self.ms20.reset();
+        self.sem.reset();
+    }
+
+    #[inline]
+    pub(super) fn process(
+        &mut self,
+        input: f32,
+        filter_model: u8,
+        filter_mode: FilterMode,
+        cutoff: f32,
+        resonance: f32,
+        sample_rate: f32,
+    ) -> f32 {
+        match filter_model {
+            1 => self.moog.process(input, cutoff, resonance, sample_rate),
+            2 => self.diode.process(input, cutoff, resonance, sample_rate),
+            3 => {
+                let morph = formant_morph_from_cutoff(cutoff);
+                self.formant.process(input, morph, resonance, sample_rate)
+            }
+            4 => self.ms20.process(input, cutoff, resonance, sample_rate),
+            5 => {
+                // Map filter_mode (0-3) to morph (0.0-1.0)
+                let mode_val = match filter_mode {
+                    FilterMode::Lowpass => 0.0,
+                    FilterMode::Highpass => 1.0,
+                    FilterMode::Bandpass => 2.0,
+                    FilterMode::Notch => 3.0,
+                };
+                let morph = mode_val / 3.0;
+                self.sem
+                    .process(input, cutoff, resonance, morph, sample_rate)
+            }
+            _ => self.svf.process(input, cutoff, resonance, sample_rate),
+        }
+    }
+}
 
 // 12-TET anchor, restated per the TS↔Rust lockstep rule (no crate edge
 // exists to the owners): every copy of these three constants must agree on
@@ -98,12 +175,9 @@ pub struct Voice {
     polyblep_osc: PolyBlepOsc,
     unison_osc: UnisonOsc,
     noise_gen: NoiseGen,
-    filter: SvfFilter,
-    moog_filter: MoogLadder,
-    diode_filter: DiodeLadder,
-    formant_filter: FormantFilter,
-    ms20_filter: Ms20Filter,
-    sem_filter: SemFilter,
+    filter_l: VoiceFilterBank,
+    filter_r: VoiceFilterBank,
+    was_stereo: bool,
     fm_engine: FmEngine,
     ks_engine: Option<Box<KarplusStrong>>,
     granular_engine: Option<Box<GranularEngine>>,
@@ -164,12 +238,9 @@ impl Voice {
             polyblep_osc: PolyBlepOsc::new(),
             unison_osc: UnisonOsc::new(),
             noise_gen: NoiseGen::new(),
-            filter: SvfFilter::new(),
-            moog_filter: MoogLadder::new(),
-            diode_filter: DiodeLadder::new(),
-            formant_filter: FormantFilter::new(),
-            ms20_filter: Ms20Filter::new(),
-            sem_filter: SemFilter::new(),
+            filter_l: VoiceFilterBank::new(),
+            filter_r: VoiceFilterBank::new(),
+            was_stereo: false,
             fm_engine: FmEngine::new(),
             ks_engine: Some(Box::new(KarplusStrong::new(sample_rate))),
             granular_engine: Some(Box::new(GranularEngine::new())),
@@ -260,12 +331,9 @@ impl Voice {
         self.step_seq.reset();
         self.steal_fade = 1.0;
         self.stealing = false;
-        self.filter.reset();
-        self.moog_filter.reset();
-        self.diode_filter.reset();
-        self.formant_filter.reset();
-        self.ms20_filter.reset();
-        self.sem_filter.reset();
+        self.filter_l.reset();
+        self.filter_r.reset();
+        self.was_stereo = false;
         self.fm_engine.reset();
         if let Some(ks) = &mut self.ks_engine {
             ks.reset();
