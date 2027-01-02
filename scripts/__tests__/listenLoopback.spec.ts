@@ -147,13 +147,36 @@ describe('loopback safety preflight', () => {
         expect(result).toMatchObject({ ok: false, code: 'no-signal' });
     });
 
-    it('passes a clean loopback safety probe', () => {
+    it('passes a clean loopback safety probe, including an 80 ms delayed probe', () => {
         const quietAmbient = new Float32Array(4800).fill(dbToAmplitude(-72));
         const probe = generateSafetyProbe(SAMPLE_RATE);
         const delayedProbe = delaySignal(probe.samples, 64, probe.samples.length + 128);
         const result = evaluateInputSafety(quietAmbient, delayedProbe, SAMPLE_RATE, probe.burstDurationSeconds);
 
         expect(result.ok).toBe(true);
+
+        const startupDelayedProbe = delaySignal(
+            probe.samples,
+            Math.round(0.08 * SAMPLE_RATE),
+            probe.samples.length + Math.round(0.2 * SAMPLE_RATE)
+        );
+        const delayedResult = evaluateInputSafety(
+            quietAmbient,
+            startupDelayedProbe,
+            SAMPLE_RATE,
+            probe.burstDurationSeconds
+        );
+        expect(delayedResult.ok).toBe(true);
+    });
+
+    it('rejects non-finite samples in ambient or probe input', () => {
+        const quietAmbient = new Float32Array(4800);
+        const probe = generateSafetyProbe(SAMPLE_RATE);
+        const nanProbe = new Float32Array(probe.samples);
+        nanProbe[100] = Number.NaN;
+        const result = evaluateInputSafety(quietAmbient, nanProbe, SAMPLE_RATE, probe.burstDurationSeconds);
+
+        expect(result).toMatchObject({ ok: false, code: 'clipping' });
     });
 });
 
@@ -325,7 +348,7 @@ describe('runListenLoopback CLI and host interlock', () => {
         expect(errors.join('\n')).toMatch(/refused under Vitest/i);
     });
 
-    it('returns exit 0 on pass, exit 1 on offset limit exceeded, and exit 2 on feedback or Bluetooth refusal', async () => {
+    it('returns exit 0 on pass, 1 on limit exceeded, and 2 on feedback or Bluetooth refusal', async () => {
         const logs: string[] = [];
         const errors: string[] = [];
 
@@ -360,17 +383,27 @@ describe('runListenLoopback CLI and host interlock', () => {
             errorLog: (line) => errors.push(line),
         });
         expect(btCode).toBe(2);
+
+        const btOutCode = await runListenLoopback(['--device', 'Scarlett 2i2 USB'], {
+            backend: makeFakeBackend({ outputDevice: 'AirPods Pro', startDelaySamples: 128 }),
+            log: () => undefined,
+            errorLog: (line) => errors.push(line),
+        });
+        expect(btOutCode).toBe(2);
     });
 
     it('runs live --drift-seconds 600 with sleep spy and enforces drift limits', async () => {
         const passLogs: string[] = [];
         const passSleep = vi.fn(async () => undefined);
-        const passCode = await runListenLoopback(['--reported-latency-samples', '128', '--drift-seconds', '600'], {
-            backend: makeFakeBackend({ startDelaySamples: 128, endDelaySamples: 128 + 12 }),
-            sleep: passSleep,
-            log: (line) => passLogs.push(line),
-            errorLog: () => undefined,
-        });
+        const passCode = await runListenLoopback(
+            ['--reported-latency-samples', '128', '--drift-seconds', '600'],
+            {
+                backend: makeFakeBackend({ startDelaySamples: 128, endDelaySamples: 128 + 12 }),
+                sleep: passSleep,
+                log: (line) => passLogs.push(line),
+                errorLog: () => undefined,
+            }
+        );
         expect(passCode).toBe(0);
         expect(passSleep).toHaveBeenCalledExactlyOnceWith(600_000);
         expect(passLogs.join('\n')).toContain('+0.25 ms');
@@ -440,12 +473,11 @@ describe('runListenLoopback CLI and host interlock', () => {
         );
         expect(analyzeCode).toBe(0);
         expect(analyzeLogs.join('\n')).toContain('OVERALL: PASS');
-        const report = JSON.parse(readFileSync(jsonPath, 'utf8')) as {
-            passes: Array<{ offsetSamples: number }>;
-            drift: { driftSamples: number };
-        };
-        expect(report.passes.map((pass) => pass.offsetSamples)).toEqual([0, 12]);
-        expect(report.drift.driftSamples).toBe(12);
+        const report: unknown = JSON.parse(readFileSync(jsonPath, 'utf8'));
+        expect(report).toMatchObject({
+            passes: [{ offsetSamples: 0 }, { offsetSamples: 12 }],
+            drift: { driftSamples: 12 },
+        });
 
         const repoDir = dirname(dirname(fileURLToPath(import.meta.url)));
         const insideCode = await runListenLoopback(['--write-reference', join(repoDir, 'bad-ref.wav')], {

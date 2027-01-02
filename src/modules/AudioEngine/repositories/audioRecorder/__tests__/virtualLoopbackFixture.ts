@@ -1,3 +1,5 @@
+import { vi } from 'vitest';
+
 import { RECORDING_RING_CONTROL_BYTES, RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
 
 import { readRecordingPublication } from '../../../models/RecordingRingProtocol';
@@ -5,6 +7,90 @@ import { WAV_HEADER_BYTES } from '../../../models/RecordingWavLimits';
 
 export const BROWSER_VIRTUAL_LOOPBACK_MAX_OFFSET_SAMPLES = 0;
 export const MIN_LOOPBACK_CORRELATION = 0.999;
+
+export type StubHardwareClock = {
+    readonly sampleRate: number;
+    readonly baseLatencySeconds: number;
+    readonly outputLatencySeconds: number;
+    readonly now: number;
+};
+
+export function createStubAudioContext(hardware: StubHardwareClock) {
+    return {
+        get sampleRate() {
+            return hardware.sampleRate;
+        },
+        state: 'running' as const,
+        get baseLatency() {
+            return hardware.baseLatencySeconds;
+        },
+        get outputLatency() {
+            return hardware.outputLatencySeconds;
+        },
+        get currentTime() {
+            return hardware.now;
+        },
+        getOutputTimestamp: () => ({ contextTime: hardware.now, performanceTime: hardware.now * 1000 }),
+        createGain: () => ({
+            connect: vi.fn(),
+            disconnect: vi.fn(),
+            gain: {
+                value: 1,
+                cancelScheduledValues: vi.fn(),
+                cancelAndHoldAtTime: vi.fn(),
+                setValueAtTime: vi.fn(),
+                linearRampToValueAtTime: vi.fn(),
+            },
+        }),
+        createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+        createBuffer: (numberOfChannels: number, length: number, sampleRate: number): AudioBuffer => {
+            const pcm = new Float32Array(length);
+            return {
+                duration: length / sampleRate,
+                length,
+                sampleRate,
+                numberOfChannels,
+                getChannelData: () => pcm,
+                copyFromChannel: (target, _channel, offset = 0) =>
+                    target.set(pcm.subarray(offset, offset + target.length)),
+                copyToChannel: (source, _channel, offset = 0) => pcm.set(source, offset),
+            };
+        },
+    };
+}
+
+export function createStubOfflineAudioContext(
+    sampleRate: number,
+    carrier: Float32Array,
+    createGain: ReturnType<typeof createStubAudioContext>['createGain']
+): OfflineAudioContext {
+    return {
+        sampleRate,
+        currentTime: 0,
+        createGain,
+        createBufferSource: () => {
+            const source = {
+                buffer: null as AudioBuffer | null,
+                connect: vi.fn(),
+                playbackRate: { value: 1 },
+                start: (when: number, offset: number, duration: number) => {
+                    const destFrame = Math.round(when * sampleRate);
+                    const srcFrame = Math.round(offset * sampleRate);
+                    const count = Math.round(duration * sampleRate);
+                    const pcm = source.buffer?.getChannelData(0);
+                    if (!pcm) {
+                        throw new Error('Offline source started without PCM buffer');
+                    }
+                    const copyLen = Math.min(count, pcm.length - srcFrame, carrier.length - destFrame);
+                    for (let i = 0; i < copyLen; i++) {
+                        carrier[destFrame + i] = (carrier[destFrame + i] ?? 0) + (pcm[srcFrame + i] ?? 0);
+                    }
+                },
+            };
+            return source;
+        },
+    } as unknown as OfflineAudioContext;
+}
 
 export class VirtualLoopbackCable {
     private readonly ring: Float32Array;
@@ -102,7 +188,8 @@ export function assertBrowserLoopbackAligned(
         result.correlation < MIN_LOOPBACK_CORRELATION
     ) {
         throw new Error(
-            `${label}: expected 0-sample alignment, got offset=${result.offsetSamples} (corr=${result.correlation.toFixed(6)})`
+            `${label}: expected 0-sample alignment, got offset=${result.offsetSamples} ` +
+                `(corr=${result.correlation.toFixed(6)})`
         );
     }
     return result;
@@ -133,6 +220,136 @@ export function encodeWavFromSab(sab: SharedArrayBuffer, sampleRate: number): Ar
     view.setUint32(46, pub.sampleCount, true);
     view.setUint32(50, 0x64617461, false);
     view.setUint32(54, pcm.byteLength, true);
-    new Uint8Array(wav, WAV_HEADER_BYTES).set(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength));
-    return wav;
+export function installRecordingEnvironmentStubs(options: {
+    getSampleRate: () => number;
+    recordingBackings: Map<string, ArrayBuffer>;
+    setProcessor: (processor: {
+        port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: (message: unknown) => void };
+        process(inputs: Float32Array[][]): boolean;
+    }) => void;
+    onSchedulerWorker: (worker: {
+        onmessage: ((event: { data: unknown }) => void) | null;
+        generation: number;
+        sequence: number;
+    }) => void;
+    onReadyWorker: (worker: { onmessage: ((event: { data: unknown }) => void) | null }) => void;
+    readPublication: (sab: SharedArrayBuffer) => {
+        status: string;
+        sampleCount: number;
+        sampleZeroContextFrame: number | null;
+    };
+}): (
+    ctor: new () => {
+        port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: (message: unknown) => void };
+        process(inputs: Float32Array[][]): boolean;
+    }
+) => void {
+    Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: {
+            getUserMedia: vi.fn().mockResolvedValue({
+                getTracks: () => [{ stop: vi.fn() }],
+                getAudioTracks: () => [{ getSettings: () => ({ channelCount: 1 }) }],
+            }),
+        },
+    });
+    Object.defineProperty(navigator, 'storage', {
+        configurable: true,
+        value: {
+            getDirectory: async () => ({
+                getFileHandle: async (name: string) => ({
+                    getFile: async () => {
+                        const backing = options.recordingBackings.get(name);
+                        if (!backing) {
+                            throw new Error(`Missing backing ${name}`);
+                        }
+                        return {
+                            size: backing.byteLength,
+                            slice: (start: number, end: number) => ({
+                                arrayBuffer: async () => backing.slice(start, end),
+                            }),
+                        };
+                    },
+                }),
+                removeEntry: async (name: string) => options.recordingBackings.delete(name),
+            }),
+        },
+    });
+    vi.stubGlobal(
+        'AudioWorkletProcessor',
+        class {
+            port = { onmessage: null, postMessage: vi.fn() };
+        }
+    );
+    let processorCtor:
+        | (new () => {
+              port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: (message: unknown) => void };
+              process(inputs: Float32Array[][]): boolean;
+          })
+        | undefined;
+    vi.stubGlobal('registerProcessor', (_name: string, ctor: NonNullable<typeof processorCtor>) => {
+        processorCtor = ctor;
+    });
+    vi.stubGlobal('currentFrame', 0);
+
+    return (loadedCtor) => {
+        processorCtor = loadedCtor;
+        options.setProcessor(new loadedCtor());
+        vi.stubGlobal(
+            'AudioWorkletNode',
+            class {
+                private readonly owned = new processorCtor!();
+                port = {
+                    onmessage: null as ((event: { data: unknown }) => void) | null,
+                    postMessage: (data: unknown) => this.owned.port.onmessage?.({ data }),
+                };
+                connect = vi.fn();
+                disconnect = vi.fn();
+                constructor() {
+                    options.setProcessor(this.owned);
+                    this.owned.port.postMessage = (data) => this.port.onmessage?.({ data });
+                }
+            }
+        );
+        vi.stubGlobal(
+            'Worker',
+            class {
+                onmessage: ((event: { data: unknown }) => void) | null = null;
+                sab: SharedArrayBuffer | null = null;
+                tempFile: string | null = null;
+                generation = 0;
+                sequence = 0;
+                terminate = vi.fn();
+                addEventListener = vi.fn();
+                removeEventListener = vi.fn();
+                postMessage(data: { type: string; sab?: SharedArrayBuffer; generation?: number; tempFile?: string }) {
+                    if (data.type === 'start' && data.generation !== undefined) {
+                        this.generation = data.generation;
+                        options.onSchedulerWorker(this);
+                    }
+                    if (data.type === 'init' && data.sab) {
+                        this.sab = data.sab;
+                        this.tempFile = data.tempFile ?? null;
+                        options.onReadyWorker(this);
+                    }
+                    if (data.type === 'stop' && this.sab && this.tempFile) {
+                        const pub = options.readPublication(this.sab);
+                        options.recordingBackings.set(
+                            this.tempFile,
+                            encodeWavFromSab(this.sab, options.getSampleRate())
+                        );
+                        this.onmessage?.({
+                            data: {
+                                type: 'finalized',
+                                channelCount: 1,
+                                frameCount: pub.sampleCount,
+                                sampleZeroContextFrame: pub.sampleZeroContextFrame,
+                                sampleRate: options.getSampleRate(),
+                            },
+                        });
+                    }
+                }
+            }
+        );
+    };
 }

@@ -1,16 +1,13 @@
-import { execFile, spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 
 import { mixToMono } from '../dsp';
 import { readWav, writeWav } from '../readWav';
 import { readDefaultDeviceAsync } from '../runner/audioDevices';
 import { HarnessError } from '../runner/harnessError';
 import { refuseUnderTest } from '../runner/hostInterlock';
-
-const execFileAsync = promisify(execFile);
 
 export type LoopbackAudioBackend = {
     readDefaultDevices: () => Promise<{ input: string; output: string }>;
@@ -33,7 +30,8 @@ function detectCaptureTool(): CaptureTool {
         }
     }
     throw new HarnessError(
-        'No hardware audio capture CLI found (checked `rec` from sox and `ffmpeg`). Install `sox` or `ffmpeg`, or run offline WAV analysis with --reference and --capture.'
+        'No hardware audio capture CLI found (checked `rec` from sox and `ffmpeg`). ' +
+            'Install `sox` or `ffmpeg`, or run offline WAV analysis with --reference and --capture.'
     );
 }
 
@@ -46,7 +44,21 @@ function buildCaptureArgs(
 ): { command: string; args: string[] } {
     const durationText = durationSeconds.toFixed(3);
     if (tool === 'rec') {
-        const args = ['-q', '-r', String(sampleRate), '-c', '1', '-b', '32', '-e', 'floating-point', outWavPath, 'trim', '0', durationText];
+        const args = [
+            '-q',
+            '-r',
+            String(sampleRate),
+            '-c',
+            '1',
+            '-b',
+            '32',
+            '-e',
+            'floating-point',
+            outWavPath,
+            'trim',
+            '0',
+            durationText,
+        ];
         if (device) {
             return { command: 'sox', args: ['-t', 'coreaudio', device, ...args] };
         }
@@ -55,21 +67,52 @@ function buildCaptureArgs(
     const inputTarget = device ? `:${device}` : ':0';
     return {
         command: 'ffmpeg',
-        args: ['-y', '-loglevel', 'error', '-f', 'avfoundation', '-i', inputTarget, '-t', durationText, '-ar', String(sampleRate), '-ac', '1', '-c:a', 'pcm_f32le', outWavPath],
+        args: [
+            '-y',
+            '-loglevel',
+            'error',
+            '-f',
+            'avfoundation',
+            '-i',
+            inputTarget,
+            '-t',
+            durationText,
+            '-ar',
+            String(sampleRate),
+            '-ac',
+            '1',
+            '-c:a',
+            'pcm_f32le',
+            outWavPath,
+        ],
     };
 }
 
-function runCommand(command: string, args: readonly string[]): Promise<void> {
+function runCommand(command: string, args: readonly string[], signal?: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
         const child = spawn(command, [...args], { stdio: ['ignore', 'ignore', 'pipe'] });
         let stderr = '';
+        const onAbort = (): void => {
+            if (!child.killed && child.exitCode === null) {
+                child.kill('SIGTERM');
+            }
+        };
+        if (signal) {
+            if (signal.aborted) {
+                onAbort();
+            } else {
+                signal.addEventListener('abort', onAbort, { once: true });
+            }
+        }
         child.stderr.on('data', (chunk: Buffer) => {
             stderr += chunk.toString('utf8');
         });
         child.on('error', (error) => {
+            signal?.removeEventListener('abort', onAbort);
             reject(new HarnessError(`${command} failed to start: ${error.message}`));
         });
         child.on('close', (code) => {
+            signal?.removeEventListener('abort', onAbort);
             if (code === 0) {
                 resolve();
                 return;
@@ -124,10 +167,28 @@ export function createLiveLoopbackAudioBackend(): LoopbackAudioBackend {
                 const wavBytes = writeWav({ sampleRate, channels: [playbackSamples], format: 'float32' });
                 writeFileSync(playbackPath, wavBytes);
 
-                const { command, args } = buildCaptureArgs(tool, capturePath, sampleRate, captureDurationSeconds, device);
-                const capturePromise = runCommand(command, args);
-                const playPromise = execFileAsync('afplay', [playbackPath]);
-                await Promise.all([capturePromise, playPromise]);
+                const { command, args } = buildCaptureArgs(
+                    tool,
+                    capturePath,
+                    sampleRate,
+                    captureDurationSeconds,
+                    device
+                );
+                const controller = new AbortController();
+                const abortOnFailure = (promise: Promise<void>): Promise<void> =>
+                    promise.catch((error: unknown) => {
+                        controller.abort();
+                        throw error;
+                    });
+                const capturePromise = abortOnFailure(runCommand(command, args, controller.signal));
+                const playPromise = abortOnFailure(runCommand('afplay', [playbackPath], controller.signal));
+                const [captureResult, playResult] = await Promise.allSettled([capturePromise, playPromise]);
+                if (captureResult.status === 'rejected') {
+                    throw captureResult.reason;
+                }
+                if (playResult.status === 'rejected') {
+                    throw playResult.reason;
+                }
                 return loadCapturedMono(capturePath);
             } finally {
                 rmSync(tempDir, { recursive: true, force: true });

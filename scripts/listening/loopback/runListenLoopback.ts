@@ -256,18 +256,12 @@ async function runLiveHardwareLoopback(
     deps: Required<ListenLoopbackDependencies>
 ): Promise<{ passes: LoopbackPassMeasurement[]; drift: LoopbackDriftMeasurement | null }> {
     const { backend, sleep } = deps;
-    if (args.device !== null) {
-        const btCheck = checkBluetoothDevice(args.device, args.allowBluetooth);
+    const defaults = await backend.readDefaultDevices();
+    const inputDevice = args.device ?? defaults.input;
+    for (const name of [inputDevice, defaults.output]) {
+        const btCheck = checkBluetoothDevice(name, args.allowBluetooth);
         if (!btCheck.ok) {
             throw new HarnessError(btCheck.reason);
-        }
-    } else {
-        const defaults = await backend.readDefaultDevices();
-        for (const name of [defaults.input, defaults.output]) {
-            const btCheck = checkBluetoothDevice(name, args.allowBluetooth);
-            if (!btCheck.ok) {
-                throw new HarnessError(btCheck.reason);
-            }
         }
     }
 
@@ -281,7 +275,7 @@ async function runLiveHardwareLoopback(
     const probeCapture = await backend.playAndRecord({
         playbackSamples: probe.samples,
         sampleRate,
-        captureDurationSeconds: probe.samples.length / sampleRate + 0.15,
+        captureDurationSeconds: probe.samples.length / sampleRate + 0.35,
         device: args.device ?? undefined,
     });
     const safety = evaluateInputSafety(ambient, probeCapture, sampleRate, probe.burstDurationSeconds);
@@ -359,7 +353,9 @@ export async function runListenLoopback(
             const sweep = generateLoopbackSweep({ sampleRate: args.sampleRate });
             mkdirSync(dirname(safeOut), { recursive: true });
             writeFileSync(safeOut, writeWav({ sampleRate: args.sampleRate, channels: [sweep], format: 'float32' }));
-            resolvedDeps.log(`Wrote loopback reference WAV (${args.sampleRate} Hz, ${sweep.length} frames) to ${safeOut}`);
+            resolvedDeps.log(
+                `Wrote loopback reference WAV (${args.sampleRate} Hz, ${sweep.length} frames) to ${safeOut}`
+            );
             return 0;
         }
 

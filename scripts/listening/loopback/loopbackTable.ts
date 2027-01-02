@@ -58,7 +58,6 @@ export function formatLoopbackSummaryTable(
         failures.push(`drift: ${drift.failureReason}`);
     }
 
-    const verdict =
-        failures.length === 0 ? 'OVERALL: PASS' : `OVERALL: FAIL - ${failures.join('; ')}`;
+    const verdict = failures.length === 0 ? 'OVERALL: PASS' : `OVERALL: FAIL - ${failures.join('; ')}`;
     return `${lines.join('\n')}\n${verdict}`;
 }
