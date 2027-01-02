@@ -667,11 +667,17 @@ describe('handleRemoveMidiMapping — grouped batch prefix projection', () => {
 
         expect(firstDescription.inverseAction).toEqual({
             type: 'restoreMidiLearnMappings',
-            payload: { expected: { mappings: [mappingB, mappingC] }, replacement: { mappings: [mappingA, mappingB, mappingC] } },
+            payload: {
+                expected: { mappings: [mappingB, mappingC] },
+                replacement: { mappings: [mappingA, mappingB, mappingC] },
+            },
         });
         expect(firstDescription.redoAction).toEqual({
             type: 'restoreMidiLearnMappings',
-            payload: { expected: { mappings: [mappingA, mappingB, mappingC] }, replacement: { mappings: [mappingB, mappingC] } },
+            payload: {
+                expected: { mappings: [mappingA, mappingB, mappingC] },
+                replacement: { mappings: [mappingB, mappingC] },
+            },
         });
         expect(secondDescription.inverseAction).toEqual({
             type: 'restoreMidiLearnMappings',
@@ -718,8 +724,12 @@ describe('handleRemoveMidiMapping — grouped batch prefix projection', () => {
         const removeFirst = { type: 'removeMidiMapping' as const, payload: { mappingId: 'm1' } };
         const duplicateActions = [removeFirst, removeFirst];
 
-        expect(handleRemoveMidiMapping.isNoop?.(removeFirst, { actions: duplicateActions, actionIndex: 0 })).toBe(false);
-        expect(handleRemoveMidiMapping.isNoop?.(removeFirst, { actions: duplicateActions, actionIndex: 1 })).toBe(true);
+        expect(handleRemoveMidiMapping.isNoop?.(removeFirst, { actions: duplicateActions, actionIndex: 0 })).toBe(
+            false
+        );
+        expect(handleRemoveMidiMapping.isNoop?.(removeFirst, { actions: duplicateActions, actionIndex: 1 })).toBe(
+            true
+        );
 
         // Concurrent removal: m1 was already removed before the batch ran, leaving [mappingB, mappingC].
         setState({
@@ -739,6 +749,124 @@ describe('handleRemoveMidiMapping — grouped batch prefix projection', () => {
         expect(secondDescription.inverseAction).toEqual({
             type: 'restoreMidiLearnMappings',
             payload: { expected: { mappings: [mappingC] }, replacement: { mappings: [mappingB, mappingC] } },
+        });
+    });
+
+    it('admits multi-action batches and validates restore and complete prefixes', () => {
+        expect(handleRemoveMidiMapping.batchExecution).not.toBe('singleton');
+        expect(handleRestoreMidiLearnMappings.batchExecution).not.toBe('singleton');
+
+        setState({
+            mappingsSchemaVersion: 1,
+            mappings: [mappingA, mappingB],
+            isLearning: false,
+            learningTarget: null,
+        });
+
+        const restoreAction = {
+            type: 'restoreMidiLearnMappings' as const,
+            payload: {
+                expected: { mappings: [mappingA, mappingB] },
+                replacement: { mappings: [mappingB, mappingC] },
+            },
+        };
+        const followUpRestore = {
+            type: 'restoreMidiLearnMappings' as const,
+            payload: {
+                expected: { mappings: [mappingB, mappingC] },
+                replacement: { mappings: [mappingC] },
+            },
+        };
+        const removeAction = { type: 'removeMidiMapping' as const, payload: { mappingId: 'm3' } };
+        const restoreThenRemove = [restoreAction, removeAction];
+        const restoreThenRestore = [restoreAction, followUpRestore];
+
+        expect(
+            handleRestoreMidiLearnMappings.validate?.(followUpRestore, {
+                actions: restoreThenRestore,
+                actionIndex: 1,
+            })
+        ).toBe(true);
+        expect(
+            handleRestoreMidiLearnMappings.canReapplyAfterDivergence?.(followUpRestore, {
+                actions: restoreThenRestore,
+                actionIndex: 1,
+            })
+        ).toBe(true);
+        expect(
+            handleRemoveMidiMapping.validate?.(removeAction, { actions: restoreThenRemove, actionIndex: 1 })
+        ).toBe(true);
+        expect(
+            handleRemoveMidiMapping.describe(removeAction, { actions: restoreThenRemove, actionIndex: 1 }).inverseAction
+        ).toEqual({
+            type: 'restoreMidiLearnMappings',
+            payload: { expected: { mappings: [mappingB] }, replacement: { mappings: [mappingB, mappingC] } },
+        });
+
+        // When a prior restore conflicts with live state, downstream validation refuses cleanly.
+        const driftedRestore = {
+            type: 'restoreMidiLearnMappings' as const,
+            payload: { expected: { mappings: [mappingC] }, replacement: { mappings: [] } },
+        };
+        const conflictedBatch = [driftedRestore, removeAction];
+        expect(
+            handleRestoreMidiLearnMappings.validate?.(driftedRestore, { actions: conflictedBatch, actionIndex: 0 })
+        ).toBe(false);
+        expect(
+            handleRestoreMidiLearnMappings.canReapplyAfterDivergence?.(driftedRestore, {
+                actions: conflictedBatch,
+                actionIndex: 0,
+            })
+        ).toBe(false);
+        expect(
+            handleRemoveMidiMapping.validate?.(removeAction, { actions: conflictedBatch, actionIndex: 1 })
+        ).toBe(false);
+        expect(
+            handleRemoveMidiMapping.isNoop?.(removeAction, { actions: conflictedBatch, actionIndex: 1 })
+        ).toBe(false);
+        expect(
+            handleRemoveMidiMapping.describe(removeAction, { actions: conflictedBatch, actionIndex: 1 })
+        ).toEqual({ label: 'Remove MIDI mapping' });
+
+        // completeMidiLearn prefix before removeMidiMapping projects the newly learned mapping.
+        setState({
+            mappingsSchemaVersion: 1,
+            mappings: [mappingA],
+            isLearning: true,
+            learningTarget: { targetType: 'trackPan', trackId: 'track2' },
+        });
+        const completeAction = {
+            type: 'completeMidiLearn' as const,
+            payload: { channel: 2, cc: 20, mappingId: 'learned-id' },
+        };
+        const removeLearned = { type: 'removeMidiMapping' as const, payload: { mappingId: 'learned-id' } };
+        const completeThenRemove = [completeAction, removeLearned];
+        expect(
+            handleRemoveMidiMapping.isNoop?.(removeLearned, { actions: completeThenRemove, actionIndex: 1 })
+        ).toBe(false);
+        expect(
+            handleRemoveMidiMapping.describe(removeLearned, { actions: completeThenRemove, actionIndex: 1 })
+                .inverseAction
+        ).toEqual({
+            type: 'restoreMidiLearnMappings',
+            payload: {
+                expected: { mappings: [mappingA] },
+                replacement: {
+                    mappings: [
+                        mappingA,
+                        {
+                            id: 'learned-id',
+                            channel: 2,
+                            cc: 20,
+                            targetType: 'trackPan',
+                            trackId: 'track2',
+                            minValue: -50,
+                            maxValue: 50,
+                            scaleMode: 'linear',
+                        },
+                    ],
+                },
+            },
         });
     });
 });

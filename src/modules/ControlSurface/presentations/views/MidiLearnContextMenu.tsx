@@ -4,6 +4,7 @@ import {
     type PointerEvent,
     type ReactElement,
     type ReactNode,
+    useEffect,
     useId,
     useRef,
     useState,
@@ -116,6 +117,21 @@ const MidiLearnMenu = ({
     const reason = new Map(degradations.map((entry) => [entry.feature, entry.message])).get('midi-input');
     const reasonReference = reason ? reasonId : undefined;
 
+    useEffect(() => {
+        const menu = menuRef.current;
+        if (!menu) {
+            return;
+        }
+        const focused = document.activeElement;
+        if (focused !== null && focused !== document.body) {
+            return;
+        }
+        const firstEnabled = menu.querySelector<HTMLElement>(
+            '[role="menuitem"]:not(:disabled):not([aria-disabled="true"])'
+        );
+        (firstEnabled ?? menu).focus({ preventScroll: true });
+    }, [mappings, isLearning, hasMidiInput]);
+
     const run = (command: () => void): void => {
         onClose();
         command();
@@ -173,7 +189,10 @@ function areMidiMappingsEqual(a: readonly MidiMapping[], b: readonly MidiMapping
     return a.every((mapping, index) => {
         const other = b[index];
         return (
-            other !== undefined && mapping.id === other.id && mapping.channel === other.channel && mapping.cc === other.cc
+            other !== undefined &&
+            mapping.id === other.id &&
+            mapping.channel === other.channel &&
+            mapping.cc === other.cc
         );
     });
 }

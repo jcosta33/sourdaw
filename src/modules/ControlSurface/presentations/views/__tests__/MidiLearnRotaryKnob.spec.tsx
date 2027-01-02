@@ -137,7 +137,7 @@ describe('MidiLearnRotaryKnob', () => {
         expect(getRoot(container)).toHaveAttribute('title', 'Frequency');
     });
 
-    it('discloses all active mappings in title alongside props.title and unavailable reason when 2+ mappings exist', () => {
+    it('discloses all active mappings in title with props.title and unavailable reason for 2+ mappings', () => {
         capability.hasMidiInput = false;
         capability.degradations = [
             { feature: 'midi-input', reason: 'api-absent', message: 'MIDI input is unavailable' },

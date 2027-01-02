@@ -214,7 +214,9 @@ describe('MidiLearnContextMenu', () => {
         setLearnState({ mappings: [cc71Mapping, otherTargetMapping, cc72Mapping] });
 
         expect(
-            screen.getByRole('status', { name: 'Keys volume 2 controls: MIDI CC 71, channel 1; MIDI CC 72, channel 1' })
+            screen.getByRole('status', {
+                name: 'Keys volume 2 controls: MIDI CC 71, channel 1; MIDI CC 72, channel 1',
+            })
         ).toHaveTextContent('2 controls');
         expect(control()).toHaveAccessibleDescription(/2 controls: MIDI CC 71, channel 1; MIDI CC 72, channel 1/);
 
@@ -271,6 +273,33 @@ describe('MidiLearnContextMenu', () => {
             ],
             { groupLabel: 'Remove MIDI mappings' }
         );
+    });
+
+    it('restores focus inside the menu when Remove all unmounts under focus', () => {
+        renderControl();
+        setLearnState({ mappings: [cc71Mapping, cc72Mapping] });
+
+        fireEvent.contextMenu(control());
+        act(() => item('Remove all').focus());
+        expect(item('Remove all')).toHaveFocus();
+
+        setLearnState({ mappings: [cc72Mapping] });
+        expect(screen.queryByRole('menuitem', { name: 'Remove all' })).not.toBeInTheDocument();
+        expect(item('MIDI Learn')).toHaveFocus();
+    });
+
+    it('restores focus to the next enabled item when no MIDI input is available and the focused item unmounts', () => {
+        platform.hasMidiInput = false;
+        setLearnState({ mappings: [cc71Mapping, cc72Mapping] });
+        renderControl();
+
+        fireEvent.contextMenu(control());
+        act(() => item('Remove MIDI CC 71 (ch 1)').focus());
+        expect(item('Remove MIDI CC 71 (ch 1)')).toHaveFocus();
+
+        setLearnState({ mappings: [cc72Mapping] });
+        expect(screen.queryByRole('menuitem', { name: 'Remove MIDI CC 71 (ch 1)' })).not.toBeInTheDocument();
+        expect(item('Remove MIDI CC 72 (ch 1)')).toHaveFocus();
     });
 
     it("shows nothing for another control's or another track's learn and mapping", () => {
