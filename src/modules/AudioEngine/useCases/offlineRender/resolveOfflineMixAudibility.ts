@@ -21,10 +21,7 @@ function resolveMixSidechainRoutes(
         sourceTrackId: route.sourceTrackId,
         targetTrackId: route.targetTrackId,
     }));
-    const resolvedSavedDetector = resolveSavedOfflineDetectorRoute({
-        savedDetectorRoute,
-        tracks: allRenderableTracks,
-    });
+    const resolvedSavedDetector = resolveSavedOfflineDetectorRoute({ savedDetectorRoute, tracks: allRenderableTracks });
     if (resolvedSavedDetector !== null) {
         routes.push({
             sourceTrackId: resolvedSavedDetector.sourceTrack.id,

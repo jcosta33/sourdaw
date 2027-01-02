@@ -95,6 +95,58 @@ function resolveStripDevices(track: Track, captured?: Pick<NativeOfflineGraphCap
     });
 }
 
+function buildTrackStripState({
+    track,
+    projectTracks,
+    soloGatedByTrackId,
+    sendAudition,
+    vcaMultiplierByTrackId,
+}: {
+    track: Track;
+    projectTracks: readonly Track[];
+    soloGatedByTrackId: ReadonlyMap<string, boolean>;
+    sendAudition?: SendAuditionFeederPlan;
+    vcaMultiplierByTrackId: ReadonlyMap<string, number>;
+}) {
+    const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
+    let soloGated = soloGatedByTrackId.get(track.id) ?? false;
+    if (sendAudition?.ungatedFeederTrackIds.has(track.id)) {
+        soloGated = false;
+    }
+    const state: {
+        gain: number;
+        pan: number;
+        muted: boolean;
+        soloGated: boolean;
+        soloGateAuthoritative?: boolean;
+        directOutputMuted?: boolean;
+        vcaMultiplier: number;
+        soloed?: boolean;
+        soloSafe?: boolean;
+        vcaId?: string | null;
+    } = {
+        gain: track.gain,
+        pan: track.pan,
+        muted: track.muted,
+        soloGated,
+        soloGateAuthoritative: true,
+        vcaMultiplier: activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1),
+    };
+    if (sendAudition?.directOutputMutedTrackIds.has(track.id)) {
+        state.directOutputMuted = true;
+    }
+    if (track.soloed) {
+        state.soloed = true;
+    }
+    if (track.kind === 'master' || track.soloSafe) {
+        state.soloSafe = true;
+    }
+    if (activeVca) {
+        state.vcaId = activeVca.id;
+    }
+    return state;
+}
+
 function buildNativeStripCommands({
     renderableTracks,
     projectTracks,
@@ -116,42 +168,13 @@ function buildNativeStripCommands({
 }): AudioGraphCommand[] {
     const vcaCommands = buildActiveVcaTrackCommands(projectTracks, renderableTracks);
     const renderableCommands = renderableTracks.map((track): AudioGraphCommand => {
-        const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
-        let soloGated = soloGatedByTrackId.get(track.id) ?? false;
-        if (sendAudition?.ungatedFeederTrackIds.has(track.id)) {
-            soloGated = false;
-        }
-        const state: {
-            gain: number;
-            pan: number;
-            muted: boolean;
-            soloGated: boolean;
-            soloGateAuthoritative?: boolean;
-            directOutputMuted?: boolean;
-            vcaMultiplier: number;
-            soloed?: boolean;
-            soloSafe?: boolean;
-            vcaId?: string | null;
-        } = {
-            gain: track.gain,
-            pan: track.pan,
-            muted: track.muted,
-            soloGated,
-            soloGateAuthoritative: true,
-            vcaMultiplier: activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1),
-        };
-        if (sendAudition?.directOutputMutedTrackIds.has(track.id)) {
-            state.directOutputMuted = true;
-        }
-        if (track.soloed) {
-            state.soloed = true;
-        }
-        if (track.kind === 'master' || track.soloSafe) {
-            state.soloSafe = true;
-        }
-        if (activeVca) {
-            state.vcaId = activeVca.id;
-        }
+        const state = buildTrackStripState({
+            track,
+            projectTracks,
+            soloGatedByTrackId,
+            sendAudition,
+            vcaMultiplierByTrackId,
+        });
         const devices = resolveStripDevices(track, captured);
         const shared = {
             name: track.name,

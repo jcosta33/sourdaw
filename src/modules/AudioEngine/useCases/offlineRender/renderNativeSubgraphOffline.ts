@@ -289,17 +289,16 @@ function projectSubgraphNativeDevices(
 
 function readSubgraphSavedDetectorRoute(input: RenderNativeSubgraphOfflineInput): SavedOfflineDetectorRoute | null {
     if (input.capturedInput !== null) {
-        return input.capturedInput.scheduling.savedDetectorRoute;
+        return input.capturedInput.scheduling.savedDetectorRoute ?? null;
     }
     const source = input.source?.project ?? sidechainStore.value;
     return source?.clapDetectorRoute ?? source?.vst3DetectorRoute ?? null;
 }
 
 function buildSubgraphGraphCommands(
-    params: Pick<
-        ExecuteNativeSubgraphInput,
-        'input' | 'nativeTracks' | 'contributors' | 'engineIncarnation'
-    > & { savedDetectorRoute: SavedOfflineDetectorRoute | null | undefined }
+    params: Pick<ExecuteNativeSubgraphInput, 'input' | 'nativeTracks' | 'contributors' | 'engineIncarnation'> & {
+        savedDetectorRoute: SavedOfflineDetectorRoute | null | undefined;
+    }
 ) {
     const { input, nativeTracks, contributors, savedDetectorRoute, engineIncarnation } = params;
     const projectOnly = input.source !== undefined;
@@ -359,11 +358,17 @@ function refuseUnavailableSubgraphDetector(
     reason: string,
     hostedRuntime: NativeOfflineHostedRuntime
 ): void {
-    const savedDetector = resolveSavedOfflineDetectorRoute({
-        savedDetectorRoute: readSubgraphSavedDetectorRoute(input),
-        tracks: input.renderTracks,
-    });
-    if (savedDetector !== null) {
+    const savedDetectorRoute = readSubgraphSavedDetectorRoute(input);
+    if (savedDetectorRoute === null) {
+        return;
+    }
+    const nativeTracks = buildNativeSubgraphTracks(input, hostedRuntime);
+    const savedDetector = resolveSavedOfflineDetectorRoute({ savedDetectorRoute, tracks: nativeTracks });
+    if (savedDetector === null) {
+        return;
+    }
+    const contributors = resolveSubgraphContributors(input, savedDetectorRoute, nativeTracks);
+    if (contributors.contributingTrackIds.has(savedDetector.targetTrack.id)) {
         refuseUnavailableSavedDetector(savedDetector, hostedRuntime.loadedInstanceIds, reason);
     }
 }

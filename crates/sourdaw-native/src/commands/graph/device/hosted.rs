@@ -444,7 +444,8 @@ impl HostedInstances {
                             }
                         } else if self.project_detector_effect.as_ref().is_some_and(|effect| {
                             effect.format != "clap"
-                                || plugin.clap_descriptor_id() != Some(effect.descriptor_id.as_str())
+                                || plugin.clap_descriptor_id()
+                                    != Some(effect.descriptor_id.as_str())
                         }) {
                             return Err(GraphRefusal::DetectorStale);
                         }

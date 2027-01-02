@@ -134,8 +134,7 @@ export type AudioGraphConnectVst3DetectorCommand = Readonly<{
 }>;
 
 export type AudioGraphSavedDetectorCommand =
-    | AudioGraphConnectClapDetectorCommand
-    | AudioGraphConnectVst3DetectorCommand;
+    AudioGraphConnectClapDetectorCommand | AudioGraphConnectVst3DetectorCommand;
 
 export type AudioGraphReleaseTrackInputCarrierCommand = Readonly<{
     kind: 'release-track-input-carrier';

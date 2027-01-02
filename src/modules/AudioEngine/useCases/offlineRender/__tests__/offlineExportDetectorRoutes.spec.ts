@@ -290,14 +290,14 @@ function captureMixInput(
 }
 
 function createFakeAudioContext(): OfflineAudioContext {
-    const param = {
-        value: 1,
+    const makeParam = (value: number) => ({
+        value,
         setValueAtTime: vi.fn(),
         cancelScheduledValues: vi.fn(),
         linearRampToValueAtTime: vi.fn(),
         setTargetAtTime: vi.fn(),
-    };
-    const node = () => ({ gain: { ...param }, pan: { ...param, value: 0 }, connect: vi.fn(), disconnect: vi.fn() });
+    });
+    const node = () => ({ gain: makeParam(1), pan: makeParam(0), connect: vi.fn(), disconnect: vi.fn() });
     return { createGain: node, createStereoPanner: node } as unknown as OfflineAudioContext;
 }
 
@@ -441,13 +441,11 @@ describe('offline export saved CLAP and VST3 detector routes', () => {
         const route = CLAP_ROUTE;
 
         const mutedResult = mixCommands([mutedKey, targetTrack], route, new Set(['target-track']));
-        expect(mutedResult.routingCommands.filter((command) => command.kind === 'connect-clap-detector')).toHaveLength(
-            1
-        );
+        const clapCmds = mutedResult.routingCommands.filter((command) => command.kind === 'connect-clap-detector');
+        expect(clapCmds).toHaveLength(1);
 
-        const input = captureMixInput([unmutedKeyToMutedBus, mutedBus, targetTrack], { clapDetectorRoute: route }, [
-            'inst-clap-1',
-        ]);
+        const reachTracks = [unmutedKeyToMutedBus, mutedBus, targetTrack];
+        const input = captureMixInput(reachTracks, { clapDetectorRoute: route }, ['inst-clap-1']);
         const plan = resolveOfflineMixPlan(input);
         expect(plan.contributingTrackIds.has('key-track')).toBe(true);
     });
@@ -492,48 +490,45 @@ describe('offline export saved CLAP and VST3 detector routes', () => {
         expect(gatedSend?.soloGated).toBe(true);
     });
 
-    it(
-        'propagates native offline refusal as ExportError without Web Audio fallback or mutating sidechainStore',
-        async () => {
-            seedScannedEffect('plugin-clap-comp', 'clap', 'com.vendor.clap-comp');
-            const route = CLAP_ROUTE;
-            sidechainStore.set({ routes: [], clapDetectorRoute: route });
-            const beforeStore = structuredClone(sidechainStore.value);
-            const onWarning = vi.fn();
+    it('propagates native offline refusal as ExportError without Web Audio fallback or mutating sidechainStore', async () => {
+        seedScannedEffect('plugin-clap-comp', 'clap', 'com.vendor.clap-comp');
+        const route = CLAP_ROUTE;
+        sidechainStore.set({ routes: [], clapDetectorRoute: route });
+        const beforeStore = structuredClone(sidechainStore.value);
+        const onWarning = vi.fn();
 
-            const { transport } = createCapturingTransport(8, (batchInput) => {
-                if (batchInput.batch.commands.some((command) => command.kind === 'connect-clap-detector')) {
-                    return {
-                        acceptance: 'rejected',
-                        application: 'not-applied',
-                        reason: 'detector port rejected by plugin',
-                    };
-                }
-                return { acceptance: 'accepted', application: 'applied', reports: [] };
-            });
-            runtimeMocks.availability = {
-                available: true,
-                transport,
-                graphCapabilities: { fractionalClipFadeIntervals: true },
-                engineIncarnation: INCARNATION,
-            } satisfies NativeGraphAvailability;
+        const { transport } = createCapturingTransport(8, (batchInput) => {
+            if (batchInput.batch.commands.some((command) => command.kind === 'connect-clap-detector')) {
+                return {
+                    acceptance: 'rejected',
+                    application: 'not-applied',
+                    reason: 'detector port rejected by plugin',
+                };
+            }
+            return { acceptance: 'accepted', application: 'applied', reports: [] };
+        });
+        runtimeMocks.availability = {
+            available: true,
+            transport,
+            graphCapabilities: { fractionalClipFadeIntervals: true },
+            engineIncarnation: INCARNATION,
+        } satisfies NativeGraphAvailability;
 
-            const tracks = [
-                createTrack({ id: 'key-track', name: 'Kick' }),
-                createTrack({ id: 'target-track', name: 'Target', devices: [hostedDetectorDevice()] }),
-            ];
-            const input = captureMixInput(tracks, { clapDetectorRoute: route }, ['inst-clap-1']);
-            const plan = resolveOfflineMixPlan(input);
+        const tracks = [
+            createTrack({ id: 'key-track', name: 'Kick' }),
+            createTrack({ id: 'target-track', name: 'Target', devices: [hostedDetectorDevice()] }),
+        ];
+        const input = captureMixInput(tracks, { clapDetectorRoute: route }, ['inst-clap-1']);
+        const plan = resolveOfflineMixPlan(input);
 
-            await expectExportError(
-                () => tryNativeOfflineRender(input, plan, { onWarning }),
-                'Audio export failed for saved CLAP detector route on "Target": ' +
-                    'the native engine refused to route the outputs and sends: detector port rejected by plugin'
-            );
-            expect(onWarning).not.toHaveBeenCalled();
-            expect(sidechainStore.value).toEqual(beforeStore);
-        }
-    );
+        await expectExportError(
+            () => tryNativeOfflineRender(input, plan, { onWarning }),
+            'Audio export failed for saved CLAP detector route on "Target": ' +
+                'the native engine refused to route the outputs and sends: detector port rejected by plugin'
+        );
+        expect(onWarning).not.toHaveBeenCalled();
+        expect(sidechainStore.value).toEqual(beforeStore);
+    });
 
     it.each([
         {
@@ -575,24 +570,21 @@ describe('offline export saved CLAP and VST3 detector routes', () => {
         }
     );
 
-    it(
-        'refuses connect-clap-detector and connect-vst3-detector in Web Audio offline backend and describer',
-        async () => {
-            const expectedReason = 'Hosted plugin detector routes require native desktop offline rendering';
-            for (const command of [clapDetectorCommand(0), vst3DetectorCommand()]) {
-                expect(describeUnsupportedOfflineCommand(command)).toBe(expectedReason);
-                const fakeContext = createFakeAudioContext();
-                const backend = createWebAudioOfflineBackend({
-                    context: fakeContext,
-                    masterNode: fakeContext.createGain(),
-                });
-                const result = await backend.apply({ schemaVersion: 1, commands: [command] });
-                expect(result).toMatchObject({
-                    acceptance: 'rejected',
-                    application: 'not-applied',
-                    reason: expect.stringContaining(expectedReason),
-                });
-            }
+    it('refuses connect-clap-detector and connect-vst3-detector in Web Audio offline backend and describer', async () => {
+        const expectedReason = 'Hosted plugin detector routes require native desktop offline rendering';
+        for (const command of [clapDetectorCommand(0), vst3DetectorCommand()]) {
+            expect(describeUnsupportedOfflineCommand(command)).toBe(expectedReason);
+            const fakeContext = createFakeAudioContext();
+            const backend = createWebAudioOfflineBackend({
+                context: fakeContext,
+                masterNode: fakeContext.createGain(),
+            });
+            const result = await backend.apply({ schemaVersion: 1, commands: [command] });
+            expect(result).toMatchObject({
+                acceptance: 'rejected',
+                application: 'not-applied',
+                reason: expect.stringContaining(expectedReason),
+            });
         }
-    );
+    });
 });

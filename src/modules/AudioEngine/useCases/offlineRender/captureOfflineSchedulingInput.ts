@@ -10,26 +10,38 @@ import { captureOfflineAudioBuffers } from './captureOfflineAudioBuffers';
 import { captureOfflineRenderRuntimeInput } from './captureOfflineRenderRuntimeInput';
 import { offlineRenderCapturePorts } from './offlineRenderCapturePorts';
 import { type OfflineRenderProjectSource, type OfflineRenderRuntimeSource } from './OfflineRenderSource';
+import { type SavedOfflineDetectorRoute } from './resolveSavedOfflineDetectorRoute';
 
-/** PCM belongs to the request: cache eviction and in-place edits cannot alter a pending render. */
-export function captureOfflineSchedulingInput(
-    tracks: readonly Track[],
-    project?: OfflineRenderProjectSource,
-    runtime: OfflineRenderRuntimeSource = captureOfflineRenderRuntimeInput(tracks)
-) {
-    const buffers = captureOfflineAudioBuffers(tracks, runtime.buffers);
-    const routes = structuredClone(project ? project.sidechainRoutes : (sidechainStore.value?.routes ?? []));
-    let rawSavedDetector = sidechainStore.value?.clapDetectorRoute ?? sidechainStore.value?.vst3DetectorRoute ?? null;
-    if (project !== undefined) {
-        rawSavedDetector = project.clapDetectorRoute ?? project.vst3DetectorRoute ?? null;
-    }
-    const savedDetectorRoute = structuredClone(rawSavedDetector);
-    const latency: LatencyCompensationInput = {
-        tracks,
-        routes,
-        deviceLatencyMs: new Map(runtime.deviceLatencyMs),
+type CapturedOfflineSchedulingInput = {
+    buffers: ReturnType<typeof captureOfflineAudioBuffers>;
+    latency: LatencyCompensationInput;
+    savedDetectorRoute?: SavedOfflineDetectorRoute | null;
+    takeLanes: OfflineRenderProjectSource['takeLanes'];
+    gainEnvelopes: OfflineRenderProjectSource['gainEnvelopes'];
+    automationLanes: OfflineRenderProjectSource['automationLanes'];
+    scheduleGrainMs: number;
+    deviceParameterLaw: {
+        isAutomatable: typeof offlineDeviceParameterLawState.isAutomatable;
+        clampValue: typeof offlineDeviceParameterLawState.clampValue;
+        quantiseValue: typeof offlineDeviceParameterLawState.quantiseValue;
+        acceptsExternalPluginParameter: typeof offlineDeviceParameterLawState.acceptsExternalPluginParameter;
+        clampExternalPluginValue: typeof offlineDeviceParameterLawState.clampExternalPluginValue;
     };
-    const deviceParameterLaw = {
+};
+
+function captureSavedDetectorRoute(project?: OfflineRenderProjectSource): SavedOfflineDetectorRoute | null {
+    if (project !== undefined) {
+        return structuredClone(project.clapDetectorRoute ?? project.vst3DetectorRoute ?? null);
+    }
+    const sidechain = sidechainStore.value;
+    return structuredClone(sidechain?.clapDetectorRoute ?? sidechain?.vst3DetectorRoute ?? null);
+}
+
+function captureDeviceParameterLaw(
+    project: OfflineRenderProjectSource | undefined,
+    runtime: OfflineRenderRuntimeSource
+): CapturedOfflineSchedulingInput['deviceParameterLaw'] {
+    const law = {
         isAutomatable: offlineDeviceParameterLawState.isAutomatable,
         clampValue: offlineDeviceParameterLawState.clampValue,
         quantiseValue: offlineDeviceParameterLawState.quantiseValue,
@@ -37,24 +49,39 @@ export function captureOfflineSchedulingInput(
         clampExternalPluginValue: offlineDeviceParameterLawState.clampExternalPluginValue,
     };
     if (offlineRenderCapturePorts.captureExternalPluginLaw) {
-        Object.assign(
-            deviceParameterLaw,
-            offlineRenderCapturePorts.captureExternalPluginLaw(runtime.externalPluginParameters)
-        );
+        Object.assign(law, offlineRenderCapturePorts.captureExternalPluginLaw(runtime.externalPluginParameters));
     } else if (project !== undefined) {
-        deviceParameterLaw.acceptsExternalPluginParameter = null;
-        deviceParameterLaw.clampExternalPluginValue = null;
+        law.acceptsExternalPluginParameter = null;
+        law.clampExternalPluginValue = null;
     }
+    return law;
+}
+
+/** PCM belongs to the request: cache eviction and in-place edits cannot alter a pending render. */
+export function captureOfflineSchedulingInput(
+    tracks: readonly Track[],
+    project?: OfflineRenderProjectSource,
+    runtime: OfflineRenderRuntimeSource = captureOfflineRenderRuntimeInput(tracks)
+): CapturedOfflineSchedulingInput {
+    const buffers = captureOfflineAudioBuffers(tracks, runtime.buffers);
+    const routes = structuredClone(project ? project.sidechainRoutes : (sidechainStore.value?.routes ?? []));
+    const latency: LatencyCompensationInput = {
+        tracks,
+        routes,
+        deviceLatencyMs: new Map(runtime.deviceLatencyMs),
+    };
+    const transport = project ? project.transport : transportStore.value;
+    const rawTakeLanes = project ? project.takeLanes : takeLaneStore.value;
+    const rawGainEnvelopes = project ? project.gainEnvelopes : (gainEnvelopeStore.value?.envelopes ?? {});
+    const rawAutomationLanes = project ? project.automationLanes : (automationStore.value?.lanes ?? []);
     return {
         buffers,
         latency,
-        savedDetectorRoute,
-        takeLanes: structuredClone(project ? project.takeLanes : takeLaneStore.value),
-        gainEnvelopes: structuredClone(project ? project.gainEnvelopes : (gainEnvelopeStore.value?.envelopes ?? {})),
-        automationLanes: structuredClone(project ? project.automationLanes : (automationStore.value?.lanes ?? [])),
-        scheduleGrainMs:
-            (project ? project.transport : transportStore.value)?.scheduleGrainMs ??
-            defaultTransportState.scheduleGrainMs,
-        deviceParameterLaw,
+        savedDetectorRoute: captureSavedDetectorRoute(project),
+        takeLanes: structuredClone(rawTakeLanes),
+        gainEnvelopes: structuredClone(rawGainEnvelopes),
+        automationLanes: structuredClone(rawAutomationLanes),
+        scheduleGrainMs: transport?.scheduleGrainMs ?? defaultTransportState.scheduleGrainMs,
+        deviceParameterLaw: captureDeviceParameterLaw(project, runtime),
     };
 }
