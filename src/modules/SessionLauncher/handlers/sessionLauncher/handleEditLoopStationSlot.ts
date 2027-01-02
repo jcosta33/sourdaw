@@ -3,7 +3,7 @@ import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerDescribeResult, type HandlerExecutionResult } from '#/utils/handlerContract';
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
-import { isCommittedLoopSlot, type CommittedLoopSlot } from '#/utils/loopStationProjectData';
+import { isCommittedLoopSlot, readCommittedLoopSlot, type CommittedLoopSlot } from '#/utils/loopStationProjectData';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { committedLoopStationStore } from '../../stores/committedLoopStationStore';
@@ -74,17 +74,14 @@ function stageSlotEdit(
     install: () => void
 ): HandlerExecutionResult {
     const root = captureProjectRootIdentity();
-    const changed = !jsonValuesEqual(readCommitted(slotId), replacement);
+    const normalized = replacement === undefined ? undefined : readCommittedLoopSlot(replacement);
+    const changed = !jsonValuesEqual(readCommitted(slotId), normalized);
     if (changed) {
-        replaceCommittedLoopSlot(slotId, replacement);
+        replaceCommittedLoopSlot(slotId, normalized);
     }
     let published = false;
     const reconcile = () => {
-        if (
-            published ||
-            root !== captureProjectRootIdentity() ||
-            !jsonValuesEqual(readCommitted(slotId), replacement)
-        ) {
+        if (published || root !== captureProjectRootIdentity() || !jsonValuesEqual(readCommitted(slotId), normalized)) {
             return;
         }
         published = true;
@@ -203,7 +200,7 @@ function restoreClearedPad(pad: LoopSlot, payload: Extract<Payload, { kind: 'res
     if (!samePad(payload.pad, pad) || !isCommittedLoopSlot(payload.committed) || !samePad(payload.committed, pad)) {
         return { status: 'conflict', reason: 'The saved loop does not belong to this slot.' };
     }
-    return stageSlotEdit(pad.id, payload.committed, projectCommittedLoopSlots);
+    return stageSlotEdit(pad.id, readCommittedLoopSlot(payload.committed), projectCommittedLoopSlots);
 }
 
 /**

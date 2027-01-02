@@ -37,12 +37,11 @@ function makeSlot(overrides: Partial<LoopSlot> = {}): LoopSlot {
         loopCount: 0,
         volume: 1,
         quantize: true,
-        fadeBeats: 0,
         ...overrides,
     };
 }
 
-const layer = { id: 'recorded', layerIndex: 0, recordedAt: '', muted: false, volume: 1 };
+const layer = { id: 'recorded', layerIndex: 0, recordedAt: '' };
 
 function setRecordedSlot(bufferId = 'recorded'): void {
     const state = loopStationStore.value;

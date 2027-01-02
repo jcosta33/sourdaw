@@ -301,12 +301,9 @@ describe('collectDurableOwnedAudioBufferIds', () => {
             column: 0,
             lengthBeats: 2,
             audioBufferId: 'named-layer',
-            layers: [
-                { id: 'named-layer', layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 },
-            ],
+            layers: [{ id: 'named-layer', layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z' }],
             volume: 1,
             quantize: true,
-            fadeBeats: 0.125,
         };
         await persistSavedProject('Saved loop', PROJECT_A_CREATED_AT, { ...named, loopStation: { slots: [slot] } });
 

@@ -52,7 +52,6 @@ function setSlotState(
         loopCount: 0,
         volume: 1,
         quantize: false,
-        fadeBeats: 0,
     }));
     loopStationStore.set({ ...current, slots });
 }

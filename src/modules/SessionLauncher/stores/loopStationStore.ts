@@ -21,9 +21,6 @@ export type LoopLayer = {
     recordedAt: string;
     /** This layer has been mixed into the resident loop PCM. */
     mixedOverdub?: true;
-    muted: boolean;
-    /** Volume level (0-1) */
-    volume: number;
 };
 
 export type LoopSlot = {
@@ -45,7 +42,6 @@ export type LoopSlot = {
     loopCount: number;
     volume: number;
     quantize: boolean;
-    fadeBeats: number;
 };
 
 export type LoopStationState = {

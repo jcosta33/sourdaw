@@ -125,8 +125,6 @@ describe('checkpoint root media worker inspection', () => {
             id: 'prior-loop-layer',
             layerIndex: 0,
             recordedAt: '2026-12-10T12:00:00.000Z',
-            muted: false,
-            volume: 1,
         };
         const playable = { ...base, id: 'mixed-loop-layer', layerIndex: 1, mixedOverdub: true };
         const rootBytes = saveRoot({
@@ -142,7 +140,6 @@ describe('checkpoint root media worker inspection', () => {
                         layers: [base, playable],
                         volume: 1,
                         quantize: true,
-                        fadeBeats: 0.125,
                     },
                 ],
             },

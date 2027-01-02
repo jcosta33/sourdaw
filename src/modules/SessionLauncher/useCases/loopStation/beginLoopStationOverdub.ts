@@ -267,8 +267,6 @@ function buildPreparedOverdubTake({
         id: layerId,
         layerIndex: slot.layers.length,
         recordedAt: new Date().toISOString(),
-        muted: false,
-        volume: 1,
         mixedOverdub: true,
     };
     const committed = describeCommittedLoopSlot({ ...slot, audioBufferId: layerId, layers: [...slot.layers, layer] });

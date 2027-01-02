@@ -300,7 +300,6 @@ describe('registerSupportingServicePorts after registration', () => {
                     loopCount: 0,
                     volume: 1,
                     quantize: true,
-                    fadeBeats: 0,
                 },
             ],
         });
@@ -323,7 +322,6 @@ describe('registerSupportingServicePorts after registration', () => {
                     layers: [],
                     volume: 1,
                     quantize: true,
-                    fadeBeats: 0,
                 },
             ],
         };

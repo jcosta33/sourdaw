@@ -164,13 +164,10 @@ function makeLoop(trackId = 'track-a', id = 'loop-a'): CommittedLoopSlot {
                 id: `pcm-${id}`,
                 layerIndex: 0,
                 recordedAt: '2026-12-10T12:00:00.000Z',
-                muted: false,
-                volume: 1,
             },
         ],
         volume: 1,
         quantize: false,
-        fadeBeats: 0.25,
     };
 }
 
@@ -331,6 +328,34 @@ describe('restoreSnapshot', () => {
         const payload = {
             tracks: audioTracks('track-b'),
             loopStation: { slots: [loop] },
+            tempoMap: { changes: [] },
+        };
+
+        expect(restoreSnapshot(snapshot(payload))).toBe(true);
+
+        expect(mocks.restoreTrackSnapshot).toHaveBeenCalledWith(payload.tracks, {
+            settleInterruptedFreezes: true,
+        });
+        expect(mocks.restoreTimelineMapSnapshot).toHaveBeenCalled();
+        expect(mocks.logger.warn).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('restores a legacy snapshot whose committed loops still carry retired fadeBeats and layer mute/volume', () => {
+        const canonicalLoop = makeLoop('track-a');
+        mocks.loopStationValue.value = { slots: [canonicalLoop] };
+        mocks.trackStoreValue.value = audioTracks('track-a');
+        const payload = {
+            tracks: audioTracks('track-a'),
+            loopStation: {
+                slots: [
+                    {
+                        ...canonicalLoop,
+                        fadeBeats: 0.125,
+                        layers: canonicalLoop.layers.map((layer) => ({ ...layer, muted: true, volume: 0.25 })),
+                    },
+                ],
+            },
             tempoMap: { changes: [] },
         };
 

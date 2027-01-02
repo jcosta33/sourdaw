@@ -30,11 +30,10 @@ describe('clearSlot', () => {
             state: 'playing',
             lengthBeats: 4,
             audioBufferId: 'L1',
-            layers: [{ id: 'L1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+            layers: [{ id: 'L1', layerIndex: 0, recordedAt: '' }],
             loopCount: 1,
             volume: 1,
             quantize: true,
-            fadeBeats: 0.125,
         };
         const baseState: LoopStationState = {
             slots: [slot],

@@ -27,7 +27,6 @@ const slot: LoopSlot = {
     loopCount: 0,
     volume: 1,
     quantize: false,
-    fadeBeats: 0,
 };
 function play(startFrame: number) {
     loopSlotAudio.set(slot.id, {

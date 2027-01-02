@@ -1256,13 +1256,10 @@ describe('project directory save and cold Recent open', () => {
                     id: 'shared-loop-pcm',
                     layerIndex: 0,
                     recordedAt: '2026-12-10T12:00:00.000Z',
-                    muted: false,
-                    volume: 1,
                 },
             ],
             volume: 1,
             quantize: false,
-            fadeBeats: 0.25,
         };
         const { committedLoopStationStore, loopStationStore } = await import('#/modules/SessionLauncher/stores');
         committedLoopStationStore.set({ slots: [loop] });
@@ -1355,13 +1352,10 @@ describe('project directory save and cold Recent open', () => {
                     id: 'orphan-loop-pcm',
                     layerIndex: 0,
                     recordedAt: '2026-12-10T12:00:00.000Z',
-                    muted: false,
-                    volume: 1,
                 },
             ],
             volume: 1,
             quantize: false,
-            fadeBeats: 0.25,
         };
         expect(loop.audioBufferId).not.toBe(runtime.clip.audioBufferId);
         audio.cacheAudioBuffer({ buffer: makePcm(loopSamples), bufferId: loop.audioBufferId });

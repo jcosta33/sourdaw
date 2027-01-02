@@ -47,7 +47,7 @@ class LevelBuffer {
 const LOUD_FIRST_LINE = 'M27.00 13.00L27.00 3.50M';
 const SILENT_FIRST_LINE = 'M27.00 13.00L27.00 11.02M';
 
-const layer = { id: 'layer', layerIndex: 0, recordedAt: '', muted: false, volume: 1 };
+const layer = { id: 'layer', layerIndex: 0, recordedAt: '' };
 
 function slotWith(overrides: Partial<LoopSlot> = {}): LoopSlot {
     return {
@@ -61,7 +61,6 @@ function slotWith(overrides: Partial<LoopSlot> = {}): LoopSlot {
         loopCount: 0,
         volume: 1,
         quantize: true,
-        fadeBeats: 0,
         ...overrides,
     };
 }

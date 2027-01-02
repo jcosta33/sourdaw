@@ -4,7 +4,7 @@ import { getLoopStationTracks } from '../getLoopStationTracks';
 
 import type { LoopLayer, LoopSlot } from '../../stores/loopStationStore';
 
-const layer: LoopLayer = { id: 'layer', layerIndex: 0, recordedAt: '', muted: false, volume: 1 };
+const layer: LoopLayer = { id: 'layer', layerIndex: 0, recordedAt: '' };
 
 const tracks = [
     { id: 'keys', kind: 'midi' },

@@ -36,7 +36,6 @@ function slotFixture(
         loopCount: 0,
         volume: 1,
         quantize: true,
-        fadeBeats: 0.125,
         ...overrides,
     };
 }
@@ -53,7 +52,7 @@ describe('stopAllSlots', () => {
                 slotFixture({
                     id: 's1',
                     state: 'playing',
-                    layers: [{ id: 'L1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                    layers: [{ id: 'L1', layerIndex: 0, recordedAt: '' }],
                 }),
             ],
         };
@@ -99,7 +98,7 @@ describe('stopAllSlots', () => {
             lengthBeats: 0,
             layers: [],
         });
-        const layer = { id: 'L1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 };
+        const layer = { id: 'L1', layerIndex: 0, recordedAt: '' };
         loopStationStoreMock.value = {
             ...emptyLoopState(),
             slots: [
