@@ -110,6 +110,24 @@ pub struct EngineOpenOptions {
     pub preferred_sample_rate: Option<u32>,
 }
 
+pub(crate) fn spawn_with_rate_fallback<T, E>(
+    preferred_sample_rate: Option<u32>,
+    mut spawn: impl FnMut(Option<u32>) -> Result<T, E>,
+    mark_requested: impl FnOnce(&mut T, u32),
+) -> Result<T, E> {
+    match spawn(preferred_sample_rate) {
+        Ok(handle) => Ok(handle),
+        Err(primary_err) => {
+            let Some(requested_rate) = preferred_sample_rate else {
+                return Err(primary_err);
+            };
+            let mut handle = spawn(None)?;
+            mark_requested(&mut handle, requested_rate);
+            Ok(handle)
+        }
+    }
+}
+
 impl EngineHandle {
     pub fn instance_id(&self) -> u64 {
         self.instance_id
@@ -124,23 +142,19 @@ impl EngineHandle {
     }
 
     fn spawn_for_device(options: EngineOpenOptions) -> Result<Self, EngineBootError> {
-        match spawn_with_fallback(|force_default| Self::spawn(options.clone(), force_default)) {
-            Ok(handle) => Ok(handle),
-            Err(primary_err) => {
-                let Some(requested_rate) = options.preferred_sample_rate else {
-                    return Err(primary_err);
+        spawn_with_rate_fallback(
+            options.preferred_sample_rate,
+            |rate| {
+                let attempt = EngineOpenOptions {
+                    preferred_sample_rate: rate,
+                    ..options.clone()
                 };
-                let fallback_options = EngineOpenOptions {
-                    preferred_sample_rate: None,
-                    ..options
-                };
-                let mut handle = spawn_with_fallback(|force_default| {
-                    Self::spawn(fallback_options.clone(), force_default)
-                })?;
+                spawn_with_fallback(|force_default| Self::spawn(attempt.clone(), force_default))
+            },
+            |handle, requested_rate| {
                 handle.requested_sample_rate = Some(requested_rate);
-                Ok(handle)
-            }
-        }
+            },
+        )
     }
 
     /// Boot the native audio engine with explicit open options, falling back to

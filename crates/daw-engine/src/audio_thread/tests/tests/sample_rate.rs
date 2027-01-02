@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::sync::OnceLock;
 
 use crate::device::{
@@ -6,9 +6,14 @@ use crate::device::{
     InputOpenRequest, NegotiatedInput, NegotiatedOutput, OpenInput, OpenOutput, OutputBackend,
     OutputDeviceError, PreparedInput, RenderFn, StreamErrorFn,
 };
+use crate::engine_handle::spawn_with_rate_fallback;
 
 const SUPPORTED_RATES: [u32; 3] = [44_100, 48_000, 96_000];
 const DEFAULT_OUTPUT_RATE: u32 = 48_000;
+
+thread_local! {
+    static RECORDED_OUTPUT_REQUESTS: RefCell<Vec<DeviceOpenRequest>> = const { RefCell::new(Vec::new()) };
+}
 
 struct FakeRateOutputBackend;
 struct FakeRateOpenOutput(NegotiatedOutput);
@@ -17,6 +22,7 @@ impl OutputBackend for FakeRateOutputBackend {
     type Open = FakeRateOpenOutput;
 
     fn open_default_output(request: DeviceOpenRequest) -> Result<Self::Open, OutputDeviceError> {
+        RECORDED_OUTPUT_REQUESTS.with(|requests| requests.borrow_mut().push(request.clone()));
         let rate = select_supported_sample_rate(request.preferred_sample_rate, &SUPPORTED_RATES)
             .unwrap_or(DEFAULT_OUTPUT_RATE);
         Ok(FakeRateOpenOutput(NegotiatedOutput {
@@ -85,23 +91,6 @@ impl OpenInput for FakeRateOpenInput {
     }
 }
 
-fn open_fake_rate_output(preferred_sample_rate: Option<u32>) -> NegotiatedOutput {
-    let cell = OnceLock::new();
-    let (_open, negotiated) =
-        super::super::stream::open_negotiated_output::<FakeRateOutputBackend>(
-            DeviceOpenRequest {
-                force_default_period: false,
-                requested_buffer_frames: None,
-                exclusive: false,
-                requested_output_device: None,
-                preferred_sample_rate,
-            },
-            &cell,
-        )
-        .expect("fake rate output opens");
-    negotiated
-}
-
 #[test]
 fn select_supported_sample_rate_accepts_supported_nonzero_rates_only() {
     assert_eq!(select_supported_sample_rate(None, &SUPPORTED_RATES), None);
@@ -125,22 +114,115 @@ fn select_supported_sample_rate_accepts_supported_nonzero_rates_only() {
 }
 
 #[test]
-fn output_backend_honors_supported_sample_rates_and_falls_back_cleanly() {
-    let default_open = open_fake_rate_output(None);
-    assert_eq!(default_open.sample_rate, 48_000.0);
-    assert_eq!(default_open.supported_sample_rates, SUPPORTED_RATES);
+fn spawn_with_rate_fallback_retries_without_preferred_rate_and_preserves_request() {
+    #[derive(Debug, PartialEq, Eq)]
+    struct StubHandle {
+        granted_rate: u32,
+        requested_rate: Option<u32>,
+    }
 
-    let opened_44k = open_fake_rate_output(Some(44_100));
-    assert_eq!(opened_44k.sample_rate, 44_100.0);
+    let mut primary_attempts = Vec::new();
+    let ok_handle = spawn_with_rate_fallback(
+        Some(96_000),
+        |rate| {
+            primary_attempts.push(rate);
+            Ok::<_, &'static str>(StubHandle {
+                granted_rate: rate.unwrap_or(48_000),
+                requested_rate: rate,
+            })
+        },
+        |handle, requested| handle.requested_rate = Some(requested),
+    )
+    .expect("primary attempt succeeds");
+    assert_eq!(primary_attempts, vec![Some(96_000)]);
+    assert_eq!(
+        ok_handle,
+        StubHandle {
+            granted_rate: 96_000,
+            requested_rate: Some(96_000),
+        }
+    );
 
-    let opened_96k = open_fake_rate_output(Some(96_000));
-    assert_eq!(opened_96k.sample_rate, 96_000.0);
+    let mut fallback_attempts = Vec::new();
+    let fallback_handle = spawn_with_rate_fallback(
+        Some(96_000),
+        |rate| {
+            fallback_attempts.push(rate);
+            match rate {
+                Some(_) => Err("rate rejected"),
+                None => Ok(StubHandle {
+                    granted_rate: 48_000,
+                    requested_rate: None,
+                }),
+            }
+        },
+        |handle, requested| handle.requested_rate = Some(requested),
+    )
+    .expect("fallback attempt succeeds");
+    assert_eq!(fallback_attempts, vec![Some(96_000), None]);
+    assert_eq!(
+        fallback_handle,
+        StubHandle {
+            granted_rate: 48_000,
+            requested_rate: Some(96_000),
+        }
+    );
 
-    let unsupported = open_fake_rate_output(Some(192_000));
-    assert_eq!(unsupported.sample_rate, 48_000.0);
+    let mut unrequested_attempts = Vec::new();
+    let err = spawn_with_rate_fallback(
+        None,
+        |rate| {
+            unrequested_attempts.push(rate);
+            Err::<StubHandle, _>("device failed")
+        },
+        |_, _| panic!("mark_requested must not run on error"),
+    )
+    .expect_err("no retry when preferred_sample_rate is None");
+    assert_eq!(err, "device failed");
+    assert_eq!(unrequested_attempts, vec![None]);
+}
 
-    let zero = open_fake_rate_output(Some(0));
-    assert_eq!(zero.sample_rate, 48_000.0);
+#[test]
+fn open_negotiated_output_forwards_preferred_sample_rate_and_reports_supported_rates() {
+    RECORDED_OUTPUT_REQUESTS.with(|requests| requests.borrow_mut().clear());
+
+    for (preferred, expected_granted) in [
+        (None, 48_000.0),
+        (Some(44_100), 44_100.0),
+        (Some(96_000), 96_000.0),
+        (Some(192_000), 48_000.0),
+        (Some(0), 48_000.0),
+    ] {
+        let cell = OnceLock::new();
+        let (_open, negotiated) =
+            super::super::stream::open_negotiated_output::<FakeRateOutputBackend>(
+                DeviceOpenRequest {
+                    force_default_period: false,
+                    requested_buffer_frames: None,
+                    exclusive: false,
+                    requested_output_device: None,
+                    preferred_sample_rate: preferred,
+                },
+                &cell,
+            )
+            .expect("fake rate output opens");
+
+        assert_eq!(negotiated.sample_rate, expected_granted);
+        assert_eq!(negotiated.supported_sample_rates, SUPPORTED_RATES);
+        assert_eq!(cell.get().cloned(), Some(negotiated));
+    }
+
+    let recorded_rates: Vec<Option<u32>> = RECORDED_OUTPUT_REQUESTS.with(|requests| {
+        requests
+            .borrow()
+            .iter()
+            .map(|req| req.preferred_sample_rate)
+            .collect()
+    });
+    assert_eq!(
+        recorded_rates,
+        vec![None, Some(44_100), Some(96_000), Some(192_000), Some(0)]
+    );
 }
 
 #[test]

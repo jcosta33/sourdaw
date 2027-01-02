@@ -97,6 +97,7 @@ const STANDARD_SAMPLE_RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_400
 /// Select the output sample rate to request from the device: returns
 /// `requested` only when it is non-zero and present in `supported_rates`,
 /// otherwise `None` (keep the device's default rate).
+#[cfg(any(not(windows), test))]
 pub(crate) fn select_supported_sample_rate(
     requested: Option<u32>,
     supported_rates: &[u32],

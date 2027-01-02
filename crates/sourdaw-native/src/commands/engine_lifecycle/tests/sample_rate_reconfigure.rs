@@ -1,7 +1,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use daw_engine::scheduler::GraphCommand;
 use daw_engine::EngineOpenOptions;
+use daw_plugin_host::ClapWrapper;
 use serde_json::json;
 
 use crate::block_on_test;
@@ -15,9 +17,10 @@ use crate::commands::graph::{
     start_engine_if_needed_with,
 };
 use crate::commands::plugins::native_activation_sample_rate;
+use crate::host::native_bridge::CrumbsPluginSlot;
 use crate::host::plugin_window::NoWindowHost;
 use crate::host::ui_thread::UiThread;
-use crate::state::AppState;
+use crate::state::{AppState, PluginInstanceData};
 
 use super::support::{
     engine_owned_runtime, fill_slot_with_capture_engine, insert_engine_owned_plugin,
@@ -48,6 +51,12 @@ fn strip_with_knead_batch() -> serde_json::Value {
             "contributesAudio": true,
         }],
     })
+}
+
+fn dormant_plugin_record(name: &str) -> PluginInstanceData {
+    PluginInstanceData::dormant_fixture(
+        ClapWrapper::new_engine_owned_command_fixture(name, Vec::new(), false).into(),
+    )
 }
 
 fn reconfigure(
@@ -148,6 +157,88 @@ fn changing_preferred_sample_rate_updates_preference_retires_engine_and_detaches
     assert_eq!(retired_runtime_count(&state), 0);
     assert!(!crumbs::instance_is_attached(&crumbs, "crumbs-1"));
     assert!(!state.graph.lock().expect("registry lock").holds_strip("t1"));
+}
+
+#[test]
+fn changing_preferred_sample_rate_drains_and_retires_dormant_plugins() {
+    let state = AppState::default();
+    let crumbs = CrumbsState::default();
+
+    state
+        .plugins
+        .lock()
+        .expect("plugins lock")
+        .insert("dormant-b".to_string(), dormant_plugin_record("Dormant B"));
+    state
+        .plugins
+        .lock()
+        .expect("plugins lock")
+        .insert("dormant-a".to_string(), dormant_plugin_record("Dormant A"));
+
+    // Unchanged preference leaves dormant plugins untouched.
+    assert_eq!(
+        reconfigure(None, &state, &crumbs),
+        ReconfigureSampleRateResult {
+            outcome: ReconfigureSampleRateOutcome::Unchanged,
+            requested_sample_rate: None,
+            retired_instance_ids: Vec::new(),
+        }
+    );
+    assert_eq!(state.plugins.lock().expect("plugins lock").len(), 2);
+
+    // Stopped reconfigure drains, retires, sweeps, and reports sorted IDs.
+    assert_eq!(
+        reconfigure(Some(96_000), &state, &crumbs),
+        ReconfigureSampleRateResult {
+            outcome: ReconfigureSampleRateOutcome::Applied,
+            requested_sample_rate: Some(96_000),
+            retired_instance_ids: vec!["dormant-a".to_string(), "dormant-b".to_string()],
+        }
+    );
+    assert!(state.plugins.lock().expect("plugins lock").is_empty());
+    assert_eq!(retired_runtime_count(&state), 0);
+
+    // Running engine with both engine-owned and dormant plugins drains both,
+    // except while recording when dormant plugins must remain intact.
+    let _commands = fill_slot_with_capture_engine(&state);
+    insert_engine_owned_plugin(&state, "engine-c", engine_owned_runtime("Engine C"));
+    state
+        .plugins
+        .lock()
+        .expect("plugins lock")
+        .insert("dormant-b".to_string(), dormant_plugin_record("Dormant B"));
+
+    let take = crumbs::insert_active_take_for_test(&crumbs, "sampler-1");
+    assert_eq!(
+        reconfigure(Some(44_100), &state, &crumbs).outcome,
+        ReconfigureSampleRateOutcome::RefusedWhileRecording
+    );
+    assert_eq!(state.plugins.lock().expect("plugins lock").len(), 1);
+    assert_eq!(
+        state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock")
+            .len(),
+        1
+    );
+    take.complete.store(true, Ordering::Release);
+
+    assert_eq!(
+        reconfigure(Some(44_100), &state, &crumbs),
+        ReconfigureSampleRateResult {
+            outcome: ReconfigureSampleRateOutcome::Applied,
+            requested_sample_rate: Some(44_100),
+            retired_instance_ids: vec!["dormant-b".to_string(), "engine-c".to_string()],
+        }
+    );
+    assert!(state.plugins.lock().expect("plugins lock").is_empty());
+    assert!(state
+        .engine_plugins
+        .lock()
+        .expect("engine_plugins lock")
+        .is_empty());
+    assert_eq!(retired_runtime_count(&state), 0);
 }
 
 #[test]
@@ -381,6 +472,16 @@ fn engine_restart_reprepares_graph_and_reattaches_crumbs_at_new_sample_rate() {
     let crumbs = CrumbsState::default();
     let _commands_48k = fill_slot_with_capture_engine(&state);
 
+    let pcm_48k = sine_mono_pcm_bytes(48_000, 440.0, 0.5, 0.5);
+    block_on_test(register_timeline_sample(
+        "restart-clip".to_string(),
+        48_000.0,
+        1,
+        pcm_48k,
+        &state,
+    ))
+    .expect("48 kHz sample registers");
+
     let created = block_on_test(crumbs::create_crumbs(
         "crumbs-1".to_string(),
         &crumbs,
@@ -389,8 +490,47 @@ fn engine_restart_reprepares_graph_and_reattaches_crumbs_at_new_sample_rate() {
     .expect("crumbs creates at 48 kHz");
     assert!(created.attached);
 
+    let rebuild_batch = json!({
+        "schemaVersion": 1,
+        "commands": [
+            {
+                "kind": "create-track-strip",
+                "trackId": "t1",
+                "name": "T",
+                "state": {
+                    "gain": 1.0,
+                    "pan": 0.0,
+                    "muted": false,
+                    "soloGated": false,
+                    "vcaMultiplier": 1.0,
+                },
+                "devices": [{
+                    "id": "k1",
+                    "type": "knead",
+                    "bypassed": false,
+                    "parameterValues": {},
+                }],
+                "honorMuted": true,
+                "contributesAudio": true,
+            },
+            {
+                "kind": "schedule-clip",
+                "playback": {
+                    "trackId": "t1",
+                    "source": { "sourceId": "restart-clip" },
+                    "startTime": 0.25,
+                    "sourceOffsetSeconds": 0.0,
+                    "durationSeconds": 0.25,
+                    "playbackRate": 1.0,
+                    "gain": 1.0,
+                    "fade": { "microFadeSeconds": 0.0 },
+                },
+            }
+        ],
+    });
+
     let first_apply = block_on_test(apply_graph_commands(
-        strip_with_knead_batch(),
+        rebuild_batch.clone(),
         &state,
         &crumbs,
     ))
@@ -411,16 +551,31 @@ fn engine_restart_reprepares_graph_and_reattaches_crumbs_at_new_sample_rate() {
     );
     *state.engine.lock().expect("engine lock") = Some(engine_96k);
 
-    let second_apply = block_on_test(apply_graph_commands(
-        strip_with_knead_batch(),
-        &state,
-        &crumbs,
-    ))
-    .expect("rebuilt batch applies at 96 kHz");
+    let second_apply = block_on_test(apply_graph_commands(rebuild_batch, &state, &crumbs))
+        .expect("rebuilt batch applies at 96 kHz");
     assert_eq!(second_apply["application"], "applied");
     assert!(state.graph.lock().expect("registry lock").holds_strip("t1"));
     assert!(crumbs::instance_is_attached(&crumbs, "crumbs-1"));
-    assert!(commands_96k.pop().is_ok());
+
+    let mut crumbs_rate = None;
+    let mut clip_start_frame = None;
+    while let Ok(command) = commands_96k.pop() {
+        match command {
+            GraphCommand::AddHostedPlugin(_, mut plugin, _) => {
+                let slot = plugin
+                    .as_any_mut()
+                    .downcast_mut::<CrumbsPluginSlot>()
+                    .expect("hosted plugin is the re-attached Crumbs slot");
+                crumbs_rate = Some(slot.engine.sample_rate());
+            }
+            GraphCommand::AddClip(_, clip) => {
+                clip_start_frame = Some(clip.placement().start_frame);
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(crumbs_rate, Some(96_000.0));
+    assert_eq!(clip_start_frame, Some(24_000));
 }
 
 #[test]
@@ -501,6 +656,7 @@ fn timeline_clip_preserves_pitch_and_musical_position_across_sample_rates() {
             .map(|frame| f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]))
             .collect();
         let expected_start = (0.25 * f64::from(engine_rate)).round() as usize;
+        let expected_end = expected_start + (0.25 * f64::from(engine_rate)).round() as usize;
         assert!(
             left[..expected_start].iter().all(|s| s.abs() < 1e-6),
             "expected silence before start frame {expected_start} at {engine_rate} Hz"
@@ -511,6 +667,17 @@ fn timeline_clip_preserves_pitch_and_musical_position_across_sample_rates() {
         assert!(
             onset_peak > 0.05,
             "expected audio immediately at start frame {expected_start} at {engine_rate} Hz"
+        );
+        let tail_peak = left[expected_end - 16..expected_end]
+            .iter()
+            .fold(0.0_f32, |acc, s| acc.max(s.abs()));
+        assert!(
+            tail_peak > 0.05,
+            "expected audio up to end frame {expected_end} at {engine_rate} Hz"
+        );
+        assert!(
+            left[expected_end..].iter().all(|s| s.abs() < 1e-6),
+            "expected silence after end frame {expected_end} at {engine_rate} Hz"
         );
 
         let window_start = expected_start + (0.02 * f64::from(engine_rate)) as usize;
@@ -575,7 +742,7 @@ fn timeline_clip_preserves_pitch_and_musical_position_across_sample_rates() {
         44_100.0,
         None,
         Some(false),
-        ui,
+        Arc::clone(&ui),
         &reverse_state,
     ))
     .expect("reverse offline render succeeds");
@@ -584,11 +751,17 @@ fn timeline_clip_preserves_pitch_and_musical_position_across_sample_rates() {
         .map(|frame| f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]))
         .collect();
     let expected_start = (0.25 * 44_100.0_f64).round() as usize;
+    let expected_end = expected_start + (0.25 * 44_100.0_f64).round() as usize;
     assert!(left[..expected_start].iter().all(|s| s.abs() < 1e-6));
     let onset_peak = left[expected_start..expected_start + 16]
         .iter()
         .fold(0.0_f32, |acc, s| acc.max(s.abs()));
     assert!(onset_peak > 0.05);
+    let tail_peak = left[expected_end - 16..expected_end]
+        .iter()
+        .fold(0.0_f32, |acc, s| acc.max(s.abs()));
+    assert!(tail_peak > 0.05);
+    assert!(left[expected_end..].iter().all(|s| s.abs() < 1e-6));
 
     let window_start = expected_start + (0.02 * 44_100.0) as usize;
     let window_end = expected_start + (0.22 * 44_100.0) as usize;
@@ -596,5 +769,94 @@ fn timeline_clip_preserves_pitch_and_musical_position_across_sample_rates() {
     assert!(
         (measured_hz - 440.0).abs() <= 2.0,
         "expected 440 Hz ± 2 Hz for 96k->44.1k, got {measured_hz:.3} Hz"
+    );
+
+    // Non-zero sourceOffsetSeconds: 44.1 kHz sample with 0.10 s leading silence
+    // followed by 0.40 s of 440 Hz sine, scheduled at startTime 0.10 s with
+    // sourceOffsetSeconds 0.10 s on a 96 kHz engine.
+    let offset_state = AppState::default();
+    let leading_silence_frames = (0.10 * 44_100.0_f64).round() as usize;
+    let mut offset_pcm = vec![0u8; leading_silence_frames * 4];
+    offset_pcm.extend_from_slice(&sine_mono_pcm_bytes(44_100, 440.0, 0.5, 0.40));
+    block_on_test(register_timeline_sample(
+        "offset-sine-44k".to_string(),
+        44_100.0,
+        1,
+        offset_pcm,
+        &offset_state,
+    ))
+    .expect("offset sample registers");
+
+    let offset_batch = json!({
+        "schemaVersion": 1,
+        "commands": [
+            {
+                "kind": "create-track-strip",
+                "trackId": "t1",
+                "name": "T",
+                "state": {
+                    "gain": 1.0,
+                    "pan": 0.0,
+                    "muted": false,
+                    "soloGated": false,
+                    "vcaMultiplier": 1.0,
+                },
+                "devices": [],
+                "honorMuted": true,
+                "contributesAudio": true,
+            },
+            {
+                "kind": "schedule-clip",
+                "playback": {
+                    "trackId": "t1",
+                    "source": { "sourceId": "offset-sine-44k" },
+                    "startTime": 0.10,
+                    "sourceOffsetSeconds": 0.10,
+                    "durationSeconds": 0.20,
+                    "playbackRate": 1.0,
+                    "gain": 1.0,
+                    "fade": { "microFadeSeconds": 0.0 },
+                },
+            }
+        ],
+    });
+    let offset_total_frames = (0.35 * 96_000.0_f64).round() as u32;
+    let offset_bytes = block_on_test(render_graph_offline(
+        offset_batch,
+        offset_total_frames,
+        96_000.0,
+        None,
+        Some(false),
+        ui,
+        &offset_state,
+    ))
+    .expect("offset offline render succeeds");
+    let offset_left: Vec<f32> = offset_bytes
+        .chunks_exact(8)
+        .map(|frame| f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]))
+        .collect();
+    let offset_start = (0.10 * 96_000.0_f64).round() as usize;
+    let offset_end = offset_start + (0.20 * 96_000.0_f64).round() as usize;
+    assert!(offset_left[..offset_start].iter().all(|s| s.abs() < 1e-6));
+    let offset_onset_peak = offset_left[offset_start..offset_start + 16]
+        .iter()
+        .fold(0.0_f32, |acc, s| acc.max(s.abs()));
+    assert!(
+        offset_onset_peak > 0.05,
+        "expected immediate audio at offset start frame {offset_start}"
+    );
+    let offset_tail_peak = offset_left[offset_end - 16..offset_end]
+        .iter()
+        .fold(0.0_f32, |acc, s| acc.max(s.abs()));
+    assert!(offset_tail_peak > 0.05);
+    assert!(offset_left[offset_end..].iter().all(|s| s.abs() < 1e-6));
+
+    let offset_measured_hz = measure_positive_zero_crossing_hz(
+        &offset_left[offset_start + 1_920..offset_start + 17_280],
+        96_000.0,
+    );
+    assert!(
+        (offset_measured_hz - 440.0).abs() <= 2.0,
+        "expected 440 Hz ± 2 Hz with non-zero sourceOffsetSeconds, got {offset_measured_hz:.3} Hz"
     );
 }

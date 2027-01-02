@@ -38,8 +38,12 @@ pub(super) fn select_cpal_output_config(
     let supported_sample_rates =
         collect_supported_sample_rates(&f32_ranges, Some(default_config.sample_rate()));
     let target_rate =
-        select_supported_sample_rate(preferred_sample_rate, &supported_sample_rates)
-            .filter(|&rate| rate != default_config.sample_rate());
+        select_supported_sample_rate(preferred_sample_rate, &supported_sample_rates).filter(
+            |&rate| {
+                rate != default_config.sample_rate()
+                    || default_config.sample_format() != cpal::SampleFormat::F32
+            },
+        );
     let config = target_rate
         .and_then(|rate| {
             select_f32_config_for_rate(&f32_configs, default_config.channels(), rate)

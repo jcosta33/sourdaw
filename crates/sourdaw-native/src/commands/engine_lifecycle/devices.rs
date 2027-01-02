@@ -9,7 +9,9 @@ use crate::commands::crumbs::CrumbsState;
 use crate::host::plugin_window::PluginWindowHost;
 use crate::state::{locked_or_poisoned, AppState};
 
-use super::{drain_for_reconfigure, finish_retired_engine_drain, ReconfigureDrain};
+use super::{
+    drain_for_reconfigure, finish_retired_engine_drain, retire_dormant_plugins, ReconfigureDrain,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -307,7 +309,7 @@ pub async fn set_preferred_sample_rate(
         };
     }
 
-    match drain_for_reconfigure(state, crumbs, |_| {
+    match drain_for_reconfigure(state, crumbs, true, |_| {
         let mut preferred = locked_or_poisoned(&state.preferred_sample_rate);
         if *preferred == requested_sample_rate {
             return false;
@@ -327,17 +329,25 @@ pub async fn set_preferred_sample_rate(
             requested_sample_rate,
             retired_instance_ids: Vec::new(),
         },
-        ReconfigureDrain::AppliedStopped => ReconfigureSampleRateResult {
-            outcome: ReconfigureSampleRateOutcome::Applied,
-            requested_sample_rate,
-            retired_instance_ids: Vec::new(),
-        },
+        ReconfigureDrain::AppliedStopped { dormant_plugins } => {
+            let retired_instance_ids = if dormant_plugins.is_empty() {
+                Vec::new()
+            } else {
+                retire_dormant_plugins(state, dormant_plugins, windows_host)
+            };
+            ReconfigureSampleRateResult {
+                outcome: ReconfigureSampleRateOutcome::Applied,
+                requested_sample_rate,
+                retired_instance_ids,
+            }
+        }
         ReconfigureDrain::Drained {
             handle,
             engine_owned_plugins,
+            dormant_plugins,
             crumbs_work,
         } => {
-            let retired_instance_ids = finish_retired_engine_drain(
+            let mut retired_instance_ids = finish_retired_engine_drain(
                 state,
                 crumbs,
                 windows_host,
@@ -345,6 +355,14 @@ pub async fn set_preferred_sample_rate(
                 engine_owned_plugins,
                 crumbs_work,
             );
+            if !dormant_plugins.is_empty() {
+                retired_instance_ids.extend(retire_dormant_plugins(
+                    state,
+                    dormant_plugins,
+                    windows_host,
+                ));
+                retired_instance_ids.sort();
+            }
             ReconfigureSampleRateResult {
                 outcome: ReconfigureSampleRateOutcome::Applied,
                 requested_sample_rate,
@@ -371,7 +389,7 @@ pub async fn set_preferred_output_device(
     };
 
     let mut observed_engine_output: Option<(Option<String>, Option<String>)> = None;
-    let drain = drain_for_reconfigure(state, crumbs, |engine| {
+    let drain = drain_for_reconfigure(state, crumbs, false, |engine| {
         if let Some(engine) = engine {
             observed_engine_output = Some((
                 engine.output_device_id().map(ToString::to_string),
@@ -437,7 +455,7 @@ pub async fn set_preferred_input_device(
     };
 
     let mut observed_engine_output: Option<(Option<String>, Option<String>)> = None;
-    let drain = drain_for_reconfigure(state, crumbs, |engine| {
+    let drain = drain_for_reconfigure(state, crumbs, false, |engine| {
         if let Some(engine) = engine {
             observed_engine_output = Some((
                 engine.output_device_id().map(ToString::to_string),
@@ -489,7 +507,7 @@ fn finish_device_reconfigure(
             retired_instance_ids: Vec::new(),
             clock_drift_warning,
         },
-        ReconfigureDrain::AppliedStopped => ReconfigureDeviceResult {
+        ReconfigureDrain::AppliedStopped { .. } => ReconfigureDeviceResult {
             outcome: ReconfigureDeviceOutcome::Applied,
             retired_instance_ids: Vec::new(),
             clock_drift_warning,
@@ -498,6 +516,7 @@ fn finish_device_reconfigure(
             handle,
             engine_owned_plugins,
             crumbs_work,
+            ..
         } => {
             let retired_instance_ids = finish_retired_engine_drain(
                 state,
