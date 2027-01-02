@@ -227,11 +227,14 @@ async function forkInDialog(name: string): Promise<string> {
 }
 
 async function switchInDialog(name: string, branchId: string, expectTracks: () => void): Promise<void> {
-    fireEvent.click(screen.getByRole('button', { name: `Switch to ${name}` }));
+    const switchButton = screen.getByRole('button', { name: `Switch to ${name}` });
+    expect(switchButton).toBeEnabled();
+    fireEvent.click(switchButton);
     await waitFor(
         () => {
             expect(runtime.branchStore.value?.activeBranchId).toBe(branchId);
             expectTracks();
+            expect(screen.getByRole('textbox', { name: 'New branch name' })).toBeEnabled();
         },
         { timeout: 10_000 }
     );
