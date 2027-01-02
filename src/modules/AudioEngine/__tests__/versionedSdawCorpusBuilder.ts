@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
@@ -65,12 +65,11 @@ async function serializeCorpusProject(def: CorpusProjectDefinition, sampleRate: 
 }
 
 function readExistingReleases(indexPath: string): string[] {
-    try {
-        const raw: unknown = JSON.parse(readFileSync(indexPath, 'utf8'));
-        return parseReleasesIndex(raw).releases;
-    } catch {
+    if (!existsSync(indexPath)) {
         return [];
     }
+    const raw: unknown = JSON.parse(readFileSync(indexPath, 'utf8'));
+    return parseReleasesIndex(raw).releases;
 }
 
 export async function buildVersionedSdawRelease(input: {
