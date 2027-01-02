@@ -71,7 +71,12 @@ type PersistenceDbInput = {
     abortWrites?: boolean;
 };
 
-export function createPersistenceDb({ roots = [], handles = [], samples = [], abortWrites = false }: PersistenceDbInput = {}) {
+export function createPersistenceDb({
+    roots = [],
+    handles = [],
+    samples = [],
+    abortWrites = false,
+}: PersistenceDbInput = {}) {
     const stores = {
         roots: createWritableStore(roots),
         handles: createWritableStore(handles),

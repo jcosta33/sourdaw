@@ -79,7 +79,10 @@ describe('Library Persistence', () => {
             const restoredRootIds = await restoreLibrary();
 
             expect(readNativeDirectory).toHaveBeenCalledWith({ path: '/Users/jose/Samples' });
-            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'root-1', status: 'ready' }), { activate: false });
+            expect(addLibraryRoot).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'root-1', status: 'ready' }),
+                { activate: false }
+            );
             expect(batchStoreUpdates).toHaveBeenCalledTimes(1);
             expect(restoredRootIds).toEqual(['root-1']);
         });
@@ -160,7 +163,10 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'root-1', status: 'path_missing' }), { activate: false });
+            expect(addLibraryRoot).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'root-1', status: 'path_missing' }),
+                { activate: false }
+            );
         });
 
         it('should mark restored native roots permission_required when the path is no longer granted', async () => {
@@ -176,7 +182,10 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'root-1', status: 'permission_required' }), { activate: false });
+            expect(addLibraryRoot).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'root-1', status: 'permission_required' }),
+                { activate: false }
+            );
         });
 
         it('should keep restored native roots ready when a child entry fails after the root opens', async () => {
@@ -187,7 +196,10 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'root-1', status: 'ready' }), { activate: false });
+            expect(addLibraryRoot).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'root-1', status: 'ready' }),
+                { activate: false }
+            );
         });
 
         it('should keep restored native roots ready when child metadata fails after the root opens', async () => {
@@ -198,7 +210,10 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'root-1', status: 'ready' }), { activate: false });
+            expect(addLibraryRoot).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'root-1', status: 'ready' }),
+                { activate: false }
+            );
         });
 
         it('should mark restored native roots offline when the root cannot be read', async () => {
@@ -209,7 +224,10 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'root-1', status: 'offline' }), { activate: false });
+            expect(addLibraryRoot).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'root-1', status: 'offline' }),
+                { activate: false }
+            );
         });
 
         it('restores a browsed root handle and marks it ready when read permission is granted', async () => {
@@ -223,7 +241,10 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'b1', status: 'ready', handle }), { activate: false });
+            expect(addLibraryRoot).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'b1', status: 'ready', handle }),
+                { activate: false }
+            );
         });
 
         it('flags a browsed root permission_required when read permission has lapsed', async () => {
@@ -237,7 +258,10 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'b1', status: 'permission_required', handle }), { activate: false });
+            expect(addLibraryRoot).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'b1', status: 'permission_required', handle }),
+                { activate: false }
+            );
         });
 
         it('marks a browsed root offline when checking its permission throws', async () => {
@@ -251,7 +275,10 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'b1', status: 'offline' }), { activate: false });
+            expect(addLibraryRoot).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'b1', status: 'offline' }),
+                { activate: false }
+            );
         });
 
         it('marks a browsed root offline when its persisted handle cannot be found', async () => {
@@ -260,7 +287,10 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'b1', status: 'offline' }), { activate: false });
+            expect(addLibraryRoot).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'b1', status: 'offline' }),
+                { activate: false }
+            );
         });
 
         it('restores the previously focused root id from localStorage', async () => {
@@ -325,7 +355,10 @@ describe('Library Persistence', () => {
             mockLibraryStore.value = createLibraryState();
             await restoreLibrary();
 
-            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'root-1', provider: 'desktop' }), { activate: false });
+            expect(addLibraryRoot).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'root-1', provider: 'desktop' }),
+                { activate: false }
+            );
         });
     });
 });
