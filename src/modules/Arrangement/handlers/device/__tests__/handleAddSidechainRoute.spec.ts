@@ -127,7 +127,7 @@ describe('handleAddSidechainRoute', () => {
             payload: { sourceTrackId: 'source', targetTrackId: 'target' },
         };
 
-        const result = handleAddSidechainRoute.execute(action);
+        const result = await handleAddSidechainRoute.execute(action);
 
         expect(mocks.addSidechainRouteSnapshot).toHaveBeenCalledWith({
             id: action.payload.routeId,

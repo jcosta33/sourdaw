@@ -124,7 +124,7 @@ describe('handleRemoveSidechainRoute', () => {
             afterAmbiguousCommit,
         });
 
-        const result = handleRemoveSidechainRoute.execute({
+        const result = await handleRemoveSidechainRoute.execute({
             type: 'removeSidechainRoute',
             payload: { sourceTrackId: 'source', targetTrackId: 'target' },
         });
