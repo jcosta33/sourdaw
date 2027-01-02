@@ -334,14 +334,15 @@ async function persistAndVerifyBackup(input: {
     let pinned = false;
 
     try {
-        const folderResult = pausedProjectDirectoryWrites.isPaused(projectId)
-            ? { written: false as const }
-            : await writeProjectFolderBackup({
-                  projectId,
-                  backupId,
-                  createdAt,
-                  encodeSdaw: () => packageRootDocument(capture.rootBytes).sdaw,
-              });
+        let folderResult: Awaited<ReturnType<typeof writeProjectFolderBackup>> = { written: false };
+        if (!pausedProjectDirectoryWrites.isPaused(projectId)) {
+            folderResult = await writeProjectFolderBackup({
+                projectId,
+                backupId,
+                createdAt,
+                encodeSdaw: () => packageRootDocument(capture.rootBytes).sdaw,
+            });
+        }
         folderFileName = folderResult.written ? folderResult.fileName : undefined;
         const metadata: ProjectBackupMetadata = {
             backupId,

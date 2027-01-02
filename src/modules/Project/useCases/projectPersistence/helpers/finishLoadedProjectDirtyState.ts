@@ -15,7 +15,13 @@ type FinishLoadedProjectDirtyStateInput = {
     isCurrent: () => boolean;
 };
 
-function clearProjectLoadingState(markDirtyAfterLoad: boolean, deferClearLoadFailure: boolean): void {
+function clearProjectLoadingState({
+    markDirtyAfterLoad,
+    deferClearLoadFailure,
+}: {
+    markDirtyAfterLoad: boolean;
+    deferClearLoadFailure: boolean;
+}): void {
     // Outside batch so clearing loading keeps the dirty tracker from flagging hydration as a user edit.
     if (!deferClearLoadFailure) {
         projectLoadFailureStore.set(null);
@@ -46,6 +52,6 @@ export async function finishLoadedProjectDirtyState({
     if (dirtyResolution.aborted) {
         return false;
     }
-    clearProjectLoadingState(dirtyResolution.markDirtyAfterLoad, deferClearLoadFailure);
+    clearProjectLoadingState({ markDirtyAfterLoad: dirtyResolution.markDirtyAfterLoad, deferClearLoadFailure });
     return true;
 }
