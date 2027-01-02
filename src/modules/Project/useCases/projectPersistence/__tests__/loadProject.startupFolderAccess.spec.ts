@@ -186,7 +186,8 @@ const mocks = vi.hoisted(() => ({
     exportProjectFile: vi.fn(() => Promise.resolve('written' as const)),
 }));
 
-vi.mock('../../../stores/projectStore', () => ({
+vi.mock('../../../stores/projectStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../stores/projectStore')>()),
     projectStore: {
         get value() {
             return mocks.projectStoreValue.value;
