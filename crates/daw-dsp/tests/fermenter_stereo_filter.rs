@@ -399,7 +399,10 @@ fn mono_voice_renders_identical_left_and_right_channels() {
     assert_all_finite(&stereo.right, "mono right");
 
     let left_rms = rms(&stereo.left);
-    assert!(left_rms > 1e-3, "mono voice fell silent (RMS={left_rms:.6})");
+    assert!(
+        left_rms > 1e-3,
+        "mono voice fell silent (RMS={left_rms:.6})"
+    );
 
     let peak_diff = peak_abs_diff(&stereo);
     assert!(

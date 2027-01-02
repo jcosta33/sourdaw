@@ -16,8 +16,10 @@ impl Voice {
 
         // ── Per-block setup (control rate) ──────────────────────────────
 
-        self.filter_l.set_block_params(p.filter_drive, p.filter_mode);
-        self.filter_r.set_block_params(p.filter_drive, p.filter_mode);
+        self.filter_l
+            .set_block_params(p.filter_drive, p.filter_mode);
+        self.filter_r
+            .set_block_params(p.filter_drive, p.filter_mode);
 
         self.lfo.set_shape(match p.lfo_shape {
             1 => LfoShape::Triangle,
