@@ -1,9 +1,9 @@
 import { cancelPluginScan as cancelNativePluginScan } from '../../../repositories/pluginBridge/cancelPluginScan';
 
-import { markActiveScanCancelled } from './scanCancellation';
+import { scanCancellation } from './scanCancellation';
 
 export async function cancelPluginScan(): Promise<boolean> {
-    const marked = markActiveScanCancelled();
+    const marked = scanCancellation.markCancelled();
     const cancelledNative = await cancelNativePluginScan();
     return marked || cancelledNative;
 }

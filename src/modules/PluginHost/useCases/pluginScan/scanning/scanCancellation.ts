@@ -5,7 +5,7 @@ export type ScanCancellationToken = {
 
 let activeCancellation: ScanCancellationToken | null = null;
 
-export function beginScanCancellation(): ScanCancellationToken {
+function begin(): ScanCancellationToken {
     let cancelled = false;
     const token: ScanCancellationToken = {
         isCancelled: () => cancelled,
@@ -17,16 +17,22 @@ export function beginScanCancellation(): ScanCancellationToken {
     return token;
 }
 
-export function endScanCancellation(token: ScanCancellationToken): void {
+function end(token: ScanCancellationToken): void {
     if (activeCancellation === token) {
         activeCancellation = null;
     }
 }
 
-export function markActiveScanCancelled(): boolean {
+function markCancelled(): boolean {
     if (activeCancellation === null) {
         return false;
     }
     activeCancellation.cancel();
     return true;
 }
+
+export const scanCancellation = {
+    begin,
+    end,
+    markCancelled,
+};

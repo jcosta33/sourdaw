@@ -104,36 +104,21 @@ pub(crate) fn publish_scan_results_in_registry(
     plugins: &[ScannedPlugin],
     fingerprints: &ScanFingerprints,
 ) {
-    publish_scan_results_in_registry_with_present_paths(
-        plugin_registry,
-        registry_store,
-        authorized_paths,
-        scanned_paths,
-        &[],
-        scan_complete,
-        plugins,
-        fingerprints,
-    );
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn publish_scan_results_in_registry_with_present_paths(
-    plugin_registry: &Mutex<HashMap<String, PluginRegistryEntry>>,
-    registry_store: &PluginRegistryStore,
-    authorized_paths: &[PathBuf],
-    scanned_paths: &[PathBuf],
-    present_paths: &[PathBuf],
-    scan_complete: bool,
-    plugins: &[ScannedPlugin],
-    fingerprints: &ScanFingerprints,
-) {
-    let scope = CompletedScanScope::with_present_paths(
+    let scope = CompletedScanScope::new(
         scan_complete,
         authorized_paths.to_vec(),
         scanned_paths.to_vec(),
-        present_paths.to_vec(),
     );
+    publish_scan_results_with_scope(plugin_registry, registry_store, scope, plugins, fingerprints);
+}
 
+pub(crate) fn publish_scan_results_with_scope(
+    plugin_registry: &Mutex<HashMap<String, PluginRegistryEntry>>,
+    registry_store: &PluginRegistryStore,
+    scope: CompletedScanScope,
+    plugins: &[ScannedPlugin],
+    fingerprints: &ScanFingerprints,
+) {
     registry_store.apply_completed_scan_removals(scope.clone());
 
     let indexed = index_scanned_plugins(plugins, fingerprints);

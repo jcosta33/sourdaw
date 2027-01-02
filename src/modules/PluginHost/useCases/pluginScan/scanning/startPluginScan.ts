@@ -8,7 +8,7 @@ import { type PluginScanState, pluginScanStore } from '../../../stores/pluginSca
 
 import { getState } from './helpers';
 import { isWithinFolder } from './isWithinFolder';
-import { beginScanCancellation, endScanCancellation, type ScanCancellationToken } from './scanCancellation';
+import { scanCancellation, type ScanCancellationToken } from './scanCancellation';
 
 const TIME_LIMIT_EXCEEDED_ERROR = 'Plugin scan time limit exceeded';
 const CANCELLED_NOTICE = 'Plugin scan cancelled';
@@ -111,8 +111,11 @@ async function runChunkedScan(
         appendUniqueStrings(accumulated.notices, result.notices);
         accumulated.quarantined = result.quarantined;
 
-        const hasMoreChunks = !result.complete && typeof result.next_offset === 'number' && result.next_offset > offset;
-        if (!hasMoreChunks) {
+        const nextOffset =
+            !result.complete && typeof result.next_offset === 'number' && result.next_offset > offset
+                ? result.next_offset
+                : null;
+        if (nextOffset === null) {
             accumulated.errors.push(...result.errors);
             return;
         }
@@ -126,8 +129,8 @@ async function runChunkedScan(
             return;
         }
 
-        const scanned = result.scanned_candidates ?? result.next_offset!;
-        const total = result.total_candidates ?? result.next_offset!;
+        const scanned = result.scanned_candidates ?? nextOffset;
+        const total = result.total_candidates ?? nextOffset;
         pluginScanStore.update((current) => {
             const currentState = current ?? getState();
             const stillGranted = new Set(currentState.grantedFolders.map((folder) => folder.path));
@@ -144,7 +147,7 @@ async function runChunkedScan(
                 ).filter((plugin) => !removedFolders.some((folder) => isWithinFolder(plugin.path, folder))),
             };
         });
-        offset = result.next_offset!;
+        offset = nextOffset;
     }
 }
 
@@ -218,7 +221,7 @@ export async function startPluginScan(options: StartPluginScanOptions = {}): Pro
         return;
     }
     pluginScanStore.set({ ...state, isScanning: true, scanProgress: null, errors: [], notices: [] });
-    const cancellation = beginScanCancellation();
+    const cancellation = scanCancellation.begin();
     const accumulated: ChunkAccumulation = {
         plugins: [],
         identities: new Set(),
@@ -293,19 +296,20 @@ export async function startPluginScan(options: StartPluginScanOptions = {}): Pro
             return;
         }
 
-        if (accumulated.abortedReason !== null && accumulated.lastResult === null) {
+        const abortedReason = accumulated.abortedReason;
+        if (abortedReason !== null && accumulated.lastResult === null) {
             pluginScanStore.update((current) => ({
                 ...(current ?? getState()),
                 isScanning: false,
                 scanProgress: null,
-                errors: [accumulated.abortedReason!],
+                errors: [abortedReason],
                 notices: [],
             }));
             return;
         }
 
-        if (accumulated.abortedReason !== null) {
-            accumulated.errors.push(accumulated.abortedReason);
+        if (abortedReason !== null) {
+            accumulated.errors.push(abortedReason);
         }
 
         pluginScanStore.update((current) =>
@@ -358,6 +362,6 @@ export async function startPluginScan(options: StartPluginScanOptions = {}): Pro
             notices: [],
         }));
     } finally {
-        endScanCancellation(cancellation);
+        scanCancellation.end(cancellation);
     }
 }

@@ -6,12 +6,13 @@ use super::scan_budget::{
 };
 use super::scan_registry::{
     apply_instance_scan_result, bind_scan_candidate, hydrate_plugin_registry,
-    persist_scanned_plugins, publish_scan_results_in_registry_with_present_paths,
-    quarantine_if_process_failure, quarantine_timestamp_ms, validated_bundle, validated_instance,
-    CandidateErrors, SIBLING_INSPECTION_STOPPED_REASON,
+    persist_scanned_plugins, publish_scan_results_with_scope, quarantine_if_process_failure,
+    quarantine_timestamp_ms, validated_bundle, validated_instance, CandidateErrors,
+    SIBLING_INSPECTION_STOPPED_REASON,
 };
 use super::scan_roots::authorize_scan_roots;
 use crate::host::plugin_registry_store::plugin_file_fingerprint;
+use crate::host::plugin_registry_store::CompletedScanScope;
 use crate::host::plugin_registry_store::PersistedQuarantineEntry;
 use crate::host::plugin_registry_store::PluginRegistryStore;
 use crate::host::plugin_scan_policy::PluginScanPolicy;
@@ -305,195 +306,196 @@ pub(crate) async fn scan_plugins_with_backend_from_offset(
             processed_in_chunk += 1;
             scanned_paths.push(candidate.path.clone());
 
-                if !retry_quarantined && registry_store.is_quarantined(&candidate.path).is_some() {
-                    // Skipped, not retried: a binary whose helper already
-                    // crashed or timed out stays quarantined through every
-                    // ordinary scan (AC-002). It is still named in the scan
-                    // response below, via `quarantined_snapshot`.
+            if !retry_quarantined && registry_store.is_quarantined(&candidate.path).is_some() {
+                // Skipped, not retried: a binary whose helper already
+                // crashed or timed out stays quarantined through every
+                // ordinary scan (AC-002). It is still named in the scan
+                // response below, via `quarantined_snapshot`.
+                continue;
+            }
+
+            let wire_name = candidate.format.wire_name();
+            let _bound_parent = match bind_scan_candidate(&candidate, wire_name) {
+                Ok(parent) => parent,
+                Err(refusal) => {
+                    reported_errors.record_binding_refusal(&candidate.path, &refusal);
                     continue;
                 }
+            };
 
-                let wire_name = candidate.format.wire_name();
-                let _bound_parent = match bind_scan_candidate(&candidate, wire_name) {
-                    Ok(parent) => parent,
-                    Err(refusal) => {
+            let mut retried_from_quarantine = false;
+            if retry_quarantined {
+                retried_from_quarantine = registry_store.is_quarantined(&candidate.path).is_some();
+                registry_store.clear_quarantine(&candidate.path);
+            }
+
+            // A DAW rescans what is new or changed and takes the rest from
+            // its database — a settled plugin folder is not re-inspected
+            // every time the user asks for a scan. The rows the last scan
+            // wrote for an unchanged file are that scan's whole answer, so
+            // republishing them costs no helper process and no budget.
+            //
+            // A candidate the user is explicitly retrying is never reused:
+            // asking for the retry is asking for the helper to run.
+            if !retried_from_quarantine {
+                if let Some((rows, fingerprint)) =
+                    registry_store.reusable_rows(&candidate.path, &scan_policy)
+                {
+                    if let Err(refusal) = bind_scan_candidate(&candidate, wire_name) {
                         reported_errors.record_binding_refusal(&candidate.path, &refusal);
                         continue;
                     }
-                };
-
-                let mut retried_from_quarantine = false;
-                if retry_quarantined {
-                    retried_from_quarantine =
-                        registry_store.is_quarantined(&candidate.path).is_some();
-                    registry_store.clear_quarantine(&candidate.path);
-                }
-
-                // A DAW rescans what is new or changed and takes the rest from
-                // its database — a settled plugin folder is not re-inspected
-                // every time the user asks for a scan. The rows the last scan
-                // wrote for an unchanged file are that scan's whole answer, so
-                // republishing them costs no helper process and no budget.
-                //
-                // A candidate the user is explicitly retrying is never reused:
-                // asking for the retry is asking for the helper to run.
-                if !retried_from_quarantine {
-                    if let Some((rows, fingerprint)) =
-                        registry_store.reusable_rows(&candidate.path, &scan_policy)
-                    {
-                        if let Err(refusal) = bind_scan_candidate(&candidate, wire_name) {
-                            reported_errors.record_binding_refusal(&candidate.path, &refusal);
-                            continue;
-                        }
-                        fingerprints.insert(scanned_path_key(&candidate.path), fingerprint);
-                        plugins.extend(rows);
-                        continue;
-                    }
-                }
-
-                // Fingerprinted before the descriptor helper reads the file and
-                // again once its last inspection has finished, so the
-                // fingerprint recorded is one the file held for every read this
-                // scan made of it. Taken at publish instead, after the walk, it
-                // would describe whatever sits at the path by then — a
-                // replacement no helper ever read, which every later load would
-                // then vet as the scanned file.
-                let before = plugin_file_fingerprint(&candidate.path, wire_name);
-                match validated_bundle(
-                    candidate.format,
-                    scan_descriptor(candidate.format, &candidate.path, budget.candidate),
-                ) {
-                    // One bundle may declare several plugins — CLAP's factory is
-                    // count/index shaped — and each gets its own inspection and
-                    // its own row. A file that declares one keeps producing
-                    // exactly the row it always did.
-                    Ok(mut bundle) => {
-                        let mut inspection_stopped = false;
-                        let mut binding_broken = false;
-                        for descriptor in &mut bundle {
-                            // A process failure (a crash, a timeout or a tampered
-                            // response) quarantines the file, and every
-                            // further inspection of it would spend a whole
-                            // candidate budget on a binary already known bad.
-                            // The row stays, with the reason, so its missing
-                            // capabilities never read as a measurement.
-                            if inspection_stopped {
-                                descriptor.parameter_metadata_reason =
-                                    Some(SIBLING_INSPECTION_STOPPED_REASON.to_string());
-                                continue;
-                            }
-                            // One inspection worker answers parameters and
-                            // capabilities together, so they succeed and fail
-                            // together. When it does not run, both stay `None`
-                            // and `scanned_plugin` records why — a capability
-                            // field this scan never asked for must never be
-                            // published as a measured zero.
-                            let instance = if covers_a_whole_candidate(deadline, budget) {
-                                if let Err(refusal) = bind_scan_candidate(&candidate, wire_name) {
-                                    reported_errors
-                                        .record_binding_refusal(&candidate.path, &refusal);
-                                    binding_broken = true;
-                                    break;
-                                }
-                                validated_instance(
-                                    candidate.format,
-                                    scan_instance(
-                                        candidate.format,
-                                        &candidate.path,
-                                        &descriptor.descriptor_id,
-                                        budget.candidate,
-                                    ),
-                                )
-                            } else {
-                                // Not a truncated attempt: "deadline" is a
-                                // data-level refusal, so the row keeps its
-                                // reason and the binary is not blamed.
-                                Err(ScanFailure::Refused("deadline".to_string()))
-                            };
-                            inspection_stopped = instance
-                                .as_ref()
-                                .err()
-                                .is_some_and(ScanFailure::is_process_failure);
-                            apply_instance_scan_result(
-                                descriptor,
-                                instance,
-                                &registry_store,
-                                &candidate.path,
-                            );
-                        }
-                        if binding_broken {
-                            continue;
-                        }
-                        if let Err(refusal) = bind_scan_candidate(&candidate, wire_name) {
-                            reported_errors.record_binding_refusal(&candidate.path, &refusal);
-                            continue;
-                        }
-                        let after = plugin_file_fingerprint(&candidate.path, wire_name);
-                        match before.filter(|before| Some(*before) == after) {
-                            Some(fingerprint) => {
-                                fingerprints.insert(scanned_path_key(&candidate.path), fingerprint);
-                                plugins.extend(scanner::scanned_bundle_plugins(
-                                    &candidate.path,
-                                    bundle,
-                                ));
-                            }
-                            // Not quarantined: nothing about the helper
-                            // failed, and the next scan reads the file afresh.
-                            None => reported_errors.record_changed_file(&candidate.path),
-                        }
-                    }
-                    Err(error) => {
-                        quarantine_if_process_failure(&registry_store, &candidate.path, &error);
-                        reported_errors.record(&candidate.path, &error);
-                    }
+                    fingerprints.insert(scanned_path_key(&candidate.path), fingerprint);
+                    plugins.extend(rows);
+                    continue;
                 }
             }
-            let (scan_complete, scanned_candidates) = if !stopped_early {
-                (walk_complete, total_candidates)
-            } else {
-                (false, next_offset.unwrap_or(effective_start))
-            };
-            scan_errors.extend(reported_errors.into_entries());
-            retain_first_plugin_per_identity(&mut plugins);
-            // Deliberately not `publish_scan_results_in_registry`'s predicate:
-            // that one drops every registry entry under a scanned root and
-            // rebuilds from what this scan found, which for a *skipped*
-            // quarantined candidate would clear its record on this very scan.
-            // A quarantine record is only dropped once this walk proves the
-            // file genuinely gone — its root fully scanned, and not among the
-            // candidates found there.
-            registry_store.apply_quarantine_removals(|path| {
-                !(scan_complete
-                    && authorized_paths.iter().any(|root| path.starts_with(root))
-                    && !still_present_candidate_paths.contains(path))
-            });
-            (
-                plugins,
-                fingerprints,
-                scan_errors,
-                notices,
-                scanned_paths,
-                still_present_vec,
-                scan_complete,
-                authorized_paths,
-                total_candidates,
-                scanned_candidates,
-                next_offset,
-            )
-        })
-        .await
-        .map_err(PluginCommandError::ScanTask)?;
+
+            // Fingerprinted before the descriptor helper reads the file and
+            // again once its last inspection has finished, so the
+            // fingerprint recorded is one the file held for every read this
+            // scan made of it. Taken at publish instead, after the walk, it
+            // would describe whatever sits at the path by then — a
+            // replacement no helper ever read, which every later load would
+            // then vet as the scanned file.
+            let before = plugin_file_fingerprint(&candidate.path, wire_name);
+            match validated_bundle(
+                candidate.format,
+                scan_descriptor(candidate.format, &candidate.path, budget.candidate),
+            ) {
+                // One bundle may declare several plugins — CLAP's factory is
+                // count/index shaped — and each gets its own inspection and
+                // its own row. A file that declares one keeps producing
+                // exactly the row it always did.
+                Ok(mut bundle) => {
+                    let mut inspection_stopped = false;
+                    let mut binding_broken = false;
+                    for descriptor in &mut bundle {
+                        // A process failure (a crash, a timeout or a tampered
+                        // response) quarantines the file, and every
+                        // further inspection of it would spend a whole
+                        // candidate budget on a binary already known bad.
+                        // The row stays, with the reason, so its missing
+                        // capabilities never read as a measurement.
+                        if inspection_stopped {
+                            descriptor.parameter_metadata_reason =
+                                Some(SIBLING_INSPECTION_STOPPED_REASON.to_string());
+                            continue;
+                        }
+                        // One inspection worker answers parameters and
+                        // capabilities together, so they succeed and fail
+                        // together. When it does not run, both stay `None`
+                        // and `scanned_plugin` records why — a capability
+                        // field this scan never asked for must never be
+                        // published as a measured zero.
+                        let instance = if covers_a_whole_candidate(deadline, budget) {
+                            if let Err(refusal) = bind_scan_candidate(&candidate, wire_name) {
+                                reported_errors.record_binding_refusal(&candidate.path, &refusal);
+                                binding_broken = true;
+                                break;
+                            }
+                            validated_instance(
+                                candidate.format,
+                                scan_instance(
+                                    candidate.format,
+                                    &candidate.path,
+                                    &descriptor.descriptor_id,
+                                    budget.candidate,
+                                ),
+                            )
+                        } else {
+                            // Not a truncated attempt: "deadline" is a
+                            // data-level refusal, so the row keeps its
+                            // reason and the binary is not blamed.
+                            Err(ScanFailure::Refused("deadline".to_string()))
+                        };
+                        inspection_stopped = instance
+                            .as_ref()
+                            .err()
+                            .is_some_and(ScanFailure::is_process_failure);
+                        apply_instance_scan_result(
+                            descriptor,
+                            instance,
+                            &registry_store,
+                            &candidate.path,
+                        );
+                    }
+                    if binding_broken {
+                        continue;
+                    }
+                    if let Err(refusal) = bind_scan_candidate(&candidate, wire_name) {
+                        reported_errors.record_binding_refusal(&candidate.path, &refusal);
+                        continue;
+                    }
+                    let after = plugin_file_fingerprint(&candidate.path, wire_name);
+                    match before.filter(|before| Some(*before) == after) {
+                        Some(fingerprint) => {
+                            fingerprints.insert(scanned_path_key(&candidate.path), fingerprint);
+                            plugins.extend(scanner::scanned_bundle_plugins(
+                                &candidate.path,
+                                bundle,
+                            ));
+                        }
+                        // Not quarantined: nothing about the helper
+                        // failed, and the next scan reads the file afresh.
+                        None => reported_errors.record_changed_file(&candidate.path),
+                    }
+                }
+                Err(error) => {
+                    quarantine_if_process_failure(&registry_store, &candidate.path, &error);
+                    reported_errors.record(&candidate.path, &error);
+                }
+            }
+        }
+        let (scan_complete, scanned_candidates) = if !stopped_early {
+            (walk_complete, total_candidates)
+        } else {
+            (false, next_offset.unwrap_or(effective_start))
+        };
+        scan_errors.extend(reported_errors.into_entries());
+        retain_first_plugin_per_identity(&mut plugins);
+        // Deliberately not `publish_scan_results_in_registry`'s predicate:
+        // that one drops every registry entry under a scanned root and
+        // rebuilds from what this scan found, which for a *skipped*
+        // quarantined candidate would clear its record on this very scan.
+        // A quarantine record is only dropped once this walk proves the
+        // file genuinely gone — its root fully scanned, and not among the
+        // candidates found there.
+        registry_store.apply_quarantine_removals(|path| {
+            !(scan_complete
+                && authorized_paths.iter().any(|root| path.starts_with(root))
+                && !still_present_candidate_paths.contains(path))
+        });
+        (
+            plugins,
+            fingerprints,
+            scan_errors,
+            notices,
+            scanned_paths,
+            still_present_vec,
+            scan_complete,
+            authorized_paths,
+            total_candidates,
+            scanned_candidates,
+            next_offset,
+        )
+    })
+    .await
+    .map_err(PluginCommandError::ScanTask)?;
 
     // Populate the plugin registry so load_plugin can find them. The scanner
     // already read every CLAP descriptor; this used to re-`dlopen` each one to
     // recover the id it had thrown away.
-    publish_scan_results_in_registry_with_present_paths(
+    let scope = CompletedScanScope::with_present_paths(
+        scan_complete,
+        authorized_paths,
+        scanned_paths.clone(),
+        still_present_vec,
+    );
+    publish_scan_results_with_scope(
         &state.plugin_registry,
         &state.plugin_registry_store,
-        &authorized_paths,
-        &scanned_paths,
-        &still_present_vec,
-        scan_complete,
+        scope,
         &plugins,
         &fingerprints,
     );

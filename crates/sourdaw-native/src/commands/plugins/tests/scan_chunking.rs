@@ -125,13 +125,7 @@ fn an_unfinished_chunked_scan_never_removes_unreached_plugins_from_registry_or_s
     ];
     let state = state_with_registry_file(&root);
 
-    let full = run_chunk(
-        &paths,
-        0,
-        policy.clone(),
-        UNCONSTRAINED_SCAN_BUDGET,
-        &state,
-    );
+    let full = run_chunk(&paths, 0, policy.clone(), UNCONSTRAINED_SCAN_BUDGET, &state);
     assert!(full.complete);
     assert_eq!(full.plugins.len(), 80);
 
