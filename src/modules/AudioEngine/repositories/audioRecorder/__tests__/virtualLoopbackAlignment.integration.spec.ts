@@ -148,6 +148,7 @@ vi.mock('#/modules/Automation/useCases', async (original) => ({
 const TRACK_ID = 'loopback-track';
 const QUANTUM_FRAMES = 128;
 let processor: Processor;
+let capturedCtor: (new () => Processor) | undefined;
 
 function flushReadyWorkers(): void {
     while (hardware.readyWorkers.length > 0) {
@@ -257,6 +258,7 @@ async function recordManualAndRender(options: {
         countInBars = 0,
         afterClear,
     } = options;
+    flushAutomergeStorageWrites();
     const existingClips = trackStore.value?.tracks.find((candidate) => candidate.id === TRACK_ID)?.clips ?? [];
     for (const clip of existingClips) {
         await executeAppAction({ type: 'removeClip', payload: { clipId: clip.id } }, { skipUndo: true });
@@ -269,6 +271,7 @@ async function recordManualAndRender(options: {
         countInEnabled: countInBars > 0,
         countInBars,
     });
+    flushAutomergeStorageWrites();
     hardware.now = 50;
     const cable = new VirtualLoopbackCable(cableDelayFrames);
     if (countInBars > 0) {
@@ -319,6 +322,7 @@ describe('browser web-audio virtual loopback alignment', () => {
         tempoMapStore.set({ changes: [] });
         takeLaneStore.set({ lanes: [] });
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        flushAutomergeStorageWrites();
         await executeAppAction(
             { type: 'addTrack', payload: { id: TRACK_ID, kind: 'audio', name: 'Loopback' } },
             { skipUndo: true }
@@ -334,7 +338,6 @@ describe('browser web-audio virtual loopback alignment', () => {
         nativeLiveGraphSession.audibleCarrier = false;
         nativeRecordingCaptureClockState.reset();
         setGestureClockSource({ getAudioTimeSeconds: () => hardware.now, readNativeCursorBeats: () => null });
-        let capturedCtor: (new () => Processor) | undefined;
         const bindStubs = installRecordingEnvironmentStubs({
             getSampleRate: () => hardware.sampleRate,
             recordingBackings: hardware.recordingBackings,
@@ -355,11 +358,16 @@ describe('browser web-audio virtual loopback alignment', () => {
                 return pub;
             },
         });
-        vi.stubGlobal('registerProcessor', (_name: string, ctor: new () => Processor) => {
-            capturedCtor = ctor;
-        });
-        await importWorkletProcessor('recording-processor');
-        bindStubs(capturedCtor!);
+        if (!capturedCtor) {
+            vi.stubGlobal('registerProcessor', (_name: string, ctor: new () => Processor) => {
+                capturedCtor = ctor;
+            });
+            await importWorkletProcessor('recording-processor');
+        }
+        if (!capturedCtor) {
+            throw new Error('Recording processor was not registered');
+        }
+        bindStubs(capturedCtor);
     });
 
     afterEach(async () => {
