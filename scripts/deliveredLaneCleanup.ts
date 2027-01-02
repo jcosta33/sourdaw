@@ -1,14 +1,13 @@
-import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { type DeliveredLane, type PullRequestSnapshot } from './delivery/contracts.ts';
 import { hasNestedWorktree, isCustomCleanupPath, readCustomLaneId } from './customLanePath.ts';
 import { trustedDeliveryGitEnv } from './deliveryGit.ts';
-import { AUTHOR_LOCK_REASON } from './githubAppIdentity.ts';
+import { AUTHOR_LOCK_REASON, spawnCapture } from './githubAppIdentity.ts';
 import { disposableIgnored, listIgnored } from './lane-removal/disposable.ts';
 import { parseWorktrees } from './lane-removal/targets.ts';
-import { administrationDirectory, laneIdentity, runningOperation, sameLaneIdentity, worktreeCheckoutViolation } from './laneOperationProbe.ts';
+import { laneIdentity, runningOperation, sameLaneIdentity, worktreeCheckoutViolation } from './laneOperationProbe.ts';
 import { isLaneBranch } from './prContract.ts';
 import { parseLaneStack } from './stackedLanes.ts';
 
@@ -17,17 +16,11 @@ export class CleanupRefusal extends Error {}
 function gitPort(root: string) {
     return {
         capture: (_command: string, args: string[], options?: { preserveStdout?: true }): string => {
-            const result = spawnSync('git', args, {
+            return spawnCapture('git', args, {
                 cwd: root,
                 env: trustedDeliveryGitEnv(),
-                encoding: 'utf8',
-                shell: false,
-                maxBuffer: 64 * 1024 * 1024,
+                trim: options?.preserveStdout !== true,
             });
-            if (result.error !== undefined || result.status !== 0) {
-                throw new Error('Git inspection or operation failed');
-            }
-            return options?.preserveStdout === true ? result.stdout : result.stdout.trim();
         },
     };
 }
@@ -40,7 +33,8 @@ export function prepareDeliveredLane(root: string, snapshot: PullRequestSnapshot
     if (snapshot.isCrossRepository !== false || !isLaneBranch(snapshot.headRefName) || !/^[0-9a-f]{40}$/.test(snapshot.headRefOid)) {
         return undefined;
     }
-    const lanes = inventory(root).filter((lane) => lane.branch === snapshot.headRefName);
+    const worktrees = inventory(root);
+    const lanes = worktrees.filter((lane) => lane.branch === snapshot.headRefName);
     const [lane] = lanes;
     if (lanes.length === 0) {
         return undefined;
@@ -51,7 +45,7 @@ export function prepareDeliveredLane(root: string, snapshot: PullRequestSnapshot
     }
     const customLaneId = readCustomLaneId(root, lane.path);
     const managedRoot = join(realpathSync(root), '.agents', 'worktrees');
-    if (lane.path === realpathSync(root) || hasNestedWorktree(lane.path, inventory(root)) ||
+    if (lane.path === realpathSync(root) || hasNestedWorktree(lane.path, worktrees) ||
         (customLaneId === undefined ? dirname(lane.path) !== managedRoot :
             !isCustomCleanupPath(root, lane.path, customLaneId))) {
         throw new CleanupRefusal('matching worktree is outside the managed lane or contains another worktree');
@@ -133,8 +127,7 @@ export function removeDeliveredLane(root: string, expected: DeliveredLane): void
                 throw new CleanupRefusal('local branch is checked out elsewhere');
             }
             if (lane.detached) {
-                const admin = administrationDirectory(lane.path, shell, root);
-                if (runningOperation(lane.path, shell, root) !== undefined || existsSync(join(admin, 'BISECT_START'))) {
+                if (runningOperation(lane.path, shell, root) !== undefined) {
                     throw new CleanupRefusal('a detached worktree has an in-progress Git operation; local branch retained');
                 }
             }

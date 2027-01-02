@@ -12020,10 +12020,10 @@ describe('delivery author authentication', () => {
                     };
                 };
                 dependencies.cleanupAfterDelivery = (_root, lane) => {
+                    events.push('cleaned');
                     expect(locked).toBe(false);
                     expect(lane.head).toBe(headSha);
                     expect(events.at(-1)).toBe('released');
-                    events.push('cleaned');
                     if (scenario === 'cleanup failed') {
                         throw new Error('private diagnostic');
                     }
@@ -12039,8 +12039,15 @@ describe('delivery author authentication', () => {
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).resolves.toBeUndefined();
                 }
                 const fresh = scenario !== 'already merged' && scenario !== 'failed';
-                expect(events.includes('cleaned')).toBe(fresh);
-                expect(events.includes('prepared')).toBe(fresh);
+                expect(events.filter((event) => event === 'cleaned')).toHaveLength(fresh ? 1 : 0);
+                expect(events.filter((event) => event === 'prepared')).toHaveLength(fresh ? 1 : 0);
+                if (fresh) {
+                    expect(events.indexOf('prepared')).toBeLessThan(events.indexOf('released'));
+                    expect(events.indexOf('released')).toBeLessThan(events.indexOf('cleaned'));
+                }
+                if (scenario === 'fresh') {
+                    expect(events).toEqual(['prepared', 'released', 'cleaned']);
+                }
                 if (scenario === 'cleanup failed') {
                     expect(events.at(-1)).toContain('Git or filesystem operation failed');
                     expect(events.join('\n')).not.toContain('private diagnostic');
@@ -16956,6 +16963,16 @@ describe('delivery while main moves', () => {
             expect(deliveryLockExists(root, 42)).toBe(true);
         });
     }, 30_000);
+});
+
+describe('delivered cleanup Git binding', () => {
+    it('uses the trusted Git capture with the primary root and token-free environment', () => {
+        const source = readFileSync(join(import.meta.dirname, '../deliveredLaneCleanup.ts'), 'utf8');
+        expect(source).toContain("spawnCapture('git', args, {");
+        expect(source).toContain('cwd: root');
+        expect(source).toContain('env: trustedDeliveryGitEnv()');
+        expect(source).toContain('trim: options?.preserveStdout !== true');
+    });
 });
 
 describe('delivered local lane cleanup', () => {

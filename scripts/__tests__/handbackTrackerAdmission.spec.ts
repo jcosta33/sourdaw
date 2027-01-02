@@ -120,7 +120,7 @@ describe('handback admission', () => {
         expect(message).toContain('handback delivered worktree requires native cleanup');
         expect(message).toContain('pnpm lane:remove');
         expect(message).toContain('preserve the lane and claim');
-        expect(message).toContain('ask the lane owner to reconcile the reported blocker');
+        expect(message).toContain('ask the lane owner to remove the delivered lane with pnpm lane:remove');
         expect(message).toContain('replay the same handback only after native cleanup succeeds');
     });
     it('accepts detached records with normal optional metadata', () => {

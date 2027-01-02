@@ -69,12 +69,22 @@ with the ordinary environment and hooks, inheriting its output and returning its
 A fresh successful delivery attempts to remove only its identified local worktree and unchanged
 local branch after receipt and tracker writes and release of the delivery lock. Git removes the
 worktree without force. Changed, dirty, locked or otherwise protected lanes are retained.
-If cleanup stops, inspect the reported lane and branch and use `pnpm lane:remove <path>` from
-outside the lane when safe. Remove the local branch separately after verifying it is no longer
-needed. A cleanup failure does not undo delivery.
+A registered lane refused by Git remains available for inspection. When the exact lane remains
+registered and clean, use `pnpm lane:remove <path>` from outside it after verifying its PR or
+supersession proof. Remove the local branch separately when it is no longer needed.
 
-The retired macOS launchd job `com.sourdaw.lane-cleanup` may still be installed on older hosts.
-Its owner must retire it separately; this change does not unload it or delete its state.
+Windows can also leave a folder after Git drops its registration. Keep the folder and branch for
+owner inspection. Automatic delivery records no remainder ownership. Manual removal can recover
+only previously recorded native remainders, and its Unix activity census is unavailable on Windows.
+A cleanup failure does not undo delivery.
+
+The copied macOS launchd job remains runnable until its authorized owner disables and boots out
+`com.sourdaw.lane-cleanup`. Its installed plist is
+`~/Library/LaunchAgents/com.sourdaw.lane-cleanup.plist`. The owner can inspect it with
+`launchctl print gui/$(id -u)/com.sourdaw.lane-cleanup` and
+`plutil -p ~/Library/LaunchAgents/com.sourdaw.lane-cleanup.plist`. After verifying the job,
+the owner can use `launchctl disable gui/$(id -u)/com.sourdaw.lane-cleanup` and
+`launchctl bootout gui/$(id -u)/com.sourdaw.lane-cleanup`. This change performs no teardown.
 
 ## Remove or strand a lane
 

@@ -14,6 +14,7 @@ const OPERATION_MARKERS = [
     ['cherry-pick', 'CHERRY_PICK_HEAD'],
     ['revert', 'REVERT_HEAD'],
     ['bisect', 'BISECT_LOG'],
+    ['bisect', 'BISECT_START'],
 ] as const;
 
 /**
