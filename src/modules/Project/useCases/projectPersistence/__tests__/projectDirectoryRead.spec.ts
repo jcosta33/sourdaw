@@ -1,7 +1,14 @@
-import { change, init, save } from '@automerge/automerge';
+import { change, clone, init, save } from '@automerge/automerge';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { packageRootDocument } from '#/modules/CrdtDocument/useCases';
+import {
+    createCrdtDoc,
+    DOC_PREFIX_ROOT,
+    exportSdawFile,
+    packageRootDocument,
+    replaceCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
 
 import { CURRENT_PROJECT_VERSION } from '../../../models/ProjectData';
 import { isProjectVersionTooNewError } from '../../../models/ProjectVersionError';
@@ -132,6 +139,38 @@ function makeSdawDocument(rootVersion: number): Uint8Array {
     return packageRootDocument(save(doc)).sdaw;
 }
 
+function readBlobBytes(blob: Blob): Promise<Uint8Array> {
+    if (typeof blob.arrayBuffer === 'function') {
+        return blob.arrayBuffer().then((buffer) => new Uint8Array(buffer));
+    }
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+            if (reader.result instanceof ArrayBuffer) {
+                resolve(new Uint8Array(reader.result));
+                return;
+            }
+            reject(new TypeError('Expected binary .sdaw bytes'));
+        };
+        reader.onerror = () => reject(reader.error ?? new Error('Failed to read .sdaw blob'));
+        reader.readAsArrayBuffer(blob);
+    });
+}
+
+async function makeSdawDocumentWithBranches(rootVersion: number): Promise<Uint8Array> {
+    const doc = change(init<Record<string, unknown>>(), (draft) => {
+        draft.version = rootVersion;
+        draft.projectMeta = { projectId: PROJECT_ID };
+    });
+    resetCrdtProjectAuthority('Folder Song');
+    replaceCrdtDoc({ id: DOC_PREFIX_ROOT, doc: clone(doc) });
+    createCrdtDoc('branch_main', clone(doc));
+    createCrdtDoc('branch_dub', clone(doc));
+    const bytes = await readBlobBytes(exportSdawFile());
+    resetCrdtProjectAuthority('Folder Song');
+    return bytes;
+}
+
 describe('prepareProjectDirectoryRead newer version refusal', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -220,7 +259,7 @@ describe('prepareProjectDirectoryRead newer version refusal', () => {
         await projectDirectory.write({
             directory: withBranches,
             projectId: PROJECT_ID,
-            document: makeSdawDocument(CURRENT_PROJECT_VERSION),
+            document: await makeSdawDocumentWithBranches(CURRENT_PROJECT_VERSION),
             snapshot: makeValidSnapshot(CURRENT_PROJECT_VERSION),
             branches: JSON.stringify(branchState),
             media: new Map(),

@@ -288,10 +288,10 @@ async function readSameProjectStoredBranchState(
         return null;
     }
 
-    const bundle = snapshot?.bundle;
-    if (!bundle) {
+    if (!snapshot?.bundle) {
         return null;
     }
+    const { bundle } = snapshot;
     if (snapshot.authority.epoch !== old.epoch || snapshot.authority.rootLineage !== old.rootLineage) {
         return null;
     }
