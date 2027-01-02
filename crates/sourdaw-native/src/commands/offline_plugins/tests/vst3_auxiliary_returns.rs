@@ -107,8 +107,7 @@ fn native_vst3_auxiliary_returns_isolate_buses_and_survive_reordered_layouts() {
             })
         };
         let applied = |result: Value| assert_eq!(result["application"], "applied", "{result}");
-        let refused =
-            |result: Value| assert_eq!(result["application"], "not-applied", "{result}");
+        let refused = |result: Value| assert_eq!(result["application"], "not-applied", "{result}");
 
         applied(apply(vec![
             create_bus("return-a"),

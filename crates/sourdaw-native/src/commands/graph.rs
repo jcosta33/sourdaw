@@ -204,11 +204,11 @@ pub use probe::sessions::GraphMappingSessions;
 pub use registry::state::GraphRegistry;
 pub use samples::register_timeline_sample;
 pub use wire::batch::GraphCommandPayload;
-pub use wire::envelope::{GraphBatchPayload, LoopContinuityPayload};
 pub use wire::clips::{
     ClipFadePayload, ClipPassScopePayload, ClipPlaybackPayload, ClipSourcePayload,
     ClipWindowPayload, FadeInPayload, FadeOutPayload,
 };
+pub use wire::envelope::{GraphBatchPayload, LoopContinuityPayload};
 pub use wire::midi::{
     MidiChannelEventPayload, MidiChannelMessagePayload, MidiNotePayload, ScheduledMidiPayload,
 };

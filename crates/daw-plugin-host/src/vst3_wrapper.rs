@@ -26,8 +26,8 @@ use crate::traits::{
     HostParameterUpdate, HostTransport, HostedAuxOutputBinding, HostedAuxOutputs,
     HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
     PluginHostRequestNotifier, ProcessMode, ProcessingGate, ProgrammeBinding, ServiceChange,
-    Vst3AuxOutput, Vst3AuxOutputBinding, Vst3AuxOutputOption, Vst3AuxOutputs,
-    Vst3LiveAudioPortId, DEFAULT_EDITOR_CONTENT_SCALE, MAX_MIDI_EVENTS_PER_BLOCK,
+    Vst3AuxOutput, Vst3AuxOutputBinding, Vst3AuxOutputOption, Vst3AuxOutputs, Vst3LiveAudioPortId,
+    DEFAULT_EDITOR_CONTENT_SCALE, MAX_MIDI_EVENTS_PER_BLOCK,
 };
 use crate::vst3_bus_layout::{
     activate_audio_buses, negotiate_bus_layout, readback_matches, silent_channel_flags,

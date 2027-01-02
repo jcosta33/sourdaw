@@ -23,19 +23,13 @@ fn aux_instrument_state(reordered: bool) -> Arc<FakeState> {
     if reordered {
         *state.custom_output_names.lock().unwrap() =
             vec![Some("Main"), Some("Return B"), Some("Mono Return")];
-        *state.aux_output_values.lock().unwrap() = vec![
-            vec![0.125, -0.0625],
-            vec![-0.09375, 0.03125],
-            vec![0.09375],
-        ];
+        *state.aux_output_values.lock().unwrap() =
+            vec![vec![0.125, -0.0625], vec![-0.09375, 0.03125], vec![0.09375]];
     } else {
         *state.custom_output_names.lock().unwrap() =
             vec![Some("Main"), Some("Mono Return"), Some("Return B")];
-        *state.aux_output_values.lock().unwrap() = vec![
-            vec![0.125, -0.0625],
-            vec![0.09375],
-            vec![-0.09375, 0.03125],
-        ];
+        *state.aux_output_values.lock().unwrap() =
+            vec![vec![0.125, -0.0625], vec![0.09375], vec![-0.09375, 0.03125]];
     }
     state
 }
@@ -253,12 +247,8 @@ fn aux_outputs_release_displaced_slots_and_discard_restores_previous_buses() {
         ],
     );
     state.event_input_buses.store(1, Ordering::Release);
-    *state.custom_output_names.lock().unwrap() = vec![
-        Some("Main"),
-        Some("Aux 1"),
-        Some("Aux 2"),
-        Some("Aux 3"),
-    ];
+    *state.custom_output_names.lock().unwrap() =
+        vec![Some("Main"), Some("Aux 1"), Some("Aux 2"), Some("Aux 3")];
     let mut wrapper = load(&state, INSTRUMENT_CID);
 
     let aux1 = wrapper
@@ -294,9 +284,7 @@ fn aux_outputs_release_displaced_slots_and_discard_restores_previous_buses() {
     assert!(wrapper.has_aux_output(aux3_token));
 
     // Discarding Aux 3 restores Aux 1 + Aux 2 cleanly.
-    wrapper
-        .discard_aux_output(aux3)
-        .expect("discard Aux 3");
+    wrapper.discard_aux_output(aux3).expect("discard Aux 3");
     assert_eq!(
         state.active_buses(BusDirections_::kOutput as int32),
         vec![true, true, true, false]

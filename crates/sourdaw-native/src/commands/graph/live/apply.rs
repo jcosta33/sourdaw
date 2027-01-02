@@ -362,14 +362,15 @@ fn admit_live_batch(
         drop(engine_guard);
         drop(registry_guard);
         if let Some(source) = vst3_aux_setup {
-            let runtime = match vst3_aux::aux_runtime(&hosted, &source) {
+            let crumbs = attached_crumbs.named_with(&attached_crumbs_this_batch);
+            aux_runtime = match vst3_aux::aux_runtime(&hosted, &source) {
                 Ok(runtime) => runtime,
-                Err(reason) => return batch_reply(&GraphApplyResultPayload::rejected(reason.to_string()).reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch))),
+                Err(reason) => return batch_reply(&vst3_aux::rejected(reason, crumbs)),
             };
-            aux_runtime = runtime;
-            prepared_vst3_aux = match vst3_aux::prepare_vst3_aux_output(&aux_runtime, detector_ui, &source, &working) {
+            let prepared = vst3_aux::prepare(&aux_runtime, detector_ui, &source, &working);
+            prepared_vst3_aux = match prepared {
                 Ok(admission) => Some(admission),
-                Err(reason) => return batch_reply(&GraphApplyResultPayload::rejected(reason.to_string()).reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch))),
+                Err(reason) => return batch_reply(&vst3_aux::rejected(reason, crumbs)),
             };
         }
         if let Some(target) = vst3_setup {
@@ -492,8 +493,10 @@ fn admit_live_batch(
     }
 
     if let Some(admission) = prepared_vst3_aux.as_ref() {
-        if let Err(reason) = vst3_aux::revalidate_and_patch(engine, baseline_fence, admission, &mut working, &mut mapped.ops) {
-            return batch_reply(&GraphApplyResultPayload::rejected(reason.to_string()).reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch)));
+        let res = vst3_aux::patch(engine, baseline_fence, admission, &mut working, &mut mapped);
+        if let Err(reason) = res {
+            let crumbs = attached_crumbs.named_with(&attached_crumbs_this_batch);
+            return batch_reply(&vst3_aux::rejected(reason, crumbs));
         }
     }
 

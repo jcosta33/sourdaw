@@ -654,11 +654,7 @@ pub(in crate::vst3_wrapper::tests) unsafe fn fake_process(
                 if row >= data.numOutputs as usize {
                     break;
                 }
-                if !fake_buses
-                    .outputs
-                    .get(row)
-                    .is_some_and(|bus| bus.active)
-                {
+                if !fake_buses.outputs.get(row).is_some_and(|bus| bus.active) {
                     continue;
                 }
                 // SAFETY: `row < data.numOutputs` within the host's live array.

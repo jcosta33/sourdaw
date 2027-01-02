@@ -13,15 +13,19 @@ impl super::Vst3Wrapper {
             && self.output_programme.is_some()
     }
 
-    fn is_routable_aux_output_port(
+    fn is_routable_aux_output_port<'a>(
         &self,
         output_ports: &[AudioPort],
         row: usize,
-        port: &AudioPort,
-    ) -> Option<(usize, &str)> {
+        port: &'a AudioPort,
+    ) -> Option<(usize, &'a str)> {
         if port.direction != AudioPortDirection::Output
             || port.role != Some(AudioPortRole::Auxiliary)
-            || self.bus_layout.outputs.get(row).is_none_or(|bus| bus.is_main)
+            || self
+                .bus_layout
+                .outputs
+                .get(row)
+                .is_none_or(|bus| bus.is_main)
         {
             return None;
         }
@@ -75,7 +79,10 @@ impl super::Vst3Wrapper {
             .collect()
     }
 
-    pub(crate) fn resolve_aux_output_by_name(&self, port_name: &str) -> Option<(usize, usize, u64)> {
+    pub(crate) fn resolve_aux_output_by_name(
+        &self,
+        port_name: &str,
+    ) -> Option<(usize, usize, u64)> {
         if port_name.is_empty() || !self.can_route_aux_outputs() {
             return None;
         }
@@ -118,11 +125,15 @@ impl super::Vst3Wrapper {
                 stale_count += 1;
             }
         }
-        let existing = self.aux_outputs.iter().enumerate().find_map(|(index, active)| {
-            active
-                .filter(|active| active.row == row)
-                .map(|active| (index, active))
-        });
+        let existing = self
+            .aux_outputs
+            .iter()
+            .enumerate()
+            .find_map(|(index, active)| {
+                active
+                    .filter(|active| active.row == row)
+                    .map(|active| (index, active))
+            });
         if let Some((_, active)) = existing {
             if stale_count == 0 {
                 return Ok(Some(PreparedVst3AuxOutput {

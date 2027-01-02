@@ -1,6 +1,7 @@
 use super::super::device::HostedInstances;
 use super::super::registry::{AdmittedClapAuxReturn, GraphRegistry};
-use super::super::wire::Vst3AuxSourcePayload;
+use super::super::values::MappedBatch;
+use super::super::wire::{GraphApplyResultPayload, Vst3AuxSourcePayload};
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::host::native_bridge::{ControlVisit, PluginControlError, SharedHostedPlugin};
 use crate::host::ui_thread::UiThread;
@@ -171,7 +172,14 @@ pub(in crate::commands::graph) fn aux_runtime(
         .ok_or(GraphRefusal::ClapAuxUnavailable)
 }
 
-pub(in crate::commands::graph) fn prepare_vst3_aux_output<'a>(
+pub(in crate::commands::graph) fn rejected(
+    reason: GraphRefusal,
+    crumbs: Vec<String>,
+) -> GraphApplyResultPayload {
+    GraphApplyResultPayload::rejected(reason.to_string()).reporting_attached_crumbs(crumbs)
+}
+
+pub(in crate::commands::graph) fn prepare<'a>(
     runtime: &'a SharedHostedPlugin,
     ui: Option<&'a dyn UiThread>,
     source: &Vst3AuxSourcePayload,
@@ -192,16 +200,16 @@ pub(in crate::commands::graph) fn prepare_vst3_aux_output<'a>(
     Vst3AuxOutputAdmission::begin(runtime, ui, source, retain_rows)
 }
 
-pub(in crate::commands::graph) fn revalidate_and_patch(
+pub(in crate::commands::graph) fn patch(
     engine: &mut daw_engine::EngineHandle,
     baseline_fence: u64,
     admission: &Vst3AuxOutputAdmission<'_>,
     working: &mut GraphRegistry,
-    ops: &mut [GraphCommand],
+    mapped: &mut MappedBatch,
 ) -> Result<(), GraphRefusal> {
     let position = engine.transport_position_snapshot();
     if position.playing || position.batches_applied != baseline_fence {
         return Err(GraphRefusal::ClapAuxRequiresStopped);
     }
-    admission.patch_route(working, ops)
+    admission.patch_route(working, &mut mapped.ops)
 }

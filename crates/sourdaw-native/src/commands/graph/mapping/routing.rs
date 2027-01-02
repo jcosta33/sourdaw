@@ -211,10 +211,7 @@ pub(in crate::commands::graph) fn connect_vst3_aux_return(
             Ok((
                 row as u32,
                 layout_generation,
-                AuxOutputBinding::Vst3 {
-                    token: 0,
-                    channels,
-                },
+                AuxOutputBinding::Vst3 { token: 0, channels },
             ))
         },
     )
