@@ -144,10 +144,10 @@ function analyzeClockDrift(
         breachHour: breachSample.hourIndex,
         observed: maxAbsDriftMs,
         limit: maxDriftMs,
-        message:
-            `Clock-vs-audio drift reached ${maxAbsDriftMs.toFixed(1)} ms ` +
-            `(limit ${String(maxDriftMs)} ms), starting in Hour ${String(onsetHour)} ` +
-            `and breaching in Hour ${String(breachSample.hourIndex)}`,
+        message: [
+            `Clock-vs-audio drift reached ${maxAbsDriftMs.toFixed(1)} ms (limit ${String(maxDriftMs)} ms),`,
+            `starting in Hour ${String(onsetHour)} and breaching in Hour ${String(breachSample.hourIndex)}`,
+        ].join(' '),
     });
     return maxAbsDriftMs;
 }
@@ -186,9 +186,10 @@ function analyzeDropouts(
             breachHour: perMinuteBreachHour,
             observed: maxDropoutsPerMinute,
             limit: thresholds.maxDropoutsPerMinute,
-            message:
-                `Audio dropouts peaked at ${String(maxDropoutsPerMinute)}/min ` +
+            message: [
+                `Audio dropouts peaked at ${String(maxDropoutsPerMinute)}/min`,
                 `(limit ${String(thresholds.maxDropoutsPerMinute)}/min) in Hour ${String(perMinuteBreachHour)}`,
+            ].join(' '),
         });
     } else if (totalBreachHour !== null) {
         const onsetHour = firstDropoutHour ?? totalBreachHour;
@@ -198,9 +199,10 @@ function analyzeDropouts(
             breachHour: totalBreachHour,
             observed: totalDropouts,
             limit: thresholds.maxTotalDropouts,
-            message:
-                `Total audio dropouts reached ${String(totalDropouts)} ` +
+            message: [
+                `Total audio dropouts reached ${String(totalDropouts)}`,
                 `(limit ${String(thresholds.maxTotalDropouts)}), starting in Hour ${String(onsetHour)}`,
+            ].join(' '),
         });
     }
 
@@ -233,9 +235,10 @@ function analyzeDurationLimit(
             breachHour,
             observed: maxMs,
             limit: limitMs,
-            message:
-                `${label} peaked at ${maxMs.toFixed(1)} ms ` +
+            message: [
+                `${label} peaked at ${maxMs.toFixed(1)} ms`,
                 `(limit ${String(limitMs)} ms) in Hour ${String(breachHour)}`,
+            ].join(' '),
         });
     }
     return maxMs;
@@ -323,19 +326,22 @@ export function analyzeSoakSamples(
 
 export function formatSoakAnalysisReport(report: SoakAnalysisReport): string {
     const status = report.ok ? 'PASS' : 'FAIL';
-    const summaryHeader =
-        `Soak report [${status}] mode=${report.mode} engine=${report.engine} ` +
-        `samples=${String(report.sampleCount)} postReset=${String(report.postResetSampleCount)} ` +
-        `hours=${String(report.hoursObserved)}`;
+    const summaryHeader = [
+        `Soak report [${status}] mode=${report.mode} engine=${report.engine}`,
+        `samples=${String(report.sampleCount)} postReset=${String(report.postResetSampleCount)}`,
+        `hours=${String(report.hoursObserved)}`,
+    ].join(' ');
+    const dropoutSummary = `total=${String(report.summary.totalDropouts)} max/min=${String(report.summary.maxDropoutsPerMinute)}`;
+    const undoMs = report.summary.maxUndoDurationMs.toFixed(2);
+    const saveMs = report.summary.maxSaveDurationMs.toFixed(2);
+    const rssGrowth = formatOptionalMib(report.summary.postResetRssGrowthBytes);
+    const heapGrowth = formatOptionalMib(report.summary.postResetHeapGrowthBytes);
     const lines: string[] = [
         summaryHeader,
-        `  Dropouts: total=${String(report.summary.totalDropouts)} ` +
-            `max/min=${String(report.summary.maxDropoutsPerMinute)}`,
+        `  Dropouts: ${dropoutSummary}`,
         `  Max |clock-audio drift|: ${report.summary.maxAbsClockAudioDriftMs.toFixed(2)} ms`,
-        `  Max latency: undo=${report.summary.maxUndoDurationMs.toFixed(2)} ms, ` +
-            `save=${report.summary.maxSaveDurationMs.toFixed(2)} ms`,
-        `  Post-reset memory growth: rss=${formatOptionalMib(report.summary.postResetRssGrowthBytes)}, ` +
-            `heap=${formatOptionalMib(report.summary.postResetHeapGrowthBytes)}`,
+        `  Max latency: undo=${undoMs} ms, save=${saveMs} ms`,
+        `  Post-reset memory growth: rss=${rssGrowth}, heap=${heapGrowth}`,
     ];
     for (const warning of report.warnings) {
         lines.push(`  WARNING: ${warning}`);

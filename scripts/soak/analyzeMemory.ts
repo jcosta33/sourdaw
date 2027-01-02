@@ -109,10 +109,10 @@ function findPostResetGrowthViolation(
             breachHour,
             observed: maxDelta,
             limit: limitBytes,
-            message:
-                `Post-new-project ${label} grew by ${formatMib(maxDelta)} ` +
-                `(limit ${formatMib(limitBytes)}), starting in Hour ${String(onsetHour)} ` +
-                `and breaching in Hour ${String(breachHour)}`,
+            message: [
+                `Post-new-project ${label} grew by ${formatMib(maxDelta)} (limit ${formatMib(limitBytes)}),`,
+                `starting in Hour ${String(onsetHour)} and breaching in Hour ${String(breachHour)}`,
+            ].join(' '),
         },
     };
 }
@@ -159,9 +159,10 @@ function checkMemorySlope(input: {
         breachHour: last.hourIndex,
         observed: input.slopeBytesPerHour,
         limit: input.maxSlopeBytesPerHour,
-        message:
-            `Post-new-project ${input.label} slope reached ${formatMib(input.slopeBytesPerHour)}/hr ` +
+        message: [
+            `Post-new-project ${input.label} slope reached ${formatMib(input.slopeBytesPerHour)}/hr`,
             `(limit ${formatMib(input.maxSlopeBytesPerHour)}/hr), starting in Hour ${String(onsetHour)}`,
+        ].join(' '),
     });
 }
 
@@ -178,9 +179,10 @@ export function analyzePostResetMemory(
             rssSlopeBytesPerHour: null,
             heapSlopeBytesPerHour: null,
             violations: [],
-            warning:
-                'Fewer than 2 post-new-project checkpoints; ' +
+            warning: [
+                'Fewer than 2 post-new-project checkpoints;',
                 'post-reset memory leak check had insufficient baseline data',
+            ].join(' '),
         };
     }
 

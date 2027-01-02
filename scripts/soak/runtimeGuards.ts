@@ -43,9 +43,10 @@ export function startSleepInhibitor(options: StartSleepInhibitorOptions = {}): S
     if (targetPlatform !== 'darwin') {
         return {
             active: false,
-            warning:
-                `Host sleep prevention is not automatic on ${targetPlatform}; ` +
+            warning: [
+                `Host sleep prevention is not automatic on ${targetPlatform};`,
                 'disable system sleep before running a multi-hour soak.',
+            ].join(' '),
             stop: () => undefined,
         };
     }
