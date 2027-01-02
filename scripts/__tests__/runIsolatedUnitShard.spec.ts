@@ -9,12 +9,14 @@ import {
     rmSync,
     statSync,
     utimesSync,
+    writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ISOLATED_ACCOUNT_UNIT_SPECS } from '../isolatedUnitSpecs';
 import {
     launchMonitoredUnitPhase,
     launchUnitPhase,
@@ -34,11 +36,7 @@ const nonce = '01234567-0123-4123-8123-012345678901';
 const privateRoot = `/var/tmp/ci-unit-${nonce}`;
 const toolRoot = `/var/tmp/sourdaw-unit-tools-${nonce}`;
 const sourceHead = 'a'.repeat(40);
-const sequentialGuardSpecs = [
-    'scripts/__tests__/resourceGuardStorage.spec.ts',
-    'scripts/__tests__/resourceGuard.spec.ts',
-    'scripts/__tests__/resourceGuardShowOutput.spec.ts',
-];
+const sequentialGuardSpecs = ISOLATED_ACCOUNT_UNIT_SPECS;
 const context: UnitIsolationContext = {
     workspace: `${privateRoot}/checkout`,
     sourceWorkspace: root,
@@ -894,6 +892,83 @@ describe('isolated unit account', () => {
         ports.read = () => sample;
         expect(() => runUnitPhase(context, 'install', undefined, ports)).toThrow();
         expect(run).not.toHaveBeenCalled();
+    });
+
+    it('runs guard specs sequentially with 1 worker and regular specs with 2 workers in affected-specs phase', () => {
+        const tempCheckout = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-affected-specs-')));
+        try {
+            const guardA = 'scripts/__tests__/resourceGuard.spec.ts';
+            const guardB = 'scripts/__tests__/resourceGuardStorage.spec.ts';
+            const regularA = 'scripts/__tests__/alpha.spec.ts';
+            const regularB = 'scripts/__tests__/beta.spec.ts';
+            for (const spec of [guardA, guardB, regularA, regularB]) {
+                mkdirSync(dirname(join(tempCheckout, spec)), { recursive: true });
+                writeFileSync(join(tempCheckout, spec), 'export {};\n');
+            }
+            const { ports, run } = runtimePorts();
+            const workspaceContext: UnitIsolationContext = { ...context, workspace: tempCheckout };
+            ports.env.GITHUB_WORKSPACE = tempCheckout;
+
+            expect(
+                runUnitPhase(workspaceContext, 'affected-specs', [guardA, regularA, guardB, regularB].join(','), ports)
+            ).toBe(0);
+            expect(run.mock.calls).toEqual([
+                [
+                    workspaceContext.pnpm,
+                    ['run', 'test:run', join(tempCheckout, guardA)],
+                    { cwd: tempCheckout, env: { ...ports.env, VITEST_MAX_WORKERS: '1' }, inheritOutput: true },
+                ],
+                [
+                    workspaceContext.pnpm,
+                    ['run', 'test:run', join(tempCheckout, guardB)],
+                    { cwd: tempCheckout, env: { ...ports.env, VITEST_MAX_WORKERS: '1' }, inheritOutput: true },
+                ],
+                [
+                    workspaceContext.pnpm,
+                    ['run', 'test:run', join(tempCheckout, regularA), join(tempCheckout, regularB), '--maxWorkers=2'],
+                    { cwd: tempCheckout, env: ports.env, inheritOutput: true },
+                ],
+            ]);
+
+            run.mockClear();
+            run.mockReturnValueOnce({ status: 5, stdout: '', stderr: '' });
+            expect(
+                runUnitPhase(workspaceContext, 'affected-specs', [guardA, guardB, regularA].join(','), ports)
+            ).toBe(5);
+            expect(run).toHaveBeenCalledTimes(1);
+
+            run.mockClear();
+            expect(runUnitPhase(workspaceContext, 'affected-specs', guardA, ports)).toBe(0);
+            expect(run).toHaveBeenCalledTimes(1);
+            expect(run.mock.calls[0]?.[1]).toEqual(['run', 'test:run', join(tempCheckout, guardA)]);
+        } finally {
+            rmSync(tempCheckout, { recursive: true, force: true });
+        }
+    });
+
+    it.each([
+        ['empty', undefined],
+        ['blank', ''],
+        ['trailing comma', 'scripts/__tests__/alpha.spec.ts,'],
+        ['traversal', '../escape.spec.ts'],
+        ['non-selectable electron spec', 'electron/__tests__/alpha.spec.ts'],
+        ['missing spec', 'scripts/__tests__/missing.spec.ts'],
+    ])('rejects %s in affected-specs phase before launching pnpm', (_label, specsArg) => {
+        const tempCheckout = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-affected-specs-invalid-')));
+        try {
+            mkdirSync(join(tempCheckout, 'scripts/__tests__'), { recursive: true });
+            mkdirSync(join(tempCheckout, 'electron/__tests__'), { recursive: true });
+            writeFileSync(join(tempCheckout, 'scripts/__tests__/alpha.spec.ts'), 'export {};\n');
+            writeFileSync(join(tempCheckout, 'electron/__tests__/alpha.spec.ts'), 'export {};\n');
+            const { ports, run } = runtimePorts();
+            const workspaceContext: UnitIsolationContext = { ...context, workspace: tempCheckout };
+            ports.env.GITHUB_WORKSPACE = tempCheckout;
+
+            expect(() => runUnitPhase(workspaceContext, 'affected-specs', specsArg, ports)).toThrow();
+            expect(run).not.toHaveBeenCalled();
+        } finally {
+            rmSync(tempCheckout, { recursive: true, force: true });
+        }
     });
 });
 

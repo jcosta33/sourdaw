@@ -1,7 +1,12 @@
 import { basename } from 'node:path';
 
 import { compareText, sortAffectedUnitReasons, type AffectedUnitReason } from './prAffectedUnitContract.ts';
-import { EXISTING_RUNNER_EXCLUDED_UNIT_SPECS, isV1UnitSpecPath, V1_UNIT_SPEC_ROOT } from './prAffectedUnitGraph.ts';
+import {
+    EXISTING_RUNNER_EXCLUDED_UNIT_SPECS,
+    isAffectedUnitSpecRootPath,
+    isV1UnitSpecPath,
+} from './prAffectedUnitGraph.ts';
+import { matchAffectedUnitPathTriggers } from './prAffectedUnitPathTriggers.ts';
 import { isDocumentation } from './prValidationScope.ts';
 import { canonicalChangedRecords, normalizeDiffSummary, type ChangedRecord } from './prValidationScopeCheckout.ts';
 import { specFilePattern } from './vitestCollectionPatterns.ts';
@@ -45,6 +50,7 @@ export const TEST_RUNNER_INPUT_PATHS: ReadonlySet<string> = new Set([
     'scripts/collectionScopeSupport.ts',
     'scripts/vitestCollectionPatterns.ts',
     'scripts/vitestUnitShardExclusions.ts',
+    'scripts/isolatedUnitSpecs.ts',
     'scripts/prUnitTestDurations.ts',
     'scripts/prUnitCoverageSequencer.ts',
     'scripts/unitCoveragePaths.ts',
@@ -109,39 +115,32 @@ const LINT_TOOL_INPUT_PATHS = new Set([
     'scripts/rustSizeCeilings.json',
 ]);
 
-/** Release-proof tooling is exercised by the scripts suite, not by v1 src unit specs. */
-const RELEASE_PROOF_SCRIPT_PATH_PATTERN = /^scripts\/releaseProof[A-Za-z0-9]*\.ts$/u;
-
 function isNonV1TestSpec(path: string): boolean {
-    return !path.startsWith(V1_UNIT_SPEC_ROOT) && specFilePattern.test(path);
-}
-
-function isLegalDocumentation(path: string): boolean {
-    return path.startsWith('public/legal/') && path.endsWith('.md');
+    return !isAffectedUnitSpecRootPath(path) && specFilePattern.test(path);
 }
 
 /**
- * Inputs outside the resolved v1 unit graph: lint tooling metadata, another suite's specs,
- * release-proof tooling and shipped legal documentation. No v1 unit spec imports, dynamically
- * loads or reads these paths, and the fail-closed guards above still classify them first.
+ * Inputs outside the resolved unit graph: lint tooling metadata and another suite's specs.
+ * Documentation and these paths have no resolved graph edges, though path triggers may still
+ * select repository-scanning specs for paths like tests/e2e/.
  */
 function isOutsideV1UnitInput(path: string): boolean {
-    return (
-        isDocumentation(path) ||
-        LINT_TOOL_INPUT_PATHS.has(path) ||
-        isLegalDocumentation(path) ||
-        RELEASE_PROOF_SCRIPT_PATH_PATTERN.test(path) ||
-        isNonV1TestSpec(path)
-    );
+    return isDocumentation(path) || LINT_TOOL_INPUT_PATHS.has(path) || isNonV1TestSpec(path);
 }
+
+export type AffectedUnitPathTriggerMatch = {
+    path: string;
+    spec: string;
+};
 
 export type AffectedUnitChangeClassification = {
     fullReasons: AffectedUnitReason[];
     excludedSpecReasons: AffectedUnitReason[];
     changedSpecs: string[];
-    /** Non-spec graph inputs: src sources and non-src paths outside proven v1-independent inputs. */
+    /** Non-spec graph inputs: src/scripts sources and unexempted non-root paths. */
     changedSources: string[];
     outsideV1Reasons: AffectedUnitReason[];
+    pathTriggerMatches: AffectedUnitPathTriggerMatch[];
 };
 
 type DiffSummaryRepresentation = {
@@ -372,7 +371,7 @@ function classifyGuardedPath(path: string, configDependencySet: ReadonlySet<stri
     if (isOutsideV1UnitInput(path)) {
         return { kind: 'outside', reason: { code: 'outside-v1-scope', path } };
     }
-    if (path.startsWith(V1_UNIT_SPEC_ROOT)) {
+    if (isAffectedUnitSpecRootPath(path)) {
         if (EXISTING_RUNNER_EXCLUDED_UNIT_SPECS.includes(path)) {
             return { kind: 'excluded', reason: { code: 'existing-runner-excluded', path } };
         }
@@ -406,6 +405,22 @@ function inputAdmissionFailure(
     return undefined;
 }
 
+function recordMatchedTriggers(
+    path: string,
+    seenTriggerKeys: Set<string>,
+    pathTriggerMatches: AffectedUnitPathTriggerMatch[]
+): number {
+    const matchedTriggers = matchAffectedUnitPathTriggers(path);
+    for (const trigger of matchedTriggers) {
+        const key = `${path}\0${trigger.spec}`;
+        if (!seenTriggerKeys.has(key)) {
+            seenTriggerKeys.add(key);
+            pathTriggerMatches.push({ path, spec: trigger.spec });
+        }
+    }
+    return matchedTriggers.length;
+}
+
 /**
  * Classify changed paths for v1: modified inputs, added files, and the new paths of verified
  * renames pass the safety checks into graph classification, and every input outside src that is
@@ -424,6 +439,8 @@ export function classifyAffectedUnitChanges(
     const changedSpecs = new Set<string>();
     const changedSources = new Set<string>();
     const outsideV1Reasons: AffectedUnitReason[] = [];
+    const pathTriggerMatches: AffectedUnitPathTriggerMatch[] = [];
+    const seenTriggerKeys = new Set<string>();
     const configDependencySet = new Set(configDependencies);
     const canonicalChanges = canonicalChangedRecords(changes);
     const summaryLines = normalizeDiffSummary(diffSummary.join('\n'));
@@ -474,8 +491,11 @@ export function classifyAffectedUnitChanges(
             excludedSpecReasons.push(classification.reason);
             continue;
         }
+        const triggerCount = recordMatchedTriggers(change.path, seenTriggerKeys, pathTriggerMatches);
         if (classification.kind === 'outside') {
-            outsideV1Reasons.push(classification.reason);
+            if (triggerCount === 0) {
+                outsideV1Reasons.push(classification.reason);
+            }
             continue;
         }
         if (role === 'deleted') {
@@ -496,11 +516,14 @@ export function classifyAffectedUnitChanges(
         }
     }
 
+    pathTriggerMatches.sort((left, right) => compareText(left.path, right.path) || compareText(left.spec, right.spec));
+
     return {
         fullReasons: sortAffectedUnitReasons(fullReasons),
         excludedSpecReasons: sortAffectedUnitReasons(excludedSpecReasons),
         changedSpecs: [...changedSpecs].sort(compareText),
         changedSources: [...changedSources].sort(compareText),
         outsideV1Reasons: sortAffectedUnitReasons(outsideV1Reasons),
+        pathTriggerMatches,
     };
 }

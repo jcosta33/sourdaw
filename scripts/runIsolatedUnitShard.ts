@@ -2,12 +2,14 @@ import { writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { ISOLATED_ACCOUNT_UNIT_SPECS, isIsolatedAccountUnitSpec } from './isolatedUnitSpecs.ts';
 import {
     UNIT_FAILURE_PARTIAL_ENV,
     UNIT_FAILURE_REPORT_FILE_ENV,
     UNIT_FAILURE_SHARD_DIRECTORY,
     UNIT_FAILURE_WORKER_JSON,
 } from './nightlyUnitFailures.ts';
+import { resolveSelectedSpecPaths } from './prAffectedUnitExecutionPlan.ts';
 import { PR_UNIT_COVERAGE_SHARD_ENV, PR_UNIT_COVERAGE_SOURCE_HEAD_ENV } from './prUnitCoverageSequencer.ts';
 import { unitCoverageShardCount, unitCoverageShardDirectory } from './unitCoveragePaths.ts';
 import { copyUnitCheckout } from './unitExecutionCopy.ts';
@@ -36,12 +38,6 @@ export {
     type UnitIsolationContext,
     type UnitIsolationPorts,
 };
-
-const sequentialGuardSpecs = [
-    'scripts/__tests__/resourceGuardStorage.spec.ts',
-    'scripts/__tests__/resourceGuard.spec.ts',
-    'scripts/__tests__/resourceGuardShowOutput.spec.ts',
-] as const;
 
 const helperName = 'scripts/runIsolatedUnitShard.ts';
 
@@ -224,6 +220,65 @@ export function prepareUnitIsolation(ports: UnitIsolationPorts = nativePorts()):
     return contextPath;
 }
 
+function parseAffectedSpecs(shard: string | undefined): string[] {
+    if (shard === undefined || shard === '') {
+        throw new Error('unit affected-specs requires non-empty specs');
+    }
+    const specs = shard.split(',');
+    if (specs.some((spec) => spec === '')) {
+        throw new Error('unit affected-specs requires valid comma-separated specs');
+    }
+    return specs;
+}
+
+function runAffectedSpecsPhase(
+    context: UnitIsolationContext,
+    shard: string | undefined,
+    ports: UnitIsolationPorts
+): number {
+    const specs = parseAffectedSpecs(shard);
+    const absoluteSpecs = resolveSelectedSpecPaths(context.workspace, specs);
+    const guardSpecs: string[] = [];
+    const regularSpecs: string[] = [];
+    for (let index = 0; index < specs.length; index += 1) {
+        const spec = specs[index];
+        const absoluteSpec = absoluteSpecs[index];
+        if (spec === undefined || absoluteSpec === undefined) {
+            continue;
+        }
+        if (isIsolatedAccountUnitSpec(spec)) {
+            guardSpecs.push(absoluteSpec);
+        } else {
+            regularSpecs.push(absoluteSpec);
+        }
+    }
+    console.info(
+        `unit isolation admitted: uid=${context.uid} gid=${context.gid} groups=empty caps=empty no-new-privs=1 phase=affected-specs specs=${specs.length}`
+    );
+    const baseEnv = safeEnvironment(context);
+    for (const guardSpec of guardSpecs) {
+        const guardStatus =
+            ports.run(context.pnpm, ['run', 'test:run', guardSpec], {
+                cwd: context.workspace,
+                env: { ...baseEnv, VITEST_MAX_WORKERS: '1' },
+                inheritOutput: true,
+            }).status ?? 1;
+        if (guardStatus !== 0) {
+            return guardStatus;
+        }
+    }
+    if (regularSpecs.length === 0) {
+        return 0;
+    }
+    return (
+        ports.run(context.pnpm, ['run', 'test:run', ...regularSpecs, '--maxWorkers=2'], {
+            cwd: context.workspace,
+            env: baseEnv,
+            inheritOutput: true,
+        }).status ?? 1
+    );
+}
+
 export function runUnitPhase(
     context: UnitIsolationContext,
     phase: string,
@@ -239,6 +294,9 @@ export function runUnitPhase(
                 inheritOutput: true,
             }).status ?? 1
         );
+    }
+    if (phase === 'affected-specs') {
+        return runAffectedSpecsPhase(context, shard, ports);
     }
     const reportsCoverage = phase === 'coverage-shard';
     if (phase !== 'install' && phase !== 'browsers' && !reportsCoverage) {
@@ -264,7 +322,7 @@ export function runUnitPhase(
                 [UNIT_FAILURE_PARTIAL_ENV]: '1',
             },
         };
-        for (const spec of sequentialGuardSpecs) {
+        for (const spec of ISOLATED_ACCOUNT_UNIT_SPECS) {
             const guardStatus = ports.run(context.pnpm, ['run', 'test:run', spec], guardOptions).status ?? 1;
             if (guardStatus !== 0) {
                 return guardStatus;
@@ -274,7 +332,7 @@ export function runUnitPhase(
     console.info(
         `unit isolation admitted: uid=${context.uid} gid=${context.gid} groups=empty caps=empty no-new-privs=1 phase=${phase}${shard === undefined ? '' : ` shard=${shard}`}`
     );
-    let args = ['run', 'test:run', `--shard=${shard}`, ...sequentialGuardSpecs.map((spec) => `--exclude=${spec}`)];
+    let args = ['run', 'test:run', `--shard=${shard}`, ...ISOLATED_ACCOUNT_UNIT_SPECS.map((spec) => `--exclude=${spec}`)];
     if (reportsCoverage) {
         args.push(
             '--coverage',
@@ -355,11 +413,28 @@ async function main(args: string[], ports: MonitoredUnitIsolationPorts): Promise
     const shard =
         args.find((value) => value.startsWith('--shard='))?.slice('--shard='.length) ??
         (args.includes('--shard') ? argument(args, '--shard') : undefined);
+    const specs =
+        args.find((value) => value.startsWith('--specs='))?.slice('--specs='.length) ??
+        (args.includes('--specs') ? argument(args, '--specs') : undefined);
     if (mode === 'execute') {
-        return runUnitPhase(parseContext(argument(args, '--context-json')), argument(args, '--phase'), shard, ports);
+        const phase = argument(args, '--phase');
+        return runUnitPhase(
+            parseContext(argument(args, '--context-json')),
+            phase,
+            phase === 'affected-specs' ? specs : shard,
+            ports
+        );
     }
     if (mode === 'export-failures') {
         return exportUnitFailurePhase(argument(args, '--context'), shard, ports);
+    }
+    if (mode === 'affected-specs') {
+        return await launchMonitoredUnitPhase(
+            argument(args, '--context'),
+            mode,
+            specs ?? argument(args, '--specs'),
+            ports
+        );
     }
     if (mode === 'install' || mode === 'browsers' || mode === 'coverage-shard') {
         return await launchMonitoredUnitPhase(argument(args, '--context'), mode, shard, ports);

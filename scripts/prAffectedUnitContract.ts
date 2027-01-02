@@ -1,11 +1,14 @@
 import { EXISTING_RUNNER_EXCLUDED_UNIT_SPECS, type AffectedUnitEngineVersions } from './prAffectedUnitGraph.ts';
 import {
     BASE_UNIT_SPEC_COST_MS,
+    DEDICATED_AFFECTED_UNIT_SHARD_MS,
     MAX_AFFECTED_UNIT_SHARDS,
     SINGLE_SHARD_MAX_SPECS,
     TARGET_AFFECTED_UNIT_SHARD_MS,
     compareText,
+    isolatedShardIndices,
     partitionAffectedUnitShards,
+    shardNeedsIsolatedAccount,
     type AffectedUnitShard,
 } from './prAffectedUnitShards.ts';
 import { manifestDigest } from './prManifestDigest.ts';
@@ -14,10 +17,13 @@ import type { ChangedRecord } from './prValidationScopeCheckout.ts';
 
 export {
     BASE_UNIT_SPEC_COST_MS,
+    DEDICATED_AFFECTED_UNIT_SHARD_MS,
     MAX_AFFECTED_UNIT_SHARDS,
     SINGLE_SHARD_MAX_SPECS,
     TARGET_AFFECTED_UNIT_SHARD_MS,
     compareText,
+    isolatedShardIndices,
+    shardNeedsIsolatedAccount,
     type AffectedUnitShard,
 };
 
@@ -43,6 +49,7 @@ export type AffectedUnitReasonCode =
     | 'outside-v1-scope'
     | 'changed-spec-selected'
     | 'graph-affected'
+    | 'path-trigger'
     | 'scope-manifest-unreadable'
     | 'scope-manifest-invalid'
     | 'scope-manifest-version'
@@ -94,13 +101,13 @@ export type AffectedUnitPlanSource = AffectedUnitPlanIdentity & {
 export const AFFECTED_UNIT_SCOPE_EXCLUSIONS: readonly { path: string; reason: string }[] =
     EXISTING_RUNNER_EXCLUDED_UNIT_SPECS.map((path) => ({
         path,
-        reason: 'already run by the static Device write boundary census job; excluded from the v1 selectable population',
+        reason: 'already run by Nightly static checks; excluded from the selectable unit shard population',
     }));
 
 export const AFFECTED_UNIT_V1_LIMITATIONS: readonly string[] = [
     'Changes to CSS under src/styles/ also select runtime dependents of the stylesheet reader. Per-file coverage still follows resolved graph edges. Other filesystem, subprocess and non-literal dynamic imports remain outside this selection.',
     'Type-only import edges are erased by Vite and are covered by test typechecking, not by this selection.',
-    'v1 selects only unit specs under src/**; scripts/**, electron/** and tests/e2e/** are outside this plan.',
+    'Selection covers unit specs under src/** and scripts/** plus path-triggered repository-scanning specs; electron/** and tests/e2e/** specs themselves remain outside this plan.',
     'Per-source completeness follows the resolved runtime dependency graph; trigger files Vitest evaluates separately (for example snapshots and Vite `.env` files) are not in that index and are reported as coverage gaps rather than claimed covered.',
 ];
 
