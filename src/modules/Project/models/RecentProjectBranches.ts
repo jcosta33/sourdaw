@@ -1,6 +1,6 @@
 export const RECENT_PROJECT_BRANCHES_KEY_PREFIX = 'sourdaw:project-branches:';
 
-export const RECENT_PROJECT_BRANCHES_FORMAT_VERSION: 1 = 1;
+export const RECENT_PROJECT_BRANCHES_FORMAT_VERSION = 1 as const;
 
 export const MAX_RECENT_PROJECT_BRANCHES_BYTES = 64 * 1024 * 1024;
 
