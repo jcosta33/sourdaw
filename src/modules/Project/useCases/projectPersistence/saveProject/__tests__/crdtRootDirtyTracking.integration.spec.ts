@@ -352,6 +352,7 @@ describe('CRDT root dirty tracking integration', () => {
                     targetDeviceId: 'dev-1',
                     targetParameterId: 'thresh',
                     gain: 1,
+                    tap: 'pre-fader',
                 },
             ],
         });
