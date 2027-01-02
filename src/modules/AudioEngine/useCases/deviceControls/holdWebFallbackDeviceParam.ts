@@ -1,6 +1,7 @@
 import { clampDeviceParamWrite } from '#/modules/Arrangement/stores';
 
 import { readAudioEngine } from '../engineAccess/readAudioEngine';
+import { isCrumbsChainDevice } from '../livePlayback/isCrumbsChainDevice';
 import { nativeBuiltinBody } from '../livePlayback/nativeBuiltinBodies';
 
 import { deviceTypeOnStrip } from './deviceTypeOnStrip';
@@ -27,7 +28,7 @@ import { withDeviceParameterRuntimeWriteOwner } from './withDeviceParameterRunti
  */
 export function holdWebFallbackDeviceParam(trackId: string, deviceId: string, paramId: string, value: number): void {
     const type = deviceTypeOnStrip(trackId, deviceId);
-    if (type === null || !nativeBuiltinBody(type)) {
+    if (type === null || (!nativeBuiltinBody(type) && !isCrumbsChainDevice(type))) {
         return;
     }
     withDeviceParameterRuntimeWriteOwner(trackId, deviceId, paramId, undefined, () => {

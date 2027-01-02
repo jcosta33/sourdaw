@@ -6,6 +6,7 @@ import { clampDeviceParamWrite, trackStore, type Device, type Track } from '#/mo
 
 import { isDeviceCarriedByNativeSession } from '../../livePlayback/isDeviceCarriedByNativeSession';
 import { sendNativeDeviceParameters } from '../../livePlayback/sendNativeDeviceParameters';
+import { nativeCrumbsParamWriter } from '../nativeCrumbsParamWriter';
 import { updateDeviceParam } from '../updateDeviceParam';
 import { updateDeviceParameters } from '../updateDeviceParameters';
 
@@ -248,6 +249,26 @@ describe('updateDeviceParam', () => {
 
         expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('t1', 'd1', 'gain', 0.75);
         expect(sendNativeDeviceParameters).not.toHaveBeenCalled();
+    });
+
+    it('forwards clamped builtin-crumbs writes through nativeCrumbsParamWriter without native body batching', () => {
+        projectHolding(createDevice({ id: 'd1', type: 'builtin-crumbs' }));
+        vi.mocked(clampDeviceParamWrite).mockReturnValue(1);
+        const writerSpy = vi.spyOn(nativeCrumbsParamWriter, 'write').mockImplementation(() => {});
+
+        try {
+            updateDeviceParam('t1', 'd1', 'masterGain', 4.2);
+
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledExactlyOnceWith('t1', 'd1', 'masterGain', 1);
+            expect(writerSpy).toHaveBeenCalledExactlyOnceWith({
+                deviceId: 'd1',
+                paramId: 'masterGain',
+                value: 1,
+            });
+            expect(sendNativeDeviceParameters).not.toHaveBeenCalled();
+        } finally {
+            writerSpy.mockRestore();
+        }
     });
 });
 

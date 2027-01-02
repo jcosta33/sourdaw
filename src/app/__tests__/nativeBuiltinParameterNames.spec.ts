@@ -10,6 +10,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { getCrumbsEngineParameterName } from '#/modules/Crumbs/useCases';
 import { getLevainEngineParameterName } from '#/modules/Levain/useCases';
 
 import { nativeBuiltinParameterName } from '../nativeBuiltinParameterNames';
@@ -34,6 +35,18 @@ describe('nativeBuiltinParameterName', () => {
     // caller deciding whether to admit a lane needs the "not addressed" answer.
     it('answers null for an id the sampler does not address', () => {
         expect(nativeBuiltinParameterName({ deviceType: 'levain', paramId: 'bogus' })).toBeNull();
+    });
+
+    it('answers Crumbs’ own engine names for persisted parameter ids and null for unaddressed ids', () => {
+        expect(nativeBuiltinParameterName({ deviceType: 'builtin-crumbs', paramId: 'filterCutoff' })).toBe(
+            getCrumbsEngineParameterName({ paramId: 'filterCutoff' })
+        );
+        expect(nativeBuiltinParameterName({ deviceType: 'builtin-crumbs', paramId: 'filterCutoff' })).toBe(
+            'filterCutoff'
+        );
+        expect(nativeBuiltinParameterName({ deviceType: 'builtin-crumbs', paramId: 'masterGain' })).toBe('masterGain');
+        expect(nativeBuiltinParameterName({ deviceType: 'builtin-crumbs', paramId: 'bogus' })).toBeNull();
+        expect(nativeBuiltinParameterName({ deviceType: 'builtin-crumbs', paramId: 'filterType' })).toBeNull();
     });
 
     // Every other native body states its vocabulary in the body table itself,

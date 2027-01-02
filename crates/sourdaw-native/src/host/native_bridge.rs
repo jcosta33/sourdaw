@@ -42,8 +42,8 @@ pub use crumbs::{
 #[allow(unused_imports)]
 // Preserved crate-visible path; the constants are used inside `crumbs`.
 pub(crate) use crumbs::{
-    TAKE_CANCELLED, TAKE_COMPLETED, TAKE_FAILED, TAKE_FINISHING, TAKE_PREPARING, TAKE_RECORDING,
-    TAKE_WAITING,
+    crumbs_param_from_id, crumbs_param_to_id, TAKE_CANCELLED, TAKE_COMPLETED, TAKE_FAILED,
+    TAKE_FINISHING, TAKE_PREPARING, TAKE_RECORDING, TAKE_WAITING,
 };
 #[allow(unused_imports)]
 // Preserved crate-visible path; the guard is used inside `lifecycle`.

@@ -1,8 +1,9 @@
 //! Crumbs plugin slot — adapts CrumbsEngine for the native audio thread, with its take lifecycle.
 
 use daw_dsp::crumbs::engine::{CrumbsEngine, CrumbsMetering, PendingRecordCommit};
-use daw_dsp::crumbs::types::{CrumbsCommand, CrumbsMode, RecordState};
+use daw_dsp::crumbs::types::{CrumbsCommand, CrumbsMode, CrumbsParam, RecordState};
 use daw_engine::plugin_slot::{CaptureInputBlock, MidiNoteEvent, NativePlugin, TransportState};
+use daw_engine::timeline::DEVICE_PARAM_QUEUE_CAPACITY;
 use rtrb::Consumer;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -22,6 +23,72 @@ pub(crate) use take::{
     TAKE_WAITING,
 };
 
+pub(crate) const fn crumbs_param_to_id(param: CrumbsParam) -> u32 {
+    match param {
+        CrumbsParam::MasterGain => 0,
+        CrumbsParam::Attack => 1,
+        CrumbsParam::Hold => 2,
+        CrumbsParam::Decay => 3,
+        CrumbsParam::Sustain => 4,
+        CrumbsParam::Release => 5,
+        CrumbsParam::FilterCutoff => 6,
+        CrumbsParam::FilterResonance => 7,
+        CrumbsParam::FilterType => 8,
+        CrumbsParam::LoopMode => 9,
+        CrumbsParam::LoopStart => 10,
+        CrumbsParam::LoopEnd => 11,
+        CrumbsParam::LoopCrossfade => 12,
+        CrumbsParam::PlaybackMode => 13,
+        CrumbsParam::RootNote => 14,
+        CrumbsParam::Tune => 15,
+        CrumbsParam::Pan => 16,
+        CrumbsParam::StackCount => 17,
+        CrumbsParam::DetuneSpread => 18,
+        CrumbsParam::StackSpread => 19,
+    }
+}
+
+pub(crate) const fn crumbs_param_from_id(id: u32) -> Option<CrumbsParam> {
+    match id {
+        0 => Some(CrumbsParam::MasterGain),
+        1 => Some(CrumbsParam::Attack),
+        2 => Some(CrumbsParam::Hold),
+        3 => Some(CrumbsParam::Decay),
+        4 => Some(CrumbsParam::Sustain),
+        5 => Some(CrumbsParam::Release),
+        6 => Some(CrumbsParam::FilterCutoff),
+        7 => Some(CrumbsParam::FilterResonance),
+        8 => Some(CrumbsParam::FilterType),
+        9 => Some(CrumbsParam::LoopMode),
+        10 => Some(CrumbsParam::LoopStart),
+        11 => Some(CrumbsParam::LoopEnd),
+        12 => Some(CrumbsParam::LoopCrossfade),
+        13 => Some(CrumbsParam::PlaybackMode),
+        14 => Some(CrumbsParam::RootNote),
+        15 => Some(CrumbsParam::Tune),
+        16 => Some(CrumbsParam::Pan),
+        17 => Some(CrumbsParam::StackCount),
+        18 => Some(CrumbsParam::DetuneSpread),
+        19 => Some(CrumbsParam::StackSpread),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ScheduledCrumbsParam {
+    param: CrumbsParam,
+    value: f32,
+    sample_offset: u32,
+}
+
+impl ScheduledCrumbsParam {
+    const SETTLED: Self = Self {
+        param: CrumbsParam::MasterGain,
+        value: 0.0,
+        sample_offset: 0,
+    };
+}
+
 /// Crumbs plugin slot — adapts CrumbsEngine for the native audio thread.
 pub struct CrumbsPluginSlot {
     pub engine: CrumbsEngine,
@@ -33,6 +100,8 @@ pub struct CrumbsPluginSlot {
     active_take: Option<Arc<NativeTakeSession>>,
     pending_prepare: Option<NativePreparedTake>,
     pub(super) pending_commit: Option<PendingRecordingCommit>,
+    pending_params: [ScheduledCrumbsParam; DEVICE_PARAM_QUEUE_CAPACITY],
+    pending_param_len: usize,
     /// The same `Arc` the engine publishes into (`CrumbsEngine::with_metering`).
     /// `process_block_internal` overwrites it with the whole block's peak once
     /// every segment has rendered — see `publish_block_peak`.
@@ -60,6 +129,8 @@ impl CrumbsPluginSlot {
             active_take: None,
             pending_prepare: None,
             pending_commit: None,
+            pending_params: [ScheduledCrumbsParam::SETTLED; DEVICE_PARAM_QUEUE_CAPACITY],
+            pending_param_len: 0,
         }
     }
 
@@ -208,27 +279,59 @@ impl CrumbsPluginSlot {
         num_samples: usize,
         midi_events: &[MidiNoteEvent],
     ) {
+        let num_samples = num_samples.min(left.len()).min(right.len());
         self.drain_control();
 
         // Render up to each event's own frame before dispatching it, so a note
-        // sounds on the sample it was written for rather than at the head of
-        // the block that carried it. Dispatching the whole list first puts
-        // every note up to a buffer early, which is a timing no DAW invents.
-        // The engine stamps its events non-decreasing, so the cursor only ever
-        // moves forward.
+        // sounds on the sample it was written for — and a scheduled parameter
+        // updates the engine on the sample it was stamped for — rather than at
+        // the head of the block that carried it. Parameters tie-break ahead of
+        // MIDI notes at the same sample offset so a note-on at sample N picks
+        // up any parameter automated at sample N.
         let mut cursor = 0;
         let mut peak_left = 0.0f32;
         let mut peak_right = 0.0f32;
-        for event in midi_events {
-            let offset = (event.frame_offset as usize).min(num_samples);
-            if offset > cursor {
-                self.render_segment(left, right, cursor, offset);
-                peak_left = peak_left.max(self.engine.read_peak_left());
-                peak_right = peak_right.max(self.engine.read_peak_right());
-                cursor = offset;
+        let mut midi_idx = 0usize;
+        let mut param_idx = 0usize;
+        let param_len = self.pending_param_len;
+
+        while param_idx < param_len || midi_idx < midi_events.len() {
+            let next_param_offset = if param_idx < param_len {
+                (self.pending_params[param_idx].sample_offset as usize).min(num_samples)
+            } else {
+                usize::MAX
+            };
+            let next_midi_offset = if midi_idx < midi_events.len() {
+                (midi_events[midi_idx].frame_offset as usize).min(num_samples)
+            } else {
+                usize::MAX
+            };
+
+            if next_param_offset <= next_midi_offset {
+                if next_param_offset > cursor {
+                    self.render_segment(left, right, cursor, next_param_offset);
+                    peak_left = peak_left.max(self.engine.read_peak_left());
+                    peak_right = peak_right.max(self.engine.read_peak_right());
+                    cursor = next_param_offset;
+                }
+                let scheduled = self.pending_params[param_idx];
+                self.engine.handle_command(CrumbsCommand::SetParam {
+                    param: scheduled.param,
+                    value: scheduled.value,
+                });
+                param_idx += 1;
+            } else {
+                if next_midi_offset > cursor {
+                    self.render_segment(left, right, cursor, next_midi_offset);
+                    peak_left = peak_left.max(self.engine.read_peak_left());
+                    peak_right = peak_right.max(self.engine.read_peak_right());
+                    cursor = next_midi_offset;
+                }
+                self.dispatch_note(&midi_events[midi_idx]);
+                midi_idx += 1;
             }
-            self.dispatch_note(event);
         }
+        self.pending_param_len = 0;
 
         // The tail runs unconditionally, empty or not: `process_block` is what
         // publishes this slot's metering, and a block that happened to end on
@@ -342,6 +445,37 @@ impl NativePlugin for CrumbsPluginSlot {
         _transport: &TransportState,
     ) {
         self.process_block_internal(left, right, num_samples, midi_events);
+    }
+
+    fn apply_parameter_on_audio_thread(
+        &mut self,
+        id: u32,
+        value: f64,
+        sample_offset: u32,
+    ) -> bool {
+        let Some(param) = crumbs_param_from_id(id) else {
+            return false;
+        };
+        let narrowed = value as f32;
+        if !value.is_finite()
+            || !narrowed.is_finite()
+            || self.pending_param_len == self.pending_params.len()
+        {
+            return false;
+        }
+        let entry = ScheduledCrumbsParam {
+            param,
+            value: narrowed,
+            sample_offset,
+        };
+        let mut index = self.pending_param_len;
+        while index > 0 && self.pending_params[index - 1].sample_offset > sample_offset {
+            self.pending_params[index] = self.pending_params[index - 1];
+            index -= 1;
+        }
+        self.pending_params[index] = entry;
+        self.pending_param_len += 1;
+        true
     }
 
     /// Drain native controls before delivering this very input block. A new

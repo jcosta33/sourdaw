@@ -13332,7 +13332,7 @@
             "count": 2
         },
         "vitest/no-conditional-expect": {
-            "count": 14
+            "count": 13
         }
     },
     "src/modules/Transport/useCases/scheduling/applyAutomation/restoreAutomationBaseValue.ts": {

@@ -1,13 +1,20 @@
 use crate::commands::graph::registry::*;
 use crate::commands::graph::tests::device::{
-    attached_crumbs_lookup, bypass_writes, crumbs_strip, map_crumbs_batch, set_device_bypass_batch,
-    CRUMBS_PLUGIN_ID,
+    attached_crumbs_lookup, bypass_writes, crumbs_strip, device_param_stamps, map_crumbs_batch,
+    set_device_bypass_batch, CRUMBS_PLUGIN_ID,
 };
 use crate::commands::graph::tests::support::{
-    batch, inserted_effect_ids, note_at, only_note_op, sample_pool, schedule_midi_batch,
-    send_midi_note_batch, strip_state,
+    batch, device_hold, inserted_effect_ids, note_at, only_note_op, sample_pool,
+    schedule_midi_batch, send_midi_note_batch, strip_state,
 };
+use crate::commands::graph::wire::{
+    DeviceParameterTargetPayload, DeviceParameterWritePayload, GraphBatchPayload,
+    GraphCommandPayload,
+};
+use crate::host::native_bridge::crumbs_param_to_id;
+use daw_dsp::crumbs::types::CrumbsParam;
 use daw_engine::scheduler::GraphCommand;
+use daw_engine::timeline::DeviceParamTarget;
 use serde_json::json;
 
 /// And a strip the mix does not carry omits the sampler even when the
@@ -345,4 +352,129 @@ fn mod_assignments_on_an_attached_crumbs_device_refuses_naming_the_device() {
         refusal.contains("d-crumbs") && refusal.contains("modAssignments"),
         "the refusal must name the device and the field, got: {refusal}"
     );
+}
+
+#[test]
+fn a_spliced_crumbs_device_maps_step_and_hold_parameter_automation() {
+    let mut registry = GraphRegistry::default();
+    map_crumbs_batch(
+        &batch(crumbs_strip(true, false, json!({}))),
+        &mut registry,
+        &sample_pool(),
+        48_000.0,
+        &attached_crumbs_lookup(),
+    )
+    .expect("the strip splices the sampler");
+
+    let step = map_crumbs_batch(
+        &batch(json!([{
+            "kind": "write-device-parameter",
+            "target": {
+                "kind": "device-parameter",
+                "trackId": "pads",
+                "deviceId": "d-crumbs",
+                "parameterId": "filterCutoff"
+            },
+            "write": { "shape": "step", "value": 1200.0, "time": 0.5 }
+        }])),
+        &mut registry,
+        &sample_pool(),
+        48_000.0,
+        &attached_crumbs_lookup(),
+    )
+    .expect("a spliced Crumbs device accepts step parameter automation");
+
+    let expected_target = DeviceParamTarget::Hosted {
+        id: crumbs_param_to_id(CrumbsParam::FilterCutoff),
+    };
+    assert_eq!(
+        device_param_stamps(&step.ops),
+        vec![(CRUMBS_PLUGIN_ID, expected_target, 1200.0, 24_000)]
+    );
+
+    let hold = map_crumbs_batch(
+        &batch(json!([device_hold("pads", "d-crumbs", "filterCutoff", 1.0)])),
+        &mut registry,
+        &sample_pool(),
+        48_000.0,
+        &attached_crumbs_lookup(),
+    )
+    .expect("a spliced Crumbs device accepts hold parameter automation");
+
+    assert_eq!(hold.ops.len(), 1);
+    assert!(matches!(
+        hold.ops[0],
+        GraphCommand::HoldDeviceParam {
+            effect_id: CRUMBS_PLUGIN_ID,
+            param,
+            at_frame: 48_000,
+        } if param == expected_target
+    ));
+}
+
+#[test]
+fn a_spliced_crumbs_device_refuses_unknown_parameter_and_non_finite_automation_values() {
+    let mut registry = GraphRegistry::default();
+    map_crumbs_batch(
+        &batch(crumbs_strip(true, false, json!({}))),
+        &mut registry,
+        &sample_pool(),
+        48_000.0,
+        &attached_crumbs_lookup(),
+    )
+    .expect("the strip splices the sampler");
+
+    let unknown_refusal = map_crumbs_batch(
+        &batch(json!([{
+            "kind": "write-device-parameter",
+            "target": {
+                "kind": "device-parameter",
+                "trackId": "pads",
+                "deviceId": "d-crumbs",
+                "parameterId": "bogus"
+            },
+            "write": { "shape": "step", "value": 0.5, "time": 0.25 }
+        }])),
+        &mut registry,
+        &sample_pool(),
+        48_000.0,
+        &attached_crumbs_lookup(),
+    )
+    .expect_err("unknown Crumbs parameter id must refuse");
+    assert!(
+        unknown_refusal.contains("has no native address") && unknown_refusal.contains("bogus"),
+        "expected NoNativeAddress refusal naming 'bogus', got: {unknown_refusal}"
+    );
+
+    for non_finite in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let payload = GraphBatchPayload {
+            schema_version: 1,
+            timeline_lease: None,
+            correlation: None,
+            replace_topology: false,
+            commands: vec![GraphCommandPayload::WriteDeviceParameter {
+                target: DeviceParameterTargetPayload::DeviceParameter {
+                    track_id: "pads".to_string(),
+                    device_id: "d-crumbs".to_string(),
+                    parameter_id: "masterGain".to_string(),
+                },
+                write: DeviceParameterWritePayload::Step {
+                    value: non_finite,
+                    time: 0.25,
+                },
+            }],
+        };
+        let refusal = map_crumbs_batch(
+            &payload,
+            &mut registry,
+            &sample_pool(),
+            48_000.0,
+            &attached_crumbs_lookup(),
+        )
+        .expect_err("non-finite Crumbs parameter value must refuse");
+        assert!(
+            refusal.contains("not a finite number"),
+            "expected non-finite refusal for {non_finite}, got: {refusal}"
+        );
+    }
 }

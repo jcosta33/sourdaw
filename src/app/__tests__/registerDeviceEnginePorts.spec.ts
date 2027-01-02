@@ -463,6 +463,24 @@ describe('registerDeviceEnginePorts after registration', () => {
         }
     });
 
+    it("admits Crumbs' complete automation parameter defaults and configures its native param writer", () => {
+        const { audioEngine, transport, crumbs } = modules;
+        const admitted = audioEngine.engineParameterAdmissionRegistry.resolveAutomation({
+            type: 'builtin-crumbs',
+            parameterValues: { filterCutoff: 800 },
+        });
+        expect(admitted).toEqual(
+            crumbs.readCrumbsAutomationParameterValues({ parameterValues: { filterCutoff: 800 } })
+        );
+        expect(admitted).toMatchObject({ filterCutoff: 800, masterGain: 0.8 });
+
+        expect(transport.deviceRuntimeParameterWriters.read('spec', 'builtin-crumbs')).toBeNull();
+        expect(() => audioEngine.nativeCrumbsParamWriter.configure(() => undefined)).toThrow(
+            /nativeCrumbsParamWriter\.configure: .*differs/
+        );
+        expect(() => audioEngine.nativeCrumbsParamWriter.configure(crumbs.writeNativeCrumbsParam)).not.toThrow();
+    });
+
     it('answers no vocabulary and no writer for a device type no module registered', () => {
         expect(modules.audioEngine.nativeBodyVocabularyRegistry.read('spec', 'grand-boule')).toBeNull();
         expect(modules.transport.deviceRuntimeParameterWriters.read('spec', 'grand-boule')).toBeNull();

@@ -2,7 +2,10 @@
 // Re-exports only from files within this folder.
 
 export { acquireCrumbsTelemetry } from './acquireCrumbsTelemetry';
+export { getCrumbsEngineParameterName } from './getCrumbsEngineParameterName';
+export { readCrumbsAutomationParameterValues } from './readCrumbsAutomationParameterValues';
 export { retireCrumbsProjectSessions } from './retireCrumbsProjectSessions';
+export { writeNativeCrumbsParam } from './writeNativeCrumbsParam';
 export { commitCrumbsDeviceState } from './commitCrumbsDeviceState';
 export { configureCrumbsSampleProjectAccess } from './configureCrumbsSampleProjectAccess';
 export { ensureCrumbsInstanceFromProject } from './crumbsLifecycle/ensureCrumbsInstanceFromProject';
