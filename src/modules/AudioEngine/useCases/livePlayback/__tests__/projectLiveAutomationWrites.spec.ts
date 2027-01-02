@@ -958,7 +958,13 @@ describe('projectLiveAutomationWrites — native built-in device lanes', () => {
             stripTracks: [track],
             lanes: [
                 lane({ trackId: track.id, parameterId: 'fermenter-1:filterCutoff', points: [point(0, 0.3, 'step')] }),
-                lane({ trackId: track.id, parameterId: 'crumbs-1:filterCutoff', points: [point(0, 800, 'step')] }),
+                lane({
+                    trackId: track.id,
+                    parameterId: 'crumbs-1:filterCutoff',
+                    minValue: 20,
+                    maxValue: 20000,
+                    points: [point(0, 800, 'step')],
+                }),
                 lane({ trackId: track.id, parameterId: 'flanger-1:rate', points: [point(0, 0.3, 'step')] }),
             ],
             regionStartSeconds: 0,
@@ -989,7 +995,15 @@ describe('projectLiveAutomationWrites — native built-in device lanes', () => {
             carriedDeviceEntries: () => [{ deviceId: crumbs.id, deviceType: crumbs.type }],
             deviceParameterLaw: permissiveLaw,
             stripTracks: [track],
-            lanes: [lane({ trackId: track.id, parameterId: 'crumbs-1:filterCutoff', points: [point(0, 800, 'step')] })],
+            lanes: [
+                lane({
+                    trackId: track.id,
+                    parameterId: 'crumbs-1:filterCutoff',
+                    minValue: 20,
+                    maxValue: 20000,
+                    points: [point(0, 800, 'step')],
+                }),
+            ],
             regionStartSeconds: 0,
             regionEndSeconds: 4,
         });
