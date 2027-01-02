@@ -37,10 +37,6 @@ vi.mock('../../readNativeDirectory', () => ({
     readNativeDirectory: vi.fn(),
 }));
 
-vi.mock('../../pickNativeSampleFolder', () => ({
-    pickNativeSampleFolder: vi.fn(),
-}));
-
 const mockNotificationEventBus = {
     emit: vi.fn().mockResolvedValue(undefined),
 };
@@ -237,6 +233,4 @@ describe('Library Persistence', () => {
             ]);
         });
     });
-
-
 });
