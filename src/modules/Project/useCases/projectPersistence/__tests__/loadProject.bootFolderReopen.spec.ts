@@ -135,6 +135,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
     unloadPluginsBeforeProjectSwitch: () => Promise.resolve(),
     settleProjectSwitchPluginTeardown: vi.fn(),
 }));
+vi.mock('../helpers/migrateModuleStoresAfterProjection', () => ({ migrateModuleStoresAfterProjection: vi.fn() }));
 vi.mock('../helpers/resetModuleStoresToDefault', () => ({ resetModuleStoresToDefault: mocks.resetModuleStores }));
 vi.mock('../helpers/stopActiveAutoSave', () => ({ stopActiveAutoSave: mocks.stopActiveAutoSave }));
 vi.mock('../helpers/autoSaveHandle', () => ({ setAutoSaveHandle: mocks.setAutoSaveHandle }));

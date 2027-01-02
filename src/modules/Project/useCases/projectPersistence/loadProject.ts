@@ -35,6 +35,7 @@ import {
 } from './helpers/loadIncomingProjectSource';
 import { markProjectDurabilityPending } from './helpers/markProjectDurabilityPending';
 import { migrateLoadedLegacyVcaGroups } from './helpers/migrateLoadedLegacyVcaGroups';
+import { migrateModuleStoresAfterProjection } from './helpers/migrateModuleStoresAfterProjection';
 import { prepareBrowserAudioWithFolderFallback } from './helpers/prepareBrowserAudioWithFolderFallback';
 import { publishPostSwitchFailure } from './helpers/publishPostSwitchFailure';
 import { type OutgoingProjectDisposition } from './helpers/replaceCrdtProjectWithTransportStopped';
@@ -141,6 +142,7 @@ async function hydrateLoadedProject({
             migrateAbsoluteMidiNotes();
             migrateTrimmedClipPassTakes();
             migrateLoadedLegacyVcaGroups();
+            migrateModuleStoresAfterProjection();
 
             // Buffers that failed to resolve out of IndexedDB are simply absent from
             // the cache — nothing above throws for them. Scan the hydrated track

@@ -21,6 +21,7 @@ type ProjectLifecycleParticipant = {
     part?: string;
     resetForProject?: (options: ProjectResetOptions) => void;
     hydrateFromProjectData?: (data: HydratableProjectData) => void;
+    migrateAfterProjection?: () => void;
 };
 
 let registeredParticipants: readonly ProjectLifecycleParticipant[] | null = null;

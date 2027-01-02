@@ -137,15 +137,19 @@ impl EngineHandle {
     ) -> Result<ProjectTakeTicket, ProjectTakeError> {
         let (sender, receiver) = std::sync::mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
+        let active = Arc::new(AtomicBool::new(true));
         let pending = project_take::PendingProjectTake {
             request,
             engine_epoch: self.instance_id,
             result: sender,
             cancel: Arc::clone(&cancel),
-            active: Arc::new(AtomicBool::new(true)),
+            active: Arc::clone(&active),
             deadline: std::time::Instant::now() + std::time::Duration::from_secs(10),
         };
         self.audio_thread.request_project_take(pending)?;
+        self.active_project_takes
+            .retain(|flag| flag.load(Ordering::Acquire));
+        self.active_project_takes.push(active);
         Ok(ProjectTakeTicket { receiver, cancel })
     }
 

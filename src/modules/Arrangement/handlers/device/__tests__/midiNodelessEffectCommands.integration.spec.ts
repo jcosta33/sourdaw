@@ -21,6 +21,7 @@ import {
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Command/useCases';
 import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
+import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { createTrack } from '../../../models/Track';
@@ -96,6 +97,7 @@ describe('registered MIDI device actions with real AudioEngine and TrackNode', (
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
         clearUndoHistory();
+        transportStore.set({ ...defaultTransportState, isPlaying: false, isRecording: false });
         const track = createTrack({ id: 'midi-topology', kind: 'midi', name: 'MIDI' });
         trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
         flushAutomergeStorageWrites();
@@ -222,6 +224,7 @@ describe('registered MIDI device actions with real AudioEngine and TrackNode', (
         if (!action) {
             throw new Error('Missing compiled action');
         }
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
         await expect(executeAppAction(action)).rejects.toMatchObject({ name: 'AppActionCommittedError' });
         expect(getTrackStrip(track.id)?.deviceNodes.map((device) => device.deviceId)).toEqual(['old-eq']);
     });

@@ -5,6 +5,7 @@ pub(crate) mod alias_probe;
 pub mod cutoff;
 pub mod db;
 pub mod denormal;
+pub(crate) mod fft;
 pub mod lifecycle;
 pub mod one_pole;
 pub mod oversample;

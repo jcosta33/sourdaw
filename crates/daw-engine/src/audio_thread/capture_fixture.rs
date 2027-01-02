@@ -162,6 +162,8 @@ impl OpenInput for FixtureOpenInput {
             sample_rate: self.rate,
             channels: self.channels,
             period_frames: 512,
+            device_id: None,
+            device_name: None,
         }
     }
     fn qualification(&self) -> Option<crate::device::InputClockObservation> {
@@ -455,6 +457,7 @@ pub(crate) fn capture_lifecycle_driver(
         pending: Some(PendingCapture {
             capture_event_tx: Some(events_tx),
             sample_rate,
+            requested_input_device: None,
             feed_tx,
             input_latency_slot: Arc::clone(&latency),
             capture_refusal_slot: Arc::clone(&refusal),

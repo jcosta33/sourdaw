@@ -237,6 +237,50 @@ describe('LoopStationPanel', () => {
         expect(screen.getByText('Bass')).toBeInTheDocument();
     });
 
+    it('discloses unsaved setup controls and empty slots in both empty and populated states', () => {
+        const noticeText =
+            'Sync, Arm keys, length, feedback, and empty slots are not saved with the project and reset on reload. ' +
+            'Recorded loops are saved.';
+        const view = renderPanel();
+
+        const emptyRegion = screen.getByRole('region', { name: 'Loop station' });
+        expect(within(emptyRegion).getByText('No tracks to loop')).toBeVisible();
+        expect(within(emptyRegion).getByText(noticeText)).toBeVisible();
+
+        mocks.trackState = {
+            tracks: [{ id: 't1', name: 'Drums', color: '#808080', kind: 'audio', armed: true }],
+        };
+        mocks.loopState = {
+            ...mocks.loopState,
+            fixedLoopLengthBars: 8,
+            syncToTransport: false,
+            armed: true,
+            slots: [
+                {
+                    id: 'slot-1',
+                    trackId: 't1',
+                    row: 0,
+                    column: 0,
+                    state: 'empty',
+                    lengthBeats: 0,
+                    layers: [],
+                    loopCount: 0,
+                    volume: 1,
+                    quantize: true,
+                },
+            ],
+        };
+        view.rerender(
+            <TooltipProvider>
+                <LoopStationPanel />
+            </TooltipProvider>
+        );
+
+        const populatedRegion = screen.getByRole('region', { name: 'Loop station' });
+        expect(within(populatedRegion).getByRole('grid', { name: 'Loop slots' })).toBeVisible();
+        expect(within(populatedRegion).getByText(noticeText)).toBeVisible();
+    });
+
     it('pads the scrolled grid by the column heads’ height, so a sticky head covers no focused key', () => {
         mocks.trackState.tracks = [{ id: 't1', name: 'Drums', color: '#808080', kind: 'audio' }];
         renderPanel();

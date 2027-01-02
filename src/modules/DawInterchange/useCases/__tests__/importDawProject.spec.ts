@@ -756,7 +756,7 @@ describe('importDawProject', () => {
                 name: 'Mixer',
                 context: 'Keys',
                 handling: 'partial',
-                details: ['channel role', 'destination', 'solo', 'channel name'],
+                details: ['channel role', 'destination', 'channel name'],
             },
             { sourceType: 'Notes', sourceId: 'direct', name: 'Direct', context: 'Keys', handling: 'dropped' },
             { sourceType: 'Clip', sourceId: 'slot', name: 'Slot', context: 'Keys', handling: 'dropped' },
@@ -778,12 +778,12 @@ describe('importDawProject', () => {
         ]);
         expect(result.warnings).toHaveLength(5);
         const applied = mocks.applyImportedProjectData.mock.calls[0]?.[0]?.data;
-        expect(
-            applied.arrangement.tracks.find((track: { name: string }) => track.name === 'Keys')?.clips
-        ).toMatchObject([{ name: 'Reference' }, { name: 'Playable' }]);
+        const keysTrack = applied.arrangement.tracks.find((track: { name: string }) => track.name === 'Keys');
+        expect(keysTrack?.soloed).toBe(true);
+        expect(keysTrack?.clips).toMatchObject([{ name: 'Reference' }, { name: 'Playable' }]);
         expect(mocks.notifyUser.mock.calls.map(([message]) => message)).toEqual([
             expect.stringContaining(
-                'Channel "Mixer" on "Keys" was partially imported: channel role, destination, solo, channel name'
+                'Channel "Mixer" on "Keys" was partially imported: channel role, destination, channel name'
             ),
             expect.stringContaining('Notes "Direct" on "Keys" was not imported'),
             expect.stringContaining('Clip "Slot" on "Keys" was not imported'),

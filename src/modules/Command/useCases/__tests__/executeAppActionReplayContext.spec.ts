@@ -356,7 +356,7 @@ describe('telling a handler a dispatch replays recorded history', () => {
         }
 
         expect(validateContexts).toHaveLength(3);
-        expect(validateContexts[0]?.replaysRecordedHistory).toBe(false);
+        expect(validateContexts[0]?.replaysRecordedHistory).toBeUndefined();
         expect(validateContexts[0]?.recordedRedo).toBeUndefined();
         expect(validateContexts[1]?.replaysRecordedHistory).toBe(true);
         expect(validateContexts[1]?.recordedRedo).toBeUndefined();

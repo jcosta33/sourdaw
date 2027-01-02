@@ -482,6 +482,122 @@ fn bacteria_smudge_mode_does_not_allocate() {
     );
 }
 
+#[test]
+fn bacteria_multiband_smudge_mode_does_not_allocate() {
+    use daw_dsp::bacteria::BacteriaInstance;
+
+    const SMUDGE_BLOCKS: usize = 48;
+
+    let mut instance = BacteriaInstance::new(SAMPLE_RATE);
+    instance.set_param("bandCount", 3.0);
+    instance.set_param("mix", 1.0);
+    for band in 0..3 {
+        instance.set_param(&format!("band{band}_distortionEnabled"), 1.0);
+        instance.set_param(&format!("band{band}_distortionMode"), 7.0);
+        instance.set_param(&format!("band{band}_drive"), 40.0);
+    }
+
+    for block in 0..8 {
+        // SAFETY: input buffers are 4096 samples (`BacteriaInstance::new`),
+        // never resized, and `BLOCK` (128) is within them.
+        unsafe {
+            fill_input(
+                instance.get_input_left_ptr(),
+                instance.get_input_right_ptr(),
+                BLOCK,
+                block * BLOCK,
+            );
+        }
+        instance.process(BLOCK as u32);
+    }
+
+    assert_no_alloc(|| {
+        for block in 8..(8 + SMUDGE_BLOCKS) {
+            // SAFETY: input buffers are 4096 samples (`BacteriaInstance::new`),
+            // never resized, and `BLOCK` (128) is within them.
+            unsafe {
+                fill_input(
+                    instance.get_input_left_ptr(),
+                    instance.get_input_right_ptr(),
+                    BLOCK,
+                    block * BLOCK,
+                );
+            }
+            instance.process(BLOCK as u32);
+        }
+    });
+
+    const MEASURE_BLOCK: usize = 8 + SMUDGE_BLOCKS;
+    // SAFETY: input buffers are 4096 samples (`BacteriaInstance::new`), never
+    // resized, and `BLOCK` (128) is within them.
+    unsafe {
+        fill_input(
+            instance.get_input_left_ptr(),
+            instance.get_input_right_ptr(),
+            BLOCK,
+            MEASURE_BLOCK * BLOCK,
+        );
+    }
+    // SAFETY: `process` returns the 4096-sample output-left buffer
+    // (`BacteriaInstance::new`); `BLOCK` (128) is within it and nothing touches
+    // the instance until the read finishes.
+    let out = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
+    assert_all_finite(&out, "bacteria multiband smudge");
+    assert!(
+        peak(&out) > 1e-4,
+        "bacteria multiband smudge fell silent, so the guarded region did not exercise its DSP"
+    );
+
+    let render_reference = |band_count: usize, mode: f32| -> Vec<f32> {
+        let mut ref_instance = BacteriaInstance::new(SAMPLE_RATE);
+        ref_instance.set_param("bandCount", band_count as f32);
+        ref_instance.set_param("mix", 1.0);
+        for band in 0..band_count {
+            ref_instance.set_param(&format!("band{band}_distortionEnabled"), 1.0);
+            ref_instance.set_param(&format!("band{band}_distortionMode"), mode);
+            ref_instance.set_param(&format!("band{band}_drive"), 40.0);
+        }
+        let mut rendered = Vec::new();
+        for block in 0..=MEASURE_BLOCK {
+            // SAFETY: input buffers are 4096 samples (`BacteriaInstance::new`),
+            // never resized, and `BLOCK` (128) is within them.
+            unsafe {
+                fill_input(
+                    ref_instance.get_input_left_ptr(),
+                    ref_instance.get_input_right_ptr(),
+                    BLOCK,
+                    block * BLOCK,
+                );
+            }
+            // SAFETY: `process` returns the 4096-sample output-left buffer
+            // (`BacteriaInstance::new`); `BLOCK` (128) is within it and nothing
+            // touches the instance until the read finishes.
+            rendered = unsafe { read_output(ref_instance.process(BLOCK as u32), BLOCK) };
+        }
+        rendered
+    };
+
+    let soft_clip_3band = render_reference(3, 0.0);
+    let soft_clip_div = out
+        .iter()
+        .zip(soft_clip_3band.iter())
+        .fold(0.0_f32, |acc, (a, b)| acc.max((a - b).abs()));
+    assert!(
+        soft_clip_div > 1e-5,
+        "3-band smudge rendered identically to 3-band soft-clip (max divergence {soft_clip_div:.3e})"
+    );
+
+    let smudge_1band = render_reference(1, 7.0);
+    let band_count_div = out
+        .iter()
+        .zip(smudge_1band.iter())
+        .fold(0.0_f32, |acc, (a, b)| acc.max((a - b).abs()));
+    assert!(
+        band_count_div > 1e-5,
+        "3-band smudge rendered identically to 1-band smudge (max divergence {band_count_div:.3e})"
+    );
+}
+
 /// `note_on` is not a render export, but it runs on the audio thread: the
 /// native host drains its command ring inside the process callback, and the
 /// worklet dispatches port messages on the render thread. A note routes through

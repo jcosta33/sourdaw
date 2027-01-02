@@ -338,9 +338,12 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
             const track = new TrackNode('t1', makeDeps(ctx));
 
             expect(track.strip.meterNode).toBeNull();
-            // Without the meter worklet the pan node still feeds the strip analyser.
+            // Without the meter worklet the pan node feeds panLawGain, which feeds the strip analyser.
             expect(
                 (track.strip.panNode as unknown as ReturnType<typeof createMockAudioNode<'stereo-panner'>>).connect
+            ).toHaveBeenCalledWith(track.strip.panLawGain);
+            expect(
+                (track.strip.panLawGain as unknown as ReturnType<typeof createMockAudioNode<'gain'>>).connect
             ).toHaveBeenCalledWith(track.strip.analyserNode);
             // Creation order: the strip analyser, then the two fallback channel
             // analysers (#5035: one per channel, so no mono down-mix).

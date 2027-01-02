@@ -325,11 +325,28 @@ describe('startPluginScan', () => {
         // The enumeration completed, so it is authoritative; the failure is
         // reported beside the list.
         const scanned_plugins = [
-            create_scanned_plugin({ id: 'found-1', name: 'Found One' }),
-            create_scanned_plugin({ id: 'found-2', name: 'Found Two' }),
+            create_scanned_plugin({
+                id: 'found-1',
+                name: 'Found One',
+                descriptor_id: 'com.test.found-1',
+                path: '/plugins/found-1.vst3',
+            }),
+            create_scanned_plugin({
+                id: 'found-2',
+                name: 'Found Two',
+                descriptor_id: 'com.test.found-2',
+                path: '/plugins/found-2.vst3',
+            }),
         ];
         mocks.pluginScanStoreValue.value = create_plugin_scan_state({
-            scannedPlugins: [create_scanned_plugin({ id: 'stale', name: 'Stale' })],
+            scannedPlugins: [
+                create_scanned_plugin({
+                    id: 'stale',
+                    name: 'Stale',
+                    descriptor_id: 'com.test.stale',
+                    path: '/plugins/stale.vst3',
+                }),
+            ],
             lastScanTime: 1_000,
         });
         mocks.scanPlugins.mockResolvedValue({

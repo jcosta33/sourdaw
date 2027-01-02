@@ -1,10 +1,14 @@
-import { trackStore } from '#/modules/Arrangement/stores';
+import { type Track, trackStore } from '#/modules/Arrangement/stores';
 
 import { getCompensationDelay } from './getCompensationDelay';
 import { getDeviceLatencyMs } from './getDeviceLatencyMs';
 import { getTrackLatency } from './getTrackLatency';
 import { type LatencyCompensationInput } from './LatencyCompensationInput';
 import { readCapturedDeviceLatencyMs } from './readCapturedDeviceLatencyMs';
+
+function readTrackDevices(track: Partial<Pick<Track, 'devices'>>): readonly Track['devices'][number][] {
+    return track.devices ?? [];
+}
 
 export type GetSidechainKeyDelayInput = {
     sourceTrackId: string;
@@ -49,7 +53,7 @@ export function getSidechainKeyDelay(
     }
 
     let upstreamOfDetectorMs = 0;
-    for (const device of targetTrack.devices) {
+    for (const device of readTrackDevices(targetTrack)) {
         if (device.id === targetDeviceId) {
             break;
         }

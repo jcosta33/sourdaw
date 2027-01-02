@@ -82,7 +82,21 @@ describe('setTrackOutput', () => {
                 {
                     id: 't1',
                     kind: 'audio',
-                    devices: [{ id: 'compressor', type: 'builtin-compressor', parameterIds: ['attack', 'ratio'] }],
+                    devices: [
+                        {
+                            id: 'compressor',
+                            type: 'builtin-compressor',
+                            parameterIds: [
+                                'comp-attack',
+                                'comp-auto-makeup',
+                                'comp-knee',
+                                'comp-makeup',
+                                'comp-ratio',
+                                'comp-release',
+                                'comp-threshold',
+                            ],
+                        },
+                    ],
                 },
                 { id: 'bus-main', kind: 'bus', devices: [] },
             ],

@@ -50,6 +50,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>();
     return {
+        ...actual,
         captureProjectRevision: mocks.captureProjectRevision,
         captureProjectRootIdentity: actual.captureProjectRootIdentity,
         getCrdtDoc: actual.getCrdtDoc,
@@ -404,7 +405,21 @@ describe('handleLoadPreset', () => {
                 nodes: [
                     expect.objectContaining({
                         id: 'track-1',
-                        devices: [{ id: 'final-device-1', type: 'builtin-compressor', parameterIds: ['threshold'] }],
+                        devices: [
+                            {
+                                id: 'final-device-1',
+                                type: 'builtin-compressor',
+                                parameterIds: [
+                                    'comp-attack',
+                                    'comp-auto-makeup',
+                                    'comp-knee',
+                                    'comp-makeup',
+                                    'comp-ratio',
+                                    'comp-release',
+                                    'comp-threshold',
+                                ],
+                            },
+                        ],
                     }),
                 ],
             })
@@ -493,7 +508,13 @@ describe('handleLoadPreset', () => {
                     expect.objectContaining({
                         id: 'toaster-folder',
                         kind: 'folder',
-                        devices: [{ id: 'toaster-device', type: 'toaster', parameterIds: ['masterGain'] }],
+                        devices: [
+                            {
+                                id: 'toaster-device',
+                                type: 'toaster',
+                                parameterIds: ['delayMix', 'masterGain', 'reverbMix', 'swing'],
+                            },
+                        ],
                     }),
                 ],
             })

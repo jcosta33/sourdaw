@@ -23,7 +23,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     })),
 }));
 
-vi.mock('#/modules/CrdtDocument/useCases', () => ({
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
     captureProjectRootIdentity: vi.fn(() => 'root-1'),
     getCrdtDoc: vi.fn(),
 }));

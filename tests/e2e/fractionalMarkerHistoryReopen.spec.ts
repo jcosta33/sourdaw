@@ -9,7 +9,7 @@ import { type AppAction } from '../../src/utils/handlerContract';
 import { chooseProjectDirectory } from './chosenProjectDirectory';
 import { test } from './compiledPersistenceTest';
 import { expect } from './e2eTest';
-import { enable_direct_e2e_viewport, launch_new_project } from './e2eUtils';
+import { add_midi_track, enable_direct_e2e_viewport, launch_new_project } from './e2eUtils';
 
 const ROOT = realpathSync(fileURLToPath(new URL('../../', import.meta.url)));
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -155,6 +155,7 @@ test('fractional marker and section keyboard history survives a saved same-tab a
     expect(decodeURIComponent(response?.headers()['x-sourdaw-root'] ?? '')).toBe(ROOT);
     await expect.poll(() => capabilities.length, { timeout: 45_000 }).toBeGreaterThan(0);
     await launch_new_project(page);
+    await add_midi_track(page);
     await page.evaluate(
         async ({ fractional, section, integral }) => {
             const entryPath = '/e2e/persisted-hydration.js';

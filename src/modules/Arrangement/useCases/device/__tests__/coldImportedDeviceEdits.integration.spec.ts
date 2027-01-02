@@ -111,7 +111,7 @@ beforeEach(async () => {
     registerProjectSlotProjections();
     stopProjection = setupProjectionBridge();
     projectCrdtToStores();
-    transportStore.set(defaultTransportState);
+    transportStore.set({ ...defaultTransportState, isPlaying: false, isRecording: false });
     timeSignatureMapStore.set({ changes: [] });
     trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     flushAutomergeStorageWrites();
@@ -626,6 +626,7 @@ describe('device edits on an imported track before first Play', () => {
         expect(initialized).toMatchObject({ acceptance: 'accepted', application: 'applied' });
         configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
         const initialize = vi.spyOn(audioEngine, 'initializeTrackStripFromSnapshot');
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
         await expect(executeAppAction({ type: 'removeDevice', payload: { deviceId: synth.id } })).rejects.toMatchObject(
             { name: 'AppActionCommittedError' }
         );

@@ -74,10 +74,9 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
 });
 
 // Toggle, add, remove and reset dispatch through the command path (#4617); the
-// assertions below pin the dispatched actions, not the bare use cases. The
-// action-routed graph pulls more of the barrel in than the view itself calls,
-// so the mock has to supply every name the graph imports.
-vi.mock('#/modules/Command/useCases', () => ({
+// assertions below pin the dispatched actions, not the bare use cases.
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),

@@ -8,6 +8,7 @@ import { midiLearnStore } from '#/modules/ControlSurface/stores';
 
 import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
 import { SourceRow } from '../../components/SourceRow';
+import { FermenterDeviceContext } from '../FermenterDeviceContext';
 import { MacroReachKnob } from '../MacroReachKnob';
 
 // MIDI learn is offered only where there is MIDI input, which jsdom lacks.
@@ -19,8 +20,14 @@ vi.mock('#/utils/platformCapabilities', async (importOriginal) => {
     };
 });
 
+const DEVICE = 'fermenter-engine-midi-learn';
+
 function renderRow(oscEngine: number): void {
-    render(<SourceRow rotaryKnob={MacroReachKnob} patch={{ ...DEFAULT_PATCH, oscEngine }} onParam={vi.fn()} />);
+    render(
+        <FermenterDeviceContext value={DEVICE}>
+            <SourceRow rotaryKnob={MacroReachKnob} patch={{ ...DEFAULT_PATCH, oscEngine }} onParam={vi.fn()} />
+        </FermenterDeviceContext>
+    );
 }
 
 const knob = (name: string) => screen.getByRole('slider', { name });
@@ -44,7 +51,11 @@ describe("MIDI learn on the engines' knobs", () => {
 
         fireEvent.contextMenu(knob(name));
 
-        expect(midiLearnStore.value?.learningTarget).toEqual({ targetType: 'fermenterGlobalParam', paramId });
+        expect(midiLearnStore.value?.learningTarget).toEqual({
+            targetType: 'fermenterGlobalParam',
+            deviceId: DEVICE,
+            paramId,
+        });
         fireEvent.contextMenu(knob(name));
         expect(midiLearnStore.value?.isLearning).toBe(false);
     });

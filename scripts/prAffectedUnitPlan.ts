@@ -3,16 +3,13 @@
  *
  * It consumes the validated v2 scope artifact and the resolved Vitest module graph and records
  * exactly one of five outcomes:
- * affected (a non-empty bounded selection with no coverage gap), partial (a non-empty bounded
- * subset because the complete affected set exceeds the budget, a changed input is uncovered,
- * an existing-runner-excluded spec also changed, or an individually over-budget changed v1
- * spec is deferred to Nightly),
- * full (an explicit guaranteed-full safety fallback, including when only individually over-budget
- * changed v1 specs were affected), not-applicable (no v1 unit coverage was
- * selected), or error (fail closed, including when affected specs exist but none fits the
- * budget or an individually fitting changed v1 spec is omitted by the bounded selection). Full
- * and not-applicable run no tests here; Nightly owns the complete unit suite.
- * Execution validates the sealed manifest and runs only affected or partial selections.
+ * affected (every affected v1 unit spec selected across 1..8 balanced shards with no coverage gap),
+ * partial (every selectable affected v1 unit spec selected across 1..8 balanced shards while a
+ * changed input is uncovered or an existing-runner-excluded spec also changed),
+ * full (an explicit guaranteed-full safety fallback), not-applicable (no v1 unit coverage was
+ * selected), or error (fail closed). Full and not-applicable run no tests here; Nightly owns the
+ * complete unit suite. Execution validates the sealed manifest and runs only affected or partial
+ * selections on the requested matrix shard.
  */
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -20,7 +17,6 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-    MAX_SELECTED_UNIT_ESTIMATED_MS,
     PLAN_FILE_NAME,
     SCOPE_MANIFEST_FILE_NAME,
     compareText,
@@ -32,6 +28,7 @@ import {
     type AffectedUnitReason,
 } from './prAffectedUnitContract.ts';
 import {
+    isAffectedUnitSpecRootPath,
     isV1UnitSpecPath,
     openAffectedUnitGraph,
     readAffectedUnitEngineVersions,
@@ -49,17 +46,14 @@ import {
     type AffectedUnitPlanRun,
     type ValidatedScopeManifest,
 } from './prAffectedUnitManifest.ts';
-import {
-    boundAffectedUnitSelection,
-    classifyAffectedUnitChanges,
-    estimateAffectedUnitCostMs,
-    type AffectedUnitChangeClassification,
-} from './prAffectedUnitRules.ts';
+import { classifyAffectedUnitChanges, type AffectedUnitChangeClassification } from './prAffectedUnitRules.ts';
 import { git } from './prValidationScopeCheckout.ts';
 
 export * from './prAffectedUnitContract.ts';
 export * from './prAffectedUnitManifest.ts';
+export * from './prAffectedUnitPathTriggers.ts';
 export * from './prAffectedUnitRules.ts';
+export * from './prAffectedUnitShards.ts';
 
 type AffectedUnitPlanState = {
     base: string;
@@ -85,108 +79,84 @@ function errorRun(state: AffectedUnitPlanState, reason: AffectedUnitReason): Aff
     return { manifest: sealAffectedUnitPlan(errorContent(state, reason)), exitCode: 1 };
 }
 
-type BoundedAffectedSelection = {
-    outcome: 'affected' | 'partial' | 'full' | 'error';
+type AffectedSelection = {
+    outcome: 'affected' | 'partial';
     reasons: AffectedUnitReason[];
     selectedSpecs: string[];
-    affectedCount: number | null;
+    affectedCount: number;
 };
 
-function selectBoundedAffectedUnits(
+function selectAffectedUnits(
     affected: ReadonlySet<string>,
     classification: AffectedUnitChangeClassification,
     coverageGaps: readonly AffectedUnitReason[],
-    coveredSources: readonly AffectedUnitReason[]
-): BoundedAffectedSelection {
-    const completeAffected = [...affected].sort(compareText);
-    const bounded = boundAffectedUnitSelection(completeAffected, classification.changedSpecs);
-    const selectedSet = new Set(bounded.selectedSpecs);
-    const omittedChangedReasons: AffectedUnitReason[] = [];
-    const overBudgetChangedReasons: AffectedUnitReason[] = [];
-    for (const path of classification.changedSpecs) {
-        if (!affected.has(path) || selectedSet.has(path)) {
-            continue;
-        }
-        const estimatedMs = estimateAffectedUnitCostMs([path]);
-        if (estimatedMs > MAX_SELECTED_UNIT_ESTIMATED_MS) {
-            overBudgetChangedReasons.push({
-                code: 'changed-spec-exceeds-budget',
-                path,
-                detail: `estimatedMs ${estimatedMs} exceeds ${MAX_SELECTED_UNIT_ESTIMATED_MS}`,
-            });
-        } else {
-            omittedChangedReasons.push({
-                code: 'changed-spec-budget-omitted',
-                path,
-            });
-        }
-    }
-    if (bounded.selectedSpecs.length === 0) {
-        if (omittedChangedReasons.length === 0 && overBudgetChangedReasons.length === affected.size) {
-            return {
-                outcome: 'full',
-                reasons: [
-                    ...bounded.reasons,
-                    ...overBudgetChangedReasons,
-                    ...coverageGaps,
-                    ...classification.excludedSpecReasons,
-                    ...classification.outsideV1Reasons,
-                ],
-                selectedSpecs: [],
-                affectedCount: null,
-            };
-        }
-        return {
-            outcome: 'error',
-            reasons: [
-                ...bounded.reasons,
-                ...omittedChangedReasons,
-                ...overBudgetChangedReasons,
-                { code: 'budget-subset-empty' },
-                ...coverageGaps,
-                ...classification.excludedSpecReasons,
-                ...classification.outsideV1Reasons,
-            ],
-            selectedSpecs: [],
-            affectedCount: bounded.affectedCount,
-        };
-    }
-
-    if (omittedChangedReasons.length > 0) {
-        return {
-            outcome: 'error',
-            reasons: [
-                ...bounded.reasons,
-                ...omittedChangedReasons,
-                ...overBudgetChangedReasons,
-                ...coverageGaps,
-                ...classification.excludedSpecReasons,
-                ...classification.outsideV1Reasons,
-            ],
-            selectedSpecs: [],
-            affectedCount: bounded.affectedCount,
-        };
-    }
-
+    coveredSources: readonly AffectedUnitReason[],
+    pathTriggerReasons: readonly AffectedUnitReason[]
+): AffectedSelection {
+    const selectedSpecs = [...affected].sort(compareText);
+    const affectedCount = selectedSpecs.length;
     const reasons: AffectedUnitReason[] = [
-        ...bounded.reasons,
-        ...overBudgetChangedReasons,
         ...coverageGaps,
         ...classification.excludedSpecReasons,
         ...classification.outsideV1Reasons,
         ...coveredSources,
+        ...pathTriggerReasons,
         ...classification.changedSpecs
-            .filter((path) => selectedSet.has(path))
+            .filter((path) => affected.has(path))
             .map((path): AffectedUnitReason => ({ code: 'changed-spec-selected', path })),
     ];
-    const outcome =
-        bounded.reasons.length > 0 ||
-        overBudgetChangedReasons.length > 0 ||
-        coverageGaps.length > 0 ||
-        classification.excludedSpecReasons.length > 0
-            ? 'partial'
-            : 'affected';
-    return { outcome, reasons, selectedSpecs: bounded.selectedSpecs, affectedCount: bounded.affectedCount };
+    const outcome = coverageGaps.length > 0 || classification.excludedSpecReasons.length > 0 ? 'partial' : 'affected';
+    return { outcome, reasons, selectedSpecs, affectedCount };
+}
+
+function collectAffectedPlanSelection(
+    classification: AffectedUnitChangeClassification,
+    unitSpecs: readonly string[],
+    selection: AffectedUnitGraphSelection
+): {
+    affected: Set<string>;
+    coverageGaps: AffectedUnitReason[];
+    coveredSources: AffectedUnitReason[];
+    pathTriggerReasons: AffectedUnitReason[];
+} {
+    const affected = new Set<string>();
+    for (const spec of selection.selectedSpecs) {
+        if (isV1UnitSpecPath(spec)) {
+            affected.add(spec);
+        }
+    }
+
+    const unitSpecSet = new Set(unitSpecs);
+    const pathTriggerReasons: AffectedUnitReason[] = [];
+    const pathTriggeredPaths = new Set<string>();
+    for (const match of classification.pathTriggerMatches) {
+        if (unitSpecSet.has(match.spec)) {
+            affected.add(match.spec);
+            pathTriggerReasons.push({ code: 'path-trigger', path: match.path, detail: match.spec });
+            pathTriggeredPaths.add(match.path);
+        }
+    }
+
+    const coverageGaps: AffectedUnitReason[] = [];
+    const coveredSources: AffectedUnitReason[] = [];
+    const dependencyIndex = new Set(selection.dependencyIndex);
+    for (const sourcePath of classification.changedSources) {
+        if (dependencyIndex.has(sourcePath)) {
+            coveredSources.push({ code: 'graph-affected', path: sourcePath });
+        } else if (isAffectedUnitSpecRootPath(sourcePath) || !pathTriggeredPaths.has(sourcePath)) {
+            coverageGaps.push({ code: 'no-covering-spec', path: sourcePath });
+        }
+    }
+
+    for (const specPath of classification.changedSpecs) {
+        if (unitSpecSet.has(specPath)) {
+            affected.add(specPath);
+        } else {
+            coverageGaps.push({ code: 'changed-spec-not-collected', path: specPath });
+        }
+    }
+
+    return { affected, coverageGaps, coveredSources, pathTriggerReasons };
 }
 
 /**
@@ -224,7 +194,11 @@ export async function buildAffectedUnitPlan(
     if (classification.fullReasons.length > 0) {
         return make('full', [...classification.fullReasons, ...classification.excludedSpecReasons]);
     }
-    if (classification.changedSpecs.length === 0 && classification.changedSources.length === 0) {
+    if (
+        classification.changedSpecs.length === 0 &&
+        classification.changedSources.length === 0 &&
+        classification.pathTriggerMatches.length === 0
+    ) {
         if (classification.excludedSpecReasons.length > 0) {
             return make('full', classification.excludedSpecReasons);
         }
@@ -237,38 +211,20 @@ export async function buildAffectedUnitPlan(
     const queryPaths = [...new Set([...classification.changedSources, ...classification.changedSpecs])].sort(
         compareText
     );
-    let selection: AffectedUnitGraphSelection;
-    try {
-        selection = await graph.selectAffected(queryPaths);
-    } catch (error) {
-        return make('error', [{ code: 'graph-selection-failed', detail: errorDetail(error) }]);
-    }
-
-    const affected = new Set<string>();
-    for (const spec of selection.selectedSpecs) {
-        if (isV1UnitSpecPath(spec)) {
-            affected.add(spec);
+    let selection: AffectedUnitGraphSelection = { selectedSpecs: [], dependencyIndex: [] };
+    if (queryPaths.length > 0) {
+        try {
+            selection = await graph.selectAffected(queryPaths);
+        } catch (error) {
+            return make('error', [{ code: 'graph-selection-failed', detail: errorDetail(error) }]);
         }
     }
 
-    const coverageGaps: AffectedUnitReason[] = [];
-    const coveredSources: AffectedUnitReason[] = [];
-    const dependencyIndex = new Set(selection.dependencyIndex);
-    for (const sourcePath of classification.changedSources) {
-        if (dependencyIndex.has(sourcePath)) {
-            coveredSources.push({ code: 'graph-affected', path: sourcePath });
-        } else {
-            coverageGaps.push({ code: 'no-covering-spec', path: sourcePath });
-        }
-    }
-
-    for (const specPath of classification.changedSpecs) {
-        if (graph.unitSpecs.includes(specPath)) {
-            affected.add(specPath);
-        } else {
-            coverageGaps.push({ code: 'changed-spec-not-collected', path: specPath });
-        }
-    }
+    const { affected, coverageGaps, coveredSources, pathTriggerReasons } = collectAffectedPlanSelection(
+        classification,
+        graph.unitSpecs,
+        selection
+    );
 
     if (affected.size === 0) {
         if (classification.excludedSpecReasons.length > 0) {
@@ -281,12 +237,18 @@ export async function buildAffectedUnitPlan(
         return make('not-applicable', reasons, [], 0);
     }
 
-    const boundedSelection = selectBoundedAffectedUnits(affected, classification, coverageGaps, coveredSources);
+    const selectionResult = selectAffectedUnits(
+        affected,
+        classification,
+        coverageGaps,
+        coveredSources,
+        pathTriggerReasons
+    );
     return make(
-        boundedSelection.outcome,
-        boundedSelection.reasons,
-        boundedSelection.selectedSpecs,
-        boundedSelection.affectedCount
+        selectionResult.outcome,
+        selectionResult.reasons,
+        selectionResult.selectedSpecs,
+        selectionResult.affectedCount
     );
 }
 

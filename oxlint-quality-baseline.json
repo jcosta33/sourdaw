@@ -3404,9 +3404,6 @@
         },
         "eslint/max-lines-per-function": {
             "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 4
         }
     },
     "src/modules/AiRuntime/useCases/submitAdmittedPromptRequest.ts": {
@@ -9533,9 +9530,6 @@
     "src/modules/ControlSurface/useCases/midiLearn/handleMidiMessage.ts": {
         "eslint/complexity": {
             "count": 1
-        },
-        "eslint/max-depth": {
-            "count": 2
         }
     },
     "src/modules/ControlSurface/useCases/midiLearn/scaleMidiValue.ts": {
@@ -10063,14 +10057,6 @@
             "count": 1
         }
     },
-    "src/modules/DawInterchange/useCases/serializeProjectXml.ts": {
-        "sourdaw-craft/no-long-array-chain": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
-        }
-    },
     "src/modules/ElasticAudio/presentations/views/__tests__/ElasticEditorPanel.spec.tsx": {
         "vitest/no-conditional-expect": {
             "count": 13
@@ -10431,36 +10417,6 @@
     "src/modules/Gluten/useCases/glutenParamBridge/helpers.ts": {
         "typescript/no-non-null-assertion": {
             "count": 1
-        }
-    },
-    "src/modules/GrandBoule/presentations/components/MidiCalibrationPanel.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/GrandBoule/presentations/components/SpectralWaterfall.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 7
-        }
-    },
-    "src/modules/GrandBoule/presentations/components/StringVibrationView.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-params": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 9
         }
     },
     "src/modules/GrandBoule/presentations/views/__tests__/GrandBoulePanel.spec.tsx": {

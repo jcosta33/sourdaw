@@ -74,14 +74,16 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     describeTrackRemoval: mocks.describeTrackRemoval,
 }));
 
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeAppAction: mocks.executeAppAction,
     executeUserAppAction: mocks.executeUserAppAction,
     executeUserAppActionBatch: mocks.executeUserAppActionBatch,
     trackPendingForwardCommit: vi.fn((promise: Promise<unknown>) => promise),
 }));
 
-vi.mock('#/modules/CrdtDocument/useCases', () => ({
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
     captureProjectIdentity: () => mocks.captureProjectIdentity(),
 }));
 
