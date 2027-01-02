@@ -221,7 +221,7 @@ async function exportWav(page: Page, path: string): Promise<Wav> {
         const wav = dialog.getByTestId('export-format-wav');
         await expect(wav).toBeChecked();
         for (const name of ['MP3', 'FLAC', 'Ogg Vorbis', 'Opus']) {
-            await expect(dialog.getByRole('checkbox', { name: new RegExp(name) })).not.toBeChecked();
+            await expect(dialog.getByRole('checkbox', { name, exact: true })).not.toBeChecked();
         }
         const mp3 = dialog.getByRole('checkbox', { name: 'MP3', exact: true });
         await mp3.check();
