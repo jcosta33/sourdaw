@@ -2386,14 +2386,21 @@ describe('project directory save and cold Recent open', () => {
                 await release.promise;
             };
             const compact = vi.spyOn(runtime.crdt, 'compactProject');
+            const isExplicitFolderBoundary =
+                boundary === 'unload' || boundary === 'clear-runtime' || boundary === 'persist';
+            let binding: ReturnType<typeof folder.bound.get>;
+            let prepareDirectoryRead:
+                | typeof import('../../projectDirectoryRead').prepareProjectDirectoryRead
+                | undefined;
             let directory;
-            if (boundary === 'unload') {
-                const binding = folder.bound.get('last');
+            if (isExplicitFolderBoundary) {
+                binding = folder.bound.get('last');
                 if (!binding) {
                     throw new Error('Expected a real saved directory binding');
                 }
                 const { prepareProjectDirectoryRead } = await import('../../projectDirectoryRead');
-                directory = await prepareProjectDirectoryRead(binding, () => true);
+                prepareDirectoryRead = prepareProjectDirectoryRead;
+                directory = await prepareDirectoryRead(binding, () => true);
             }
             if (boundary === 'binding') {
                 folder.beforeBindingRead = hold;
@@ -2438,7 +2445,7 @@ describe('project directory save and cold Recent open', () => {
             const loading = runtime.project.loadProject({
                 transaction: runtime.runProjectLoadTransaction(),
                 directory,
-                explicit: boundary === 'unload',
+                explicit: isExplicitFolderBoundary,
                 shouldContinue: () => boundary === 'unload' || live,
                 shouldProceed: () => boundary !== 'unload' || live,
             });
@@ -2471,9 +2478,23 @@ describe('project directory save and cold Recent open', () => {
                 runtime.directory.beforeRead = undefined;
                 vi.restoreAllMocks();
             }
-            await expect(
-                runtime.project.loadProject({ transaction: runtime.runProjectLoadTransaction() })
-            ).resolves.toBe(true);
+            if (boundary === 'clear-runtime' || boundary === 'persist') {
+                if (!binding || !prepareDirectoryRead) {
+                    throw new Error('Expected a real saved directory binding');
+                }
+                const successorDirectory = await prepareDirectoryRead(binding, () => true);
+                await expect(
+                    runtime.project.loadProject({
+                        transaction: runtime.runProjectLoadTransaction(),
+                        directory: successorDirectory,
+                        explicit: true,
+                    })
+                ).resolves.toBe(true);
+            } else {
+                await expect(
+                    runtime.project.loadProject({ transaction: runtime.runProjectLoadTransaction() })
+                ).resolves.toBe(true);
+            }
             expect(runtime.project.getDurableProjectOwnerId()).toBe(runtime.projectId);
             expect(
                 runtime.audio.getCachedAudioBuffer({ bufferId: runtime.clip.audioBufferId! })?.getChannelData(0)[1]
@@ -2508,6 +2529,12 @@ describe('project directory save and cold Recent open', () => {
     it('surfaces a current PCM durability refusal without compacting and admits a current successor', async () => {
         const runtime = await createSavedDirectoryProject();
         await createOutgoingDirectoryProject(runtime);
+        const binding = folder.bound.get('last');
+        if (!binding) {
+            throw new Error('Expected a real saved directory binding');
+        }
+        const { prepareProjectDirectoryRead } = await import('../../projectDirectoryRead');
+        const directory = await prepareProjectDirectoryRead(binding, () => true);
         const importBuffers = runtime.audio.importCachedAudioBuffers;
         vi.spyOn(runtime.audio, 'importCachedAudioBuffers').mockImplementationOnce(async (input) => {
             const candidate = await importBuffers(input);
@@ -2520,14 +2547,21 @@ describe('project directory save and cold Recent open', () => {
         await expect(
             runtime.project.loadProject({
                 transaction: runtime.runProjectLoadTransaction(),
+                directory,
+                explicit: true,
                 shouldContinue: () => true,
             })
         ).rejects.toThrow('Project directory PCM could not be persisted');
         expect(compact).not.toHaveBeenCalled();
         vi.restoreAllMocks();
-        await expect(runtime.project.loadProject({ transaction: runtime.runProjectLoadTransaction() })).resolves.toBe(
-            true
-        );
+        const successorDirectory = await prepareProjectDirectoryRead(binding, () => true);
+        await expect(
+            runtime.project.loadProject({
+                transaction: runtime.runProjectLoadTransaction(),
+                directory: successorDirectory,
+                explicit: true,
+            })
+        ).resolves.toBe(true);
         expect(runtime.project.getDurableProjectOwnerId()).toBe(runtime.projectId);
     }, 70_000);
 
