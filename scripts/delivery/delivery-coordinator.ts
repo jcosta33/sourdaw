@@ -226,7 +226,8 @@ export async function coordinateDelivery(
                                 try {
                                     preparedLane = dependencies.prepareCleanup?.(primaryRoot, snapshot);
                                 } catch (error) {
-                                    const reason = error instanceof CleanupRefusal ? error.message : 'Git or filesystem inspection failed';
+                                    const fallback = 'Git or filesystem inspection failed';
+                                    const reason = error instanceof CleanupRefusal ? error.message : fallback;
                                     const message = `Delivery continuing; local cleanup unavailable: ${reason}.`;
                                     dependencies.reportCleanupFailure?.(message);
                                 }
