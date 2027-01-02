@@ -87,12 +87,21 @@ const buildCrashContext = (safeStartStore: SafeStartMarkerStore): DiagnosticRepo
     if (marker === null) {
         return { crashedPreviously: false, loadingPlugins: [] };
     }
-    return {
+    const context: {
+        crashedPreviously: true;
+        startedAt?: string;
+        projectOpen: boolean;
+        loadingPlugins: DiagnosticReportCrashContext['loadingPlugins'];
+    } = {
         crashedPreviously: true,
-        startedAt: new Date(marker.startedAtMs).toISOString(),
         projectOpen: marker.projectOpen,
         loadingPlugins: marker.loadingPlugins,
     };
+    const startedAtDate = new Date(marker.startedAtMs);
+    if (!Number.isNaN(startedAtDate.getTime())) {
+        context.startedAt = startedAtDate.toISOString();
+    }
+    return context;
 };
 
 const collectDiagnosticSnapshot = (

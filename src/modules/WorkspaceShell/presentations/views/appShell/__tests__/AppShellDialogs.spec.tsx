@@ -203,7 +203,13 @@ function createFakeWorkspaceEventBus(): WorkspaceEventBus & { fire: (event: stri
     };
 }
 
-const SafeStartDiagnosticHarness = (): ReactElement => {
+type SafeStartDiagnosticHarnessProps = {
+    readonly onOpenWithoutPlugins?: () => void;
+};
+
+const SafeStartDiagnosticHarness = ({
+    onOpenWithoutPlugins = vi.fn(),
+}: SafeStartDiagnosticHarnessProps): ReactElement => {
     const dialogs = useShellDialogs({
         branchManagerOpen: false,
         commandPaletteOpen: false,
@@ -227,7 +233,7 @@ const SafeStartDiagnosticHarness = (): ReactElement => {
                 loadingPlugins: [{ instanceId: 'inst-1', pluginId: 'vst3:crash', pluginName: 'CrashSynth' }],
             }}
             safeStartChoice={{
-                onOpenWithoutPlugins: vi.fn(),
+                onOpenWithoutPlugins,
                 onOpenWithoutCrashingPlugins: vi.fn(),
                 onOpenNormally: vi.fn(),
                 onGoToStartScreen: vi.fn(),
@@ -285,7 +291,8 @@ describe('AppShellDialogs diagnostic report integration', () => {
     });
 
     it('opens DiagnosticReportDialog from SafeStartDialog and returns to SafeStartDialog on close', async () => {
-        render(<SafeStartDiagnosticHarness />);
+        const onOpenWithoutPlugins = vi.fn();
+        render(<SafeStartDiagnosticHarness onOpenWithoutPlugins={onOpenWithoutPlugins} />);
 
         expect(screen.getByRole('dialog', { name: 'Safe Start' })).toBeInTheDocument();
 
@@ -300,5 +307,8 @@ describe('AppShellDialogs diagnostic report integration', () => {
 
         expect(screen.queryByRole('dialog', { name: 'Diagnostic Report' })).not.toBeInTheDocument();
         expect(screen.getByRole('dialog', { name: 'Safe Start' })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Open without plug-ins' }));
+        expect(onOpenWithoutPlugins).toHaveBeenCalledTimes(1);
     });
 });

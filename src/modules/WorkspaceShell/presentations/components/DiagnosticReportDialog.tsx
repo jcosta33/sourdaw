@@ -9,6 +9,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '#/components/ui/dialog';
+import { DIALOG_SERVICE_LAYER } from '#/infra/dialogService/dialogServiceLayer';
 import { cn } from '#/utils/Styles/cn';
 import { LIFTED_SURFACE_CLASS_NAME } from '#/utils/UI/liftedSurface';
 
@@ -87,8 +88,10 @@ export const DiagnosticReportDialog = ({
             <DialogContent
                 size="lg"
                 showCloseButton={false}
+                overlayClassName={DIALOG_SERVICE_LAYER}
                 aria-describedby={descriptionId}
                 className={cn(
+                    DIALOG_SERVICE_LAYER,
                     'flex max-h-[calc(100dvh-2rem)] w-[640px] max-w-[calc(100%-2rem)] flex-col gap-4 p-6',
                     LIFTED_SURFACE_CLASS_NAME
                 )}

@@ -29,6 +29,7 @@ describe('DiagnosticReportDialog', () => {
         render(<DiagnosticReportDialog {...props} />);
 
         const dialog = screen.getByRole('dialog', { name: 'Diagnostic Report' });
+        expect(dialog).toHaveClass('z-[10000]');
         expect(dialog).toHaveTextContent('Nothing is sent automatically.');
         expect(dialog).toHaveTextContent('.dmp');
 
