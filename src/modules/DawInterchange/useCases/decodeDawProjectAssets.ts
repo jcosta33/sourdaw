@@ -1,5 +1,5 @@
 import { hashBytesSha256, parseContentAddressedWavHash } from '#/infra/archive/contentHash';
-import { getAudioContext } from '#/modules/AudioEngine/useCases';
+import { decodePcm16Wav, getAudioContext } from '#/modules/AudioEngine/useCases';
 
 export type DecodedDawProjectAssets = {
     audioBuffers: Record<string, AudioBuffer>;
@@ -29,7 +29,9 @@ async function decodeSingleDawProjectAsset(
     const copy = new Uint8Array(bytes.byteLength);
     copy.set(bytes);
     try {
-        const buffer = await context.decodeAudioData(copy.buffer);
+        const buffer = await (
+            decodePcm16Wav(copy.buffer, context, { shouldContinue }) ?? context.decodeAudioData(copy.buffer)
+        );
         if (shouldContinue?.() === false) {
             return 'aborted';
         }
