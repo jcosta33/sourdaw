@@ -312,7 +312,11 @@ describe('Sidebar route focus across browser tabs', () => {
         fireEvent.click(opener);
         expect(screen.getByRole('button', { name: 'Synth, back' })).toBeInTheDocument();
 
+        // Switching tabs unmounts InstrumentsTab so the remount reads the updated catalog.
+        fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
         catalogMocks.getFactoryPresets.mockReturnValue([]);
+        fireEvent.click(screen.getByRole('tab', { name: 'Instruments' }));
+
         const backButton = screen.getByRole('button', { name: 'Synth, back' });
         backButton.focus();
         fireEvent.click(backButton, { detail: 0 });
