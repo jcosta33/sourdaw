@@ -27,10 +27,10 @@ import {
     type OpenLaneCli,
     type OpenLanePort,
 } from '../openLane.ts';
-import { laneBranchName } from '../prContract.ts';
+import { guardFailureReceiptPath, laneBranchName } from '../prContract.ts';
 import { pruneTarget, shellPort as pruneShellPort } from '../pruneLane.ts';
-import { parseWorktrees } from '../removeLane.ts';
-import { detectAuthorLane } from '../resourceGuard.ts';
+import { parseWorktrees, shellPort as removalShellPort, strandLane } from '../removeLane.ts';
+import { detectAuthorLane, writeGuardFailureReceipt, type DetectedLane } from '../resourceGuard.ts';
 import { runSharedConfigWrite } from '../sharedGitConfig.ts';
 import { readLaneStack, writeLaneStack } from '../stackedLanes.ts';
 
@@ -42,14 +42,14 @@ import { relativeImportClosure } from './fixtures/relativeImportClosure.ts';
  * own proof.
  *
  * The first claim is narrow: `openLane`'s own body only ever calls the methods on its injected
- * `OpenLanePort` â€” it holds no other route out. Driving it through `runCli` with a port built
+ * `OpenLanePort` — it holds no other route out. Driving it through `runCli` with a port built
  * entirely of fakes (`fakeCli`/`fakePort`) proves exactly that, and nothing broader: a fake port
  * cannot demonstrate that the *real* port stays offline, because the fake never reaches
  * `child_process` in the first place, guard or no guard.
  *
  * The second claim is the one that actually matters for the shipped binary: the real default
- * `shellCli` â€” `verifyTrustedBlob` and `createPort`, both wired to the real `spawnCapture`/
- * `spawnRun` â€” never reaches `gh`. That can only be shown by driving `runCli` with the unmodified
+ * `shellCli` — `verifyTrustedBlob` and `createPort`, both wired to the real `spawnCapture`/
+ * `spawnRun` — never reaches `gh`. That can only be shown by driving `runCli` with the unmodified
  * `shellCli`, which is what `'runCli reaches only git, never gh, when driven with the real default
  * shellCli'` below does. `vi.mock('node:child_process')` is not how that test gets its
  * interception: it does not intercept a module under `scripts/`, and the sibling spec that trusted
@@ -57,9 +57,9 @@ import { relativeImportClosure } from './fixtures/relativeImportClosure.ts';
  *
  * The interception that does work is this recorder. The transformed imports snapshot each spawn
  * entry off the builtin module object when the module is first imported, so an interceptor
- * installed later is read by nobody â€” it has to be in place before the imports, which is what
+ * installed later is read by nobody — it has to be in place before the imports, which is what
  * `vi.hoisted` is for. What it installs is a permanent dispatcher that passes straight through, and
- * `record` switches it to recording â€” and throwing on every call â€” only for the body of one test.
+ * `record` switches it to recording — and throwing on every call — only for the body of one test.
  * That throw is what keeps the real-`shellCli` test safe to run anywhere: it fires before the real
  * `spawnSync` ever executes, so nothing is actually spawned, no worktree is actually created, and
  * the assertion holds regardless of the local repo's relationship to `origin/main`. `afterAll` puts
@@ -257,11 +257,31 @@ describe('explicit lane checkout paths', () => {
         expect(firstGuard?.laneName).not.toBe(secondGuard?.laneName);
     });
 
+    function recordGuardFailure(lane: DetectedLane): string {
+        writeGuardFailureReceipt(lane.primaryRoot, {
+            version: 1,
+            lane: lane.laneName,
+            branch: lane.branch,
+            headSha: lane.headSha,
+            cwd: lane.worktreePath,
+            failedAt: '2026-11-24T00:00:00Z',
+            reason: 'memory',
+            command: 'pnpm',
+            args: ['test:run', 'fixture.spec.ts'],
+            profile: 'focused',
+            peakRssBytes: 10,
+            maxRssBytes: 5,
+            durationMs: 100,
+        });
+        return guardFailureReceiptPath(lane.primaryRoot, lane.laneName);
+    }
+
     function externalLanes(fixture: ReturnType<typeof creationFixture>) {
         const workspace = externalWorkspace();
         const lanes = ['first', 'second'].map((slug) => {
             const path = join(workspace, slug, 'sourdaw');
             openLane('fix', undefined, slug, 'glm-5.3', fixture.port, undefined, path);
+            // Give a head-targeted cleanup a different commit for each same-basename checkout.
             fixture.gitAt(path, ['commit', '--allow-empty', '-m', `fix: ${slug}`]);
             const lane = detectAuthorLane(path);
             if (lane === undefined) {
@@ -271,6 +291,53 @@ describe('explicit lane checkout paths', () => {
         });
         return { first: lanes[0]!, second: lanes[1]!, workspace };
     }
+
+    function localRemovalPort(fixture: ReturnType<typeof creationFixture>) {
+        const native = removalShellPort(
+            {
+                capture: (command, args) => {
+                    expect(command).toBe('git');
+                    return fixture.git(...args);
+                },
+                run: (command, args) => {
+                    expect(command).toBe('git');
+                    fixture.git(...args);
+                },
+            },
+            fixture.root
+        );
+        return {
+            ...native,
+            fetch: () => {},
+            currentDirectory: () => fixture.root,
+            active: () => false,
+            ignored: () => [],
+            pullRequests: () => [],
+            remoteHead: () => undefined,
+            repository: () => 'jcosta33/sourdaw',
+            log: () => {},
+        };
+    }
+
+    it('strands one external lane without consuming its sibling or the sibling receipt', () => {
+        const fixture = creationFixture();
+        const { first, second } = externalLanes(fixture);
+        const firstReceipt = recordGuardFailure(first);
+        const secondReceipt = recordGuardFailure(second);
+        const removal = localRemovalPort(fixture);
+
+        strandLane(first.worktreePath, 'fixture verifies external stranding', removal);
+        expect(existsSync(first.worktreePath)).toBe(false);
+        expect(existsSync(firstReceipt)).toBe(false);
+        expect(existsSync(second.worktreePath)).toBe(true);
+        expect(existsSync(secondReceipt)).toBe(true);
+        expect(fixture.git('rev-parse', `refs/sourdaw/strands/${first.laneName}`)).toBe(first.headSha);
+
+        strandLane(second.worktreePath, 'fixture verifies sibling stranding', removal);
+        expect(existsSync(second.worktreePath)).toBe(false);
+        expect(existsSync(secondReceipt)).toBe(false);
+        expect(fixture.git('rev-parse', `refs/sourdaw/strands/${second.laneName}`)).toBe(second.headSha);
+    }, 15_000);
 
     it('prunes an opted-in external lane, preserving unrelated and replacement worktrees', () => {
         const fixture = creationFixture();
@@ -755,7 +822,7 @@ describe('lane open', () => {
     /**
      * This proves only that `openLane`'s own body reaches no child process independently of its
      * port: `fakeCli` replaces both `verifyTrustedBlob` and `createPort`, so nothing here exercises
-     * the real `shellCli` â€” see the real-wiring test below for that claim.
+     * the real `shellCli` — see the real-wiring test below for that claim.
      */
     it("openLane's own body reaches no child process, independent of what its port does", () => {
         const { port, calls, logs } = fakePort();
@@ -787,7 +854,7 @@ describe('lane open', () => {
      * This is the claim that actually matters for the shipped binary: driven with the unmodified
      * default `shellCli` (real `verifyTrustedBlob`, real `createPort`, both wired to the real
      * `spawnCapture`/`spawnRun`), `runCli` never asks for `gh`. The recorder throws on the first
-     * real `spawnSync` call â€” the `git rev-parse` revision probe inside `verifyTrustedBlob` â€” before
+     * real `spawnSync` call — the `git rev-parse` revision probe inside `verifyTrustedBlob` — before
      * it can actually execute, so nothing is truly spawned and no worktree is created; the throw
      * propagates, so `runCli` reports exit 1. Every command attempted is named `git`; the assertion
      * holds independent of the local working tree's relationship to `origin/main`, because the
@@ -1054,8 +1121,8 @@ describe('lane open', () => {
 
     /**
      * The port-level ledger above proves only that a method ran; the config writes themselves are
-     * built in `shellPort`, so driving that with a fake runner is what puts the exact argv â€” and
-     * the lane path as every command's working directory â€” under assertion.
+     * built in `shellPort`, so driving that with a fake runner is what puts the exact argv — and
+     * the lane path as every command's working directory — under assertion.
      */
     it('emits the exact identity config sequence, in the lane path, for every command', () => {
         const commands: string[][] = [];

@@ -11979,7 +11979,7 @@ describe('delivery author authentication', () => {
             'dispose',
         ]);
     }, 30_000);
-    it.each(['fresh', 'already merged', 'failed'] as const)(
+    it.each(['fresh', 'already merged', 'failed', 'cleanup failed', 'cleanup refused'] as const)(
         'cleans only after a fresh completed delivery and lock release: %s',
         async (scenario) => {
             const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-cleanup-'));
@@ -12024,15 +12024,30 @@ describe('delivery author authentication', () => {
                     expect(lane.head).toBe(headSha);
                     expect(events.at(-1)).toBe('released');
                     events.push('cleaned');
+                    if (scenario === 'cleanup failed') {
+                        throw new Error('private diagnostic');
+                    }
+                    if (scenario === 'cleanup refused') {
+                        throw new CleanupRefusal('worktree has changes');
+                    }
                 };
+                dependencies.reportCleanupFailure = (message) => events.push(message);
                 if (scenario === 'failed') {
                     dependencies.deliver = () => { throw new Error('delivery refused'); };
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).rejects.toThrow('delivery refused');
                 } else {
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).resolves.toBeUndefined();
                 }
-                expect(events.includes('cleaned')).toBe(scenario === 'fresh');
-                expect(events.includes('prepared')).toBe(scenario === 'fresh');
+                const fresh = scenario !== 'already merged' && scenario !== 'failed';
+                expect(events.includes('cleaned')).toBe(fresh);
+                expect(events.includes('prepared')).toBe(fresh);
+                if (scenario === 'cleanup failed') {
+                    expect(events.at(-1)).toContain('Git or filesystem operation failed');
+                    expect(events.join('\n')).not.toContain('private diagnostic');
+                }
+                if (scenario === 'cleanup refused') {
+                    expect(events.at(-1)).toContain('worktree has changes');
+                }
             } finally {
                 rmSync(root, { recursive: true, force: true });
             }
@@ -16944,7 +16959,7 @@ describe('delivery while main moves', () => {
 });
 
 describe('delivered local lane cleanup', () => {
-    it.each(['clean', 'dirty', 'ignored', 'changed lock'] as const)(
+    it.each(['clean', 'dirty', 'ignored', 'changed lock', 'assume unchanged', 'skip worktree', 'detached operation'] as const)(
         'preserves unrelated work and handles a %s lane',
         (state) => {
             const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-delivered-lane-')));
@@ -16976,6 +16991,17 @@ describe('delivered local lane cleanup', () => {
                 }
                 if (state === 'ignored') {
                     writeFileSync(join(lane, '.env'), 'keep');
+                }
+                if (state === 'assume unchanged' || state === 'skip worktree') {
+                    const flag = state === 'assume unchanged' ? '--assume-unchanged' : '--skip-worktree';
+                    git('-C', lane, 'update-index', flag, '.gitignore');
+                    writeFileSync(join(lane, '.gitignore'), 'keep');
+                }
+                if (state === 'detached operation') {
+                    const detached = join(parent, 'detached');
+                    git('worktree', 'add', '--detach', detached, head);
+                    const admin = git('-C', detached, 'rev-parse', '--absolute-git-dir');
+                    writeFileSync(join(admin, 'BISECT_START'), 'fix/example');
                 }
                 if (state === 'changed lock') {
                     git('worktree', 'unlock', lane);

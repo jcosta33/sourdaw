@@ -1179,6 +1179,7 @@
                 "scripts/__tests__/fixtures/resourceGuardSignalHarness.ts",
                 "scripts/__tests__/historicalStackAdmission.spec.ts",
                 "scripts/__tests__/hostedAptInstall.spec.ts",
+                "scripts/__tests__/laneActivity.spec.ts",
                 "scripts/__tests__/laneAdoption.spec.ts",
                 "scripts/__tests__/openLane.spec.ts",
                 "scripts/__tests__/pnpmLock.spec.ts",
