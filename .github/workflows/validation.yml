@@ -638,6 +638,9 @@ jobs:
       - name: Health gate infrastructure
         run: pnpm test:health-gates
 
+      - name: Trusted command closure parity
+        run: node scripts/checkTrustedSnapshotClosure.ts
+
       - name: Size baseline only shrinks
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
