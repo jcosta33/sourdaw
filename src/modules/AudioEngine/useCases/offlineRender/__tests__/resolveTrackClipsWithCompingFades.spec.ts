@@ -187,11 +187,13 @@ describe('resolveTrackClipsWithComping fade slicing', () => {
             return list[0]!;
         });
 
-        const [p1, p2, p3] = playbacks as [
-            (typeof playbacks)[number],
-            (typeof playbacks)[number],
-            (typeof playbacks)[number],
-        ];
+        const [p1, p2, p3] = playbacks;
+        expect(p1).toBeDefined();
+        expect(p2).toBeDefined();
+        expect(p3).toBeDefined();
+        if (!p1 || !p2 || !p3) {
+            throw new Error('Expected 3 projected playbacks');
+        }
 
         // Piece 1 [0, 12]: 8-beat (4s) fade-in, not clamped to 6 beats (3s); only micro-fade at beat 12 (6s).
         expect(p1.startSec).toBe(0);

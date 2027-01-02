@@ -9,11 +9,10 @@ import { PARTIAL_FADE_ENDPOINT_KEYS } from '#/utils/clipFadeEnvelope';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
-import { type TakeLaneStoreState } from '../../../models/TakeLane';
 import { type TempoTimeline } from '../../../models/TempoTimeline';
 import { type Clip } from '../../../models/Track';
 import { __resetGainEnvelopesForTest } from '../../../stores/gainEnvelopeStore';
-import { takeLaneStore } from '../../../stores/takeLaneStore';
+import { takeLaneStore, type TakeLaneStoreState } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
 import { splitClip } from '../../clipEditing/splitClip';
 import { resolveClipsWithComping } from '../../resolveComping';
@@ -45,18 +44,21 @@ function makeAudioClip(overrides: Partial<Clip> = {}): Clip {
 }
 
 function makeMidiClip(overrides: Partial<Clip> = {}): Clip {
-    return ClipDummy.create({
+    const clip = ClipDummy.create({
         id: 'midi-1',
         trackId: TRACK_ID,
         name: 'MIDI',
         startBeat: 0,
         endBeat: 32,
         type: 'midi',
-        audioBufferId: undefined,
         fadeInBeats: 0,
         fadeOutBeats: 0,
         ...overrides,
     });
+    if (!Object.hasOwn(overrides, 'audioBufferId')) {
+        delete clip.audioBufferId;
+    }
+    return clip;
 }
 
 function expectNoPartialKeys(clip: Partial<Record<string, unknown>>, allowed: readonly string[] = []): void {
