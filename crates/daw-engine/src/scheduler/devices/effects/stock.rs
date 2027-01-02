@@ -1,13 +1,23 @@
 //! The engine-owned stock Gain body.
 
+use crate::scheduler::devices::resting::first_nonzero_frame;
 use daw_dsp::primitives::db_to_linear;
 
 /// The native stock Gain insert caches the amplitude for its `gain-level` dB control.
 pub struct StockGainBody {
     pub(in crate::scheduler::devices) amplitude: f32,
+    #[cfg(test)]
+    pub(crate) rested_blocks: u64,
 }
 
 impl StockGainBody {
+    pub(in crate::scheduler::devices) const fn new() -> Self {
+        Self {
+            amplitude: 1.0,
+            #[cfg(test)]
+            rested_blocks: 0,
+        }
+    }
     pub fn addresses_parameter(name: &str) -> bool {
         name == "gain_db"
     }
@@ -25,13 +35,32 @@ impl StockGainBody {
         true
     }
 
-    pub(in crate::scheduler::devices) fn process(
-        &self,
+    pub(in crate::scheduler::devices) fn process_with_resting(
+        &mut self,
         left: &mut [f32],
         right: &mut [f32],
         frames: usize,
+        resting_enabled: bool,
     ) {
-        for sample in left[..frames].iter_mut().chain(&mut right[..frames]) {
+        if frames == 0 {
+            return;
+        }
+        let start = if resting_enabled {
+            let Some(first) = first_nonzero_frame(left, right, frames) else {
+                #[cfg(test)]
+                {
+                    self.rested_blocks += 1;
+                }
+                return;
+            };
+            first
+        } else {
+            0
+        };
+        for sample in left[start..frames]
+            .iter_mut()
+            .chain(&mut right[start..frames])
+        {
             *sample *= self.amplitude;
         }
     }

@@ -11,6 +11,7 @@ use crate::pdc::CompensationDelay;
 use crate::plugin_slot::MidiChannelMessage;
 use crate::plugin_slot::MidiNoteEvent;
 use crate::scheduler::devices::registry::PluginCore;
+use crate::scheduler::devices::resting::EffectRestGate;
 use crate::timeline::DeviceParamQueue;
 
 /// Where in the graph an effect is processed.
@@ -210,6 +211,8 @@ pub(in crate::scheduler) struct ActiveEffect {
     /// capacity and held inline, so queuing one neither allocates nor is
     /// freed on the audio thread.
     pub(in crate::scheduler) pending_params: DeviceParamQueue,
+    /// Per-slot holdover gate for `QuietHoldover` devices.
+    pub(in crate::scheduler) rest_gate: EffectRestGate,
 }
 /// Every note a note-off the store still holds would release, were the
 /// playhead to run on from `from_frame`.

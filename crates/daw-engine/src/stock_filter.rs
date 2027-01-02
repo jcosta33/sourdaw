@@ -9,6 +9,10 @@ pub struct StockFilterBody {
     coefficients: BiquadCoeffs,
     left: BiquadState,
     right: BiquadState,
+    resting: bool,
+    quiet_frames: usize,
+    #[cfg(test)]
+    pub(crate) rested_blocks: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -63,6 +67,10 @@ impl StockFilterBody {
             coefficients: mode.coefficients(cutoff_hz, resonance, sample_rate),
             left: BiquadState::new(),
             right: BiquadState::new(),
+            resting: true,
+            quiet_frames: 0,
+            #[cfg(test)]
+            rested_blocks: 0,
         }
     }
 
@@ -102,14 +110,60 @@ impl StockFilterBody {
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn process(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
-        for (left, right) in left[..frames].iter_mut().zip(&mut right[..frames]) {
+        self.process_with_resting(left, right, frames, true);
+    }
+
+    pub(crate) fn process_with_resting(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        frames: usize,
+        resting_enabled: bool,
+    ) {
+        if frames == 0 {
+            return;
+        }
+        let start = if resting_enabled && self.resting {
+            let Some(k) = crate::scheduler::first_nonzero_frame(left, right, frames) else {
+                #[cfg(test)]
+                {
+                    self.rested_blocks += 1;
+                }
+                return;
+            };
+            self.resting = false;
+            self.quiet_frames = 0;
+            k
+        } else {
+            0
+        };
+        let input_silent =
+            resting_enabled && start == 0 && crate::scheduler::is_block_silent(left, right, frames);
+        for (left, right) in left[start..frames]
+            .iter_mut()
+            .zip(&mut right[start..frames])
+        {
             // Keep an invalid sample from the previous insert out of the IIR history.
             *left = finite_sample(self.left.process(finite_sample(*left), &self.coefficients));
             *right = finite_sample(
                 self.right
                     .process(finite_sample(*right), &self.coefficients),
             );
+        }
+        if resting_enabled {
+            if input_silent && crate::scheduler::is_block_silent(left, right, frames) {
+                self.quiet_frames = self.quiet_frames.saturating_add(frames);
+                if self.quiet_frames >= 4 {
+                    self.resting = true;
+                }
+            } else {
+                self.quiet_frames = 0;
+            }
+        } else {
+            self.resting = false;
+            self.quiet_frames = 0;
         }
     }
 }

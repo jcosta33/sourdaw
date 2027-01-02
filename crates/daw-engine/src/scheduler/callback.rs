@@ -90,6 +90,7 @@ impl AudioScheduler {
                 &self.transport,
                 self.sample_rate,
                 &mut self.midi_rt_diagnostics,
+                self.device_resting_enabled,
                 DeviceAudioSpan {
                     left,
                     right,
@@ -141,6 +142,7 @@ impl AudioScheduler {
                 &self.transport,
                 self.sample_rate,
                 &mut self.midi_rt_diagnostics,
+                self.device_resting_enabled,
                 DeviceAudioSpan {
                     left: discard_left,
                     right: discard_right,

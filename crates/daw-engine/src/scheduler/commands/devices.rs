@@ -56,6 +56,7 @@ impl AudioScheduler {
         admission.model = effect
             .instance
             .replace_grinder_native_model(admission.model.take());
+        effect.rest_gate.wake();
         self.pdc_dirty |= effect.refresh_declared_latency();
         admission.applied.store(true, Ordering::Release);
         cleared_model
@@ -158,6 +159,7 @@ impl AudioScheduler {
                 // producer that lost track of what this id holds.
                 retired_model = take_cleared_grinder_model(&mut effect.instance, param, value);
                 if apply_builtin_param(&mut effect.instance, param, value) {
+                    effect.rest_gate.wake();
                     // A body that reports its own latency may have
                     // moved it on this very write, and the write is
                     // the only notice the graph gets.
@@ -242,6 +244,7 @@ impl AudioScheduler {
             let was_bypassed = self.effects[slot].bypassed;
             self.effects[slot].bypassed = bypassed;
             if was_bypassed != bypassed {
+                self.effects[slot].rest_gate.wake();
                 self.effects[slot].instance.on_bypass_transition(bypassed);
             }
             // A body whose declared figure follows its own bypass
