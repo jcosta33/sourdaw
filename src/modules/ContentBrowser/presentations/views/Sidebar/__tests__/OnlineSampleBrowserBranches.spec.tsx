@@ -45,8 +45,16 @@ describe('OnlineSampleBrowser — source links', () => {
         expect(source).toHaveAttribute('target', '_blank');
         expect(source).toHaveAttribute('rel', 'noopener noreferrer');
         expect(screen.getByText('Check each instrument’s SFZ license')).toBeVisible();
-        expect(screen.getByText('Link unavailable. Karoryfer lists CC0.')).toBeVisible();
-        expect(screen.getByText('Link unavailable. Karoryfer lists CC0 for current versions.')).toBeVisible();
+        expect(screen.getByRole('link', { name: 'Black & Blue Basses' })).toHaveAttribute(
+            'href',
+            'https://github.com/sfzinstruments/karoryfer.black-and-blue-basses'
+        );
+        expect(screen.getByRole('link', { name: 'Ergo EUB' })).toHaveAttribute(
+            'href',
+            'https://github.com/sfzinstruments/karoryfer.ergo'
+        );
+        expect(screen.getByText('Karoryfer lists CC0.')).toBeVisible();
+        expect(screen.getByText('Karoryfer lists CC0 for current versions.')).toBeVisible();
         expect(screen.getByText('Collection-wide terms unclear. Check each repository.')).toBeVisible();
         expect(screen.getByText('Berklee cites CC Attribution. Check the item.')).toBeVisible();
     });
