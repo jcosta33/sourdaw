@@ -1,15 +1,29 @@
-import '../../../__tests__/previewAudioMocks';
+import { preset, webAudio } from '../../../__tests__/previewAudioMocks';
+
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import * as barrelApi from '#/modules/AudioEngine/useCases';
 import { auditionOutputStore } from '#/modules/ControlRoom/stores';
+
 import { previewImportedSample } from '../previewImportedSample';
 import { usePreviewAudio } from '../usePreviewAudio';
-import { preset, webAudio } from '../../../__tests__/previewAudioMocks';
-import { engineApi, mockContext, previewBuffer, setupPreviewAudioFixture } from '../../../__tests__/previewAudioFixtures';
+import {
+    engineApi,
+    previewBuffer,
+    cleanupPreviewAudioFixture,
+    resetPreviewAudioFixture,
+    teardownPreviewAudioFixture,
+} from '../../../__tests__/previewAudioFixtures';
 
 describe('preview routing and level', () => {
-    setupPreviewAudioFixture();
+    let mockContext: ReturnType<typeof resetPreviewAudioFixture>;
+
+    beforeEach(() => {
+        mockContext = resetPreviewAudioFixture();
+    });
+    afterEach(cleanupPreviewAudioFixture);
+    afterAll(teardownPreviewAudioFixture);
 
     it('refuses a Cue route without its engine admission before allocating a source', () => {
         const previewIntent = barrelApi.beginAudioPreviewIntent();

@@ -1,12 +1,27 @@
 import '../../../__tests__/previewAudioMocks';
+
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import * as barrelApi from '#/modules/AudioEngine/useCases';
+
 import { usePreviewAudio } from '../usePreviewAudio';
-import { engineApi, mockContext, previewBuffer, setupPreviewAudioFixture } from '../../../__tests__/previewAudioFixtures';
+import {
+    engineApi,
+    previewBuffer,
+    cleanupPreviewAudioFixture,
+    resetPreviewAudioFixture,
+    teardownPreviewAudioFixture,
+} from '../../../__tests__/previewAudioFixtures';
 
 describe('synced preview scheduling', () => {
-    setupPreviewAudioFixture();
+    let mockContext: ReturnType<typeof resetPreviewAudioFixture>;
+
+    beforeEach(() => {
+        mockContext = resetPreviewAudioFixture();
+    });
+    afterEach(cleanupPreviewAudioFixture);
+    afterAll(teardownPreviewAudioFixture);
 
     it('updates future Sync admission exactly before its first segment and smooths changes during playback', async () => {
         const { result } = renderHook(() => usePreviewAudio());

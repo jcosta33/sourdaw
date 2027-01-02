@@ -1,13 +1,13 @@
 import { vi } from 'vitest';
 
-export const preset = vi.hoisted(() => ({
+const preset = vi.hoisted(() => ({
     render: vi.fn<(typeof import('../useCases/renderPresetPreview'))['renderPresetPreview']>(),
     notify: vi.fn(),
 }));
 vi.mock('../useCases/renderPresetPreview', () => ({ renderPresetPreview: preset.render }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: preset.notify }));
 
-export const webAudio = vi.hoisted(() => {
+const webAudio = vi.hoisted(() => {
     type Source = {
         buffer: AudioBuffer | null;
         playbackRate: { value: number };
@@ -122,3 +122,5 @@ export const webAudio = vi.hoisted(() => {
         },
     };
 });
+
+export { preset, webAudio };

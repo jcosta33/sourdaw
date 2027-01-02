@@ -1,14 +1,30 @@
-import '../../../__tests__/previewAudioMocks';
+import { preset } from '../../../__tests__/previewAudioMocks';
+
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { logger } from '#/infra/logger/appLogger';
 import * as barrelApi from '#/modules/AudioEngine/useCases';
+
 import { usePreviewAudio } from '../usePreviewAudio';
-import { preset } from '../../../__tests__/previewAudioMocks';
-import { engineApi, fixture, mockContext, previewBuffer, setupPreviewAudioFixture } from '../../../__tests__/previewAudioFixtures';
+import {
+    engineApi,
+    fixture,
+    previewBuffer,
+    cleanupPreviewAudioFixture,
+    resetPreviewAudioFixture,
+    teardownPreviewAudioFixture,
+    type Engine,
+} from '../../../__tests__/previewAudioFixtures';
 
 describe('prepared preview ownership and errors', () => {
-    setupPreviewAudioFixture();
+    let mockContext: ReturnType<typeof resetPreviewAudioFixture>;
+
+    beforeEach(() => {
+        mockContext = resetPreviewAudioFixture();
+    });
+    afterEach(cleanupPreviewAudioFixture);
+    afterAll(teardownPreviewAudioFixture);
 
     it('exposes Stop while a preset is preparing and cannot start or notify after Stop', async () => {
         const { ctx } = mockContext;

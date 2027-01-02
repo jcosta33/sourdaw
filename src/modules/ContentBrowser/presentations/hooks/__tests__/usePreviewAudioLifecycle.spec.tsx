@@ -1,10 +1,20 @@
-import '../../../__tests__/previewAudioMocks';
-import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
-import { readSampleOutline } from '#/utils/sampleOutline';
-import { usePreviewAudio } from '../usePreviewAudio';
 import { webAudio } from '../../../__tests__/previewAudioMocks';
-import { engineApi, fixture, mockContext, previewBuffer, setupPreviewAudioFixture } from '../../../__tests__/previewAudioFixtures';
+
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { readSampleOutline } from '#/utils/sampleOutline';
+
+import { usePreviewAudio } from '../usePreviewAudio';
+import {
+    engineApi,
+    fixture,
+    previewBuffer,
+    cleanupPreviewAudioFixture,
+    resetPreviewAudioFixture,
+    teardownPreviewAudioFixture,
+    type Engine,
+} from '../../../__tests__/previewAudioFixtures';
 
 /** A reading begun now finishes only after every earlier one has had the turn it was waiting for. */
 function readLaterOutline(): ReturnType<typeof readSampleOutline> {
@@ -12,7 +22,13 @@ function readLaterOutline(): ReturnType<typeof readSampleOutline> {
 }
 
 describe('preview buffer and waveform lifecycle', () => {
-    setupPreviewAudioFixture();
+    let mockContext: ReturnType<typeof resetPreviewAudioFixture>;
+
+    beforeEach(() => {
+        mockContext = resetPreviewAudioFixture();
+    });
+    afterEach(cleanupPreviewAudioFixture);
+    afterAll(teardownPreviewAudioFixture);
 
     it("keeps the decoded audio's shape for the Library, and reports a position only while sounding", async () => {
         const { result } = renderHook(() => usePreviewAudio());
