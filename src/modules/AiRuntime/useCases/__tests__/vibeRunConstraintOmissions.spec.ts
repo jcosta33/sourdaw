@@ -130,7 +130,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 }));
 
 function renderMasterBuffer(options: MasterRenderInput): AudioBuffer {
-    const startSeconds = options.startBeat * SECONDS_PER_BEAT;
+    const startSeconds = (options.startBeat ?? 0) * SECONDS_PER_BEAT;
     const durationSeconds = options.durationBeats * SECONDS_PER_BEAT;
     const sampleRate = options.sampleRate ?? 8000;
     return metricGoalAudioBuffer(
@@ -325,7 +325,7 @@ describe('vibe run partial constraint omissions', () => {
         const scheduleForRun = {
             ...planned.schedule,
             interactionMode: 'apply' as const,
-            trustCeiling: 'guarded-commit' as const,
+            trustCeiling: 'apply-reversible' as const,
         };
         for (const position of [2, 3, 4, 5, 6]) {
             const grounded = groundVibeRunBatch(run, scheduleForRun, position, LOCAL_DEFAULTS);
@@ -531,7 +531,7 @@ describe('vibe run partial constraint omissions', () => {
 
         for (const id of [DRUMS_ID, BASS_ID, VOCAL_ID, GUITAR_ID]) {
             const batch = storedPlan.batches.find((candidate) => candidate.targetIds.includes(id));
-            expect(batch?.objective.descriptors).toEqual(['dark', 'punchy']);
+            expect([...(batch?.objective.descriptors ?? [])].toSorted()).toEqual(['dark', 'punchy']);
         }
 
         expect(planned.lines.join('\n')).toContain(
