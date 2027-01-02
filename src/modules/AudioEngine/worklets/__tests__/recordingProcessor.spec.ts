@@ -688,19 +688,19 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         send(proc, { type: 'init', sab: mono1.sab, channelCount: 1 });
         send(proc, { type: 'start' });
         vi.stubGlobal('currentFrame', 0);
-        expect(proc.process([[Float32Array.of(0.1, -0.2), Float32Array.of(0.8, -0.9)]])).toBe(true);
+        expect(proc.process([[Float32Array.of(0.125, -0.25), Float32Array.of(0.5, -0.75)]])).toBe(true);
         send(proc, { type: 'stop' });
         expect(publishedCount(mono1.control)).toBe(2);
-        expect(Array.from(mono1.ring.slice(0, 2))).toEqual([0.1, -0.2]);
+        expect(Array.from(mono1.ring.slice(0, 2))).toEqual([0.125, -0.25]);
 
         const mono2 = makeSab(8);
         send(proc, { type: 'init', sab: mono2.sab, channelCount: 1, inputChannel: 1 });
         send(proc, { type: 'start' });
         vi.stubGlobal('currentFrame', 0);
-        expect(proc.process([[Float32Array.of(0, 0, 0), Float32Array.of(0.3, -0.6, 0.9)]])).toBe(true);
+        expect(proc.process([[Float32Array.of(0, 0, 0), Float32Array.of(0.25, -0.5, 0.75)]])).toBe(true);
         send(proc, { type: 'stop' });
         expect(publishedCount(mono2.control)).toBe(3);
-        expect(Array.from(mono2.ring.slice(0, 3))).toEqual([0.3, -0.6, 0.9]);
+        expect(Array.from(mono2.ring.slice(0, 3))).toEqual([0.25, -0.5, 0.75]);
         expect(proc.port.postMessage).toHaveBeenLastCalledWith({ type: 'stopped', publishedSampleCount: 3 });
     });
 
