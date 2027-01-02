@@ -5413,11 +5413,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/useCases/device/applyDeviceChainRuntimeDelta.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/useCases/device/captureDevicePatchCommitValidation.ts": {
         "eslint/max-lines-per-function": {
             "count": 1
