@@ -1,5 +1,3 @@
-import { createElement } from 'react';
-
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,7 +37,7 @@ vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: mocks.confirmUser }));
-vi.mock('../../projectPersistence/saveProject/captureExternalPluginStates', () => ({
+vi.mock('../../../useCases/projectPersistence/saveProject/captureExternalPluginStates', () => ({
     captureExternalPluginStates: vi.fn(() => Promise.resolve({ rejectedPlugins: [] })),
 }));
 
@@ -78,15 +76,15 @@ async function boot() {
         { registerProjectSlotProjections },
         { registerSupportingServicePorts },
     ] = await Promise.all([
-        import('../loadRecentProject'),
-        import('../../projectPersistence/fileIO/buildProjectData'),
-        import('../../projectPersistence/getProjectSnapshotKey'),
-        import('../../projectPersistence/helpers/stopActiveAutoSave'),
-        import('../../projectPersistence/newProject'),
-        import('../../projectPersistence/projectIdentityTransitionDependencies'),
-        import('../../projectPersistence/saveProject/initProjectDirtyTracking'),
-        import('../../projectPersistence/saveProject/saveProject'),
-        import('../../projectPersistence/saveProject/saveProjectBeforeReplacement'),
+        import('../../../useCases/recentProjects/loadRecentProject'),
+        import('../../../useCases/projectPersistence/fileIO/buildProjectData'),
+        import('../../../useCases/projectPersistence/getProjectSnapshotKey'),
+        import('../../../useCases/projectPersistence/helpers/stopActiveAutoSave'),
+        import('../../../useCases/projectPersistence/newProject'),
+        import('../../../useCases/projectPersistence/projectIdentityTransitionDependencies'),
+        import('../../../useCases/projectPersistence/saveProject/initProjectDirtyTracking'),
+        import('../../../useCases/projectPersistence/saveProject/saveProject'),
+        import('../../../useCases/projectPersistence/saveProject/saveProjectBeforeReplacement'),
         import('../../../ports/projectOriginalMediaPort'),
         import('../../../repositories/project/writeNamedProjectJsonByKey'),
         import('../../../stores/projectStore'),
@@ -205,7 +203,7 @@ async function addTrack(name: string): Promise<void> {
 }
 
 function openBranchDialog() {
-    return render(createElement(runtime.BranchManagerDialog, { onClose: () => undefined }));
+    return render(<runtime.BranchManagerDialog onClose={() => undefined} />);
 }
 
 async function forkInDialog(name: string): Promise<string> {

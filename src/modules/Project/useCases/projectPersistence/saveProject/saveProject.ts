@@ -2,20 +2,9 @@ import { logger } from '#/infra/logger/appLogger';
 import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioStorageLock';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { ensureCachedAudioBuffersDurable } from '#/modules/AudioEngine/useCases';
-import { agentProjectRepairStateStore, branchStore } from '#/modules/CrdtDocument/stores';
-import {
-    captureProjectIdentity,
-    captureProjectRevision,
-    exportSdawFile,
-    persistCrdtProject,
-} from '#/modules/CrdtDocument/useCases';
+import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
+import { captureProjectIdentity, captureProjectRevision, persistCrdtProject } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
-
-import {
-    MAX_RECENT_PROJECT_BRANCHES_BYTES,
-    RECENT_PROJECT_BRANCHES_FORMAT_VERSION,
-    type StoredRecentProjectBranchesV1,
-} from '../../../models/RecentProjectBranches';
 
 import { projectDirectoryBinding } from '../../../repositories/project/projectDirectoryBinding';
 import { readNamedProjectJson } from '../../../repositories/project/readNamedProjectJson';
@@ -32,6 +21,7 @@ import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
 import { migrateActiveProjectIdentity } from '../migrateActiveProjectIdentity';
 
 import { buildPreparedProjectSaveData } from './buildPreparedProjectSaveData';
+import { buildRecentProjectBranchBundle } from './buildRecentProjectBranchBundle';
 import { captureExternalPluginStates } from './captureExternalPluginStates';
 import { commitProjectDirectory, type DirectoryCommitOutcome } from './commitProjectDirectory';
 import { folderSaveFailureNotice, ProjectFolderSaveError } from './folderSaveFailureNotice';
@@ -195,10 +185,16 @@ async function commitLockedProjectSnapshot(input: {
         await persistCrdtProject();
         assertSnapshotContinuation(audioDurabilityReceipt);
 
+        const branchBundle = await buildRecentProjectBranchBundle({
+            projectId: context.projectId,
+            updatedAt: built.data.meta.updatedAt,
+            assertSnapshotContinuation: () => assertSnapshotContinuation(audioDurabilityReceipt),
+        });
+
         let folderOutcome: DirectoryCommitOutcome = 'none';
         if (context.folderSave) {
             folderOutcome = await commitProjectDirectory({
-                projectId: persistedProject.projectId!,
+                projectId: context.projectId,
                 createdAt: persistedProject.createdAt,
                 recentKey,
                 selectedRoot: context.selectedRoot,
@@ -209,23 +205,6 @@ async function commitLockedProjectSnapshot(input: {
         }
         if (folderOutcome === 'selection-cancelled') {
             return false;
-        }
-
-        let branchBundle: StoredRecentProjectBranchesV1 | null = null;
-        const branchState = branchStore.value;
-        if (branchState !== null && (branchState.branches.length > 1 || branchState.activeBranchId !== 'main')) {
-            const sdaw = new Uint8Array(await exportSdawFile().arrayBuffer());
-            assertSnapshotContinuation(audioDurabilityReceipt);
-            if (sdaw.byteLength === 0 || sdaw.byteLength > MAX_RECENT_PROJECT_BRANCHES_BYTES) {
-                throw new Error('[saveProject] Multi-branch project snapshot exceeds maximum browser storage size');
-            }
-            branchBundle = {
-                formatVersion: RECENT_PROJECT_BRANCHES_FORMAT_VERSION,
-                projectId: persistedProject.projectId!,
-                updatedAt: built.data.meta.updatedAt,
-                sdaw,
-                branchState,
-            };
         }
 
         // Awaited, so a rejected transaction reaches the catch below

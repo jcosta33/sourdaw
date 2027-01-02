@@ -30,15 +30,9 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
     return prototype === Object.prototype || prototype === null;
 }
 
-export function parseRecentProjectBranches(raw: unknown): ParseRecentProjectBranchesResult {
-    if (raw === null || raw === undefined) {
-        return { status: 'none' };
-    }
-    if (!isPlainObject(raw)) {
-        return { status: 'invalid', reason: 'Branch bundle must be a plain object' };
-    }
-
-    const { formatVersion, projectId, updatedAt, sdaw, branchState } = raw;
+function parseFormatVersion(
+    formatVersion: unknown
+): { status: 'ok' } | { status: 'too-new'; version: number } | { status: 'invalid'; reason: string } {
     if (typeof formatVersion !== 'number' || !Number.isInteger(formatVersion) || formatVersion < 1) {
         return { status: 'invalid', reason: 'Invalid formatVersion' };
     }
@@ -48,7 +42,13 @@ export function parseRecentProjectBranches(raw: unknown): ParseRecentProjectBran
     if (formatVersion !== RECENT_PROJECT_BRANCHES_FORMAT_VERSION) {
         return { status: 'invalid', reason: 'Unsupported formatVersion' };
     }
+    return { status: 'ok' };
+}
 
+function validateBranchBundlePayload(
+    raw: Record<string, unknown>
+): { status: 'ok'; record: StoredRecentProjectBranchesV1 } | { status: 'invalid'; reason: string } {
+    const { projectId, updatedAt, sdaw, branchState } = raw;
     if (typeof projectId !== 'string' || projectId.length === 0) {
         return { status: 'invalid', reason: 'Invalid projectId' };
     }
@@ -64,7 +64,6 @@ export function parseRecentProjectBranches(raw: unknown): ParseRecentProjectBran
     if (!isPlainObject(branchState)) {
         return { status: 'invalid', reason: 'Invalid branchState' };
     }
-
     return {
         status: 'ok',
         record: {
@@ -75,4 +74,18 @@ export function parseRecentProjectBranches(raw: unknown): ParseRecentProjectBran
             branchState,
         },
     };
+}
+
+export function parseRecentProjectBranches(raw: unknown): ParseRecentProjectBranchesResult {
+    if (raw === null || raw === undefined) {
+        return { status: 'none' };
+    }
+    if (!isPlainObject(raw)) {
+        return { status: 'invalid', reason: 'Branch bundle must be a plain object' };
+    }
+    const version = parseFormatVersion(raw.formatVersion);
+    if (version.status !== 'ok') {
+        return version;
+    }
+    return validateBranchBundlePayload(raw);
 }

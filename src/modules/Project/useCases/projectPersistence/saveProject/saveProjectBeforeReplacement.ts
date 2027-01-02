@@ -1,3 +1,4 @@
+import { branchStore } from '#/modules/CrdtDocument/stores';
 import { captureProjectIdentity, getBranchesLostOnReplacement } from '#/modules/CrdtDocument/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
@@ -106,15 +107,31 @@ function isCollidingDistinctRecent(
 }
 
 async function settleCollidingRecentProject(
+    branchLossAlreadyApproved: boolean,
     shouldContinue: (() => boolean) | undefined
 ): Promise<PreReplacementDisposition> {
     if ((shouldContinue && !shouldContinue()) || !hasLeavableProject()) {
         return 'stay';
     }
+    if (!branchLossAlreadyApproved && getBranchesLostOnReplacement().lost.length > 0) {
+        const answer = await confirmBranchLoss({ shouldContinue, discardsUnsavedWork: true });
+        return answer === 'leave' && hasLeavableProject() ? 'discard' : 'stay';
+    }
     if (projectStore.value?.dirty !== true && !unsavedClosedTakes.hasUnsaved()) {
         return 'discard';
     }
     return confirmLeavingUnsavedProject(shouldContinue);
+}
+
+function approveSavedBranches(): void {
+    const savedBranchIds = new Set((branchStore.value?.branches ?? []).map(({ branchId }) => branchId));
+    const savedLost = getBranchesLostOnReplacement().lost.filter(({ branchId }) => savedBranchIds.has(branchId));
+    if (savedLost.length > 0) {
+        approvedBranchLoss.approve(
+            approvedBranchLoss.captureProjectKey(),
+            new Set(savedLost.map(({ branchId }) => branchId))
+        );
+    }
 }
 
 async function confirmUnsavedOrBranchLoss(
@@ -135,14 +152,7 @@ export async function saveProjectBeforeReplacement({
     branchLossAlreadyApproved = false,
 }: SaveProjectBeforeReplacementOptions = {}): Promise<PreReplacementDisposition> {
     if (isCollidingDistinctRecent(targetRecentKey, targetRecentProjectId)) {
-        if ((shouldContinue && !shouldContinue()) || !hasLeavableProject()) {
-            return 'stay';
-        }
-        if (!branchLossAlreadyApproved && getBranchesLostOnReplacement().lost.length > 0) {
-            const answer = await confirmBranchLoss({ shouldContinue, discardsUnsavedWork: true });
-            return answer === 'leave' && hasLeavableProject() ? 'discard' : 'stay';
-        }
-        return settleCollidingRecentProject(shouldContinue);
+        return settleCollidingRecentProject(branchLossAlreadyApproved, shouldContinue);
     }
 
     const saved = await saveProject(shouldContinue ? { outgoingProject: { shouldContinue } } : undefined);
@@ -150,13 +160,7 @@ export async function saveProjectBeforeReplacement({
         return 'stay';
     }
     if (saved && projectStore.value?.dirty !== true) {
-        const loss = getBranchesLostOnReplacement();
-        if (loss.lost.length > 0) {
-            approvedBranchLoss.approve(
-                approvedBranchLoss.captureProjectKey(),
-                new Set(loss.lost.map(({ branchId }) => branchId))
-            );
-        }
+        approveSavedBranches();
         return 'save-closed-takes';
     }
     if (!hasLeavableProject()) {

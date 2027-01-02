@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { branchStore } from '#/modules/CrdtDocument/stores';
-import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
+import { captureProjectIdentity, getBranchesLostOnReplacement } from '#/modules/CrdtDocument/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
 import { branchListFixture } from '../../../../__tests__/branchListFixture';
@@ -24,10 +24,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../saveProject', () => ({ saveProject: mocks.saveProject }));
 vi.mock('../../../../stores/projectStore', () => ({ projectStore: mocks.projectStoreValue }));
 vi.mock('../../../recentProjects/isOpenProjectKey', () => ({ isOpenProjectKey: mocks.isOpenProjectKey }));
-vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
-    captureProjectIdentity: vi.fn(() => mocks.identity.value),
-}));
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>();
+    return {
+        ...actual,
+        captureProjectIdentity: vi.fn(() => mocks.identity.value),
+        getBranchesLostOnReplacement: vi.fn(actual.getBranchesLostOnReplacement),
+    };
+});
 vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: vi.fn() }));
 
 const openProject = (overrides: Partial<OpenProject> = {}): OpenProject => ({
@@ -69,6 +73,26 @@ describe('saveProjectBeforeReplacement', () => {
         // A late branch forked after the save is not covered by the saved-branch approval.
         branchStore.set(branchListFixture('Idea', 'Late'));
         expect(approvedBranchLoss.coversLoss()).toBe(false);
+    });
+
+    it('does not approve held-aside pre-session branches that were not in the saved branch list', async () => {
+        mocks.projectStoreValue.value = openProject({ dirty: true });
+        branchStore.set(branchListFixture());
+        vi.mocked(getBranchesLostOnReplacement).mockReturnValue({
+            kept: { branchId: 'main', name: 'Main' },
+            lost: [{ branchId: 'pre-session-idea', name: 'Pre-Session Idea' }],
+        });
+        mocks.saveProject.mockImplementation(() => {
+            mocks.projectStoreValue.value = openProject({ dirty: false });
+            return Promise.resolve(true);
+        });
+
+        try {
+            await expect(saveProjectBeforeReplacement()).resolves.toBe('save-closed-takes');
+            expect(approvedBranchLoss.coversLoss()).toBe(false);
+        } finally {
+            vi.mocked(getBranchesLostOnReplacement).mockRestore();
+        }
     });
 
     it('asks about branch loss with discardsUnsavedWork when the pre-save fails or leaves the project dirty', async () => {
