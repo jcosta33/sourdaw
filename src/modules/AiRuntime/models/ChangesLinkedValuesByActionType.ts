@@ -387,7 +387,6 @@ export const changesLinkedValuesByActionType: { readonly [Type in AppActionType]
     elasticRemoveMarker: true,
     elasticToggleMarkerLock: true,
     elasticSetTool: true,
-    toggleNodeView: true,
     setClapAuxReturn: false,
     setControlSurface: true,
     addCvOutput: true,

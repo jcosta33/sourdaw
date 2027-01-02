@@ -216,7 +216,6 @@ const deviceBatchTargetByActionType: DeviceBatchTargetLookup = {
     toggleControlRoomDim: noDeviceBatchTarget,
     toggleControlRoomMono: noDeviceBatchTarget,
     toggleLoopRecord: noDeviceBatchTarget,
-    toggleNodeView: noDeviceBatchTarget,
     togglePunchRecording: noDeviceBatchTarget,
     toggleScratchPad: noDeviceBatchTarget,
     toggleUndoTree: noDeviceBatchTarget,

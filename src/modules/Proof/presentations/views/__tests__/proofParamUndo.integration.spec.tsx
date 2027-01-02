@@ -56,6 +56,7 @@ import { setProofParamWithPatch } from '../../../useCases/proofParamBridge/setPr
 import { unregisterProofDevice } from '../../../useCases/proofParamBridge/unregisterProofDevice';
 import { resetProofForProject } from '../../../useCases/resetProofForProject';
 import { selectProofPatch } from '../../../useCases/selectProofPatch';
+import { eqFreqToX, eqGainToY } from '../../helpers/proofEqResponseMath';
 import { ProofPanel } from '../ProofPanel';
 
 type CaptureAuthorityOverride = (
@@ -397,9 +398,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
             await addProofDevice('a');
             render(<ProofPanel deviceId="a" />);
             selectSection(section);
-            const toggle = within(screen.getByRole('region', { name: `${section} controls` })).getByRole('button', {
-                name: buttonName,
-            });
+            const toggle = screen.getByRole('button', { name: buttonName });
             const baseHistory = historyLength();
             const toggledBypassed = !initialBypassed;
             const initialEncoded = initialBypassed ? 1 : 0;
@@ -466,40 +465,41 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         render(<ProofPanel deviceId="a" />);
         selectSection('Limiter');
         const limiter = within(screen.getByRole('region', { name: 'Limiter controls' }));
-        const [ditherModeSelect, ditherBitsSelect] = limiter.getAllByRole('combobox');
-        if (!ditherModeSelect || !ditherBitsSelect) {
-            throw new Error('Expected dither selects');
-        }
+        const ditherGroup = limiter.getByRole('radiogroup', { name: 'Dither' });
+        const bitsGroup = limiter.getByRole('radiogroup', { name: 'Bits' });
         const baseHistory = historyLength();
 
-        fireEvent.change(ditherModeSelect, { target: { value: '2' } });
+        fireEvent.click(within(ditherGroup).getByRole('radio', { name: 'Noise shaped' }));
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 1));
         expect(projectParameter('a', 'dither_mode')).toBe(2);
         expect(rawParameter('a', 'dither_mode')).toBe(2);
         expect(getProofState('a').patch.ditherMode).toBe('noise_shaped');
-        expect(ditherModeSelect).toHaveValue('2');
+        expect(within(ditherGroup).getByRole('radio', { name: 'Noise shaped' })).toHaveAttribute(
+            'aria-checked',
+            'true'
+        );
         expect(enginePlays('a', 'dither_mode')).toBe(2);
 
-        fireEvent.change(ditherBitsSelect, { target: { value: '24' } });
+        fireEvent.click(within(bitsGroup).getByRole('radio', { name: '24' }));
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 2));
         expect(projectParameter('a', 'dither_bits')).toBe(24);
         expect(rawParameter('a', 'dither_bits')).toBe(24);
         expect(getProofState('a').patch.ditherBits).toBe(24);
-        expect(ditherBitsSelect).toHaveValue('24');
+        expect(within(bitsGroup).getByRole('radio', { name: '24' })).toHaveAttribute('aria-checked', 'true');
         expect(enginePlays('a', 'dither_bits')).toBe(24);
 
         await act(() => undo());
         expect(projectParameter('a', 'dither_bits')).toBeUndefined();
         expect(rawParameter('a', 'dither_bits')).toBeUndefined();
         expect(getProofState('a').patch.ditherBits).toBe(16);
-        expect(ditherBitsSelect).toHaveValue('16');
+        expect(within(bitsGroup).getByRole('radio', { name: '16' })).toHaveAttribute('aria-checked', 'true');
         expect(enginePlays('a', 'dither_bits')).toBe(16);
 
         await act(() => undo());
         expect(projectParameter('a', 'dither_mode')).toBeUndefined();
         expect(rawParameter('a', 'dither_mode')).toBeUndefined();
         expect(getProofState('a').patch.ditherMode).toBe('off');
-        expect(ditherModeSelect).toHaveValue('0');
+        expect(within(ditherGroup).getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true');
         expect(enginePlays('a', 'dither_mode')).toBe(0);
 
         await act(() => redo());
@@ -510,15 +510,11 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         expect(getProofState('a').patch.ditherBits).toBe(24);
     });
 
-    it('undoes and redoes EQ band knob, enable toggle, type select, channel select, and curve drag in one step', async () => {
+    it('undoes and redoes EQ band controls and curve drag in one step', async () => {
         await addProofDevice('a');
         const { container } = render(<ProofPanel deviceId="a" />);
         selectSection('EQ');
-        const eqControls = screen.getByRole('region', { name: 'EQ controls' });
-        const selects = within(eqControls).getAllByRole('combobox');
-        const band2Type = selects[4]!;
-        const band2Channel = selects[5]!;
-        const band0Enable = screen.getByRole('button', { name: 'EQ Low Cut band' });
+        const band0Enable = screen.getByRole('button', { name: 'EQ Low cut band' });
         const band2Q = screen.getByRole('slider', { name: 'EQ Low-Mid Q' });
         const baseHistory = historyLength();
 
@@ -528,12 +524,16 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         expect(getProofState('a').patch.eqBands[0]?.enabled).toBe(true);
         expect(band0Enable).toHaveAttribute('aria-pressed', 'true');
 
-        fireEvent.change(band2Type, { target: { value: '1' } });
+        fireEvent.click(
+            within(screen.getByRole('radiogroup', { name: 'Type' })).getByRole('radio', { name: 'Low shelf' })
+        );
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 2));
         expect(projectParameter('a', 'eq_band2_type')).toBe(1);
         expect(getProofState('a').patch.eqBands[2]?.type).toBe(1);
 
-        fireEvent.change(band2Channel, { target: { value: '2' } });
+        fireEvent.click(
+            within(screen.getByRole('radiogroup', { name: 'Channel' })).getByRole('radio', { name: 'Side' })
+        );
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 3));
         expect(projectParameter('a', 'eq_band2_channel')).toBe(2);
         expect(getProofState('a').patch.eqBands[2]?.channel).toBe(2);
@@ -550,13 +550,14 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         if (!canvas) {
             throw new Error('Expected EQ curve canvas');
         }
-        const peakX = (Math.log10(250 / 20) / Math.log10(20000 / 20)) * 500;
+        const peakX = eqFreqToX(250, 880);
+        const peakY = eqGainToY(0, 420, 7);
         Object.defineProperties(canvas, {
             setPointerCapture: { configurable: true, value: vi.fn() },
             releasePointerCapture: { configurable: true, value: vi.fn() },
         });
-        fireEvent.pointerDown(canvas, { button: 0, clientX: peakX, clientY: 60, pointerId: 11 });
-        fireEvent.pointerMove(canvas, { clientX: peakX + 18, clientY: 32, pointerId: 11 });
+        fireEvent.pointerDown(canvas, { button: 0, clientX: peakX, clientY: peakY, pointerId: 11 });
+        fireEvent.pointerMove(canvas, { clientX: peakX + 18, clientY: peakY - 50, pointerId: 11 });
         expect(historyLength()).toBe(baseHistory + 4);
         fireEvent.pointerUp(canvas, { pointerId: 11 });
 
@@ -629,7 +630,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 3));
         for (let band = 0; band < 4; band++) {
             expect(rawParameter('a', `dyn_band${band}_threshold`)).toBeCloseTo(
-                DEFAULT_PATCH.dynBands[band]!.threshold + (band === 0 ? 0.6 : 0.1),
+                DEFAULT_PATCH.dynBands[band]!.threshold + (band === 0 ? 1.0 : 0.5),
                 10
             );
         }
@@ -668,8 +669,8 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         fireEvent.keyDown(macroImager, { key: 'ArrowUp' });
         fireEvent.keyUp(macroImager, { key: 'ArrowUp' });
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 2));
-        expect(rawParameter('a', 'img_width2')).toBeCloseTo(1.1, 10);
-        expect(rawParameter('a', 'img_width3')).toBeCloseTo(1.4, 10);
+        expect(rawParameter('a', 'img_width2')).toBeCloseTo(1.01, 10);
+        expect(rawParameter('a', 'img_width3')).toBeCloseTo(1.31, 10);
 
         await act(() => undo());
         expect(rawParameter('a', 'img_width2')).toBeUndefined();
@@ -677,8 +678,8 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         expect(getProofState('a').patch.imgBandWidth).toEqual([0, 0.81, 1, 1.3]);
 
         await act(() => redo());
-        expect(rawParameter('a', 'img_width2')).toBeCloseTo(1.1, 10);
-        expect(rawParameter('a', 'img_width3')).toBeCloseTo(1.4, 10);
+        expect(rawParameter('a', 'img_width2')).toBeCloseTo(1.01, 10);
+        expect(rawParameter('a', 'img_width3')).toBeCloseTo(1.31, 10);
     });
 
     it('undoes and redoes Exciter band controls and Macro Drive (4 bands + enabling when all off in one step)', async () => {
@@ -694,7 +695,7 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         for (let band = 0; band < 4; band++) {
             expect(rawParameter('a', `exc_band${band}_enabled`)).toBe(1);
             expect(rawParameter('a', `exc_band${band}_drive`)).toBeCloseTo(
-                DEFAULT_PATCH.excBands[band]!.drive + 0.1,
+                DEFAULT_PATCH.excBands[band]!.drive + 0.01,
                 10
             );
         }
@@ -713,24 +714,24 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
 
         selectSection('Exciter');
         const subToggle = screen.getByRole('button', { name: 'Sub exciter band' });
-        const subType = screen.getByRole('combobox', { name: 'Exciter Sub saturation type' });
+        const subTypeGroup = screen.getByRole('radiogroup', { name: 'Exciter Sub saturation type' });
         const subDrive = screen.getByRole('slider', { name: 'Exciter Sub drive' });
 
         fireEvent.click(subToggle);
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 2));
         expect(rawParameter('a', 'exc_band0_enabled')).toBe(0);
 
-        fireEvent.change(subType, { target: { value: '2' } });
+        fireEvent.click(within(subTypeGroup).getByRole('radio', { name: 'Transistor' }));
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 3));
         expect(rawParameter('a', 'exc_band0_type')).toBe(2);
 
         fireEvent.keyDown(subDrive, { key: 'ArrowUp' });
         fireEvent.keyUp(subDrive, { key: 'ArrowUp' });
         await waitFor(() => expect(historyLength()).toBe(baseHistory + 4));
-        expect(rawParameter('a', 'exc_band0_drive')).toBeCloseTo(0.31, 10);
+        expect(rawParameter('a', 'exc_band0_drive')).toBeCloseTo(0.22, 10);
 
         await act(() => undo());
-        expect(rawParameter('a', 'exc_band0_drive')).toBeCloseTo(0.3, 10);
+        expect(rawParameter('a', 'exc_band0_drive')).toBeCloseTo(0.21, 10);
         await act(() => undo());
         expect(rawParameter('a', 'exc_band0_type')).toBeUndefined();
         await act(() => undo());
@@ -1130,17 +1131,18 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
             throw new Error('Expected EQ curve canvas');
         }
         const baseHistory = historyLength();
-        const peakX = (Math.log10(250 / 20) / Math.log10(20000 / 20)) * 500;
+        const peakX = eqFreqToX(250, 880);
+        const peakY = eqGainToY(0, 420, 7);
         Object.defineProperties(canvas, {
             setPointerCapture: { configurable: true, value: vi.fn() },
             releasePointerCapture: { configurable: true, value: vi.fn() },
         });
 
-        fireEvent.pointerDown(canvas, { button: 0, clientX: peakX, clientY: 60, pointerId: 12 });
-        fireEvent.pointerMove(canvas, { clientX: peakX + 18, clientY: 32, pointerId: 12 });
+        fireEvent.pointerDown(canvas, { button: 0, clientX: peakX, clientY: peakY, pointerId: 12 });
+        fireEvent.pointerMove(canvas, { clientX: peakX + 18, clientY: peakY - 50, pointerId: 12 });
         expect(proofPatchProjection.hasHeldPreview('a')).toBe(true);
 
-        fireEvent.pointerMove(canvas, { clientX: peakX, clientY: 60, pointerId: 12 });
+        fireEvent.pointerMove(canvas, { clientX: peakX, clientY: peakY, pointerId: 12 });
         fireEvent.pointerUp(canvas, { pointerId: 12 });
 
         expect(historyLength()).toBe(baseHistory);
@@ -1307,5 +1309,71 @@ describe('Proof parameter undoable edits through real Command and CRDT', () => {
         expect(getProofState('a').patch.inputGain).toBe(0);
         expect(getProofState('a').patch.limCeiling).toBe(-2.5);
         expect(getProofState('a').patch.limLookahead).toBe(8);
+    });
+
+    it('undoes and redoes Chain shelf, mono below, release knobs, and module toggles', async () => {
+        await addProofDevice('a');
+        render(<ProofPanel deviceId="a" />);
+        selectSection('Chain');
+        const chain = within(screen.getByRole('region', { name: 'Chain controls' }));
+        const baseHistory = historyLength();
+
+        const lowShelf = chain.getByRole('slider', { name: 'Low shelf' });
+        fireEvent.keyDown(lowShelf, { key: 'ArrowUp' });
+        fireEvent.keyUp(lowShelf, { key: 'ArrowUp' });
+        await waitFor(() => expect(historyLength()).toBe(baseHistory + 1));
+        expect(rawParameter('a', 'eq_band1_gain')).toBe(0.5);
+        expect(enginePlays('a', 'eq_band1_gain')).toBe(0.5);
+
+        const highShelf = chain.getByRole('slider', { name: 'High shelf' });
+        fireEvent.keyDown(highShelf, { key: 'ArrowDown' });
+        fireEvent.keyUp(highShelf, { key: 'ArrowDown' });
+        await waitFor(() => expect(historyLength()).toBe(baseHistory + 2));
+        expect(rawParameter('a', 'eq_band6_gain')).toBe(-0.5);
+        expect(enginePlays('a', 'eq_band6_gain')).toBe(-0.5);
+
+        const monoBelow = chain.getByRole('slider', { name: 'Mono below' });
+        fireEvent.keyDown(monoBelow, { key: 'ArrowUp' });
+        fireEvent.keyUp(monoBelow, { key: 'ArrowUp' });
+        await waitFor(() => expect(historyLength()).toBe(baseHistory + 3));
+        expect(rawParameter('a', 'img_mono_bass_freq')).toBe(81);
+        expect(enginePlays('a', 'img_mono_bass_freq')).toBe(81);
+
+        const release = chain.getByRole('slider', { name: 'Limiter Release' });
+        fireEvent.keyDown(release, { key: 'ArrowUp' });
+        fireEvent.keyUp(release, { key: 'ArrowUp' });
+        await waitFor(() => expect(historyLength()).toBe(baseHistory + 4));
+        expect(rawParameter('a', 'lim_release')).toBe(101);
+        expect(enginePlays('a', 'lim_release')).toBe(101);
+
+        const eqToggle = chain.getByRole('button', { name: 'EQ module' });
+        fireEvent.click(eqToggle);
+        await waitFor(() => expect(historyLength()).toBe(baseHistory + 5));
+        expect(rawParameter('a', 'eq_bypass')).toBe(1);
+        expect(eqToggle).toHaveAttribute('aria-pressed', 'false');
+
+        await act(() => undo());
+        expect(rawParameter('a', 'eq_bypass')).toBeUndefined();
+        expect(eqToggle).toHaveAttribute('aria-pressed', 'true');
+
+        await act(() => undo());
+        expect(rawParameter('a', 'lim_release')).toBeUndefined();
+        expect(getProofState('a').patch.limRelease).toBe(100);
+
+        await act(() => undo());
+        expect(rawParameter('a', 'img_mono_bass_freq')).toBeUndefined();
+        expect(getProofState('a').patch.imgMonoBassFreq).toBe(80);
+
+        await act(() => undo());
+        expect(rawParameter('a', 'eq_band6_gain')).toBeUndefined();
+        expect(getProofState('a').patch.eqBands[6]?.gain).toBe(0);
+
+        await act(() => undo());
+        expect(rawParameter('a', 'eq_band1_gain')).toBeUndefined();
+        expect(getProofState('a').patch.eqBands[1]?.gain).toBe(0);
+
+        await act(() => redo());
+        expect(rawParameter('a', 'eq_band1_gain')).toBe(0.5);
+        expect(getProofState('a').patch.eqBands[1]?.gain).toBe(0.5);
     });
 });

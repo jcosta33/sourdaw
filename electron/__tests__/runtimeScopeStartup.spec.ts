@@ -197,6 +197,65 @@ describe('actual main entry scoped startup', () => {
         expect(state.windows).toHaveLength(0);
     });
 
+    const startWithNativeReceipt = async (foreign: boolean) => {
+        const root = fixture();
+        const otherRoot = foreign ? fixture() : root;
+        vi.stubEnv('SOURDAW_DESKTOP_RUNTIME_SCOPE_ROOT', root);
+        const scope = resolveRuntimeScope(process.env);
+        if (scope === undefined) {
+            throw new Error('scope missing');
+        }
+        const otherScope = resolveRuntimeScope({ SOURDAW_DESKTOP_RUNTIME_SCOPE_ROOT: otherRoot });
+        if (otherScope === undefined) {
+            throw new Error('other scope missing');
+        }
+        for (const path of [...Object.values(scope.paths), ...Object.values(otherScope.paths)]) {
+            mkdirSync(path, { recursive: true });
+        }
+        const prefix = '\\\\?\\';
+        const nativeReceipt = Object.fromEntries(
+            Object.entries(otherScope.paths).map(([key, path]) => [key, `${prefix}${path}`])
+        );
+        vi.spyOn(realpathSync, 'native').mockImplementation((path) => {
+            const spelling = String(path);
+            const unprefixed = spelling.startsWith(prefix) ? spelling.slice(prefix.length) : spelling;
+            return realpathSync(unprefixed);
+        });
+        class Host {
+            static withRuntimeScopeV1 = vi.fn(() => new Host());
+            shutdown = vi.fn();
+            grantPath = vi.fn();
+            beginRendererSession = vi.fn();
+            startDictation = vi.fn();
+            stopDictation = vi.fn();
+            cancelDictation = vi.fn();
+            runtimeScopeInfoV1() {
+                return { ...nativeReceipt, version: 1, exportStateAvailable: true };
+            }
+        }
+        state.addon = { SourdawNative: Host };
+        state.forkDuringSetup = true;
+        await import('../main.js');
+        state.ready.resolve();
+        await vi.waitFor(() => expect(state.exit).toHaveBeenCalledWith(1));
+        return { root, Host };
+    };
+
+    it('admits the selected directory through the native resolver', async () => {
+        const { root, Host } = await startWithNativeReceipt(false);
+        expect(Host.withRuntimeScopeV1).toHaveBeenCalledExactlyOnceWith(expect.any(Function), root);
+        expect(state.fork).toHaveBeenCalledOnce();
+        expect(state.windows).toHaveLength(0);
+    });
+
+    it('refuses a foreign native directory before the scan fork', async () => {
+        await startWithNativeReceipt(true);
+        expect(state.fork).not.toHaveBeenCalled();
+        expect(console.error).toHaveBeenCalledWith(
+            '[shell] private runtime startup refused: Error: The native runtime scope receipt mismatches root'
+        );
+        expect(state.windows).toHaveLength(0);
+    });
     it('passes the frozen canonical selection to the production scan fork adapter', async () => {
         const root = fixture();
         vi.stubEnv('SOURDAW_DESKTOP_RUNTIME_SCOPE_ROOT', root);

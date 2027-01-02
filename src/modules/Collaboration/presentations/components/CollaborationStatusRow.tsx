@@ -1,35 +1,34 @@
-import { type ReactElement, type ReactNode } from 'react';
+import { type ReactElement } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
 
+import { type CollaborationStatusDot } from './collaborationDisplayTypes';
+
 type CollaborationStatusRowProps = {
-    icon: ReactNode;
-    label: ReactNode;
-    tone?: 'muted' | 'danger';
-    endSlot?: ReactNode;
-    className?: string;
+    dot: CollaborationStatusDot;
+    title: string;
+    subtitle: string | null;
 };
 
-export const CollaborationStatusRow = ({
-    icon,
-    label,
-    tone = 'muted',
-    endSlot,
-    className,
-}: CollaborationStatusRowProps): ReactElement => (
-    <div
-        role="status"
-        aria-live="polite"
-        className={cn(
-            'flex items-center gap-2 rounded-md border px-2 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.02)]',
-            tone === 'danger'
-                ? 'border-[var(--color-state-danger)]/20 bg-[var(--color-state-danger)]/6 text-[var(--color-state-danger)]'
-                : 'border-white/8 bg-black/20 text-muted-foreground',
-            className
-        )}
-    >
-        <div className="shrink-0">{icon}</div>
-        <div className="min-w-0 flex-1 truncate text-[11px]">{label}</div>
-        {endSlot ? <div className="shrink-0">{endSlot}</div> : null}
+const DOT_CLASS_NAMES: Record<CollaborationStatusDot, string> = {
+    live: 'collab-st-live',
+    open: 'collab-st-open',
+    work: 'collab-st-work',
+    bad: 'collab-st-bad',
+    none: 'collab-st-none',
+};
+
+export const CollaborationStatusRow = ({ dot, title, subtitle }: CollaborationStatusRowProps): ReactElement => (
+    <div className="px-4 pb-3">
+        <p
+            role="status"
+            aria-live="polite"
+            className={cn('collab-st text-sm leading-[18px] font-normal text-text-primary', DOT_CLASS_NAMES[dot])}
+        >
+            {title}
+        </p>
+        {subtitle !== null ? (
+            <p className="mt-0.5 pl-[15px] text-[11px] leading-[15px] text-pretty text-text-tertiary">{subtitle}</p>
+        ) : null}
     </div>
 );

@@ -214,7 +214,6 @@ export const splitDuplicateSubjectsByActionType: SplitDuplicateLookup = {
     toggleControlRoomDim: noSplitDuplicateSubjects,
     toggleControlRoomMono: noSplitDuplicateSubjects,
     toggleLoopRecord: noSplitDuplicateSubjects,
-    toggleNodeView: noSplitDuplicateSubjects,
     togglePunchRecording: noSplitDuplicateSubjects,
     toggleScratchPad: noSplitDuplicateSubjects,
     toggleUndoTree: noSplitDuplicateSubjects,

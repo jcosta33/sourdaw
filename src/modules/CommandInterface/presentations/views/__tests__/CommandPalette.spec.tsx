@@ -448,22 +448,6 @@ describe('CommandPalette', () => {
         const option = screen.getByRole('option', { name: /Quantize Notes/ });
         expect(option).toHaveAccessibleName(/Select a MIDI clip first/);
         expect(option).toHaveAttribute('aria-disabled', 'true');
-        fireEvent.keyDown(input, { key: 'Enter' });
-
-        expect(executeUserAppAction).not.toHaveBeenCalled();
-        expect(input).toBeInTheDocument();
-    });
-
-    it('explains that node-based insert routing is unavailable without dispatching the command', () => {
-        render(<CommandPalette />);
-        const input = screen.getByRole('combobox');
-        fireEvent.change(input, { target: { value: 'Toggle Node-Based Routing' } });
-
-        const option = screen.getByRole('option', { name: /Toggle Node-Based Routing/ });
-        expect(option).toHaveAttribute('aria-disabled', 'true');
-        expect(option).toHaveAccessibleName(
-            /Node-based insert routing view is unavailable; use Mixer inserts or Routing and Signal Flow\./
-        );
         expect(option).toHaveClass('whitespace-normal');
         expect(option).not.toHaveClass('whitespace-nowrap');
         fireEvent.click(option);

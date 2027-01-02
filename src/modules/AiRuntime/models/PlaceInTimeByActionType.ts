@@ -196,7 +196,6 @@ export const placeInTimeByActionType: { readonly [Type in RuntimeActionType]: Pl
     previousSetlistItem: 'unread',
     addAdjustmentRegion: 'own-beats',
     quantizeTransients: 'unread',
-    toggleNodeView: 'unread',
     setControlSurface: 'unread',
     connectPush: 'unread',
     disconnectPush: 'unread',

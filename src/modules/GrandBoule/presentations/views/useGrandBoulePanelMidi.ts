@@ -6,16 +6,24 @@ import { onMidiPedalCc } from '../../useCases/midiEventSubscribers/onMidiPedalCc
 import { setGrandBouleSostenuto } from '../../useCases/setGrandBouleSostenuto';
 import { setGrandBouleSustain } from '../../useCases/setGrandBouleSustain';
 import { setGrandBouleUnaCorda } from '../../useCases/setGrandBouleUnaCorda';
+import { type GrandBouleLastNote } from '../components/GrandBouleStringsScreen';
+import { midiToPianoKey } from '../helpers/grandBouleStringsModel';
 
 import { pedalContinuous, pedalEngaged } from './grandBoulePanelModel';
 
 import type { createGrandBouleStore } from '../../stores/grandBouleStore';
+
+export type GrandBouleLastNoteState = {
+    deviceId: string;
+    note: GrandBouleLastNote | null;
+};
 
 export type GrandBoulePanelMidiOptions = {
     deviceId: string;
     storeRef: { current: ReturnType<typeof createGrandBouleStore> };
     setExternalNotes: Dispatch<SetStateAction<ReadonlyMap<number, number>>>;
     setLastVelocity: Dispatch<SetStateAction<number>>;
+    setLastNote: Dispatch<SetStateAction<GrandBouleLastNoteState>>;
 };
 
 export function useGrandBoulePanelMidi({
@@ -23,6 +31,7 @@ export function useGrandBoulePanelMidi({
     storeRef,
     setExternalNotes,
     setLastVelocity,
+    setLastNote,
 }: GrandBoulePanelMidiOptions): void {
     // Subscribe to external MIDI note events so the visual keyboard reflects
     // notes played on a physical controller (e.g. Akai). Re-subscribe when the
@@ -33,7 +42,11 @@ export function useGrandBoulePanelMidi({
                 if (eventDeviceId && eventDeviceId !== deviceId) {
                     return;
                 }
-                setLastVelocity(Math.round(velocity * 127));
+                const roundedVelocity = Math.round(velocity * 127);
+                setLastVelocity(roundedVelocity);
+                if (midiToPianoKey(midiNote) !== null) {
+                    setLastNote({ deviceId, note: { midiNote, velocity: roundedVelocity } });
+                }
                 setExternalNotes((prev) => {
                     const next = new Map(prev);
                     next.set(midiNote, velocity);
@@ -79,6 +92,8 @@ export function useGrandBoulePanelMidi({
             for (const unsub of unsubs) {
                 unsub();
             }
+            setExternalNotes(new Map());
+            setLastNote({ deviceId: '', note: null });
         };
-    }, [deviceId, storeRef, setExternalNotes, setLastVelocity]);
+    }, [deviceId, storeRef, setExternalNotes, setLastVelocity, setLastNote]);
 }

@@ -20,6 +20,7 @@ import {
     assertAdoptionParent,
     containsPath,
     fail,
+    nativeGitWorktreePath,
     observeAdoptedPullRequest,
     readLaneAdoptionRecord,
     saveLaneAdoptionRecord,
@@ -310,7 +311,7 @@ export function localAdoptionPort(runtime: TrustedPublishRuntime, env: NodeJS.Pr
                     const field = (prefix: string) =>
                         fields.find((value) => value.startsWith(prefix))?.slice(prefix.length) ?? '';
                     return {
-                        path: field('worktree '),
+                        path: nativeGitWorktreePath(field('worktree ')),
                         branch: field('branch refs/heads/'),
                         head: field('HEAD '),
                         lock: field('locked '),

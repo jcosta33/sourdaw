@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -132,17 +132,23 @@ describe('GrandBoulePanel reads project truth when it opens', () => {
 
     it('repaints the mounted shelf as project replay restores Warm then Bright', () => {
         render(<GrandBoulePanel deviceId={DEVICE_ID} />);
+        const presetSlot = screen.getByRole('group', { name: 'Preset' });
 
+        fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
         fireEvent.click(presetButton('Warm Crumb'));
         expect(presetButton('Warm Crumb')).toHaveAttribute('aria-pressed', 'true');
+        expect(presetSlot).toHaveTextContent(/^Warm Crumb$/);
         fireEvent.click(presetButton('Bright Crust'));
         expect(presetButton('Bright Crust')).toHaveAttribute('aria-pressed', 'true');
+        expect(presetSlot).toHaveTextContent(/^Bright Crust$/);
 
         act(() => replayProjectVoicing(WARM));
         expect(createGrandBouleStore(DEVICE_ID).value?.parameters).toEqual(WARM);
+        expect(presetSlot).toHaveTextContent(/^Warm Crumb$/);
         expect(readPresetShelf()).toEqual(expectedPresetShelf('Warm Crumb'));
 
         act(() => replayProjectVoicing(BRIGHT));
+        expect(presetSlot).toHaveTextContent(/^Bright Crust$/);
         expect(readPresetShelf()).toEqual(expectedPresetShelf('Bright Crust'));
         expect(createGrandBouleStore(DEVICE_ID).value?.config.micPosition).toBe(2);
         expect(createGrandBouleStore(SECOND_DEVICE_ID).value?.parameters).toEqual(
@@ -153,18 +159,25 @@ describe('GrandBoulePanel reads project truth when it opens', () => {
     it('indicates cold-hydrated voicings and clears a near match on the first device', () => {
         act(() => replayProjectVoicing(WARM));
         const view = render(<GrandBoulePanel deviceId={DEVICE_ID} />);
+        const presetSlot = screen.getByRole('group', { name: 'Preset' });
+        expect(presetSlot).toHaveTextContent(/^Warm Crumb$/);
+        fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
         expect(readPresetShelf()).toEqual(expectedPresetShelf('Warm Crumb'));
 
         act(() => replayProjectVoicing({ ...WARM, toneTilt: WARM.toneTilt + 0.0001 }));
+        expect(presetSlot).toHaveTextContent(/^Custom$/);
         expect(readPresetShelf()).toEqual(expectedPresetShelf(null));
 
         view.rerender(<GrandBoulePanel deviceId={SECOND_DEVICE_ID} />);
+        expect(presetSlot).toHaveTextContent(/^Classic Miche$/);
         expect(readPresetShelf()).toEqual(expectedPresetShelf('Classic Miche'));
         expect(createGrandBouleStore(SECOND_DEVICE_ID).value?.config.micPosition).toBe(0);
     });
 
     it('indicates Classic at the neutral defaults', () => {
         render(<GrandBoulePanel deviceId={DEVICE_ID} />);
+        expect(screen.getByRole('group', { name: 'Preset' })).toHaveTextContent(/^Classic Miche$/);
+        fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
         expect(readPresetShelf()).toEqual(expectedPresetShelf('Classic Miche'));
     });
 
@@ -234,7 +247,8 @@ const PRESET_NAMES = ['Warm Crumb', 'Bright Crust', 'Classic Miche'] as const;
 type PresetName = (typeof PRESET_NAMES)[number];
 
 function presetButton(preset: PresetName): HTMLElement {
-    return screen.getByRole('button', { name: preset });
+    const menu = screen.getByRole('dialog', { name: 'Grand Boule presets' });
+    return within(menu).getByRole('button', { name: preset });
 }
 
 function readPresetShelf() {

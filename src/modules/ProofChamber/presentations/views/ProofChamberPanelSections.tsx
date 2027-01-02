@@ -1,16 +1,12 @@
 import { type ReactElement } from 'react';
 
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
-import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { logger } from '#/infra/logger/appLogger';
 import { MAX_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
 import { type ChamberControlGate } from '../../models/ProofChamberAlgorithmGating';
-import { decodeImpulseResponse } from '../../useCases/proofChamber/decodeImpulseResponse';
 import { formatDecaySeconds, measuredDecaySeconds } from '../components/decayScreenGeometry';
-import { IrBrowser } from '../components/IrBrowser';
-import { SignalFlowDiagram } from '../components/SignalFlowDiagram';
+import { FirstReflectionsPicture } from '../components/FirstReflectionsPicture';
 
 import { ChamberGroup, ChamberKnob, ChamberLampKey, ChamberPickOne } from './ProofChamberControls';
 import {
@@ -54,8 +50,18 @@ function switchedReason(gate: ChamberControlGate, isOn: boolean, switchName: 'Sh
 
 const ProofChamberFirstReflections = ({ panel }: SectionProps): ReactElement => (
     <ChamberGroup name="First reflections">
-        <div aria-hidden="true" className="mt-2.5 hidden h-[113px] @[1120px]:block" />
-        <div className="mt-2.5 grid grid-cols-3 @[1120px]:mt-[18px]">
+        <FirstReflectionsPicture
+            algorithm={panel.params.algorithm}
+            predelay={panel.params.predelay}
+            size={panel.params.size}
+            earlyLateBalance={panel.params.earlyLateBalance}
+            decay={panel.effectiveDecay}
+            mix={panel.params.mix}
+            hasEarlyReflections={!panel.gateFor('earlyLateBalance', 'Early/Late').isInert}
+            tailDecay1kHzSeconds={measuredDecaySeconds(panel.tail, 1000)}
+            isFrozen={panel.tail.kind === 'freeze'}
+        />
+        <div className="mt-[18px] grid grid-cols-3">
             <ChamberKnob
                 size="panel"
                 name="Pre-delay"
@@ -354,20 +360,4 @@ export const ProofChamberControlGroups = ({ panel }: SectionProps): ReactElement
             <ProofChamberOutput panel={panel} />
         </div>
     </div>
-);
-
-export const ProofChamberSignalFlow = ({ panel }: SectionProps): ReactElement => (
-    <Stack gap={3} className="min-w-0">
-        <SignalFlowDiagram
-            algorithm={panel.params.algorithm}
-            shimmerEnabled={panel.params.shimmer}
-            freezeEnabled={panel.params.freeze}
-        />
-        <IrBrowser
-            onFileDrop={decodeImpulseResponse}
-            onIrLoaded={(data, channels) => {
-                logger.info(`[ProofChamber] IR loaded: ${data.length} samples, ${channels}ch`);
-            }}
-        />
-    </Stack>
 );

@@ -39,10 +39,6 @@ vi.mock('#/components/daw/DawEmptyState', () => ({
     DawEmptyState: ({ title }: { title: string }) => <div data-testid="empty-state">{title}</div>,
 }));
 
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ title }: { title?: string }) => <div data-testid="header-band">{title}</div>,
-}));
-
 vi.mock('#/components/daw/DawMicroBadge', () => ({
     DawMicroBadge: ({ children }: { children: React.ReactNode }) => <span data-testid="micro-badge">{children}</span>,
 }));
@@ -58,22 +54,6 @@ vi.mock('#/components/ui/button', () => ({
         <button type="button" data-testid="button" data-variant={variant} data-size={size} {...props}>
             {children}
         </button>
-    ),
-}));
-
-vi.mock('../../../components/Inspector/ChoiceCard', () => ({
-    ChoiceCard: ({
-        children,
-        onClick,
-        className,
-    }: {
-        children: React.ReactNode;
-        onClick?: () => void;
-        className?: string;
-    }) => (
-        <div data-testid="choice-card" className={className} onClick={onClick}>
-            {children}
-        </div>
     ),
 }));
 
@@ -157,12 +137,12 @@ describe('TrackClipsSection', () => {
 
     it('should render without crashing', () => {
         render(<TrackClipsSection track={mockTrack} onSelectClip={mockOnSelectClip} />);
-        expect(screen.getByTestId('header-band')).toHaveTextContent(/Clips/i);
+        expect(screen.getByRole('button', { name: 'Clips 2' })).toBeInTheDocument();
     });
 
-    it('should show clip count in header', () => {
+    it('should show clip count in fold row', () => {
         render(<TrackClipsSection track={mockTrack} onSelectClip={mockOnSelectClip} />);
-        expect(screen.getByText('Clips (2)')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Clips 2' })).toBeInTheDocument();
     });
 
     it('should show empty state when no clips exist', () => {
@@ -217,12 +197,7 @@ describe('TrackClipsSection', () => {
 
     it('should call onSelectClip when clip is clicked', () => {
         render(<TrackClipsSection track={mockTrack} onSelectClip={mockOnSelectClip} />);
-        const choiceCards = screen.getAllByTestId('choice-card');
-        const firstCard = choiceCards[0];
-        if (!firstCard) {
-            throw new Error('expected a choice card');
-        }
-        fireEvent.click(firstCard);
+        fireEvent.click(screen.getByRole('button', { name: 'Select Clip 1' }));
         expect(mockOnSelectClip).toHaveBeenCalledWith('clip-1');
     });
 
@@ -272,11 +247,7 @@ describe('TrackClipsSection', () => {
 
     it('should have dashed border for ghost clips', () => {
         render(<TrackClipsSection track={mockTrack} onSelectClip={mockOnSelectClip} />);
-        const choiceCards = screen.getAllByTestId('choice-card');
-        const ghostCard = choiceCards[1];
-        if (!ghostCard) {
-            throw new Error('expected a ghost choice card');
-        }
-        expect(ghostCard.className).toContain('dashed');
+        const ghostRow = screen.getByText('Clip 2').closest('.border-dashed');
+        expect(ghostRow).not.toBeNull();
     });
 });

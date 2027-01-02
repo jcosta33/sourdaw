@@ -1,9 +1,8 @@
 import { type ReactElement } from 'react';
 
-import { Plus } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
@@ -13,8 +12,8 @@ import { executeUserAppAction, executeUserAppActionBatch } from '#/modules/Comma
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 
 import { type Track } from '../../../models/TrackViewTypes';
-import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
 
+import { claimRemoveKey } from './claimRemoveKey';
 import { InspectorFoldRow } from './InspectorFoldRow';
 
 type TrackVcaSectionProps = {
@@ -24,26 +23,32 @@ type TrackVcaSectionProps = {
 const EMPTY_TRACKS: readonly Track[] = [];
 
 const VcaMembersSection = ({ assignedTracks }: { assignedTracks: readonly Track[] }): ReactElement => (
-    <div data-testid="vca-members-section">
-        <DawHeaderBand compact placement="inPanel" title="Moves together" />
-        <SurfaceCard>
-            {assignedTracks.length === 0 ? (
-                <span className="text-[10px] text-muted-foreground">No tracks assigned to this VCA.</span>
-            ) : (
-                <ul aria-label="Assigned tracks" className="space-y-1">
-                    {assignedTracks.map((member) => (
-                        <li key={member.id} className="flex items-center gap-2 text-[11px] text-foreground">
-                            <span
-                                className="size-2 shrink-0 rounded-full"
-                                style={{ backgroundColor: member.color }}
-                                aria-hidden="true"
-                            />
-                            <span className="truncate">{member.name}</span>
-                        </li>
-                    ))}
-                </ul>
-            )}
-        </SurfaceCard>
+    <div data-testid="vca-members-section" className="flex flex-col gap-0.5">
+        <h2 className="mb-1 text-xs leading-4 text-text-secondary">Moves together</h2>
+        {assignedTracks.length === 0 ? (
+            <p className="text-xs leading-4 text-text-tertiary">No tracks assigned to this VCA.</p>
+        ) : (
+            <ul aria-label="Assigned tracks" className="flex flex-col gap-0.5">
+                {assignedTracks.map((member) => (
+                    <li key={member.id} className="flex min-h-6.5 items-center gap-2">
+                        <span className="min-w-0 flex-1 truncate text-xs leading-4 text-text-primary">
+                            {member.name}
+                        </span>
+                        <Button
+                            variant="bare"
+                            size="bare"
+                            type="button"
+                            className="-mr-[5px] grid h-6.5 w-6 shrink-0 place-items-center rounded text-text-tertiary hover:text-text-primary focus-visible:ring-1 focus-visible:ring-border-focus"
+                            aria-label={`Remove ${member.name}`}
+                            onKeyDown={claimRemoveKey}
+                            onClick={() => assignTrackToVca(member, '')}
+                        >
+                            <X className="size-3.5" />
+                        </Button>
+                    </li>
+                ))}
+            </ul>
+        )}
     </div>
 );
 
@@ -106,45 +111,34 @@ export const TrackVcaSection = ({ track }: TrackVcaSectionProps): ReactElement |
 
     return (
         <InspectorFoldRow name="VCA group" value={vcaTracks.find((vca) => vca.id === track.vcaGroupId)?.name ?? 'None'}>
-            <DawHeaderBand
-                compact
-                placement="inPanel"
-                title="VCA Track"
-                actions={
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <Button
-                                variant="ghost"
-                                size="icon-xs"
-                                onClick={() => createAndAssignVcaTrack(track, vcaTracks.length)}
-                                aria-label="Create VCA track"
-                            >
-                                <Plus className="size-3" />
-                            </Button>
-                        </TooltipTrigger>
-                        <TooltipContent side="top">Create new VCA track with this track</TooltipContent>
-                    </Tooltip>
-                }
-            />
-            <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
-                <SurfaceCard>
-                    <Row gap={2}>
-                        <DawCompactSelect
-                            className="flex-1"
-                            value={track.vcaGroupId ?? ''}
-                            onChange={(event) => assignTrackToVca(track, event.target.value)}
-                            aria-label="VCA track"
+            <Row gap={1.5} align="center">
+                <DawCompactSelect
+                    className="flex-1"
+                    value={track.vcaGroupId ?? ''}
+                    onChange={(event) => assignTrackToVca(track, event.target.value)}
+                    aria-label="VCA track"
+                >
+                    <option value="">None</option>
+                    {vcaTracks.map((vca) => (
+                        <option key={vca.id} value={vca.id}>
+                            {vca.name}
+                        </option>
+                    ))}
+                </DawCompactSelect>
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            onClick={() => createAndAssignVcaTrack(track, vcaTracks.length)}
+                            aria-label="Create VCA track"
                         >
-                            <option value="">None</option>
-                            {vcaTracks.map((vca) => (
-                                <option key={vca.id} value={vca.id}>
-                                    {vca.name}
-                                </option>
-                            ))}
-                        </DawCompactSelect>
-                    </Row>
-                </SurfaceCard>
-            </div>
+                            <Plus className="size-3" />
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top">Create new VCA track with this track</TooltipContent>
+                </Tooltip>
+            </Row>
         </InspectorFoldRow>
     );
 };

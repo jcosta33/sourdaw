@@ -18,7 +18,7 @@ async function create_and_select_clip(page: import('@playwright/test').Page): Pr
     await page.waitForTimeout(500);
 
     const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-    const clip_content = inspector.getByText(/Clip Gain|Trim Start/i);
+    const clip_content = inspector.getByText(/Trim start|Follow action/i);
 
     for (let attempt = 0; attempt < 5; attempt++) {
         await timeline.click({ position: { x: 300, y: 30 } });
@@ -37,13 +37,33 @@ async function create_and_select_clip(page: import('@playwright/test').Page): Pr
 
 // Clip inspector trim/fade/gain keyboard response. Existing spec asserts the
 // sliders EXIST (aria-valuenow not null) but never tests keyboard changes the
-// value. This asserts Fade in + Clip gain respond to ArrowUp.
-test.describe('Clip inspector trim/fade/gain — keyboard response', () => {
+// value. This asserts Trim start + Fade in + Clip gain respond to ArrowUp.
+test.describe('Clip inspector trim — keyboard response', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
         await setupWorkspace(page);
         await launch_new_project(page);
         await create_and_select_clip(page);
+    });
+
+    test('Trim clip start slider responds to keyboard', async ({ page }) => {
+        const trimStart = page.getByRole('slider', { name: 'Trim clip start' });
+        await expect(trimStart).toBeVisible({ timeout: 5000 });
+        await trimStart.focus();
+        const before = Number(await trimStart.getAttribute('aria-valuenow'));
+        await page.keyboard.press('ArrowUp');
+        await expect(trimStart).not.toHaveAttribute('aria-valuenow', String(before));
+        expect(Number(await trimStart.getAttribute('aria-valuenow'))).toBeGreaterThan(before);
+    });
+});
+
+// Clip gain and fades apply to audio clips in the redesigned inspector, so both run on an imported audio clip.
+test.describe('Clip inspector gain and fade — keyboard response on an audio clip', () => {
+    test.beforeEach(async ({ page }) => {
+        test.setTimeout(120000);
+        await setupWorkspace(page);
+        await launch_new_project(page);
+        await import_and_select_audio_clip(page);
     });
 
     test('Clip gain slider responds to keyboard', async ({ page }) => {
@@ -52,19 +72,8 @@ test.describe('Clip inspector trim/fade/gain — keyboard response', () => {
         await gain.focus();
         const before = Number(await gain.getAttribute('aria-valuenow'));
         await page.keyboard.press('ArrowUp');
-        await page.waitForTimeout(200);
-        const after = Number(await gain.getAttribute('aria-valuenow'));
-        expect(after).toBeGreaterThan(before);
-    });
-});
-
-// Fades apply to audio clips only (MIDI playback never reads them), so the fade slider runs on an imported clip.
-test.describe('Clip inspector fade — keyboard response on an audio clip', () => {
-    test.beforeEach(async ({ page }) => {
-        test.setTimeout(120000);
-        await setupWorkspace(page);
-        await launch_new_project(page);
-        await import_and_select_audio_clip(page);
+        await expect(gain).not.toHaveAttribute('aria-valuenow', String(before));
+        expect(Number(await gain.getAttribute('aria-valuenow'))).toBeGreaterThan(before);
     });
 
     test('Fade in slider responds to keyboard', async ({ page }) => {

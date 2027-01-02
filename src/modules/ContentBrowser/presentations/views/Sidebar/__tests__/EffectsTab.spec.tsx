@@ -3,7 +3,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
+import { defaultPluginScanState, pluginScanStore } from '#/modules/PluginHost/stores';
 import { PLUGIN_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
+import { getPlatformCapabilities } from '#/utils/platformCapabilities';
 
 import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
 import { EffectsTab } from '../EffectsTab';
@@ -33,6 +35,19 @@ const notificationMocks = vi.hoisted(() => ({
     notifyUser: vi.fn(),
 }));
 
+const platformMocks = vi.hoisted(() => ({
+    getPlatformCapabilities: vi.fn(() => ({
+        hasNativePlugins: false,
+        hasPluginScanning: false,
+        webMidiApiPresent: false,
+        hasMidiInput: false,
+        hasNativeFileDialogs: false,
+        hasMultiTrackRecording: false,
+        isDesktopApp: false,
+        degradations: [],
+    })),
+}));
+
 vi.mock('#/infra/logger/appLogger', () => ({
     logger: {
         debug: vi.fn(),
@@ -45,6 +60,11 @@ vi.mock('#/infra/logger/appLogger', () => ({
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: notificationMocks.notifyUser,
+}));
+
+vi.mock('#/utils/platformCapabilities', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/utils/platformCapabilities')>()),
+    getPlatformCapabilities: platformMocks.getPlatformCapabilities,
 }));
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
@@ -137,6 +157,17 @@ describe('EffectsTab', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.mocked(getPlatformCapabilities).mockReturnValue({
+            hasNativePlugins: false,
+            hasPluginScanning: false,
+            webMidiApiPresent: false,
+            hasMidiInput: false,
+            hasNativeFileDialogs: false,
+            hasMultiTrackRecording: false,
+            isDesktopApp: false,
+            degradations: [],
+        });
+        pluginScanStore.set(defaultPluginScanState);
         arrangementMocks.getFactoryPresets.mockReturnValue([
             {
                 id: 'fx-chain-1',
@@ -703,7 +734,7 @@ describe('EffectsTab', () => {
             expect(list).not.toContainElement(screen.getByRole('button', { name: /^Gluten/ }));
         });
 
-        it('keeps the search order when a card stands between plain rows', () => {
+        it('sorts premium effect cards above plain effect rows in search view', () => {
             renderWithTooltip(
                 <EffectsTab
                     {...defaultProps}
@@ -720,8 +751,46 @@ describe('EffectsTab', () => {
             const card = screen.getByRole('button', { name: /^Crust/ });
             const after = screen.getByRole('button', { name: 'Gain' });
 
-            expect(before.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+            expect(card.compareDocumentPosition(before) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
             expect(card.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        });
+
+        it('counts matching third-party plugins in search summary and omits empty state', () => {
+            vi.mocked(getPlatformCapabilities).mockReturnValue({
+                hasNativePlugins: true,
+                hasPluginScanning: true,
+                webMidiApiPresent: false,
+                hasMidiInput: false,
+                hasNativeFileDialogs: true,
+                hasMultiTrackRecording: true,
+                isDesktopApp: true,
+                degradations: [],
+            });
+            pluginScanStore.set({
+                ...defaultPluginScanState,
+                scannedPlugins: [
+                    {
+                        id: 'ext-warmline',
+                        name: 'Warmline Tape',
+                        vendor: 'Ashmoor Audio',
+                        format: 'clap',
+                        category: 'effect',
+                        path: '/plugins/warmline.clap',
+                        version: '1.0.0',
+                        descriptor_id: 'com.ashmoor.warmline',
+                        num_inputs: 2,
+                        num_outputs: 2,
+                        num_parameters: 4,
+                        has_custom_ui: true,
+                    },
+                ],
+            });
+
+            renderWithTooltip(<EffectsTab {...defaultProps} searchQuery="warmline" />);
+
+            expect(screen.getByText('1 result for "warmline"')).toBeInTheDocument();
+            expect(screen.queryByText('No effects found.')).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Warmline Tape' })).toBeInTheDocument();
         });
     });
 

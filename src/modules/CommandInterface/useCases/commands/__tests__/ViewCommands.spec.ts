@@ -11,7 +11,6 @@ import {
     toggleAutomationPanel,
 } from '#/modules/WorkspaceShell/useCases';
 
-import { getCommandInapplicabilityReason } from '../../getCommandInapplicabilityReason';
 import { onboardingTourLauncher } from '../../onboardingTourLauncher';
 import { viewCommands } from '../ViewCommands';
 
@@ -85,7 +84,6 @@ describe('viewCommands', () => {
             { id: 'tool-draw', label: 'Draw Tool', category: 'Tools' },
             { id: 'tool-automation', label: 'Automation Tool', category: 'Tools' },
             { id: 'tool-stretch', label: 'Stretch Tool', category: 'Tools' },
-            { id: 'toggle-node-view', label: 'Toggle Node-Based Routing', category: 'View' },
             { id: 'show-onboarding-tour', label: 'Show Tour Again', category: 'Help' },
         ]);
     });
@@ -100,7 +98,6 @@ describe('viewCommands', () => {
             { id: 'tool-draw', action: { type: 'setEditingTool', payload: { tool: 'draw' } } },
             { id: 'tool-automation', action: { type: 'setEditingTool', payload: { tool: 'automation' } } },
             { id: 'tool-stretch', action: { type: 'setEditingTool', payload: { tool: 'stretch' } } },
-            { id: 'toggle-node-view', action: { type: 'toggleNodeView' } },
         ];
 
         for (const { id, action } of staticEntries) {
@@ -213,16 +210,5 @@ describe('viewCommands', () => {
             type: 'addMarker',
             payload: { beat: 0, name: 'Marker 1' },
         });
-    });
-
-    it('marks toggle-node-view unavailable with an alternative routing hint', () => {
-        const command = viewCommands.find((entry) => entry.id === 'toggle-node-view');
-        if (!command) {
-            throw new Error('Expected toggle-node-view command');
-        }
-
-        expect(getCommandInapplicabilityReason(command)).toBe(
-            'Node-based insert routing view is unavailable; use Mixer inserts or Routing and Signal Flow.'
-        );
     });
 });

@@ -39,13 +39,13 @@ describe('GrandBoulePanel per-note honest surface (MD-2)', () => {
 
     it('withholds the dead per-note editor while per-note voicing is unavailable (engine set_param has no perNote.* arm)', () => {
         render(<GrandBoulePanel deviceId="gb-per-note-gate" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Per-note' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Per note' }));
         expect(screen.queryByTestId('per-note-editor')).not.toBeInTheDocument();
     });
 
     it('shows an honest unavailable state in place of the per-note editor', () => {
         render(<GrandBoulePanel deviceId="gb-per-note-gate" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Per-note' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Per note' }));
         expect(screen.getByText('Per-note voicing not yet active')).toBeVisible();
     });
 });

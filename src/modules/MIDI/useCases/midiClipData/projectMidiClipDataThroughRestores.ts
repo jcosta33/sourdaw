@@ -428,7 +428,6 @@ const controllerRestoresByActionType: {
     elasticRemoveMarker: noControllerRestores,
     elasticToggleMarkerLock: noControllerRestores,
     elasticSetTool: noControllerRestores,
-    toggleNodeView: noControllerRestores,
     setClapAuxReturn: noControllerRestores,
     setControlSurface: noControllerRestores,
     addCvOutput: noControllerRestores,

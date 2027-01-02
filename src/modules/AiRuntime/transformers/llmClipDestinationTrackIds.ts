@@ -196,7 +196,6 @@ export const clipDestinationTrackIdsByActionType: ClipDestinationLookup = {
     toggleControlRoomDim: noDestinationTracks,
     toggleControlRoomMono: noDestinationTracks,
     toggleLoopRecord: noDestinationTracks,
-    toggleNodeView: noDestinationTracks,
     togglePunchRecording: noDestinationTracks,
     toggleScratchPad: noDestinationTracks,
     toggleUndoTree: noDestinationTracks,

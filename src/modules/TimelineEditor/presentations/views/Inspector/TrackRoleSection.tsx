@@ -1,7 +1,6 @@
 import { type ReactElement, useState } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
@@ -15,7 +14,6 @@ import { getCanonicalTrackRole, getCanonicalTrackRoleOptions, setTrackCanonicalR
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { MetaText } from '../../components/Inspector/MetaText';
-import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
 
 import { InspectorFoldRow } from './InspectorFoldRow';
 import { TrackColorSwatches } from './TrackColorSection';
@@ -76,8 +74,7 @@ const TrackRoleControl = ({ track, project, notesByClipId }: TrackRoleControlPro
             value={rowValue}
             needsAttention={errorMessage !== null}
         >
-            <DawHeaderBand compact placement="inPanel" title="Track Role" />
-            <SurfaceCard>
+            <div>
                 <DawCompactSelect
                     aria-label="Track role"
                     value={value}
@@ -104,7 +101,7 @@ const TrackRoleControl = ({ track, project, notesByClipId }: TrackRoleControlPro
                         {errorMessage}
                     </p>
                 ) : null}
-            </SurfaceCard>
+            </div>
             {hasColor ? (
                 <Stack gap={1.5} className="mt-3">
                     <MetaText>Color</MetaText>

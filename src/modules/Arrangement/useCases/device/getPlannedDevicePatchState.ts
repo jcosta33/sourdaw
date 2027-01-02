@@ -490,7 +490,6 @@ export const plannedDeviceWriteStepByActionType: {
     elasticRemoveMarker: commandStep,
     elasticToggleMarkerLock: commandStep,
     elasticSetTool: commandStep,
-    toggleNodeView: commandStep,
     setClapAuxReturn: commandStep,
     setControlSurface: commandStep,
     addCvOutput: commandStep,

@@ -5,7 +5,8 @@ import {
     SYSTEM_TOTAL_MEMORY_CHANNEL,
     type GpuMemoryBudget,
 } from '../channels.js';
-import { withTrustedSender, type IpcMainLike } from '../router.js';
+import { senderFrameUrl, withTrustedSender, withTrustedSenderEvent, type IpcMainLike } from '../router.js';
+import { normalizeOrigin } from '../security.js';
 
 import { isStringList, type TrustGuard } from './inputs.js';
 
@@ -37,21 +38,21 @@ export const registerSystemChannels = ({
 export type RegisterPathChannelsInput = {
     readonly ipcMain: IpcMainLike;
     readonly isTrustedFrameUrl: TrustGuard;
-    /** Where bundled sample content is reachable from the renderer. */
-    readonly samplesBaseUrl: string;
     /** `node:path`'s `join`. Injected so the specs do not depend on the host OS. */
     readonly join: (...segments: string[]) => string;
 };
 
-export const registerPathChannels = ({
-    ipcMain,
-    isTrustedFrameUrl,
-    samplesBaseUrl,
-    join,
-}: RegisterPathChannelsInput): void => {
+export const registerPathChannels = ({ ipcMain, isTrustedFrameUrl, join }: RegisterPathChannelsInput): void => {
     ipcMain.handle(
         PATHS_SAMPLES_BASE_CHANNEL,
-        withTrustedSender('paths.samplesBase', isTrustedFrameUrl, () => samplesBaseUrl)
+        withTrustedSenderEvent('paths.samplesBase', isTrustedFrameUrl, (event) => {
+            const frameUrl = senderFrameUrl(event);
+            const origin = normalizeOrigin(frameUrl);
+            if (origin === undefined || !isTrustedFrameUrl(frameUrl)) {
+                throw new Error('paths.samplesBase rejected: the sender frame is not the application');
+            }
+            return `${origin}/samples`;
+        })
     );
 
     ipcMain.handle(

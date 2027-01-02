@@ -3,6 +3,7 @@ import { type ReactElement, useState } from 'react';
 import { DawValueReadout } from '#/components/daw/DawValueReadout';
 import { Slider } from '#/components/ui/slider';
 import { logger } from '#/infra/logger/appLogger';
+import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { setTrackGain, setTrackPan } from '#/modules/Arrangement/useCases';
 import { isRecordingIntoPlayingLane, releaseTouchAutomation } from '#/modules/Automation/useCases';
@@ -30,6 +31,24 @@ type TrackLevelSectionProps = {
 };
 
 type LevelParameter = 'gain' | 'pan';
+
+const EMPTY_TRACKS: readonly Track[] = [];
+
+const VcaMemberCount = ({ trackId }: { trackId: string }): ReactElement => {
+    const count = useStoreSelector(
+        trackStore,
+        (state) => (state?.tracks ?? EMPTY_TRACKS).filter((candidate) => candidate.vcaGroupId === trackId).length
+    );
+
+    return (
+        <div className="flex flex-col items-end gap-1 text-right">
+            <span className="text-[11px] leading-[14px] text-text-tertiary">Tracks</span>
+            <span className="text-[19px] leading-6 [font-weight:var(--weight-large)] tabular-nums text-text-primary">
+                {count}
+            </span>
+        </div>
+    );
+};
 
 const writeEngine = (trackId: string, parameterId: LevelParameter, value: number): void => {
     if (parameterId === 'gain') {
@@ -214,31 +233,34 @@ const GainControl = ({ track }: TrackLevelSectionProps): ReactElement => {
             >
                 {({ describedBy, mappingStatus }) => (
                     <>
-                        <div
-                            role="presentation"
-                            className="w-fit"
-                            data-testid="inspector-track-gain-release"
-                            onPointerUp={gesture.release}
-                            onKeyUp={gesture.release}
-                        >
-                            <div data-testid="inspector-track-gain">
-                                <DawValueReadout
-                                    label={caption}
-                                    ariaLabel={accessibleName}
-                                    aria-describedby={describedBy}
-                                    value={position}
-                                    min={0}
-                                    max={GAIN_POSITION_MAX}
-                                    step={1}
-                                    format={printPosition}
-                                    parse={parseGainEntry}
-                                    onChange={(at) => gesture.commit(gainAt(at))}
-                                    onPreview={(at) => gesture.preview(gainAt(at))}
-                                    onPreviewCancel={gesture.abandon}
-                                    dragBasis={`${track.id}:${track.gain}`}
-                                    resetValue={UNITY_GAIN_POSITION}
-                                />
+                        <div className={isVca ? 'flex items-end justify-between gap-3' : undefined}>
+                            <div
+                                role="presentation"
+                                className="w-fit"
+                                data-testid="inspector-track-gain-release"
+                                onPointerUp={gesture.release}
+                                onKeyUp={gesture.release}
+                            >
+                                <div data-testid="inspector-track-gain">
+                                    <DawValueReadout
+                                        label={caption}
+                                        ariaLabel={accessibleName}
+                                        aria-describedby={describedBy}
+                                        value={position}
+                                        min={0}
+                                        max={GAIN_POSITION_MAX}
+                                        step={1}
+                                        format={printPosition}
+                                        parse={parseGainEntry}
+                                        onChange={(at) => gesture.commit(gainAt(at))}
+                                        onPreview={(at) => gesture.preview(gainAt(at))}
+                                        onPreviewCancel={gesture.abandon}
+                                        dragBasis={`${track.id}:${track.gain}`}
+                                        resetValue={UNITY_GAIN_POSITION}
+                                    />
+                                </div>
                             </div>
+                            {isVca ? <VcaMemberCount trackId={track.id} /> : null}
                         </div>
                         {mappingStatus}
                         {isVca ? (

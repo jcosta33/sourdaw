@@ -33,11 +33,10 @@ test('band settings remain visible after keyboard edits and section changes', as
     await expect(neighbour.getByText('-18.0 dB', { exact: true })).toBeVisible();
     await sections.getByRole('tab', { name: 'Exciter', exact: true }).click();
     const exciter = page.getByRole('group', { name: 'Exciter Sub band' });
-    const highMidType = page.getByRole('combobox', { name: 'Exciter Hi-Mid saturation type' });
-    const subType = page.getByRole('combobox', { name: 'Exciter Sub saturation type' });
-    await expect(subType).toHaveValue('0');
-    await highMidType.selectOption({ label: 'Tube' });
-    await highMidType.blur();
+    const highMidType = page.getByRole('radiogroup', { name: 'Exciter Hi-Mid saturation type' });
+    const subType = page.getByRole('radiogroup', { name: 'Exciter Sub saturation type' });
+    await expect(subType.getByRole('radio', { name: 'Tape' })).toHaveAttribute('aria-checked', 'true');
+    await highMidType.getByRole('radio', { name: 'Tube' }).click();
     const drive = exciter.getByRole('slider', { name: 'Exciter Sub drive' });
     await expect(drive).toHaveAttribute('aria-valuenow', '0.2');
     await expect(exciter.getByText('0.20', { exact: true })).toBeVisible();
@@ -53,6 +52,6 @@ test('band settings remain visible after keyboard edits and section changes', as
     await sections.getByRole('tab', { name: 'Exciter', exact: true }).click();
     await expect(exciter.getByText('0.21', { exact: true })).toBeVisible();
     await expect(exciter.getByText('0.30', { exact: true })).toBeVisible();
-    await expect(highMidType).toHaveValue('1');
-    await expect(subType).toHaveValue('0');
+    await expect(highMidType.getByRole('radio', { name: 'Tube' })).toHaveAttribute('aria-checked', 'true');
+    await expect(subType.getByRole('radio', { name: 'Tape' })).toHaveAttribute('aria-checked', 'true');
 });

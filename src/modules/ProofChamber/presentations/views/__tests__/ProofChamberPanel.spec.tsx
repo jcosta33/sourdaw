@@ -140,11 +140,16 @@ describe('ProofChamberPanel', () => {
     it('opens on the Reverb view and shows only the view its tab chooses', () => {
         render(<ProofChamberPanel deviceId="test-device" />);
         const algorithm = screen.getByRole('group', { name: 'Reverb algorithm' });
-        const diagram = screen.getByRole('img', { name: 'Signal flow diagram', hidden: true });
+        const tailView = screen.getByRole('region', { name: 'Tail view' });
+        const diagram = screen.getByRole('img', {
+            name: 'Two tank halves feeding each other over time, with both outputs',
+            hidden: true,
+        });
 
         expect(viewTab('Reverb')).toHaveAttribute('aria-selected', 'true');
         expect(screen.getByRole('tabpanel', { name: 'Reverb' })).toBeVisible();
         expect(algorithm).toBeVisible();
+        expect(tailView).toBeVisible();
         expect(diagram).not.toBeVisible();
 
         fireEvent.click(viewTab('Signal flow'));
@@ -153,14 +158,20 @@ describe('ProofChamberPanel', () => {
         expect(viewTab('Signal flow')).toHaveAttribute('aria-selected', 'true');
         expect(viewTab('Signal flow')).toHaveAttribute('aria-controls', signalFlow.id);
         expect(viewTab('Reverb')).toHaveAttribute('aria-selected', 'false');
+        expect(algorithm).toBeVisible();
+        expect(tailView).not.toBeVisible();
         expect(diagram).toBeVisible();
-        expect(within(signalFlow).getByRole('button', { name: 'Choose impulse response' })).toBeVisible();
-        expect(within(signalFlow).getByText('Preview only — does not affect the sound.')).toBeVisible();
-        expect(algorithm).not.toBeVisible();
+        expect(screen.getByText('Each pass')).toBeVisible();
+        expect(within(signalFlow).getByRole('region', { name: 'Start' })).toBeVisible();
+        expect(within(signalFlow).getByRole('region', { name: 'Diffusers' })).toBeVisible();
+        expect(within(signalFlow).getByRole('region', { name: 'Feedback' })).toBeVisible();
+        expect(within(signalFlow).getByRole('button', { name: 'Choose file' })).toBeVisible();
+        expect(within(signalFlow).getByText('Preview only, not in the sound')).toBeVisible();
 
         fireEvent.click(viewTab('Reverb'));
 
         expect(algorithm).toBeVisible();
+        expect(tailView).toBeVisible();
         expect(diagram).not.toBeVisible();
     });
 
@@ -806,5 +817,66 @@ describe('ProofChamberPanel', () => {
         expect(within(tail).getByRole('status')).toHaveTextContent('Frozen: the tail holds');
         expect(within(tail).queryByRole('slider')).not.toBeInTheDocument();
         expect(within(tail).getByRole('button', { name: 'Decay EQ' })).toHaveAccessibleDescription(/Freeze/);
+    });
+
+    it('draws the First reflections picture with twelve reflections on Plate and without them on Reverse', () => {
+        const { rerender } = render(<ProofChamberPanel deviceId="test-device" />);
+
+        expect(
+            screen.getByRole('img', { name: 'Dry sound, twelve reflections and the start of the tail, in time' })
+        ).toBeInTheDocument();
+
+        showEngineState({ algorithm: 'reverse' });
+        rerender(<ProofChamberPanel deviceId="test-device" />);
+
+        expect(screen.getByRole('img', { name: 'Dry sound and the start of the tail, in time' })).toBeInTheDocument();
+    });
+
+    it('dispatches parameter actions from the Signal flow Start, Diffusers, and Feedback knobs', () => {
+        render(<ProofChamberPanel deviceId="test-device" />);
+        fireEvent.click(viewTab('Signal flow'));
+        const signalFlow = screen.getByRole('tabpanel', { name: 'Signal flow' });
+
+        const predelay = within(within(signalFlow).getByRole('region', { name: 'Start' })).getByRole('slider', {
+            name: 'Pre-delay',
+        });
+        const diffusion = within(within(signalFlow).getByRole('region', { name: 'Diffusers' })).getByRole('slider', {
+            name: 'Diffusion',
+        });
+        const decay = within(within(signalFlow).getByRole('region', { name: 'Feedback' })).getByRole('slider', {
+            name: 'Decay',
+        });
+
+        fireEvent.keyDown(predelay, { key: 'End' });
+        fireEvent.keyDown(diffusion, { key: 'Home' });
+        fireEvent.keyDown(decay, { key: 'End' });
+
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'setDeviceParameter',
+            payload: { deviceId: 'test-device', paramId: 'predelay', value: 500 },
+        });
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'setDeviceParameter',
+            payload: { deviceId: 'test-device', paramId: 'diffusion', value: 0 },
+        });
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'setDeviceParameter',
+            payload: { deviceId: 'test-device', paramId: 'decay', value: 0.999 },
+        });
+    });
+
+    it('updates the Signal flow top-right readout between Each pass and Played backwards', () => {
+        const { rerender } = render(<ProofChamberPanel deviceId="test-device" />);
+        fireEvent.click(viewTab('Signal flow'));
+
+        expect(screen.getByText('Each pass')).toBeVisible();
+        expect(screen.getByText('363 ms')).toBeVisible();
+
+        showEngineState({ algorithm: 'reverse', size: 1, decay: 0.85 });
+        rerender(<ProofChamberPanel deviceId="test-device" />);
+
+        expect(screen.getByText('Played backwards')).toBeVisible();
+        expect(screen.getByText('3.0 s')).toBeVisible();
+        expect(screen.getByText('−1.4 dB')).toBeVisible();
     });
 });

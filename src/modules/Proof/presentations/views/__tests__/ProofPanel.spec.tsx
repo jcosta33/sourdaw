@@ -22,6 +22,7 @@ import { proofParamCommit } from '../../../useCases/proofParamBridge/proofParamC
 import { proofLimiterCeilingProjection } from '../../../useCases/proofParamBridge/reconcileProofLimiterCeiling';
 import { proofPatchProjection } from '../../../useCases/proofParamBridge/reconcileProofPatch';
 import { PROOF_PRESETS } from '../../../useCases/proofPresets';
+import { eqFreqToX, eqGainToY } from '../../helpers/proofEqResponseMath';
 import { ProofPanel } from '../ProofPanel';
 
 // getAudioSampleRate reads the live AudioContext, which jsdom does not provide.
@@ -542,9 +543,8 @@ describe('ProofPanel', () => {
         expect(getProofState(DEVICE_ID).patch.dynBypassed).toBe(true);
         expect(within(sections).getByRole('tab', { name: 'Dynamics' })).toHaveAttribute('aria-selected', 'true');
         expect(within(sections).getAllByRole('tab', { selected: true })).toHaveLength(1);
-        const ceiling = screen.getByRole('slider', { name: /^Master limiter ceiling$/ });
-        expect(ceiling).toBeInTheDocument();
-        expect(ceiling).toHaveAttribute('aria-valuenow', '-3');
+        expect(screen.getByRole('slider', { name: 'Dynamics Sub threshold' })).toBeInTheDocument();
+        expect(screen.getByRole('contentinfo', { name: 'Readings' })).toBeInTheDocument();
         unmount();
     });
 
@@ -573,7 +573,7 @@ describe('ProofPanel', () => {
 
     it.each([
         ['EQ', '8-band parametric EQ frequency response'],
-        ['Metering', 'Loudness history graph'],
+        ['Metering', 'Output loudness over the last 30 seconds, against the target'],
     ])('keeps %s content inside the single scroll region', (section, surface) => {
         renderProofPanel();
         selectSection(section);
@@ -586,17 +586,44 @@ describe('ProofPanel', () => {
     });
 
     it.each([
-        ['Chain', ['Dynamics Threshold', 'Imager Width', 'Exciter Drive', 'Input gain', 'Output gain']],
-        ['EQ', ['EQ Low Cut frequency']],
-        ['Dynamics', ['Dynamics Sub threshold']],
-        ['Imager', ['Imager Sub width']],
-        ['Exciter', ['Exciter Sub drive']],
-        ['Limiter', ['Limiter ceiling']],
+        [
+            'Chain',
+            [
+                'Dynamics Threshold',
+                'Imager Width',
+                'Exciter Drive',
+                'Input gain',
+                'Output gain',
+                'Master limiter ceiling',
+            ],
+        ],
+        ['EQ', ['EQ Low-Mid frequency', 'EQ Low-Mid gain', 'EQ Low-Mid Q']],
+        [
+            'Dynamics',
+            [
+                'Dynamics Sub threshold',
+                'Dynamics low crossover frequency',
+                'Dynamics mid crossover frequency',
+                'Dynamics high crossover frequency',
+            ],
+        ],
+        [
+            'Imager',
+            [
+                'Imager auto mono bass frequency',
+                'Imager Sub width',
+                'Imager Low-Mid width',
+                'Imager Hi-Mid width',
+                'Imager High width',
+            ],
+        ],
+        ['Exciter', ['Exciter Sub drive', 'Exciter Sub blend', 'Exciter High drive', 'Exciter High blend']],
+        ['Limiter', ['Limiter ceiling', 'Limiter lookahead', 'Limiter release']],
     ])('exposes named %s controls', (section, names) => {
         renderProofPanel();
         selectSection(section);
         const labels = screen.getAllByRole('slider').map((control) => control.getAttribute('aria-label'));
-        expect(labels).toEqual(expect.arrayContaining([...names, 'Master limiter ceiling']));
+        expect(labels).toEqual(expect.arrayContaining([...names]));
         expect(new Set(labels).size).toBe(labels.length);
     });
 
@@ -607,17 +634,18 @@ describe('ProofPanel', () => {
 
         renderProofPanel();
 
-        const knob = screen.getByRole('slider', { name: 'EQ Low Cut frequency' });
-        const initialFrequency = getProofState(DEVICE_ID).patch.eqBands[0]?.freq;
+        const knob = screen.getByRole('slider', { name: 'EQ Low-Mid frequency' });
+        const initialFrequency = getProofState(DEVICE_ID).patch.eqBands[2]?.freq;
 
         fireEvent.pointerDown(knob, { button: 0, pointerId: 61, clientY: 100 });
         fireEvent.pointerMove(knob, { pointerId: 61, clientY: 70 });
 
-        const previewFrequency = getProofState(DEVICE_ID).patch.eqBands[0]?.freq;
+        const previewFrequency = getProofState(DEVICE_ID).patch.eqBands[2]?.freq;
         expect(previewFrequency).not.toBe(initialFrequency);
         expect(executeUserAppAction).not.toHaveBeenCalled();
 
-        fireEvent.change(screen.getByRole('combobox', { name: 'Target' }), { target: { value: 'broadcast' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Integrated, target and reset' }));
+        fireEvent.click(screen.getByRole('radio', { name: /^Broadcast/ }));
 
         await waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(1));
         expect(executeUserAppAction).toHaveBeenNthCalledWith(
@@ -626,7 +654,7 @@ describe('ProofPanel', () => {
                 type: 'setDeviceParameter',
                 payload: expect.objectContaining({
                     deviceId: DEVICE_ID,
-                    paramId: 'eq_band0_freq',
+                    paramId: 'eq_band2_freq',
                     value: previewFrequency,
                 }),
             }),
@@ -647,7 +675,7 @@ describe('ProofPanel', () => {
 
         expect(executeUserAppAction).toHaveBeenCalledTimes(1);
         expect(persistDevicePatch).not.toHaveBeenCalled();
-        expect(getProofState(DEVICE_ID).patch.eqBands[0]?.freq).toBe(previewFrequency);
+        expect(getProofState(DEVICE_ID).patch.eqBands[2]?.freq).toBe(previewFrequency);
     });
 
     it('finalizes an EQ curve preview before dispatching an interrupted target selection', async () => {
@@ -667,8 +695,8 @@ describe('ProofPanel', () => {
             throw new Error('Expected EQ band 2');
         }
         const point = {
-            x: (Math.log10(initialBand.freq / 20) / Math.log10(20000 / 20)) * 500,
-            y: 60 - (initialBand.gain / 18) * 60,
+            x: eqFreqToX(initialBand.freq, 880),
+            y: eqGainToY(initialBand.gain, 420, 7),
         };
 
         fireEvent.pointerDown(canvas, {
@@ -679,7 +707,7 @@ describe('ProofPanel', () => {
         });
         fireEvent.pointerMove(canvas, {
             clientX: point.x + 15,
-            clientY: point.y - 20,
+            clientY: point.y - 40,
             pointerId: 62,
         });
 
@@ -688,7 +716,8 @@ describe('ProofPanel', () => {
         expect(previewBand?.gain).not.toBe(initialBand.gain);
         expect(executeUserAppActionBatch).not.toHaveBeenCalled();
 
-        fireEvent.change(screen.getByRole('combobox', { name: 'Target' }), { target: { value: 'broadcast' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Integrated, target and reset' }));
+        fireEvent.click(screen.getByRole('radio', { name: /^Broadcast/ }));
 
         await waitFor(() => expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1));
         expect(executeUserAppActionBatch).toHaveBeenNthCalledWith(
@@ -887,8 +916,8 @@ describe('ProofPanel', () => {
             throw new Error('Expected EQ band 2');
         }
         const point = {
-            x: (Math.log10(initialBand.freq / 20) / Math.log10(20000 / 20)) * 500,
-            y: 60 - (initialBand.gain / 18) * 60,
+            x: eqFreqToX(initialBand.freq, 880),
+            y: eqGainToY(initialBand.gain, 420, 7),
         };
 
         fireEvent.pointerDown(canvas, {
@@ -899,7 +928,7 @@ describe('ProofPanel', () => {
         });
         fireEvent.pointerMove(canvas, {
             clientX: point.x + 15,
-            clientY: point.y - 20,
+            clientY: point.y - 40,
             pointerId: 64,
         });
 
@@ -908,9 +937,7 @@ describe('ProofPanel', () => {
         expect(previewBand?.gain).not.toBe(initialBand.gain);
         expect(executeUserAppActionBatch).not.toHaveBeenCalled();
 
-        fireEvent.click(
-            within(screen.getByRole('region', { name: 'EQ controls' })).getByRole('button', { name: 'EQ module' })
-        );
+        fireEvent.click(screen.getByRole('button', { name: 'EQ module' }));
 
         await waitFor(() => expect(executeUserAppActionBatch).toHaveBeenCalledTimes(1));
         await waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(1));
@@ -1029,8 +1056,8 @@ describe('ProofPanel', () => {
 
         const { container } = renderProofPanel();
         const knobs = knobsForSelectedSection(container);
-        expect(knobs).toHaveLength(5);
-        const exciterKnob = knobs[2]!;
+        expect(knobs).toHaveLength(10);
+        const exciterKnob = screen.getByRole('slider', { name: 'Exciter Drive' });
 
         fireEvent.pointerDown(exciterKnob, { button: 0, pointerId: 7, clientY: 100 });
         fireEvent.pointerMove(exciterKnob, { pointerId: 7, clientY: 90 });
@@ -1056,8 +1083,8 @@ describe('ProofPanel', () => {
 
         const { container, unmount } = renderProofPanel();
         const knobs = knobsForSelectedSection(container);
-        expect(knobs).toHaveLength(5);
-        const exciterKnob = knobs[2]!;
+        expect(knobs).toHaveLength(10);
+        const exciterKnob = screen.getByRole('slider', { name: 'Exciter Drive' });
 
         fireEvent.pointerDown(exciterKnob, { button: 0, pointerId: 8, clientY: 100 });
         fireEvent.pointerMove(exciterKnob, { pointerId: 8, clientY: 80 });
@@ -1082,10 +1109,11 @@ describe('ProofPanel', () => {
         if (!canvas) {
             throw new Error('Expected the Level 3 EQ curve canvas');
         }
-        const peakX = (Math.log10(250 / 20) / Math.log10(20000 / 20)) * 500;
+        const peakX = eqFreqToX(250, 880);
+        const peakY = eqGainToY(0, 420, 7);
 
-        fireEvent.pointerDown(canvas, { clientX: peakX, clientY: 60, pointerId: 14 });
-        fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: 30, pointerId: 14 });
+        fireEvent.pointerDown(canvas, { clientX: peakX, clientY: peakY, pointerId: 14 });
+        fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: peakY - 50, pointerId: 14 });
         const transientBand = getProofState(DEVICE_ID).patch.eqBands[2];
 
         expect(executeUserAppActionBatch).not.toHaveBeenCalled();
@@ -1114,10 +1142,11 @@ describe('ProofPanel', () => {
         if (!canvas) {
             throw new Error('Expected the Level 3 EQ curve canvas');
         }
-        const peakX = (Math.log10(250 / 20) / Math.log10(20000 / 20)) * 500;
+        const peakX = eqFreqToX(250, 880);
+        const peakY = eqGainToY(0, 420, 7);
 
-        fireEvent.pointerDown(canvas, { clientX: peakX, clientY: 60, pointerId: 15 });
-        fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: 30, pointerId: 15 });
+        fireEvent.pointerDown(canvas, { clientX: peakX, clientY: peakY, pointerId: 15 });
+        fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: peakY - 50, pointerId: 15 });
         fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
         fireEvent.click(screen.getByRole('button', { name: 'Streaming Master' }));
 
@@ -1144,10 +1173,11 @@ describe('ProofPanel', () => {
         if (!canvas) {
             throw new Error('Expected the Level 3 EQ curve canvas');
         }
-        const peakX = (Math.log10(250 / 20) / Math.log10(20000 / 20)) * 500;
+        const peakX = eqFreqToX(250, 880);
+        const peakY = eqGainToY(0, 420, 7);
 
-        fireEvent.pointerDown(canvas, { clientX: peakX, clientY: 60, pointerId: 21 });
-        fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: 30, pointerId: 21 });
+        fireEvent.pointerDown(canvas, { clientX: peakX, clientY: peakY, pointerId: 21 });
+        fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: peakY - 50, pointerId: 21 });
         const curveBand = getProofState(DEVICE_ID).patch.eqBands[2];
         selectSection('Dynamics');
         const dynamicsCrossover = knobsForSelectedSection(container)[0];
@@ -1198,16 +1228,15 @@ describe('ProofPanel', () => {
         if (!canvas) {
             throw new Error('Expected the Level 3 EQ curve canvas');
         }
-        const knobs = knobsForSelectedSection(container);
-        const otherEqGain = knobs[10];
-        if (!otherEqGain) {
-            throw new Error('Expected the next EQ band gain knob');
-        }
-        const peakX = (Math.log10(250 / 20) / Math.log10(20000 / 20)) * 500;
+        const peakX = eqFreqToX(250, 880);
+        const peakY = eqGainToY(0, 420, 7);
 
-        fireEvent.pointerDown(canvas, { clientX: peakX, clientY: 60, pointerId: 23 });
-        fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: 30, pointerId: 23 });
+        fireEvent.pointerDown(canvas, { clientX: peakX, clientY: peakY, pointerId: 23 });
+        fireEvent.pointerMove(canvas, { clientX: peakX + 10, clientY: peakY - 50, pointerId: 23 });
         const curveBand = getProofState(DEVICE_ID).patch.eqBands[2];
+
+        fireEvent.click(screen.getByRole('button', { name: 'Select 4 Mid band' }));
+        const otherEqGain = screen.getByRole('slider', { name: 'EQ Mid gain' });
 
         fireEvent.pointerDown(otherEqGain, { button: 0, pointerId: 24, clientY: 100 });
         fireEvent.pointerMove(otherEqGain, { pointerId: 24, clientY: 80 });
@@ -1251,14 +1280,9 @@ describe('ProofPanel', () => {
         }
         seedState({ uiLevel: 3, patch: factoryPreset.patch });
 
-        const { container, unmount } = renderProofPanel();
-        const knobs = knobsForSelectedSection(container);
-        expect(knobs.length).toBeGreaterThan(10);
-        const firstKnob = knobs[6];
-        const secondKnob = knobs[10];
-        if (!firstKnob || !secondKnob) {
-            throw new Error('Expected both EQ gesture controls');
-        }
+        const { unmount } = renderProofPanel();
+        const firstKnob = screen.getByRole('slider', { name: 'EQ Low-Mid frequency' });
+        const secondKnob = screen.getByRole('slider', { name: 'EQ Low-Mid gain' });
 
         fireEvent.pointerDown(firstKnob, { button: 0, pointerId: 41, clientY: 100 });
         fireEvent.pointerMove(firstKnob, { pointerId: 41, clientY: 80 });
@@ -1266,7 +1290,7 @@ describe('ProofPanel', () => {
         expect(firstTransientPatch.presetId).toBe('streaming');
         expect(executeUserAppAction).not.toHaveBeenCalled();
 
-        const secondStartGain = getProofState(DEVICE_ID).patch.eqBands[3]?.gain;
+        const secondStartGain = getProofState(DEVICE_ID).patch.eqBands[2]?.gain;
         fireEvent.pointerDown(secondKnob, { button: 0, pointerId: 42, clientY: 100 });
 
         await waitFor(() => expect(executeUserAppAction).toHaveBeenCalledTimes(1));
@@ -1284,7 +1308,7 @@ describe('ProofPanel', () => {
 
         fireEvent.pointerMove(secondKnob, { pointerId: 42, clientY: 80 });
         const secondTransientPatch = getProofState(DEVICE_ID).patch;
-        expect(secondTransientPatch.eqBands[3]?.gain).not.toBe(secondStartGain);
+        expect(secondTransientPatch.eqBands[2]?.gain).not.toBe(secondStartGain);
         expect(executeUserAppAction).toHaveBeenCalledTimes(1);
 
         fireEvent.pointerUp(secondKnob, { pointerId: 42 });
@@ -1295,19 +1319,19 @@ describe('ProofPanel', () => {
             expect.objectContaining({
                 payload: expect.objectContaining({
                     deviceId: DEVICE_ID,
-                    paramId: 'eq_band3_gain',
-                    value: secondTransientPatch.eqBands[3]?.gain,
+                    paramId: 'eq_band2_gain',
+                    value: secondTransientPatch.eqBands[2]?.gain,
                 }),
             }),
             expect.any(Object)
         );
-        expect(getProofState(DEVICE_ID).patch.eqBands[3]?.gain).toBe(secondTransientPatch.eqBands[3]?.gain);
+        expect(getProofState(DEVICE_ID).patch.eqBands[2]?.gain).toBe(secondTransientPatch.eqBands[2]?.gain);
         expect(getProofState(DEVICE_ID).patch.presetId).toBeUndefined();
 
         fireEvent.pointerUp(firstKnob, { pointerId: 41 });
 
         expect(executeUserAppAction).toHaveBeenCalledTimes(2);
-        expect(getProofState(DEVICE_ID).patch.eqBands[3]?.gain).toBe(secondTransientPatch.eqBands[3]?.gain);
+        expect(getProofState(DEVICE_ID).patch.eqBands[2]?.gain).toBe(secondTransientPatch.eqBands[2]?.gain);
 
         unmount();
     });
@@ -1327,7 +1351,7 @@ describe('ProofPanel', () => {
                 throw new Error('Expected the Level 3 EQ curve canvas');
             }
             const knobs = knobsForSelectedSection(container);
-            const knob = knobs[field === 'frequency' ? 6 : 7];
+            const knob = knobs[field === 'frequency' ? 0 : 1];
             if (!knob) {
                 throw new Error(`Expected the EQ band 2 ${field} knob`);
             }
@@ -1340,8 +1364,8 @@ describe('ProofPanel', () => {
                     throw new Error('Expected EQ band 2');
                 }
                 return {
-                    x: (Math.log10(band.freq / 20) / Math.log10(20000 / 20)) * 500,
-                    y: 60 - (band.gain / 18) * 60,
+                    x: eqFreqToX(band.freq, 880),
+                    y: eqGainToY(band.gain, 420, 7),
                 };
             };
 
@@ -1355,7 +1379,7 @@ describe('ProofPanel', () => {
                 });
                 fireEvent.pointerMove(canvas, {
                     clientX: point.x + 10,
-                    clientY: point.y - 30,
+                    clientY: point.y - 50,
                     pointerId: curvePointerId,
                 });
             };
@@ -1447,7 +1471,7 @@ describe('ProofPanel', () => {
 
             const { container, unmount } = renderProofPanel();
             const knobs = knobsForSelectedSection(container);
-            const knob = knobs[6 + fieldIndex];
+            const knob = knobs[fieldIndex];
             if (!knob) {
                 throw new Error(`Expected the EQ ${_field} knob`);
             }
@@ -1522,7 +1546,7 @@ describe('ProofPanel', () => {
 
         const { container } = renderProofPanel();
         const knobs = knobsForSelectedSection(container);
-        const knob = knobs[6 + fieldIndex];
+        const knob = knobs[fieldIndex];
         if (!knob) {
             throw new Error(`Expected the EQ ${_field} knob`);
         }
@@ -1561,8 +1585,8 @@ describe('ProofPanel', () => {
         renderProofPanel();
 
         // 480 samples / 48000 Hz = 10.0 ms. At the old hard-coded 44100 it would read 10.9 ms.
-        expect(screen.getByText(/\(10\.0ms\)/)).toBeInTheDocument();
-        expect(screen.queryByText(/\(10\.9ms\)/)).not.toBeInTheDocument();
+        expect(screen.getByText('480 samples, 10.0 ms')).toBeInTheDocument();
+        expect(screen.queryByText(/10\.9 ms/)).not.toBeInTheDocument();
     });
 
     // ── Fix 6: accessibility — reorder controls and a live order announcement ──
@@ -1659,75 +1683,81 @@ describe('ProofPanel', () => {
         seedState({ uiLevel: 5 });
         renderProofPanel();
         const lab = within(screen.getByRole('region', { name: 'Metering controls' }));
+        const strip = within(screen.getByRole('contentinfo', { name: 'Readings' }));
         const boundaryFrame = { ...METER_FRAME, integratedLufs: -14.5, truePeakDb: -1, correlation: 0.3 };
-        const truePeakWarning = /^True Peak out of range:/;
         const correlationWarning = /^Correlation out of range:/;
 
         act(() => {
             updateProofMeters(DEVICE_ID, boundaryFrame);
             updateProofMeters('other-proof', { ...boundaryFrame, truePeakDb: -0.2, correlation: -0.5 });
         });
-        expect(lab.getByText('True Peak').parentElement).toHaveTextContent(/-1\.0\s*dBTP$/);
-        expect(lab.getByText('Correlation').parentElement).toHaveTextContent(/0\.30$/);
-        expect(lab.queryByRole('alert', { name: truePeakWarning })).not.toBeInTheDocument();
+        expect(strip.getByText('−1.0 dBTP')).not.toHaveClass('proof-strip-danger');
+        expect(lab.getByText('+0.30')).toBeInTheDocument();
         expect(lab.queryByRole('alert', { name: correlationWarning })).not.toBeInTheDocument();
 
         act(() => updateProofMeters(DEVICE_ID, { ...boundaryFrame, truePeakDb: -0.6 }));
-        expect(lab.getByRole('alert', { name: 'True Peak out of range: -0.6 dBTP' })).toHaveAttribute(
-            'aria-live',
-            'polite'
-        );
+        expect(strip.getByText('−0.6 dBTP')).toHaveClass('proof-strip-danger');
         expect(lab.queryByRole('alert', { name: correlationWarning })).not.toBeInTheDocument();
 
         act(() => updateProofMeters(DEVICE_ID, { ...boundaryFrame, correlation: 0.24 }));
-        expect(lab.queryByRole('alert', { name: truePeakWarning })).not.toBeInTheDocument();
-        expect(lab.getByRole('alert', { name: 'Correlation out of range: 0.24' })).toHaveAttribute(
+        expect(lab.getByRole('alert', { name: 'Correlation out of range: +0.24' })).toHaveAttribute(
             'aria-live',
             'polite'
         );
 
         act(() => updateProofMeters(DEVICE_ID, boundaryFrame));
+        expect(strip.getByText('−1.0 dBTP')).not.toHaveClass('proof-strip-danger');
         expect(lab.queryByRole('alert', { name: correlationWarning })).not.toBeInTheDocument();
+
+        selectSection('Limiter');
+        act(() => updateProofMeters(DEVICE_ID, { ...boundaryFrame, truePeakDb: -0.6 }));
+        expect(within(screen.getByRole('region', { name: 'Limiter' })).getByText('−0.6 dBTP')).toHaveClass(
+            'proof-lim-danger'
+        );
     });
 
-    it('places the metering plots and comparison in separate narrow grid rows', () => {
+    it('renders Loudness, Gain applied, Tonal balance, and Correlation regions in Metering', () => {
         renderProofPanel();
         selectSection('Metering');
-        const history = screen.getByLabelText('Loudness history graph');
-        const balance = screen.getByLabelText('Tonal balance display with Harman target curve');
-        const comparison = screen.getByText('Gain Applied').parentElement?.parentElement;
-        const chartColumn = history.parentElement?.parentElement;
-        const grid = chartColumn?.parentElement;
-        expect(chartColumn).toContainElement(balance);
-        expect(chartColumn).toHaveClass('min-w-0');
-        expect(comparison).toHaveClass('min-w-0');
-        expect(grid).toHaveClass('grid', 'grid-cols-1', '@3xl:grid-cols-[minmax(0,1fr)_10rem]');
-        expect(comparison?.parentElement).toBe(grid);
+        const controls = screen.getByRole('region', { name: 'Metering controls' });
+        const loudness = within(controls).getByRole('region', { name: 'Loudness' });
+        const tonal = within(controls).getByRole('region', { name: 'Tonal balance' });
+        const gain = within(controls).getByRole('region', { name: 'Gain applied' });
+        const correlation = within(controls).getByRole('region', { name: 'Correlation' });
+
+        expect(loudness).toBeInTheDocument();
+        expect(tonal).toBeInTheDocument();
+        expect(gain).toBeInTheDocument();
+        expect(correlation).toBeInTheDocument();
+        expect(loudness.parentElement).toHaveClass('proof-met-top');
+        expect(gain.parentElement).toBe(loudness.parentElement);
+        expect(tonal.parentElement).toHaveClass('proof-met-bottom');
+        expect(correlation.parentElement).toBe(tonal.parentElement);
     });
 
     it('shows signed Lab gain from live input and output only when both readings are available', () => {
         seedState({ uiLevel: 5 });
         renderProofPanel();
         const lab = within(screen.getByRole('region', { name: 'Metering controls' }));
-        const gain = lab.getByText('Gain Applied').parentElement;
+        const gain = lab.getByRole('region', { name: 'Gain applied' });
         const frame = { ...METER_FRAME, integratedLufs: -14.5 };
 
         act(() => updateProofMeters(DEVICE_ID, { ...frame, inputLufs: -19.2, outputLufs: -15.7 }));
-        expect(lab.getByText('Input').parentElement).toHaveTextContent(/-19\.2\s*LUFS$/);
-        expect(lab.getByText('Output').parentElement).toHaveTextContent(/-15\.7\s*LUFS$/);
-        expect(gain).toHaveTextContent(/\+3\.5\s*dB$/);
+        expect(within(gain).getByText('−19.2 LUFS')).toBeInTheDocument();
+        expect(within(gain).getByText('−15.7 LUFS')).toBeInTheDocument();
+        expect(gain).toHaveTextContent(/Gain applied\+3\.5dB/);
 
         act(() => updateProofMeters(DEVICE_ID, { ...frame, inputLufs: -12.5, outputLufs: -14.2 }));
-        expect(gain).toHaveTextContent(/-1\.7\s*dB$/);
+        expect(gain).toHaveTextContent(/Gain applied−1\.7dB/);
 
         act(() => updateProofMeters(DEVICE_ID, { ...frame, inputLufs: -100, outputLufs: -14.2 }));
-        expect(gain).toHaveTextContent(/—\s*dB$/);
+        expect(gain).toHaveTextContent(/Gain applied—dB/);
 
         act(() => updateProofMeters(DEVICE_ID, { ...frame, inputLufs: -12.5, outputLufs: -12.5 }));
-        expect(gain).toHaveTextContent(/Gain Applied\s*0\.0\s*dB$/);
+        expect(gain).toHaveTextContent(/Gain applied0\.0dB/);
 
         act(() => updateProofMeters(DEVICE_ID, { ...frame, inputLufs: -12.5, outputLufs: -100 }));
-        expect(gain).toHaveTextContent(/—\s*dB$/);
+        expect(gain).toHaveTextContent(/Gain applied—dB/);
     });
 
     it('leaves the desk unrendered by a meter frame and still updates the readouts', () => {
@@ -1745,8 +1775,8 @@ describe('ProofPanel', () => {
         // silent spy is the desk — knobs, sections and gesture ownership —
         // holding still through the ~62 frames a second the engine pushes.
         expect(snapshot).not.toHaveBeenCalled();
-        expect(screen.getAllByText('-7.5 LUFS').length).toBeGreaterThan(0);
-        expect(screen.getAllByText('-8.5 LUFS').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('−7.5 LUFS').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('−8.5 LUFS').length).toBeGreaterThan(0);
 
         // Control: a patch change through the same store still reaches the
         // desk, so the assertion above cannot pass merely because the spy went
@@ -1816,8 +1846,8 @@ describe('ProofPanel', () => {
         }
         seedState({ uiLevel: 2, patch: edm.patch });
 
-        const { container } = renderProofPanel();
-        const imagerKnob = knobsForSelectedSection(container)[1]!;
+        renderProofPanel();
+        const imagerKnob = screen.getByRole('slider', { name: 'Imager Width' });
 
         fireEvent.pointerDown(imagerKnob, { button: 0, pointerId: 71, clientY: 100 });
         fireEvent.pointerMove(imagerKnob, { pointerId: 71, clientY: 80 });
@@ -1840,8 +1870,8 @@ describe('ProofPanel', () => {
         }
         seedState({ uiLevel: 2, patch: warm.patch });
 
-        const { container } = renderProofPanel();
-        const exciterKnob = knobsForSelectedSection(container)[2]!;
+        renderProofPanel();
+        const exciterKnob = screen.getByRole('slider', { name: 'Exciter Drive' });
 
         fireEvent.pointerDown(exciterKnob, { button: 0, pointerId: 72, clientY: 100 });
         fireEvent.pointerMove(exciterKnob, { pointerId: 72, clientY: 80 });
@@ -1867,8 +1897,8 @@ describe('ProofPanel', () => {
         }
         seedState({ uiLevel: 2, patch: edm.patch });
 
-        const { container } = renderProofPanel();
-        const dynamicsKnob = knobsForSelectedSection(container)[0]!;
+        renderProofPanel();
+        const dynamicsKnob = screen.getByRole('slider', { name: 'Dynamics Threshold' });
 
         fireEvent.pointerDown(dynamicsKnob, { button: 0, pointerId: 73, clientY: 100 });
         fireEvent.pointerMove(dynamicsKnob, { pointerId: 73, clientY: 80 });
@@ -1887,25 +1917,20 @@ describe('ProofPanel', () => {
     });
 
     it.each([3, 5] as const)('draws the saved custom target in Level %s loudness history', (uiLevel) => {
-        const context = document.createElement('canvas').getContext('2d');
-        if (!context) {
-            throw new Error('Expected the test canvas context');
-        }
-        const fillText = vi.spyOn(context, 'fillText');
+        seedState({
+            uiLevel,
+            patch: { ...getProofState(DEVICE_ID).patch, target: 'custom', targetLufs: -18 },
+        });
 
-        try {
-            seedState({
-                uiLevel,
-                patch: { ...getProofState(DEVICE_ID).patch, target: 'custom', targetLufs: -18 },
-            });
+        renderProofPanel();
+        selectSection('Chain');
+        const chainLoudness = screen.getByRole('region', { name: 'Loudness' });
+        expect(within(chainLoudness).getByText('Custom')).toBeInTheDocument();
+        expect(within(chainLoudness).getByText('−18 LUFS')).toBeInTheDocument();
 
-            renderProofPanel();
-            selectSection('Metering');
-
-            expect(fillText).toHaveBeenCalledWith('-18 LUFS', expect.any(Number), expect.any(Number));
-        } finally {
-            fillText.mockRestore();
-        }
+        selectSection('Metering');
+        const meteringLoudness = screen.getByRole('region', { name: 'Loudness' });
+        expect(within(meteringLoudness).getByText('Custom −18')).toBeInTheDocument();
     });
 
     // ── Fix 2: the dead EQ "Output Gain" stub knob is gone ──
@@ -1926,9 +1951,7 @@ describe('ProofPanel', () => {
         renderProofPanel();
 
         selectSection('Limiter');
-        const limiterToggle = within(screen.getByRole('region', { name: 'Limiter controls' })).getByRole('button', {
-            name: 'Limiter module',
-        });
+        const limiterToggle = screen.getByRole('button', { name: 'Limiter module' });
         expect(limiterToggle).toHaveAttribute('aria-pressed', 'true');
         fireEvent.click(limiterToggle);
 
@@ -1959,10 +1982,67 @@ describe('ProofPanel', () => {
         expect(minHeightClasses(faceplate)).toEqual(['min-h-0']);
     });
 
-    it('lets the readout grid shrink inside the scroll region', () => {
+    it('lets the limiter section shrink inside the scroll region without nested scrollbars', () => {
         renderProofPanel();
-        const comparison = screen.getByRole('region', { name: 'Listening comparison' });
-        const grid = comparison.querySelector<HTMLElement>('.grid');
-        expect(grid).toHaveClass('min-w-0');
+        selectSection('Limiter');
+        const panel = screen.getByRole('region', { name: 'Proof mastering panel' });
+        const controls = screen.getByRole('region', { name: 'Limiter controls' });
+        const limitingSurface = screen.getByLabelText(
+            'A passage before and after the limiter, with the ceiling, the look-ahead and the reduction'
+        );
+        expect(controls).toHaveClass('min-w-0');
+        for (let node = limitingSurface.parentElement; node !== null && node !== panel; node = node.parentElement) {
+            expect(node.className).not.toMatch(/(?:^|\s)overflow-(?:auto|scroll|x-auto|y-auto)(?:\s|$)/);
+        }
+    });
+
+    it('renders Chain module screens, % width, disabled Mono below tooltip, and bypassed stage state', () => {
+        const warm = PROOF_PRESETS.find((preset) => preset.id === 'warm');
+        if (!warm) {
+            throw new TypeError('Expected Warm Master factory preset');
+        }
+        seedState({
+            patch: {
+                ...warm.patch,
+                excBypassed: true,
+                imgAutoMonoBass: false,
+            },
+            truePeakDb: -0.4,
+        });
+
+        renderProofPanel();
+        const chainControls = screen.getByRole('region', { name: 'Chain controls' });
+
+        expect(within(chainControls).getByRole('slider', { name: 'Imager Width' })).toHaveAttribute(
+            'aria-valuetext',
+            '100%'
+        );
+        expect(within(chainControls).getByRole('slider', { name: 'Mono below' })).toHaveAttribute(
+            'title',
+            'Auto mono bass is off — turn it on in Imager to apply this frequency'
+        );
+        expect(within(chainControls).getByRole('group', { name: 'Exciter stage' })).toHaveClass('proof-stage-off');
+        expect(within(chainControls).getByRole('group', { name: 'EQ stage' })).not.toHaveClass('proof-stage-off');
+        expect(within(chainControls).getByText('−0.4').className).toContain('proof-chain-level-danger');
+    });
+
+    it('preserves the last active Imager mono-bass crossover across tab switches when Auto mono bass turns off', () => {
+        const patch = getProofState(DEVICE_ID).patch;
+        seedState({ patch: { ...patch, imgAutoMonoBass: true, imgMonoBassFreq: 110 } });
+        renderProofPanel();
+
+        selectSection('Imager');
+        const widthSvgBefore = within(screen.getByRole('region', { name: 'Stereo width' })).getByRole('img');
+        expect(within(widthSvgBefore).getByText('110 Hz')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Imager auto mono bass' }));
+        expect(getProofState(DEVICE_ID).patch.imgAutoMonoBass).toBe(false);
+
+        selectSection('EQ');
+        selectSection('Imager');
+
+        const widthSvgAfter = within(screen.getByRole('region', { name: 'Stereo width' })).getByRole('img');
+        expect(within(widthSvgAfter).getByText('110 Hz')).toBeInTheDocument();
+        expect(within(widthSvgAfter).queryByText('120 Hz')).not.toBeInTheDocument();
     });
 });

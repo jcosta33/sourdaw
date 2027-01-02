@@ -1,6 +1,5 @@
 import { type ReactElement } from 'react';
 
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -8,8 +7,8 @@ import { useStore } from '#/infra/store/useStore';
 import { takeLaneStore } from '#/modules/Arrangement/stores';
 import { setCompRegion, selectTake, flattenComp } from '#/modules/Arrangement/useCases';
 import { formatMusicalPosition } from '#/modules/Transport/useCases';
+import { cn } from '#/utils/Styles/cn';
 
-import { ChoiceCard } from '../../components/Inspector/ChoiceCard';
 import { MetaText } from '../../components/Inspector/MetaText';
 import { useMeterInput } from '../../hooks/useMeterInput';
 
@@ -60,24 +59,20 @@ export const TakesSection = ({ trackId }: TakesSectionProps): ReactElement | nul
 
     return (
         <InspectorFoldRow name="Takes" value={String(lane.takes.length)}>
-            <DawHeaderBand
-                compact
-                placement="inPanel"
-                title={`Takes (${lane.takes.length})`}
-                actions={
-                    <Button variant="ghost" size="xs" onClick={() => flattenComp(trackId)} aria-label="Flatten comp">
-                        Flatten
-                    </Button>
-                }
-            />
-            <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
+            <div className="mb-1.5 flex justify-end">
+                <Button variant="ghost" size="xs" onClick={() => flattenComp(trackId)} aria-label="Flatten comp">
+                    Flatten
+                </Button>
+            </div>
+            <div className="grid grid-cols-1 @md:grid-cols-2 gap-1.5">
                 {lane.takes.map((take) => (
-                    <ChoiceCard
+                    <div
                         key={take.id}
-                        className="flex flex-col justify-center gap-2"
-                        selection="pick-one"
-                        selected={take.selected}
-                        interactive={false}
+                        aria-current={take.selected ? 'true' : undefined}
+                        className={cn(
+                            'flex flex-col justify-center gap-1.5 rounded px-1.5 py-1.5',
+                            take.selected ? 'bg-choice-fill' : ''
+                        )}
                     >
                         <Row justify="between" className="w-full">
                             <div className="min-w-0 flex-1">
@@ -104,7 +99,7 @@ export const TakesSection = ({ trackId }: TakesSectionProps): ReactElement | nul
                                 Set Active
                             </Button>
                         ) : null}
-                    </ChoiceCard>
+                    </div>
                 ))}
             </div>
         </InspectorFoldRow>

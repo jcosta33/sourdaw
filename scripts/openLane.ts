@@ -27,6 +27,7 @@ import {
     isIssueArgument,
     isLaneBranch,
     laneBranchName,
+    nativeGitWorktreePath,
     type LaneChangeType,
 } from './prContract.ts';
 import { enableSharedWorktreeConfig, runSharedConfigWrite, sharedConfigWriteEnv } from './sharedGitConfig.ts';
@@ -414,7 +415,16 @@ function inspectStackParent(
     }
     const parentPath = realpathSync(path);
     const worktrees = capture('git', ['worktree', 'list', '--porcelain', '-z'], { cwd: primaryRoot });
-    const record = worktrees.split('\0\0').find((entry) => entry.split('\0').includes(`worktree ${parentPath}`));
+    const records = worktrees.split('\0\0');
+    const record = records.find((entry) => {
+        const fields = entry.split('\0');
+        return fields.some((field) => {
+            if (!field.startsWith('worktree ')) {
+                return false;
+            }
+            return nativeGitWorktreePath(field.slice('worktree '.length)) === parentPath;
+        });
+    });
     const fields = record?.split('\0') ?? [];
     const parentBranch = fields
         .find((field) => field.startsWith('branch refs/heads/'))

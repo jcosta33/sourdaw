@@ -977,7 +977,7 @@ test.describe('Offline project smoke', () => {
             const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
             await expect(async () => {
                 await timeline.click({ position: { x: 30, y: 20 } });
-                await expect(inspector.getByText('Clip Gain').first()).toBeVisible({ timeout: 1000 });
+                await expect(inspector.getByText(/Trim start|Follow action/i).first()).toBeVisible({ timeout: 1000 });
             }).toPass({ timeout: 15_000 });
 
             await page.keyboard.press(`${MODIFIER}+s`);

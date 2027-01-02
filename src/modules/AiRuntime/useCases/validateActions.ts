@@ -302,7 +302,6 @@ const vcaTargetAvailabilityByActionType: VcaTargetLookup = {
     toggleControlRoomDim: noVcaTargets,
     toggleControlRoomMono: noVcaTargets,
     toggleLoopRecord: noVcaTargets,
-    toggleNodeView: noVcaTargets,
     togglePunchRecording: noVcaTargets,
     toggleScratchPad: noVcaTargets,
     toggleUndoTree: noVcaTargets,

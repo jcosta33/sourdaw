@@ -1530,6 +1530,28 @@ describe('AppShell', () => {
                     sidebarOpen: false,
                     inspectorOpen: false,
                     mixerOpen: false,
+                    collaborationPanelOpen: false,
+                    branchManagerOpen: true,
+                    chatPanelOpen: false,
+                    sidebarWidth: 200,
+                    inspectorWidth: 200,
+                    mixerHeight: 200,
+                    chatPanelWidth: 200,
+                    aiPanelWidth: 200,
+                    virtualKeyboardOpen: false,
+                })
+            );
+
+            render(<AppShell>Content</AppShell>);
+            expect(screen.queryByText('Skip to content')).not.toBeInTheDocument();
+        });
+
+        it('keeps the skip-link mounted while the non-modal collaboration panel is open', () => {
+            vi.mocked(useWorkspaceState).mockReturnValue(
+                createWorkspaceState({
+                    sidebarOpen: false,
+                    inspectorOpen: false,
+                    mixerOpen: false,
                     collaborationPanelOpen: true,
                     branchManagerOpen: false,
                     chatPanelOpen: false,
@@ -1543,7 +1565,7 @@ describe('AppShell', () => {
             );
 
             render(<AppShell>Content</AppShell>);
-            expect(screen.queryByText('Skip to content')).not.toBeInTheDocument();
+            expect(screen.getByText('Skip to content')).toBeInTheDocument();
         });
 
         it('removes the skip-link while the command palette is open', () => {
@@ -2164,14 +2186,6 @@ describe('AppShell', () => {
                 deprecatedLabelColor: 'text-amber-500',
                 deprecatedBorderColor: 'border-amber-600/20',
             },
-            {
-                label: 'Grand Boule',
-                kind: 'grandBoule',
-                expectedLabelColor: 'text-[var(--color-accent-amber)]',
-                removedBorderColor: 'border-[var(--color-accent-amber)]/20',
-                deprecatedLabelColor: 'text-amber-400',
-                deprecatedBorderColor: 'border-amber-500/20',
-            },
         ];
 
         it.each(editorTokenCases)(
@@ -2199,20 +2213,22 @@ describe('AppShell', () => {
         );
 
         it.each([
-            ['Bacteria', 'bacteria'],
-            ['Levain', 'levain'],
-        ] as const)('gives the %s window its device colour on the title mark and no accent border', (label, kind) => {
-            activeDevicePanelStateMock.activePanel = { kind, deviceId: `device-${kind}`, trackId: null };
+            ['Bacteria', 'bacteria', 'var(--color-device-bacteria)'],
+            ['Levain', 'levain', 'var(--color-device-levain)'],
+            ['Grand Boule', 'grandBoule', 'var(--color-device-grand-boule)'],
+        ] as const)(
+            'gives the %s window its device colour on the title mark and no accent border',
+            (label, kind, expectedColor) => {
+                activeDevicePanelStateMock.activePanel = { kind, deviceId: `device-${kind}`, trackId: null };
 
-            render(<AppShell>Content</AppShell>);
+                render(<AppShell>Content</AppShell>);
 
-            const panelContainer = screen.getByRole('dialog', { name: label });
-            expect(panelContainer).toHaveAttribute('aria-modal', 'false');
-            expect(screen.getByTestId('floating-device-panel-mark').style.backgroundColor).toBe(
-                `var(--color-device-${kind})`
-            );
-            expect(panelContainer.className).not.toMatch(/border(?:-[trblxy])?-\[var\(--color-accent/u);
-        });
+                const panelContainer = screen.getByRole('dialog', { name: label });
+                expect(panelContainer).toHaveAttribute('aria-modal', 'false');
+                expect(screen.getByTestId('floating-device-panel-mark').style.backgroundColor).toBe(expectedColor);
+                expect(panelContainer.className).not.toMatch(/border(?:-[trblxy])?-\[var\(--color-accent/u);
+            }
+        );
     });
 
     describe('project mutation refusal', () => {

@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type CSSProperties, type ReactElement } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
 
@@ -7,29 +7,28 @@ type PresenceLabelProps = {
     color: string;
     edge: 'top' | 'bottom';
     left: number;
-    offset?: number;
-    opacity?: number;
 };
 
-export const PresenceLabel = ({
-    name,
-    color,
-    edge,
-    left,
-    offset = 3,
-    opacity = 0.9,
-}: PresenceLabelProps): ReactElement => (
-    <div
-        className={cn(
-            'absolute whitespace-nowrap rounded-b px-1 text-[9px] font-medium text-white',
-            edge === 'top' ? 'top-0' : 'bottom-1'
-        )}
-        style={{
-            left: `${left + offset}px`,
-            backgroundColor: color,
-            opacity,
-        }}
-    >
-        {name}
-    </div>
-);
+type PresenceLabelStyle = CSSProperties & {
+    '--presence-color': string;
+};
+
+export const PresenceLabel = ({ name, color, edge, left }: PresenceLabelProps): ReactElement => {
+    const labelStyle: PresenceLabelStyle = {
+        left: `${left}px`,
+        '--presence-color': color,
+    };
+
+    return (
+        <div
+            className={cn(
+                'absolute bg-[color:color-mix(in_oklab,var(--presence-color)_82%,#000)]',
+                'px-[5px] text-[11px] leading-[15px] font-medium whitespace-nowrap text-white',
+                edge === 'top' ? 'top-0 rounded-br-[3px]' : 'bottom-0 rounded-tr-[3px]'
+            )}
+            style={labelStyle}
+        >
+            {name}
+        </div>
+    );
+};

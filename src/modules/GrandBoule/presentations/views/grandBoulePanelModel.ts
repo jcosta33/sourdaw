@@ -36,10 +36,9 @@ export const TEMPERAMENT_OPTIONS = [
 ] as const;
 
 export const EDITOR_SECTIONS = [
-    { id: 'performance', label: 'Performance' },
-    { id: 'morph', label: 'Morph' },
-    { id: 'calibration', label: 'MIDI Calibration' },
-    { id: 'per-note', label: 'Per-note' },
+    { id: 'piano', label: 'Piano' },
+    { id: 'controller', label: 'Controller' },
+    { id: 'per-note', label: 'Per note' },
 ] as const;
 
 export type EditorSection = (typeof EDITOR_SECTIONS)[number]['id'];
