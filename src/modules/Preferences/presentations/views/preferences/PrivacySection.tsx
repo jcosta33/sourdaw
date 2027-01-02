@@ -3,7 +3,6 @@ import { type ReactElement } from 'react';
 import ReactMarkdown from 'react-markdown';
 
 import privacy from '../../../../../../PRIVACY.md?raw';
-
 import { PreferencesPage } from '../PreferencesPage';
 
 export const PrivacySection = (): ReactElement => (
