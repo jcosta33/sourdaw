@@ -143,6 +143,9 @@ describe('Sidebar route focus across browser tabs', () => {
         fireEvent.click(backButton, { detail: 0 });
 
         expect(screen.queryByRole('button', { name: 'Synth, back' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^Synth/ })).not.toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'Instruments' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Warm Lead' })).toBeInTheDocument();
         expect(searchInput).toHaveValue('warm');
         expect(searchInput).toHaveFocus();
         expect(searchInput.selectionStart).toBe(4);
@@ -162,6 +165,8 @@ describe('Sidebar route focus across browser tabs', () => {
         fireEvent.click(backButton, { detail: 0 });
 
         expect(screen.queryByRole('button', { name: 'My Presets, back' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^My Presets/ })).not.toBeInTheDocument();
+        expect(screen.getByText('No results for "warm".')).toBeInTheDocument();
         expect(searchInput).toHaveValue('warm');
         expect(searchInput).toHaveFocus();
         expect(searchInput.selectionStart).toBe(4);
@@ -180,6 +185,8 @@ describe('Sidebar route focus across browser tabs', () => {
         fireEvent.click(backButton, { detail: 1 });
 
         expect(screen.queryByRole('button', { name: 'My Presets, back' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^My Presets/ })).not.toBeInTheDocument();
+        expect(screen.getByText('No results for "warm".')).toBeInTheDocument();
         expect(searchInput).toHaveValue('warm');
         expect(searchInput).not.toHaveFocus();
     });
@@ -213,6 +220,9 @@ describe('Sidebar route focus across browser tabs', () => {
         fireEvent.click(backButton, { detail: 0 });
 
         expect(screen.queryByRole('button', { name: 'EQ & Filter, back' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'EQ & Filter' })).not.toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'Effects' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'EQ' })).toBeInTheDocument();
         expect(searchInput).toHaveValue('eq');
         expect(searchInput).toHaveFocus();
         expect(searchInput.selectionStart).toBe(2);
@@ -232,6 +242,9 @@ describe('Sidebar route focus across browser tabs', () => {
         fireEvent.click(backButton, { detail: 1 });
 
         expect(screen.queryByRole('button', { name: 'EQ & Filter, back' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'EQ & Filter' })).not.toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'Effects' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'EQ' })).toBeInTheDocument();
         expect(searchInput).toHaveValue('eq');
         expect(searchInput).not.toHaveFocus();
     });
@@ -285,6 +298,7 @@ describe('Sidebar route focus across browser tabs', () => {
         searchBack.focus();
         fireEvent.click(searchBack, { detail: 0 });
 
+        expect(within(secondPanel).getByText('No results for "warm".')).toBeInTheDocument();
         expect(secondSearch).toHaveFocus();
         expect(firstSearch).not.toHaveFocus();
     });

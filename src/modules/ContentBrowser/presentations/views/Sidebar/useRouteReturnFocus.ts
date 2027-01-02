@@ -11,6 +11,14 @@ function findRouteRow(scope: ParentNode, routeId: string): HTMLElement | null {
     return null;
 }
 
+type UseRouteReturnFocusOptions = {
+    currentRoute: SidebarRoute;
+    rootRouteId: string;
+    pushRoute: (route: SidebarRoute) => void;
+    openedBy?: string | null;
+    panelRef?: RefObject<HTMLElement | null>;
+};
+
 /**
  * Returns a `pushRoute` that remembers which row opened the route. When the
  * stack pops back to the root list, focus returns to that row within `panelRef`
@@ -20,13 +28,13 @@ function findRouteRow(scope: ParentNode, routeId: string): HTMLElement | null {
  * after a browser-tab switch restores the same opener. Rows are matched by the
  * `data-route-id` they render.
  */
-export function useRouteReturnFocus(
-    currentRoute: SidebarRoute,
-    rootRouteId: string,
-    pushRoute: (route: SidebarRoute) => void,
-    openedBy?: string | null,
-    panelRef?: RefObject<HTMLElement | null>
-): (route: SidebarRoute) => void {
+export function useRouteReturnFocus({
+    currentRoute,
+    rootRouteId,
+    pushRoute,
+    openedBy,
+    panelRef,
+}: UseRouteReturnFocusOptions): (route: SidebarRoute) => void {
     const openedRouteIdRef = useRef<string | null>(openedBy ?? null);
 
     useEffect(() => {

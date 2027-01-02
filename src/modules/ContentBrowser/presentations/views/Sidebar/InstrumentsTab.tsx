@@ -44,7 +44,7 @@ export const InstrumentsTab = ({
     panelRef,
 }: InstrumentsTabProps): ReactElement => {
     const actions = useInstrumentPresetActions({ selectedTrackId, selectedTrack, panelActions, preview });
-    const openRoute = useRouteReturnFocus(currentRoute, 'instruments', pushRoute, openedBy, panelRef);
+    const openRoute = useRouteReturnFocus({ currentRoute, rootRouteId: 'instruments', pushRoute, openedBy, panelRef });
     const factoryPresets = getFactoryPresets();
     const userPresets = getUserPresets();
     const catalog = deriveInstrumentCatalog(factoryPresets, userPresets, searchQuery, actions.userPresetsVersion);

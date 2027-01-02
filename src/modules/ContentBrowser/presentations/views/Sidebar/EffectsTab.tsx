@@ -108,7 +108,7 @@ export const EffectsTab = ({
     panelRef,
 }: EffectsTabProps): ReactElement => {
     const pluginScanState = useStore(pluginScanStore, defaultPluginScanState);
-    const openRoute = useRouteReturnFocus(currentRoute, 'effects', pushRoute, openedBy, panelRef);
+    const openRoute = useRouteReturnFocus({ currentRoute, rootRouteId: 'effects', pushRoute, openedBy, panelRef });
     const isEffectPlugin = (param: EffectPlugin) => param.category !== 'instrument' && param.id !== 'yeast';
 
     const effects = plugins.filter(isEffectPlugin);

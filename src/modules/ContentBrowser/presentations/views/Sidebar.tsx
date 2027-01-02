@@ -292,7 +292,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
         if (shownView) {
             setShownView(null);
             // Back can leave the screen with the view, and focus must not fall to the body with it.
-            document.getElementById(getDawTabId(MAIN_TAB_ID_PREFIX, activeTab))?.focus();
+            panelRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
             return;
         }
         const nextStackLength = currentStack.length - 1;
