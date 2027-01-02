@@ -3386,6 +3386,7 @@ print('fixture passed')
         it('triggers only on schedule/workflow_dispatch, bounds timeout, and runs pnpm soak:run without Gate', () => {
             const soakWorkflow = toObject(workflows['soak.yml'], 'soak.yml');
             const triggers = toObject(soakWorkflow.on, 'soak.yml on');
+            expect(Object.keys(triggers).sort()).toEqual(['schedule', 'workflow_dispatch']);
             expect(triggers.schedule).toBeDefined();
             expect(triggers.workflow_dispatch).toBeDefined();
             expect(triggers.pull_request).toBeUndefined();

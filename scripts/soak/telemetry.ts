@@ -121,9 +121,7 @@ export function parseSoakSampleLine(line: string, lineNumber: number): SoakMinut
         throw new Error(`Line ${String(lineNumber)}: sample record must be a JSON object`);
     }
     if (parsed.schemaVersion !== SOAK_SCHEMA_VERSION) {
-        throw new Error(
-            `Line ${String(lineNumber)}: unsupported schemaVersion ${String(parsed.schemaVersion)}`
-        );
+        throw new Error(`Line ${String(lineNumber)}: unsupported schemaVersion ${String(parsed.schemaVersion)}`);
     }
     const hourIndex = readNonNegativeInteger(parsed, 'hourIndex', lineNumber);
     if (hourIndex < 1) {

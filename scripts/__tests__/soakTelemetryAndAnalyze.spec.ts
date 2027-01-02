@@ -170,6 +170,51 @@ describe('soak analyzer and thresholds', () => {
         expect(slopeViolation?.message).toContain('Hour 2');
     });
 
+    it('detects delayed-onset heap slope and off-heap RSS-only slope leaks', () => {
+        const delayedHeapMib = [128, 128, 150, 170, 190];
+        const delayedSamples = delayedHeapMib.map((heapMib, index) =>
+            makeSample({
+                elapsedMs: index * MS_PER_HOUR,
+                cycleCount: index * 60,
+                memory: {
+                    rssBytes: 256 * MIB,
+                    heapUsedBytes: heapMib * MIB,
+                    heapTotalBytes: 256 * MIB,
+                    afterNewProject: true,
+                },
+            })
+        );
+
+        const delayedReport = analyzeSoakSamples(delayedSamples);
+        expect(delayedReport.ok).toBe(false);
+        const delayedSlope = delayedReport.violations.find((item) => item.metric === 'postResetMemorySlope');
+        expect(delayedSlope?.onsetHour).toBe(3);
+        expect(delayedSlope?.message).toContain('Hour 3');
+
+        const rssSamples = [0, 1, 2, 3].map((hour) =>
+            makeSample({
+                elapsedMs: hour * MS_PER_HOUR,
+                cycleCount: hour * 60,
+                memory: {
+                    rssBytes: (256 + hour * 20) * MIB,
+                    heapUsedBytes: 128 * MIB,
+                    heapTotalBytes: 192 * MIB,
+                    afterNewProject: true,
+                },
+            })
+        );
+
+        const rssReport = analyzeSoakSamples(rssSamples);
+        expect(rssReport.ok).toBe(false);
+        const rssSlope = rssReport.violations.find((item) => item.metric === 'postResetMemorySlope');
+        expect(rssSlope?.onsetHour).toBe(2);
+        expect(rssSlope?.message).toContain('RSS slope');
+        expect(rssReport.summary.postResetRssSlopeBytesPerHour).toBeGreaterThan(
+            DEFAULT_SOAK_THRESHOLDS.maxPostResetMemorySlopeBytesPerHour
+        );
+        expect(rssReport.summary.postResetHeapSlopeBytesPerHour).toBe(0);
+    });
+
     it('identifies clock-vs-audio drift onsetHour and breachHour', () => {
         const driftsMs = [1, 2, 3, 18, 62, 85];
         const samples = driftsMs.map((drift, index) =>

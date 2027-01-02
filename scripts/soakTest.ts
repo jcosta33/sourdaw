@@ -7,8 +7,8 @@ import { createServer } from 'vite';
 import { DEFAULT_SCALE_SEED } from './project-scale/projectPlan';
 import { analyzeSoakSamples, formatSoakAnalysisReport } from './soak/analyze';
 import { createNativeSoakSession } from './soak/nativeSoakSession';
-import { runSoak, type SoakSessionAdapter } from './soak/runner';
-import { createTempSoakWorkspace } from './soak/runtimeGuards';
+import { runSoak, sleepRealtimeMs, type SoakSessionAdapter } from './soak/runner';
+import { createTempSoakWorkspace, type TempSoakWorkspace } from './soak/runtimeGuards';
 import { type WebSoakSessionModule } from './soak/sessionContract';
 import { parseSoakLog, type SoakEngine } from './soak/telemetry';
 
@@ -199,21 +199,25 @@ async function runAnalyzeSubcommand(args: SoakAnalyzeCliArgs): Promise<number> {
 }
 
 async function runSoakSubcommand(args: SoakRunCliArgs): Promise<number> {
-    const workspace = createTempSoakWorkspace();
-    const server = await createServer({
-        server: { middlewareMode: true },
-        ssr: { noExternal: ['@grame/faustwasm'] },
-        appType: 'custom',
-        logLevel: 'silent',
-    });
+    let workspace: TempSoakWorkspace | null = null;
+    let server: Awaited<ReturnType<typeof createServer>> | null = null;
 
     try {
+        workspace = createTempSoakWorkspace();
+        server = await createServer({
+            server: { middlewareMode: true },
+            ssr: { noExternal: ['@grame/faustwasm'] },
+            appType: 'custom',
+            logLevel: 'silent',
+        });
+
         const loaded: unknown = await server.ssrLoadModule('/src/app/__tests__/soak/webSoakSession.ts');
         if (!isWebSoakSessionModule(loaded)) {
             throw new Error('Failed to load web soak session module exports');
         }
         const webSession = await loaded.createWebSoakSession({
             projectPath: workspace.projectPath,
+            sleepMs: sleepRealtimeMs,
             trackCount: args.tracks,
             seed: args.seed,
         });
@@ -241,8 +245,8 @@ async function runSoakSubcommand(args: SoakRunCliArgs): Promise<number> {
         console.log(formatSoakAnalysisReport(result.report));
         return result.exitCode;
     } finally {
-        workspace.cleanup();
-        await server.close();
+        workspace?.cleanup();
+        await server?.close();
     }
 }
 

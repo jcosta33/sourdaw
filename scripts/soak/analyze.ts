@@ -47,6 +47,7 @@ export type SoakSummary = {
     maxSaveDurationMs: number;
     postResetRssGrowthBytes: number | null;
     postResetHeapGrowthBytes: number | null;
+    postResetRssSlopeBytesPerHour: number | null;
     postResetHeapSlopeBytesPerHour: number | null;
 };
 
@@ -232,9 +233,7 @@ function analyzeDurationLimit(
             breachHour,
             observed: maxMs,
             limit: limitMs,
-            message:
-                `${label} peaked at ${maxMs.toFixed(1)} ms ` +
-                `(limit ${String(limitMs)} ms) in Hour ${String(breachHour)}`,
+        message: `${label} peaked at ${maxMs.toFixed(1)} ms (limit ${String(limitMs)} ms) in Hour ${String(breachHour)}`,
         });
     }
     return maxMs;
@@ -312,7 +311,8 @@ export function analyzeSoakSamples(
             maxSaveDurationMs,
             postResetRssGrowthBytes: memoryStats.rssGrowthBytes,
             postResetHeapGrowthBytes: memoryStats.heapGrowthBytes,
-            postResetHeapSlopeBytesPerHour: memoryStats.slopeBytesPerHour,
+            postResetRssSlopeBytesPerHour: memoryStats.rssSlopeBytesPerHour,
+            postResetHeapSlopeBytesPerHour: memoryStats.heapSlopeBytesPerHour,
         },
         violations,
         warnings,

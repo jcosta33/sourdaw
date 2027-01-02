@@ -29,20 +29,12 @@ describe('soak runner', () => {
                     clockAudioDriftMs: 2,
                     undoDurationMs: 10,
                     saveDurationMs: 40,
-                    memory: {
-                        rssBytes: 240 * MIB,
-                        heapUsedBytes: 140 * MIB,
-                        heapTotalBytes: 190 * MIB,
-                    },
+                    memory: { rssBytes: 240 * MIB, heapUsedBytes: 140 * MIB, heapTotalBytes: 190 * MIB },
                 });
             },
             resetNewProject() {
                 resetCount += 1;
-                return Promise.resolve({
-                    rssBytes: 180 * MIB,
-                    heapUsedBytes: 90 * MIB,
-                    heapTotalBytes: 130 * MIB,
-                });
+                return Promise.resolve({ rssBytes: 180 * MIB, heapUsedBytes: 90 * MIB, heapTotalBytes: 130 * MIB });
             },
             dispose() {
                 disposed = true;
@@ -92,30 +84,33 @@ describe('soak runner', () => {
         expect(strictResult.report.ok).toBe(false);
 
         const observeWorkspace = createTempSoakWorkspace();
-        const observeOutPath = `${observeWorkspace.dir}/soak-observe.jsonl`;
-        let observeNowMs = 0;
-        const observeResult = await runSoak({
-            session,
-            durationMs: 180_000,
-            sampleIntervalMs: 60_000,
-            resetIntervalMs: 120_000,
-            outPath: observeOutPath,
-            observeOnly: true,
-            readOpenFiles: () => 25,
-            nowMs: () => observeNowMs,
-            sleepMs: (ms) => {
-                observeNowMs += ms;
-                return Promise.resolve();
-            },
-            sleepPrevent: false,
-        });
+        try {
+            const observeOutPath = `${observeWorkspace.dir}/soak-observe.jsonl`;
+            let observeNowMs = 0;
+            const observeResult = await runSoak({
+                session,
+                durationMs: 180_000,
+                sampleIntervalMs: 60_000,
+                resetIntervalMs: 120_000,
+                outPath: observeOutPath,
+                observeOnly: true,
+                readOpenFiles: () => 25,
+                nowMs: () => observeNowMs,
+                sleepMs: (ms) => {
+                    observeNowMs += ms;
+                    return Promise.resolve();
+                },
+                sleepPrevent: false,
+            });
 
-        const loggedSamples = parseSoakLog(readFileSync(observeOutPath, 'utf8'));
-        expect(loggedSamples).toHaveLength(3);
-        expect(observeResult.exitCode).toBe(0);
-        expect(observeResult.report.mode).toBe('observe-only');
-        expect(observeResult.report.violations).toHaveLength(1);
-        observeWorkspace.cleanup();
+            const loggedSamples = parseSoakLog(readFileSync(observeOutPath, 'utf8'));
+            expect(loggedSamples).toHaveLength(3);
+            expect(observeResult.exitCode).toBe(0);
+            expect(observeResult.report.mode).toBe('observe-only');
+            expect(observeResult.report.violations).toHaveLength(1);
+        } finally {
+            observeWorkspace.cleanup();
+        }
     });
 
     it('cleans up temporary workspace on both normal completion and cycle failure', async () => {
@@ -198,12 +193,7 @@ describe('sleep inhibitor and CLI argument parser', () => {
         const mockChild: SpawnedSleepProcess = { kill, unref, on };
         const spawnMock = vi.fn<SleepInhibitorSpawn>(() => mockChild);
 
-        const darwinHandle = startSleepInhibitor({
-            enabled: true,
-            platform: 'darwin',
-            pid: 4242,
-            spawnProcess: spawnMock,
-        });
+        const darwinHandle = startSleepInhibitor({ enabled: true, platform: 'darwin', pid: 4242, spawnProcess: spawnMock });
 
         expect(darwinHandle.active).toBe(true);
         expect(darwinHandle.warning).toBeNull();
@@ -249,21 +239,21 @@ describe('sleep inhibitor and CLI argument parser', () => {
             '--out',
             'soak.jsonl',
         ]);
-        expect(parsedRun.subcommand).toBe('run');
-        if (parsedRun.subcommand === 'run') {
-            expect(parsedRun.engine).toBe('native');
-            expect(parsedRun.durationMinutes).toBe(360);
-            expect(parsedRun.observeOnly).toBe(true);
-            expect(parsedRun.sleepPrevent).toBe(false);
-            expect(parsedRun.outPath).toMatch(/soak\.jsonl$/);
+        if (parsedRun.subcommand !== 'run') {
+            throw new Error('Expected run subcommand');
         }
+        expect(parsedRun.engine).toBe('native');
+        expect(parsedRun.durationMinutes).toBe(360);
+        expect(parsedRun.observeOnly).toBe(true);
+        expect(parsedRun.sleepPrevent).toBe(false);
+        expect(parsedRun.outPath).toMatch(/soak\.jsonl$/);
 
         const parsedAnalyze = parseSoakArgs(['analyze', '--in', 'soak.jsonl', '--observe-only']);
-        expect(parsedAnalyze.subcommand).toBe('analyze');
-        if (parsedAnalyze.subcommand === 'analyze') {
-            expect(parsedAnalyze.inPath).toMatch(/soak\.jsonl$/);
-            expect(parsedAnalyze.observeOnly).toBe(true);
+        if (parsedAnalyze.subcommand !== 'analyze') {
+            throw new Error('Expected analyze subcommand');
         }
+        expect(parsedAnalyze.inPath).toMatch(/soak\.jsonl$/);
+        expect(parsedAnalyze.observeOnly).toBe(true);
 
         expect(() => parseSoakArgs(['unknown'])).toThrow('Usage');
         expect(() => parseSoakArgs(['run', '--engine', 'invalid'])).toThrow('--engine');

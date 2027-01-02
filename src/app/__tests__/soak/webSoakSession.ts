@@ -20,20 +20,11 @@ import {
     type ScaleTrackPlan,
 } from '../../../../scripts/project-scale/projectPlan';
 import { type SoakCycleOptions, type SoakCycleResult, type SoakSessionAdapter } from '../../../../scripts/soak/runner';
-import {
-    type WebSoakSessionModule,
-    type WebSoakSessionOptions,
-} from '../../../../scripts/soak/sessionContract';
+import { type WebSoakSessionModule, type WebSoakSessionOptions } from '../../../../scripts/soak/sessionContract';
 import { installNodeRuntimeShims } from '../scale/nodeShims';
 import { bootScaleRuntimePorts, resetScaleStores, teardownScaleRuntimePorts } from '../scale/runtimePorts';
 
 export type { WebSoakSessionModule, WebSoakSessionOptions };
-
-function defaultSleepMs(ms: number): Promise<void> {
-    return new Promise((resolve) => {
-        setTimeout(resolve, ms);
-    });
-}
 
 async function runCommand(action: AppAction): Promise<void> {
     try {
@@ -214,7 +205,7 @@ export async function createWebSoakSession(options: WebSoakSessionOptions): Prom
     const seed = options.seed ?? DEFAULT_SCALE_SEED;
     const durationBeats = options.durationBeats ?? DEFAULT_DURATION_BEATS;
     const nowMs = options.nowMs ?? (() => performance.now());
-    const sleepMs = options.sleepMs ?? defaultSleepMs;
+    const sleepMs = options.sleepMs;
 
     const plan = createScaleProjectPlan({ trackCount, seed, durationBeats });
     const projectId = `sourdaw-soak-${String(plan.trackCount)}-${String(plan.seed)}`;
@@ -253,9 +244,7 @@ export async function createWebSoakSession(options: WebSoakSessionOptions): Prom
             sleepMs
         );
 
-        const editableTrack = trackStore.value?.tracks.find(
-            (track) => track.kind === 'audio' && track.clips.length > 0
-        );
+        const editableTrack = trackStore.value?.tracks.find((track) => track.kind === 'audio' && track.clips.length > 0);
         const editableClip = editableTrack?.clips[0];
         let undoDurationMs = 0;
         if (editableTrack && editableClip) {
