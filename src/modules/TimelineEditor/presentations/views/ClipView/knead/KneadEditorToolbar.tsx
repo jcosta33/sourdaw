@@ -88,7 +88,7 @@ const KneadScaleControls = ({ clipId, keyRoot, scaleName }: KneadScaleControlsPr
                 aria-label="Root note"
             >
                 {KEY_NAMES.map((name, index) => (
-                    <option key={name} value={index} className="bg-surface-elevated text-foreground">
+                    <option key={name} value={index} className="bg-surface-raised text-foreground">
                         {name}
                     </option>
                 ))}
@@ -101,7 +101,7 @@ const KneadScaleControls = ({ clipId, keyRoot, scaleName }: KneadScaleControlsPr
                 aria-label="Scale"
             >
                 {SCALE_NAMES.map((name) => (
-                    <option key={name} value={name} className="bg-surface-elevated text-foreground">
+                    <option key={name} value={name} className="bg-surface-raised text-foreground">
                         {getScaleLabel(name)}
                     </option>
                 ))}
@@ -110,7 +110,7 @@ const KneadScaleControls = ({ clipId, keyRoot, scaleName }: KneadScaleControlsPr
         <Button
             variant="ghost"
             size="xs"
-            className="h-7 px-2 text-[11px] font-semibold hover:bg-accent-primary/10 hover:text-accent-primary ml-2"
+            className="h-7 px-2 text-[11px] font-semibold hover:bg-accent-cyan/10 hover:text-accent-cyan ml-2"
             onClick={() => correctPitchToScale(clipId, keyRoot, scaleName)}
         >
             Correct All

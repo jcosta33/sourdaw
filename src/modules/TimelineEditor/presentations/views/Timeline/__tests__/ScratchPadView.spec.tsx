@@ -21,7 +21,8 @@ const captureArrangementToScratchPad = vi.fn();
 const commitScratchPadToArrangement = vi.fn();
 const executeUserAppAction = vi.fn();
 
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: (...args: unknown[]) => executeUserAppAction(...args),
 }));
 

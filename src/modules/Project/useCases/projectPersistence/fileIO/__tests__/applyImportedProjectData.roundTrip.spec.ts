@@ -152,10 +152,10 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
     return { ...actual, stopRecording };
 });
 // The project lifecycle registration reaches AiRuntime only to cancel agent
-// runs on a reset, and this spec stubs the reset; the real AiRuntime barrel
-// builds its tool catalog from Command exports the Command mock below omits.
+// runs on a reset, and this spec stubs the reset.
 vi.mock('#/modules/AiRuntime/useCases', () => ({ cancelActiveAgentRuns: vi.fn() }));
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppActionBatch: vi.fn(),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),

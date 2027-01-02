@@ -1500,7 +1500,7 @@ describe('AudioEngine', () => {
         } as never);
         engine.wireSidechainRoute('pad-track', 'sidechain-target', 'sidechain-device');
         const sidechainGain = mockCtx.createGain.mock.results.at(-1)!.value;
-        // The post-fader tap now lands on the key alignment line, which feeds the
+        // The default pre-fader tap now lands on the key alignment line, which feeds the
         // route gain; rebuilds must re-attach that same edge.
         const sidechainKeyDelay = mockCtx.createDelay.mock.results.at(-1)!.value;
 
@@ -1522,7 +1522,7 @@ describe('AudioEngine', () => {
         );
         expect(child.preFaderSendGate.connect).toHaveBeenCalledWith(preSendGain);
         expect(child.postFaderSendGate.connect).toHaveBeenCalledWith(postSendGain);
-        expect(child.analyserNode.connect).toHaveBeenCalledWith(sidechainKeyDelay);
+        expect(child.preFaderTap.connect).toHaveBeenCalledWith(sidechainKeyDelay);
         expect(sidechainKeyDelay.connect).toHaveBeenCalledWith(sidechainGain);
 
         setPadTrackOutput(engine, 'pad-track', 'hw_out', 'toaster-parent', 3);
@@ -1532,11 +1532,11 @@ describe('AudioEngine', () => {
 
         vi.mocked(child.preFaderSendGate.connect).mockClear();
         vi.mocked(child.postFaderSendGate.connect).mockClear();
-        vi.mocked(child.analyserNode.connect).mockClear();
+        vi.mocked(child.preFaderTap.connect).mockClear();
         getMockTrackNode(engine, 'pad-track').rebuildChain();
         expect(child.preFaderSendGate.connect).toHaveBeenCalledWith(preSendGain);
         expect(child.postFaderSendGate.connect).toHaveBeenCalledWith(postSendGain);
-        expect(child.analyserNode.connect).toHaveBeenCalledWith(sidechainKeyDelay);
+        expect(child.preFaderTap.connect).toHaveBeenCalledWith(sidechainKeyDelay);
 
         const replacementControls = {
             connectPadOutput: vi.fn(),
@@ -1686,7 +1686,7 @@ describe('AudioEngine', () => {
             expect(scGain.disconnect).toHaveBeenCalled();
             // Teardown drops both new edges: the tap→delay edge and the delay's own
             // outgoing edge, so the alignment line cannot outlive it.
-            expect(srcStrip.analyserNode.disconnect).toHaveBeenCalledWith(scKeyDelay);
+            expect(srcStrip.preFaderTap.disconnect).toHaveBeenCalledWith(scKeyDelay);
             expect(scKeyDelay.disconnect).toHaveBeenCalled();
 
             // Re-wiring proves the entry was deleted (no early `has(key)` return).
@@ -1713,7 +1713,7 @@ describe('AudioEngine', () => {
             engine.removeTrackStrip('scTgt');
 
             expect(oldSidechainGain.disconnect).toHaveBeenCalledTimes(1);
-            expect(sourceStrip.analyserNode.disconnect).toHaveBeenCalledWith(oldKeyDelay);
+            expect(sourceStrip.preFaderTap.disconnect).toHaveBeenCalledWith(oldKeyDelay);
             const replacementTarget = engine.ensureTrackStrip('scTgt');
             replacementTarget.deviceNodes.push({
                 deviceId: 'dev1',
@@ -1740,7 +1740,7 @@ describe('AudioEngine', () => {
             engine.unwireSidechainRoute('ordered-source', 'ordered-device');
             engine.removeTrackStrip('ordered-source');
 
-            expect(sourceStrip.analyserNode.disconnect).toHaveBeenCalledWith(keyDelay);
+            expect(sourceStrip.preFaderTap.disconnect).toHaveBeenCalledWith(keyDelay);
             // Still exactly one teardown: the strip removal must not re-detach a
             // route the explicit unwire already dropped.
             expect(sidechainGain.disconnect).toHaveBeenCalledTimes(1);
@@ -2984,14 +2984,15 @@ describe('AudioEngine', () => {
             engine.wireSidechainRoute('scSrc', 'scTgt', 'dev1');
             // First wire builds exactly one sidechain GainNode off the source tap.
             expect(mockCtx.createGain.mock.calls.length).toBe(createGainBefore + 1);
-            const connectCallsAfterFirst = (srcStrip.analyserNode.connect as Mock).mock.calls.length;
+            const connectCallsAfterFirst = (srcStrip.preFaderTap.connect as Mock).mock.calls.length;
+            expect(connectCallsAfterFirst).toBe(1);
 
             // Replay (second wire of the identical route) must hit the
             // `sidechainConnections.has(key)` dedupe: no new GainNode, no new
             // connection off the source tap — a pure no-op.
             engine.wireSidechainRoute('scSrc', 'scTgt', 'dev1');
             expect(mockCtx.createGain.mock.calls.length).toBe(createGainBefore + 1);
-            expect((srcStrip.analyserNode.connect as Mock).mock.calls.length).toBe(connectCallsAfterFirst);
+            expect((srcStrip.preFaderTap.connect as Mock).mock.calls.length).toBe(connectCallsAfterFirst);
         });
 
         it('drops a route whose target strip is absent without throwing or building nodes', () => {

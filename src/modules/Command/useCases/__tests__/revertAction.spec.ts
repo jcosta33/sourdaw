@@ -138,6 +138,7 @@ describe('revertAction', () => {
             source: entry.source,
             groupLabel: `Reverted: ${entry.label}`,
             onCommitted: expect.any(Function),
+            forwardOrigin: 'revert',
         });
         expect(mocks.mark_reverted).toHaveBeenCalledWith({
             entryId: entry.id,

@@ -140,7 +140,7 @@ export const CompressorCurve = ({
         ctx.setLineDash([]);
 
         // Compression curve
-        const accentPeach = resolveToken('--color-accent-peach', '#f0944c');
+        const accentPeach = resolveToken('--color-accent-peach', '#f0944c', canvas);
         const curvePoints: [number, number][] = [];
         const steps = plotW;
         for (let index = 0; index <= steps; index++) {

@@ -53,7 +53,7 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
     const focusReturnRef: RefCallback<HTMLButtonElement> = (button) => () => returnFocusToDisplay(button, canvasRef);
 
     return (
-        <Stack grow className="w-full relative bg-surface-sunken overflow-hidden">
+        <Stack grow className="w-full relative bg-surface-inset overflow-hidden">
             <KneadEditorToolbar
                 clipId={clipId}
                 hasKnead={hasKnead}

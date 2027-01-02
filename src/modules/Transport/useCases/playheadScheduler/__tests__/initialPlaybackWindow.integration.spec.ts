@@ -74,6 +74,7 @@ const projectRoot = { current: 'startup-root' };
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>();
     return {
+        ...actual,
         subscribeToProjectStoreProjections: vi.fn(() => () => undefined),
         getCrdtDoc: actual.getCrdtDoc,
         captureProjectRootIdentity: () => projectRoot.current,

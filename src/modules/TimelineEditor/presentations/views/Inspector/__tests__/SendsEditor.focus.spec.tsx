@@ -14,7 +14,8 @@ import type { Track } from '../../../../models/TrackViewTypes';
 const mockPreviewSend = vi.fn();
 const mockExecuteAppAction = vi.fn<(action: unknown) => Promise<void>>();
 
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),

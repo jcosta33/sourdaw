@@ -3,7 +3,7 @@ import { File as PlatformFile } from 'node:buffer';
 import { getHeads, toJS } from '@automerge/automerge';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
@@ -188,7 +188,11 @@ describe('native window close adapter', () => {
 });
 
 describe('imported project names at the actual native menu boundary', () => {
-    it('preserves imported CRDT truth while confining title, Recent and close-dialog strings', async () => {
+    // Cold transforms of the 15 module barrels can exceed 60 s on a loaded runner;
+    // main and preload entrypoints stay in the test so top-level side effects run under test stubs.
+    const WARM_UP_TIMEOUT_MS = 180_000;
+
+    async function loadConfinementModules() {
         const crdt = await import('#/modules/CrdtDocument/useCases');
         const project = await import('#/modules/Project/useCases');
         const { projectStore } = await import('#/modules/Project/stores');
@@ -204,6 +208,54 @@ describe('imported project names at the actual native menu boundary', () => {
         const { getWorkspaceHandlers } = await import('../../../useCases/getWorkspaceHandlers');
         const { useProjectState } = await import('../useProjectState');
         const { useNativeApplicationMenu } = await import('../useNativeApplicationMenu');
+
+        return {
+            crdt,
+            project,
+            projectStore,
+            command,
+            clearHandlerRegistry,
+            registerHandlerMap,
+            undoHistoryStore,
+            leaveSession,
+            registerProjectSlotProjections,
+            registerProjectLifecycle,
+            registerDeviceEnginePorts,
+            registerSupportingServicePorts,
+            registerKernelPorts,
+            configureProjectOriginalMediaPort,
+            getWorkspaceHandlers,
+            useProjectState,
+            useNativeApplicationMenu,
+        };
+    }
+
+    let modules: Awaited<ReturnType<typeof loadConfinementModules>>;
+
+    beforeAll(async () => {
+        modules = await loadConfinementModules();
+    }, WARM_UP_TIMEOUT_MS);
+
+    it('preserves imported CRDT truth while confining title, Recent and close-dialog strings', async () => {
+        const {
+            crdt,
+            project,
+            projectStore,
+            command,
+            clearHandlerRegistry,
+            registerHandlerMap,
+            undoHistoryStore,
+            leaveSession,
+            registerProjectSlotProjections,
+            registerProjectLifecycle,
+            registerDeviceEnginePorts,
+            registerSupportingServicePorts,
+            registerKernelPorts,
+            configureProjectOriginalMediaPort,
+            getWorkspaceHandlers,
+            useProjectState,
+            useNativeApplicationMenu,
+        } = modules;
 
         installNativePreparationWorker();
         clearHandlerRegistry();

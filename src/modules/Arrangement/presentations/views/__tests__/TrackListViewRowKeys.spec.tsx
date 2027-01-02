@@ -62,7 +62,10 @@ vi.mock('#/modules/Preferences/useCases', async (importOriginal) => ({
     setTrackHeight: vi.fn(),
     updatePreferences: vi.fn(),
 }));
-vi.mock('#/modules/AiRuntime/useCases', () => ({ injectPromptDraft: vi.fn() }));
+vi.mock('#/modules/AiRuntime/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AiRuntime/useCases')>()),
+    injectPromptDraft: vi.fn(),
+}));
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: vi.fn(),

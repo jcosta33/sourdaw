@@ -23,7 +23,8 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     persistDevicePatch: vi.fn(),
 }));
 
-vi.mock('#/modules/Arrangement/stores', () => ({
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     trackStore: {
         get value() {
             return getTrackStoreState();
