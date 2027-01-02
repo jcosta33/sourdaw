@@ -21,6 +21,10 @@ import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 
 import {
+    parseAudioInputSelection,
+    type AudioInputChannelMode,
+} from '../../models/AudioInputSelection';
+import {
     recordingMetaFileName,
     recordingPcmFileName,
     type RecordingStartRecoveryMetadata,
@@ -104,13 +108,15 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     return false;
                 }
 
+                const { deviceId, channelMode } = parseAudioInputSelection(inputId);
                 const audioConstraints: MediaTrackConstraints = {
                     echoCancellation: false,
                     noiseSuppression: false,
                     autoGainControl: false,
+                    channelCount: { ideal: 2 },
                 };
-                if (inputId) {
-                    audioConstraints.deviceId = { exact: inputId };
+                if (deviceId) {
+                    audioConstraints.deviceId = { exact: deviceId };
                 }
 
                 mediaStream = await acquireSharedMediaStream(audioConstraints);
@@ -120,6 +126,14 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     return false;
                 }
                 const hasBrowserStopClock = onCaptureClock?.hasBrowserStopClock;
+                const reportedChannels =
+                    typeof mediaStream.getAudioTracks === 'function'
+                        ? mediaStream.getAudioTracks().at(0)?.getSettings?.()?.channelCount
+                        : undefined;
+                const { captureChannelCount, nodeChannelCount, inputChannel } = resolveCaptureFormat(
+                    channelMode,
+                    reportedChannels
+                );
                 const ctx = audioEngine.context;
                 sourceNode = ctx.createMediaStreamSource(mediaStream);
 
@@ -136,13 +150,17 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                 recordingNode = new AudioWorkletNode(ctx, 'recording-processor', {
                     numberOfInputs: 1,
                     numberOfOutputs: 0,
-                    channelCount: 1,
+                    channelCount: nodeChannelCount,
                     channelCountMode: 'explicit',
                     channelInterpretation: 'discrete',
                 });
-                recordingNode.port.postMessage(
-                    hasBrowserStopClock ? { type: 'init', sab, trackStopPrefix: true } : { type: 'init', sab }
-                );
+                recordingNode.port.postMessage({
+                    type: 'init',
+                    sab,
+                    channelCount: captureChannelCount,
+                    ...(inputChannel === 1 ? { inputChannel: 1 as const } : {}),
+                    ...(hasBrowserStopClock ? { trackStopPrefix: true as const } : {}),
+                });
                 sourceNode.connect(recordingNode);
 
                 // The main thread mints the take id and temp file name: settlement
@@ -171,7 +189,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                         trackName: recoveryMetadata.trackName,
                         startBeat: recoveryMetadata.startBeat,
                         sampleRate: ctx.sampleRate,
-                        channelCount: 1,
+                        channelCount: captureChannelCount,
                         latencySeconds: recoveryMetadata.latencySeconds,
                         startedAtMs: recoveryMetadata.startedAtMs ?? Date.now(),
                         source: 'arrangement',
@@ -203,6 +221,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     recordingNode: readyRecordingNode,
                     recordingWorker: readyRecordingWorker,
                     captureSampleRate: ctx.sampleRate,
+                    channelCount: captureChannelCount,
                     status: 'starting',
                     onTerminal,
                     stopFlushTimer: null,
@@ -230,11 +249,15 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     if (publication.sampleZeroContextFrame === null) {
                         return { status: 'pending' };
                     }
+                    if (publication.sampleCount % session.channelCount !== 0) {
+                        return { status: 'unavailable' };
+                    }
                     return {
                         status: 'captured',
                         contextSeconds: publication.sampleZeroContextFrame / session.captureSampleRate,
                         capturedThroughContextSeconds:
-                            (publication.sampleZeroContextFrame + publication.sampleCount) / session.captureSampleRate,
+                            (publication.sampleZeroContextFrame + publication.sampleCount / session.channelCount) /
+                            session.captureSampleRate,
                     };
                 });
 
@@ -290,7 +313,13 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     recoverPartialRecordingFromDisk(session, control, ctx, 'flush-timeout');
                 };
 
-                recordingWorker.postMessage({ type: 'init', sab, sampleRate: ctx.sampleRate, tempFile });
+                recordingWorker.postMessage({
+                    type: 'init',
+                    sab,
+                    sampleRate: ctx.sampleRate,
+                    tempFile,
+                    channelCount: captureChannelCount,
+                });
 
                 return true;
             } catch (error) {
@@ -319,6 +348,20 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
 );
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+function resolveCaptureFormat(
+    channelMode: AudioInputChannelMode,
+    reportedChannels: number | undefined
+): { captureChannelCount: 1 | 2; nodeChannelCount: 1 | 2; inputChannel: 0 | 1 } {
+    if (channelMode === 'mono-1') {
+        return { captureChannelCount: 1, nodeChannelCount: 1, inputChannel: 0 };
+    }
+    if (channelMode === 'mono-2') {
+        return { captureChannelCount: 1, nodeChannelCount: 2, inputChannel: 1 };
+    }
+    const channels = reportedChannels === 1 ? 1 : 2;
+    return { captureChannelCount: channels, nodeChannelCount: channels, inputChannel: 0 };
+}
 
 function isNotFoundError(error: unknown): boolean {
     if (error instanceof Error) {
@@ -376,7 +419,7 @@ type FinalizedRecordingReceipt = {
 
 type FinalizedRecording = {
     frameCount: number;
-    channelCount: 1;
+    channelCount: 1 | 2;
     sampleZeroContextFrame: number;
     sampleRate: number;
 };
@@ -385,12 +428,13 @@ function isFinalizedRecording(
     receipt: FinalizedRecordingReceipt,
     session: RecordingSession
 ): receipt is FinalizedRecording {
-    const { frameCount, sampleZeroContextFrame, sampleRate } = receipt;
+    const { frameCount, channelCount, sampleZeroContextFrame, sampleRate } = receipt;
     return (
         typeof frameCount === 'number' &&
         frameCount === session.producerStopFrameCount &&
-        receipt.channelCount === 1 &&
-        frameCount <= MAX_MONO_FLOAT32_RIFF_SAMPLES &&
+        (channelCount === 1 || channelCount === 2) &&
+        channelCount === session.channelCount &&
+        frameCount * session.channelCount <= MAX_MONO_FLOAT32_RIFF_SAMPLES &&
         typeof sampleZeroContextFrame === 'number' &&
         isRecordingSampleCount(sampleZeroContextFrame) &&
         Number.isInteger(sampleRate) &&

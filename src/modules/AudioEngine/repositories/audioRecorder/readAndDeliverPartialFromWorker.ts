@@ -34,23 +34,26 @@ function isWorkerPartialReason(reason: unknown): reason is 'storage-write-failed
     return reason === 'storage-write-failed' || reason === 'ring-overrun' || reason === 'worker-error';
 }
 
-function isPositivePartialFrameCount(value: unknown): value is number {
+function isPositivePartialFrameCount(value: unknown, channelCount: 1 | 2): value is number {
     return (
-        typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= MAX_MONO_FLOAT32_RIFF_SAMPLES
+        typeof value === 'number' &&
+        Number.isSafeInteger(value) &&
+        value > 0 &&
+        value * channelCount <= MAX_MONO_FLOAT32_RIFF_SAMPLES
     );
 }
 
 function hasValidPartialAudioFormat(
     channelCount: unknown,
     sampleRate: unknown,
-    captureSampleRate: number
+    session: RecordingSession
 ): sampleRate is number {
     return (
-        channelCount === 1 &&
+        channelCount === session.channelCount &&
         typeof sampleRate === 'number' &&
         Number.isInteger(sampleRate) &&
-        sampleRate === captureSampleRate &&
-        captureSampleRate > 0
+        sampleRate === session.captureSampleRate &&
+        session.captureSampleRate > 0
     );
 }
 
@@ -60,8 +63,8 @@ function validatePartialReceipt(
 ): ValidatedPartialReceipt | null {
     const { frameCount, channelCount, sampleZeroContextFrame, sampleRate, reason, message, headerPatched } = receipt;
     if (
-        !isPositivePartialFrameCount(frameCount) ||
-        !hasValidPartialAudioFormat(channelCount, sampleRate, session.captureSampleRate)
+        !hasValidPartialAudioFormat(channelCount, sampleRate, session) ||
+        !isPositivePartialFrameCount(frameCount, session.channelCount)
     ) {
         return null;
     }
@@ -93,7 +96,7 @@ async function decodeAndSettlePartialFromWorker(
             session,
             {
                 sampleRate: receipt.sampleRate,
-                channelCount: 1,
+                channelCount: session.channelCount,
                 expectedFrameCount: receipt.frameCount,
                 prefixFrames,
                 headerPatched: receipt.headerPatched,

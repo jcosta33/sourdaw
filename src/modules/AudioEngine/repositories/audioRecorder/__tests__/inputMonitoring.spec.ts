@@ -4,6 +4,7 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { logger } from '#/infra/logger/appLogger';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
+import { formatAudioInputSelection } from '../../../models/AudioInputSelection';
 import { startInputMonitoring } from '../inputMonitoring';
 import { inputMonitoringSession } from '../inputMonitoringSession';
 import { stopInputMonitoring } from '../stopInputMonitoring';
@@ -33,6 +34,8 @@ type EnsureTrackStrip = (trackId: string) => MockTrackStrip;
 
 const getUserMedia = vi.hoisted(() => vi.fn<GetUserMedia>());
 const createMediaStreamSource = vi.hoisted(() => vi.fn<CreateMediaStreamSource>());
+const createChannelSplitter = vi.hoisted(() => vi.fn());
+const createChannelMerger = vi.hoisted(() => vi.fn());
 const ensureTrackStrip = vi.hoisted(() => vi.fn<EnsureTrackStrip>());
 const originalMediaDevices = globalThis.navigator.mediaDevices;
 
@@ -41,6 +44,8 @@ vi.mock('#/infra/logger/appLogger', () => ({ logger: { error: vi.fn() } }));
 const audioEngine = {
     context: {
         createMediaStreamSource,
+        createChannelSplitter,
+        createChannelMerger,
     },
     ensureTrackStrip,
 } as unknown as AudioEngine;
@@ -113,6 +118,8 @@ describe('inputMonitoring', () => {
 
         getUserMedia.mockReset();
         createMediaStreamSource.mockReset();
+        createChannelSplitter.mockReset();
+        createChannelMerger.mockReset();
         ensureTrackStrip.mockReset();
     });
 
@@ -136,7 +143,12 @@ describe('inputMonitoring', () => {
 
         expect(result).toBe(true);
         expect(getUserMedia).toHaveBeenCalledWith({
-            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+            audio: {
+                echoCancellation: false,
+                noiseSuppression: false,
+                autoGainControl: false,
+                channelCount: { ideal: 2 },
+            },
         });
         expect(createMediaStreamSource).toHaveBeenCalledWith(mockStream);
         expect(ensureTrackStrip).toHaveBeenCalledWith('t1');
@@ -159,6 +171,7 @@ describe('inputMonitoring', () => {
                 echoCancellation: false,
                 noiseSuppression: false,
                 autoGainControl: false,
+                channelCount: { ideal: 2 },
                 deviceId: { exact: 'dev-123' },
             },
         });
@@ -176,7 +189,12 @@ describe('inputMonitoring', () => {
         await startInputMonitoring('t1', null);
 
         expect(getUserMedia).toHaveBeenCalledWith({
-            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+            audio: {
+                echoCancellation: false,
+                noiseSuppression: false,
+                autoGainControl: false,
+                channelCount: { ideal: 2 },
+            },
         });
     });
 
@@ -292,6 +310,69 @@ describe('inputMonitoring', () => {
         expect(mockSourceNode.disconnect).toHaveBeenCalledWith(firstStrip.gainNode);
         expect(mockSourceNode.connect).toHaveBeenLastCalledWith(replacementStrip.gainNode);
     });
+
+    it('routes mono-1 and mono-2 monitoring through splitter/merger and disconnects cleanly', async () => {
+        const { stream, trackStop } = streamWithStoppedTrack();
+        const mockSourceNode = createMockSourceNode();
+        const splitter = { connect: vi.fn(), disconnect: vi.fn() };
+        const merger = { connect: vi.fn(), disconnect: vi.fn() };
+        const mockStrip = createMockStrip({ id: 'gain-mono' });
+
+        getUserMedia.mockResolvedValue(stream);
+        createMediaStreamSource.mockReturnValue(mockSourceNode);
+        createChannelSplitter.mockReturnValue(splitter);
+        createChannelMerger.mockReturnValue(merger);
+        ensureTrackStrip.mockReturnValue(mockStrip);
+
+        expect(await startInputMonitoring('t1', formatAudioInputSelection('dev-1', 'mono-2'))).toBe(true);
+
+        expect(createChannelSplitter).toHaveBeenCalledWith(2);
+        expect(createChannelMerger).toHaveBeenCalledWith(2);
+        expect(mockSourceNode.connect).toHaveBeenCalledWith(splitter);
+        expect(splitter.connect).toHaveBeenNthCalledWith(1, merger, 1, 0);
+        expect(splitter.connect).toHaveBeenNthCalledWith(2, merger, 1, 1);
+        expect(merger.connect).toHaveBeenCalledWith(mockStrip.gainNode);
+
+        expect(await startInputMonitoring('t1', formatAudioInputSelection('dev-1', 'mono-1'))).toBe(true);
+        expect(mockSourceNode.disconnect).toHaveBeenCalledWith(splitter);
+        expect(splitter.disconnect).toHaveBeenCalled();
+        expect(merger.disconnect).toHaveBeenCalled();
+        expect(getUserMedia).toHaveBeenCalledTimes(1);
+        expect(trackStop).not.toHaveBeenCalled();
+
+        stopTrackInputMonitoring('t1');
+        expect(trackStop).toHaveBeenCalledTimes(1);
+    });
+
+    it('shares one hardware stream across tracks using different channel modes on the same device', async () => {
+        const { stream, trackStop } = streamWithStoppedTrack();
+        const mockSourceNode = createMockSourceNode();
+        const splitter = { connect: vi.fn(), disconnect: vi.fn() };
+        const merger = { connect: vi.fn(), disconnect: vi.fn() };
+        const gainA = { id: 'gain-a' };
+        const gainB = { id: 'gain-b' };
+
+        getUserMedia.mockResolvedValue(stream);
+        createMediaStreamSource.mockReturnValue(mockSourceNode);
+        createChannelSplitter.mockReturnValue(splitter);
+        createChannelMerger.mockReturnValue(merger);
+        ensureTrackStrip.mockImplementation((trackId) => createMockStrip(trackId === 'a' ? gainA : gainB));
+
+        expect(await startInputMonitoring('a', 'dev-shared')).toBe(true);
+        expect(await startInputMonitoring('b', formatAudioInputSelection('dev-shared', 'mono-2'))).toBe(true);
+
+        expect(getUserMedia).toHaveBeenCalledTimes(1);
+        expect(createMediaStreamSource).toHaveBeenCalledTimes(1);
+        expect(mockSourceNode.connect).toHaveBeenNthCalledWith(1, gainA);
+        expect(mockSourceNode.connect).toHaveBeenNthCalledWith(2, splitter);
+        expect(merger.connect).toHaveBeenCalledWith(gainB);
+
+        stopTrackInputMonitoring('a');
+        expect(trackStop).not.toHaveBeenCalled();
+
+        stopTrackInputMonitoring('b');
+        expect(trackStop).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe('pending monitor capture ownership', () => {
@@ -305,6 +386,8 @@ describe('pending monitor capture ownership', () => {
 
         getUserMedia.mockReset();
         createMediaStreamSource.mockReset();
+        createChannelSplitter.mockReset();
+        createChannelMerger.mockReset();
         ensureTrackStrip.mockReset();
     });
 
@@ -524,6 +607,8 @@ describe('keyed monitor captures', () => {
 
         getUserMedia.mockReset();
         createMediaStreamSource.mockReset();
+        createChannelSplitter.mockReset();
+        createChannelMerger.mockReset();
         ensureTrackStrip.mockReset();
     });
 

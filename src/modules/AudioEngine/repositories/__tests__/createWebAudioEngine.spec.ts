@@ -1833,13 +1833,23 @@ describe('AudioEngine', () => {
         const trackStop = vi.fn<() => void>();
         const sourceConnect = vi.fn<(...args: unknown[]) => void>();
         const sourceDisconnect = vi.fn<(...args: unknown[]) => void>();
+        const monitorSource = {
+            connect: sourceConnect,
+            disconnect: sourceDisconnect,
+        } as unknown as MediaStreamAudioSourceNode;
         inputMonitoringSession.captures.set(key, {
             monitorStream: { getTracks: () => [{ stop: trackStop }] } as unknown as MediaStream,
-            monitorSource: {
-                connect: sourceConnect,
-                disconnect: sourceDisconnect,
-            } as unknown as MediaStreamAudioSourceNode,
-            monitorEdges: new Map([[trackId, stripGain as AudioNode]]),
+            monitorSource,
+            monitorEdges: new Map([
+                [
+                    trackId,
+                    {
+                        channelMode: 'stereo',
+                        destination: stripGain as AudioNode,
+                        disconnect: () => sourceDisconnect(stripGain),
+                    },
+                ],
+            ]),
         });
         inputMonitoringSession.trackKeys.set(trackId, key);
         return { trackStop, sourceDisconnect };

@@ -321,7 +321,7 @@ describe('stopInputMonitoring on keyed captures', () => {
         expect(getUserMedia).toHaveBeenCalledTimes(2);
         expect(createMediaStreamSource).toHaveBeenCalledTimes(1);
         expect(freshSource.connect).toHaveBeenCalledWith(freshGain);
-        expect(inputMonitoringSession.captures.get('input-1')?.monitorEdges.get('a')).toBe(freshGain);
+        expect(inputMonitoringSession.captures.get('input-1')?.monitorEdges.get('a')?.destination).toBe(freshGain);
 
         const orphanTrack = createMockTrack();
         orphanGrant.resolve(createMockStream([orphanTrack], 'stream-orphan'));
@@ -330,6 +330,6 @@ describe('stopInputMonitoring on keyed captures', () => {
         // The orphan releases instead of attaching to the live capture.
         expect(orphanTrack.stop).toHaveBeenCalledTimes(1);
         expect(createMediaStreamSource).toHaveBeenCalledTimes(1);
-        expect(inputMonitoringSession.captures.get('input-1')?.monitorEdges.get('a')).toBe(freshGain);
+        expect(inputMonitoringSession.captures.get('input-1')?.monitorEdges.get('a')?.destination).toBe(freshGain);
     });
 });

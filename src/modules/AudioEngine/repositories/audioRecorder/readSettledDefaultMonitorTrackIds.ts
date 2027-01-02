@@ -5,5 +5,7 @@ export function readSettledDefaultMonitorTrackIds(): readonly string[] {
     if (!capture?.monitorStream.getAudioTracks().some((track) => track.readyState === 'live')) {
         return [];
     }
-    return [...capture.monitorEdges.keys()];
+    return [...capture.monitorEdges.entries()]
+        .filter(([, edge]) => edge.channelMode === 'stereo')
+        .map(([trackId]) => trackId);
 }

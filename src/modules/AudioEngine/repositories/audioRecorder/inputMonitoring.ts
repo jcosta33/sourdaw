@@ -1,7 +1,9 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
+import { runAllEffects } from '#/utils/runEffects';
 
 import { type AudioEngine } from '../../models/AudioEngineState';
+import { parseAudioInputSelection, type AudioInputChannelMode } from '../../models/AudioInputSelection';
 import { AudioEngineToken } from '../../stores/audioEngineToken';
 
 import {
@@ -9,7 +11,7 @@ import {
     inputMonitoringSession,
     monitorOwnersFor,
     type MonitorCapture,
-    type MonitorCaptureKey,
+    type MonitorDeviceKey,
 } from './inputMonitoringSession';
 import { releaseMonitorCapture } from './releaseMonitorCapture';
 import { releaseTrackMonitorEdge } from './releaseTrackMonitorEdge';
@@ -43,27 +45,31 @@ export const startInputMonitoring = inject({ audioEngine: AudioEngineToken })(
             } else {
                 inputMonitoringAdmissionChecks.delete(trackId);
             }
-            const key = inputId;
-            const previousKey = inputMonitoringSession.trackKeys.get(trackId);
+            const { deviceId: deviceKey, channelMode } = parseAudioInputSelection(inputId);
+            const previousSelection = inputMonitoringSession.trackKeys.get(trackId);
             try {
-                if (previousKey !== undefined && previousKey !== key) {
+                if (previousSelection !== undefined && previousSelection !== inputId) {
+                    const previousDeviceKey = parseAudioInputSelection(previousSelection).deviceId;
                     inputMonitoringSession.trackKeys.delete(trackId);
-                    releaseTrackMonitorEdge(trackId, previousKey);
+                    if (previousDeviceKey !== deviceKey) {
+                        releaseTrackMonitorEdge(trackId, previousDeviceKey);
+                    }
                 }
-                inputMonitoringSession.trackKeys.set(trackId, key);
-                const capture = inputMonitoringSession.captures.get(key);
+                inputMonitoringSession.trackKeys.set(trackId, inputId);
+                const capture = inputMonitoringSession.captures.get(deviceKey);
                 if (capture) {
                     // Also re-ensures an existing owner's edge against HMR strip replacement.
                     if (isCurrent?.() !== 'retain') {
-                        connectMonitorEdge(audioEngine, trackId, capture);
+                        connectMonitorEdge(audioEngine, trackId, capture, channelMode);
                     }
                     return true;
                 }
-                const request = beginCaptureAcquisition(audioEngine, key);
+                const request = beginCaptureAcquisition(audioEngine, deviceKey);
                 await request.catch(() => null);
-                // The capture settlement connected every owner still interested in this key.
+                // The capture settlement connected every owner still interested in this selection.
                 return (
-                    inputMonitoringSession.trackKeys.get(trackId) === key && inputMonitoringSession.captures.has(key)
+                    inputMonitoringSession.trackKeys.get(trackId) === inputId &&
+                    inputMonitoringSession.captures.has(deviceKey)
                 );
             } catch (error) {
                 try {
@@ -88,7 +94,7 @@ export const startInputMonitoring = inject({ audioEngine: AudioEngineToken })(
  * request, so an owner that left or arrived before the grant is decided by the
  * interest that exists then.
  */
-function beginCaptureAcquisition(engine: AudioEngine, key: MonitorCaptureKey): Promise<MediaStream> {
+function beginCaptureAcquisition(engine: AudioEngine, key: MonitorDeviceKey): Promise<MediaStream> {
     const existing = inputMonitoringSession.pendingRequests.get(key);
     if (existing) {
         return existing;
@@ -113,7 +119,7 @@ function beginCaptureAcquisition(engine: AudioEngine, key: MonitorCaptureKey): P
 
 /** A failed graph attachment still owns a granted device until its terminal cleanup completes. */
 function releaseFailedCaptureGrant(
-    key: MonitorCaptureKey,
+    key: MonitorDeviceKey,
     stream: MediaStream,
     error: unknown,
     ownsRequest: boolean
@@ -142,7 +148,7 @@ function releaseFailedCaptureGrant(
 /** Adopts a granted stream, or releases a superseded one exactly once. */
 function settleCaptureGrant(
     engine: AudioEngine,
-    key: MonitorCaptureKey,
+    key: MonitorDeviceKey,
     request: Promise<MediaStream>,
     stream: MediaStream
 ): void {
@@ -175,7 +181,8 @@ function settleCaptureGrant(
             continue;
         }
         try {
-            connectMonitorEdge(engine, trackId, capture);
+            const { channelMode } = parseAudioInputSelection(inputMonitoringSession.trackKeys.get(trackId));
+            connectMonitorEdge(engine, trackId, capture, channelMode);
         } catch (error) {
             inputMonitoringSession.trackKeys.delete(trackId);
             inputMonitoringAdmissionChecks.delete(trackId);
@@ -200,7 +207,7 @@ function stopSupersededCaptureStream(stream: MediaStream): void {
 }
 
 /** Drops this key's pending interest so a later start acquires afresh. */
-function refuseCaptureGrant(key: MonitorCaptureKey, request: Promise<MediaStream>): void {
+function refuseCaptureGrant(key: MonitorDeviceKey, request: Promise<MediaStream>): void {
     if (inputMonitoringSession.pendingRequests.get(key) !== request) {
         return;
     }
@@ -211,25 +218,60 @@ function refuseCaptureGrant(key: MonitorCaptureKey, request: Promise<MediaStream
     }
 }
 
-function connectMonitorEdge(engine: AudioEngine, trackId: string, capture: MonitorCapture): void {
+function connectMonitorEdge(
+    engine: AudioEngine,
+    trackId: string,
+    capture: MonitorCapture,
+    channelMode: AudioInputChannelMode
+): void {
     // Reconnect to the current strip: HMR can replace strips under a live edge.
     const strip = engine.ensureTrackStrip(trackId);
     const previous = capture.monitorEdges.get(trackId);
-    if (previous !== undefined && previous !== strip.gainNode) {
-        capture.monitorSource.disconnect(previous);
+    if (channelMode === 'stereo') {
+        if (previous && (previous.destination !== strip.gainNode || previous.channelMode !== 'stereo')) {
+            capture.monitorEdges.delete(trackId);
+            previous.disconnect();
+        }
+        capture.monitorSource.connect(strip.gainNode);
+        capture.monitorEdges.set(trackId, {
+            channelMode: 'stereo',
+            destination: strip.gainNode,
+            disconnect: () => capture.monitorSource.disconnect(strip.gainNode),
+        });
+        return;
     }
-    capture.monitorSource.connect(strip.gainNode);
-    capture.monitorEdges.set(trackId, strip.gainNode);
+    if (previous) {
+        capture.monitorEdges.delete(trackId);
+        previous.disconnect();
+    }
+    const channelIndex = channelMode === 'mono-2' ? 1 : 0;
+    const splitter = engine.context.createChannelSplitter(2);
+    const merger = engine.context.createChannelMerger(2);
+    capture.monitorSource.connect(splitter);
+    splitter.connect(merger, channelIndex, 0);
+    splitter.connect(merger, channelIndex, 1);
+    merger.connect(strip.gainNode);
+    capture.monitorEdges.set(trackId, {
+        channelMode,
+        destination: strip.gainNode,
+        disconnect: () =>
+            runAllEffects([
+                () => capture.monitorSource.disconnect(splitter),
+                () => splitter.disconnect(),
+                () => merger.disconnect(),
+            ]),
+    });
 }
 
-function deviceConstraints(inputId: MonitorCaptureKey): MediaTrackConstraints {
+function deviceConstraints(deviceId: MonitorDeviceKey): MediaTrackConstraints {
     const audioConstraints: MediaTrackConstraints = {
         echoCancellation: false,
         noiseSuppression: false,
         autoGainControl: false,
+        channelCount: { ideal: 2 },
     };
-    if (inputId) {
-        audioConstraints.deviceId = { exact: inputId };
+    if (deviceId) {
+        audioConstraints.deviceId = { exact: deviceId };
     }
     return audioConstraints;
 }

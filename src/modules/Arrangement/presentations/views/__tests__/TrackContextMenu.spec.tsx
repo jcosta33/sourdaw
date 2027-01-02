@@ -1039,7 +1039,49 @@ describe('TrackContextMenu', () => {
         expect(screen.getAllByRole('menuitemradio').map((item) => item.textContent)).toEqual([
             'Default',
             'Room Microphone',
+            'Stereo (1/2)',
+            'Mono (Ch 1)',
+            'Mono (Ch 2)',
         ]);
+    });
+
+    it('renders the three input channel radios and preserves channel mode when picking a device', async () => {
+        vi.mocked(getAudioDevices).mockResolvedValue(inputDevices);
+        openMenu({ ...mockTrack, inputId: 'sourdaw-input:v1:mono-2:' });
+        openInputs();
+
+        await screen.findByRole('menuitemradio', { name: 'Room Microphone' });
+        expect(screen.getByRole('menuitemradio', { name: 'Default' })).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByRole('menuitemradio', { name: 'Stereo (1/2)' })).toHaveAttribute('aria-checked', 'false');
+        expect(screen.getByRole('menuitemradio', { name: 'Mono (Ch 1)' })).toHaveAttribute('aria-checked', 'false');
+        expect(screen.getByRole('menuitemradio', { name: 'Mono (Ch 2)' })).toHaveAttribute('aria-checked', 'true');
+
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Room Microphone' }));
+        expect(vi.mocked(setTrackInput)).toHaveBeenCalledWith('track1', 'sourdaw-input:v1:mono-2:mic');
+    });
+
+    it('preserves the selected device when changing input channels and recognizes encoded stored inputs', async () => {
+        vi.mocked(getAudioDevices).mockResolvedValue(inputDevices);
+        openMenu({ ...mockTrack, inputId: 'mic' });
+        openInputs();
+
+        await screen.findByRole('menuitemradio', { name: 'Room Microphone' });
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Mono (Ch 2)' }));
+        expect(vi.mocked(setTrackInput)).toHaveBeenCalledWith('track1', 'sourdaw-input:v1:mono-2:mic');
+
+        cleanup();
+        vi.mocked(setTrackInput).mockClear();
+
+        openMenu({ ...mockTrack, inputId: 'sourdaw-input:v1:mono-1:mic' });
+        openInputs();
+
+        await screen.findByRole('menuitemradio', { name: 'Room Microphone' });
+        expect(screen.queryByRole('menuitemradio', { name: 'Unavailable device' })).not.toBeInTheDocument();
+        expect(screen.getByRole('menuitemradio', { name: 'Room Microphone' })).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByRole('menuitemradio', { name: 'Mono (Ch 1)' })).toHaveAttribute('aria-checked', 'true');
+
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Stereo (1/2)' }));
+        expect(vi.mocked(setTrackInput)).toHaveBeenCalledWith('track1', 'mic');
     });
 
     const noInputs = 'No audio inputs found';

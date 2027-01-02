@@ -104,6 +104,7 @@ function makeLiveSession(trackId: string, tempFile: string): RecordingSession {
         recordingNode: null,
         recordingWorker: null,
         captureSampleRate: 48_000,
+        channelCount: 1,
         status: 'recording',
         onTerminal: null,
         stopFlushTimer: null,

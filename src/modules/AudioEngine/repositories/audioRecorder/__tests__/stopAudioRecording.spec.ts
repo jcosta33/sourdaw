@@ -92,16 +92,17 @@ function make_media_stream_source(disconnect: () => void = vi.fn()): MediaStream
     };
 }
 
-function make_audio_buffer(frameCount: number, sampleRate: number): AudioBuffer {
-    const samples = new Float32Array(frameCount);
+function make_audio_buffer(frameCount: number, sampleRate: number, channelCount: 1 | 2 = 1): AudioBuffer {
+    const channels = Array.from({ length: channelCount }, () => new Float32Array(frameCount));
     return {
-        duration: samples.length / sampleRate,
-        length: samples.length,
-        numberOfChannels: 1,
+        duration: frameCount / sampleRate,
+        length: frameCount,
+        numberOfChannels: channelCount,
         sampleRate,
-        getChannelData: () => samples,
-        copyFromChannel: (destination) => destination.set(samples),
-        copyToChannel: (source, _channel, offset = 0) => samples.set(source, offset),
+        getChannelData: (channel = 0) => channels[channel]!,
+        copyFromChannel: (destination, channel = 0, offset = 0) =>
+            destination.set(channels[channel]!.subarray(offset, offset + destination.length)),
+        copyToChannel: (source, channel = 0, offset = 0) => channels[channel]!.set(source, offset),
     };
 }
 
@@ -145,9 +146,9 @@ function writeFloat32WavHeader(target: Uint8Array, frameCount: number, channelCo
     view.setUint32(54, dataBytes, true);
 }
 
-function mock_recording_storage(pcm = Float32Array.of(0.25, -0.5)) {
+function mock_recording_storage(pcm = Float32Array.of(0.25, -0.5), channelCount: 1 | 2 = 1) {
     const bytes = new Uint8Array(WAV_HEADER_BYTES + pcm.byteLength);
-    writeFloat32WavHeader(bytes, pcm.length, 1, 48000);
+    writeFloat32WavHeader(bytes, pcm.length / channelCount, channelCount, 48000);
     bytes.set(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength), WAV_HEADER_BYTES);
     const read = vi.fn((start: number, end: number) => Promise.resolve(bytes.buffer.slice(start, end)));
     const slice = vi.fn((start: number, end: number) => {
@@ -201,6 +202,7 @@ describe('stopAudioRecording', () => {
             value: {
                 getUserMedia: vi.fn().mockResolvedValue({
                     getTracks: () => [{ stop: media_track_stop }],
+                    getAudioTracks: () => [{ getSettings: () => ({ channelCount: 1 }) }],
                 }),
             },
             configurable: true,
@@ -211,8 +213,8 @@ describe('stopAudioRecording', () => {
         vi.mocked(audioEngine.context.decodeAudioData).mockReset();
         vi.mocked(audioEngine.context.decodeAudioData).mockRejectedValue(new Error('Unexpected recording decode'));
         vi.mocked(audioEngine.context.createBuffer).mockReset();
-        vi.mocked(audioEngine.context.createBuffer).mockImplementation((_channels, frames, rate) =>
-            make_audio_buffer(frames, rate)
+        vi.mocked(audioEngine.context.createBuffer).mockImplementation((channels, frames, rate) =>
+            make_audio_buffer(frames, rate, channels === 2 ? 2 : 1)
         );
         mock_recording_storage();
         vi.stubGlobal('SharedArrayBuffer', ArrayBuffer);
@@ -954,5 +956,119 @@ describe('stopAudioRecording', () => {
         await stopping;
 
         expect(timeoutTerminal).toHaveBeenCalledExactlyOnceWith({ kind: 'failed', reason: 'flush-timeout' });
+    });
+
+    it('delivers stereo PCM with right-only signal intact and supports stereo manual Stop prefix', async () => {
+        vi.mocked(globalThis.navigator.mediaDevices.getUserMedia).mockResolvedValue({
+            getTracks: () => [{ stop: media_track_stop }],
+            getAudioTracks: () => [{ getSettings: () => ({ channelCount: 2 }) }],
+        } as unknown as MediaStream);
+        const interleaved = Float32Array.of(0, 0.25, 0, -0.5, 0, 0.75);
+        mock_recording_storage(interleaved, 2);
+
+        const onStereo = vi.fn();
+        const full = await startAndArm('track-stereo-full', onStereo);
+        const stoppingFull = stopAudioRecording();
+        full.worklet.emit({ type: 'stopped', publishedSampleCount: 6 });
+        expect(full.worker.postMessage).toHaveBeenLastCalledWith({ type: 'stop', expectedFinalSampleCount: 6 });
+        full.worker.emit({
+            type: 'finalized',
+            channelCount: 2,
+            frameCount: 3,
+            sampleZeroContextFrame: 10,
+            sampleRate: 48000,
+        });
+        await stoppingFull;
+
+        const fullResult = onStereo.mock.calls[0]?.[0] as RecordingResult;
+        if (fullResult?.kind !== 'completed') {
+            throw new Error(`Expected completed stereo result, got ${fullResult?.kind}`);
+        }
+        expect(fullResult.buffer.numberOfChannels).toBe(2);
+        expect(fullResult.buffer.length).toBe(3);
+        expect(Array.from(fullResult.buffer.getChannelData(0))).toEqual([0, 0, 0]);
+        expect(Array.from(fullResult.buffer.getChannelData(1))).toEqual([0.25, -0.5, 0.75]);
+
+        const onPrefix = vi.fn();
+        const manual = await startAndArm('track-stereo-prefix', onPrefix, () => true);
+        const init = manual.worklet.port.postMessage.mock.calls[0]?.[0] as { sab: SharedArrayBuffer };
+        const control = new Int32Array(init.sab, 0, RECORDING_RING_CONTROL_INTS);
+        storeRecordingSampleZeroContextFrame(control, 20);
+        storeRecordingSampleCount(control, 6);
+        const stoppingPrefix = stopAudioRecording({ context: audioEngine.context, contextSeconds: 22 / 48000 });
+        manual.worklet.emit({
+            type: 'stopped',
+            prefixEndFrame: 22,
+            publishedSampleCount: 6,
+            prefixFrameCount: 2,
+            sampleZeroContextFrame: 20,
+        });
+        manual.worker.emit({
+            type: 'finalized',
+            channelCount: 2,
+            frameCount: 3,
+            sampleZeroContextFrame: 20,
+            sampleRate: 48000,
+        });
+        await stoppingPrefix;
+
+        const prefixResult = onPrefix.mock.calls[0]?.[0] as RecordingResult;
+        if (prefixResult?.kind !== 'completed') {
+            throw new Error(`Expected completed stereo prefix result, got ${prefixResult?.kind}`);
+        }
+        expect(prefixResult.buffer.numberOfChannels).toBe(2);
+        expect(prefixResult.buffer.length).toBe(2);
+        expect(Array.from(prefixResult.buffer.getChannelData(0))).toEqual([0, 0]);
+        expect(Array.from(prefixResult.buffer.getChannelData(1))).toEqual([0.25, -0.5]);
+    });
+
+    it('delivers stereo partial worker receipts and recovers stereo OPFS frames on crash or timeout', async () => {
+        vi.mocked(globalThis.navigator.mediaDevices.getUserMedia).mockResolvedValue({
+            getTracks: () => [{ stop: media_track_stop }],
+            getAudioTracks: () => [{ getSettings: () => ({ channelCount: 2 }) }],
+        } as unknown as MediaStream);
+        const interleaved = Float32Array.of(0, 0.25, 0, -0.5, 0, 0.75);
+        mock_recording_storage(interleaved, 2);
+
+        const partialTerminal = vi.fn();
+        const partial = await startAndArm('track-stereo-partial', partialTerminal);
+        partial.worker.emit({
+            type: 'partial',
+            frameCount: 3,
+            channelCount: 2,
+            sampleZeroContextFrame: 40,
+            sampleRate: 48000,
+            reason: 'ring-overrun',
+            message: 'ring overrun',
+            headerPatched: true,
+        });
+        await vi.waitFor(() => expect(partialTerminal).toHaveBeenCalledOnce());
+        const partialResult = partialTerminal.mock.calls[0]?.[0] as RecordingResult;
+        if (partialResult?.kind !== 'partial') {
+            throw new Error(`Expected partial stereo result, got ${partialResult?.kind}`);
+        }
+        expect(partialResult.buffer.numberOfChannels).toBe(2);
+        expect(Array.from(partialResult.buffer.getChannelData(0))).toEqual([0, 0, 0]);
+        expect(Array.from(partialResult.buffer.getChannelData(1))).toEqual([0.25, -0.5, 0.75]);
+        await partialResult.finalizeTempFile('committed');
+
+        const crashTerminal = vi.fn();
+        const crashed = await startAndArm('track-stereo-crash', crashTerminal);
+        const crashInit = crashed.worklet.port.postMessage.mock.calls[0]?.[0] as { sab: SharedArrayBuffer };
+        const crashControl = new Int32Array(crashInit.sab, 0, RECORDING_RING_CONTROL_INTS);
+        storeRecordingSampleZeroContextFrame(crashControl, 60);
+        storeRecordingSampleCount(crashControl, 6);
+        crashed.worker.onerror?.({});
+
+        await vi.waitFor(() => expect(crashTerminal).toHaveBeenCalledOnce());
+        const crashResult = crashTerminal.mock.calls[0]?.[0] as RecordingResult;
+        if (crashResult?.kind !== 'partial') {
+            throw new Error(`Expected crash recovery stereo result, got ${crashResult?.kind}`);
+        }
+        expect(crashResult.reason).toBe('worker-crash');
+        expect(crashResult.buffer.numberOfChannels).toBe(2);
+        expect(Array.from(crashResult.buffer.getChannelData(0))).toEqual([0, 0, 0]);
+        expect(Array.from(crashResult.buffer.getChannelData(1))).toEqual([0.25, -0.5, 0.75]);
+        await crashResult.finalizeTempFile('committed');
     });
 });

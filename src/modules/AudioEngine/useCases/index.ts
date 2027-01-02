@@ -6,6 +6,8 @@ export { VUMeter } from './advancedMetering/vuMeter';
 export { PhaseCorrelationMeter } from './advancedMetering/phaseCorrelation';
 
 export { getAudioDevices } from './audioDeviceSelection/getAudioDevices';
+export { parseAudioInputSelection } from './audioDeviceSelection/parseAudioInputSelection';
+export { formatAudioInputSelection } from './audioDeviceSelection/formatAudioInputSelection';
 
 export { defaultSynthParams } from './audioEngineQueries/helpers';
 export { getDrumKitByIndex } from './audioEngineQueries/getDrumKitByIndex';
