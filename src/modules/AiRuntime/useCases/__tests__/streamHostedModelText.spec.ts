@@ -206,6 +206,32 @@ describe('streamHostedModelText', () => {
             provenance: 'provider-reported',
         });
     });
+
+    it('merges messageDataCategories into remoteDisclosure and compiled dataCategories without duplicates', async () => {
+        mocks.compileRequest.mockClear();
+        mocks.streamCloudChatCompletion.mockResolvedValue({ status: 'complete' as const });
+
+        const result = await streamHostedModelText({
+            correlationId: 'mix-health-measurement-category',
+            messages: [{ role: 'user', content: 'Analyze the rendered mix.' }],
+            maxOutputTokens: 1_000,
+            messageDataCategories: ['measurement', 'project-context'],
+            onToken: vi.fn(),
+        });
+
+        expect(result.remoteDisclosure?.categories).toEqual([
+            'system-instructions',
+            'prompt-text',
+            'project-context',
+            'metadata',
+            'midi',
+            'lyrics',
+            'filename',
+            'preset',
+            'measurement',
+        ]);
+        expect(mocks.compileRequest.mock.calls[0]?.[0].dataCategories).toEqual(result.remoteDisclosure?.categories);
+    });
 });
 
 describe('streamHostedModelText output ceiling', () => {

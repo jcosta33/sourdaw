@@ -1,5 +1,6 @@
 import { isAiRuntimeConfigurationChangedError } from '../errors/AiRuntimeConfigurationChangedError';
 import {
+    type AgentDataCategory,
     type AgentDataRetention,
     type RemoteTransmissionDisclosure,
     REMOTE_TEXT_AGENT_DATA_CATEGORIES,
@@ -30,6 +31,7 @@ type StreamHostedModelTextInput = {
     onToken: (text: string) => void;
     signal?: AbortSignal;
     remoteDisclosure?: RemoteTransmissionDisclosure;
+    messageDataCategories?: readonly AgentDataCategory[];
 };
 
 const UNKNOWN_RETENTION: AgentDataRetention = {
@@ -97,9 +99,12 @@ export async function streamHostedModelText(input: StreamHostedModelTextInput): 
         model: providerInfo.model,
     });
     const requestId = input.requestId ?? input.correlationId;
+    const dataCategories = Array.from(
+        new Set<AgentDataCategory>([...REMOTE_TEXT_AGENT_DATA_CATEGORIES, ...(input.messageDataCategories ?? [])])
+    );
     const remoteDisclosure = {
         requestId,
-        categories: [...REMOTE_TEXT_AGENT_DATA_CATEGORIES],
+        categories: dataCategories,
         retention: UNKNOWN_RETENTION,
     };
     const finishWithDisclosure = (result: ModelProviderResult): ModelProviderResult => ({
@@ -125,9 +130,9 @@ export async function streamHostedModelText(input: StreamHostedModelTextInput): 
             maxTotalTokens: MODEL_TEXT_MAX_INPUT_TOKENS + maxOutputTokens,
         },
         dataPolicy: 'remote-allowed',
-        dataCategories: [...REMOTE_TEXT_AGENT_DATA_CATEGORIES],
+        dataCategories,
         remoteDisclosure: remoteTransmissionDisclosure.issue({
-            categories: REMOTE_TEXT_AGENT_DATA_CATEGORIES,
+            categories: dataCategories,
             correlationId: input.correlationId,
             requestId,
             ...(input.runId === undefined ? {} : { runId: input.runId }),
