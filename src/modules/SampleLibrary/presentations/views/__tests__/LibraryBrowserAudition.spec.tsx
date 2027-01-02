@@ -1,11 +1,11 @@
 import './libraryBrowserMocks';
 
-import { LibraryBrowser } from '../LibraryBrowser';
-
 import { useLayoutEffect } from 'react';
 
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, beforeEach, it, expect, vi } from 'vitest';
+
+import { LibraryBrowser } from '../LibraryBrowser';
 
 import {
     mocks,

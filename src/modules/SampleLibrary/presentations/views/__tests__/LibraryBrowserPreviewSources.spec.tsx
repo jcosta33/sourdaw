@@ -1,11 +1,11 @@
 import './libraryBrowserMocks';
 
-import { LibraryBrowser } from '../LibraryBrowser';
-
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, beforeEach, it, expect } from 'vitest';
 
 import { FACTORY_LIBRARY_ROOT_ID } from '#/modules/FactorySynthesis/useCases';
+
+import { LibraryBrowser } from '../LibraryBrowser';
 
 import {
     mocks,

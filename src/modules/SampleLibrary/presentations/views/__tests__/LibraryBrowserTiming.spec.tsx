@@ -1,10 +1,10 @@
 import './libraryBrowserMocks';
 
-import { toBpm } from '../../../models/LibraryTypes';
-import { LibraryBrowser } from '../LibraryBrowser';
-
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { describe, beforeEach, it, expect, vi } from 'vitest';
+
+import { toBpm } from '../../../models/LibraryTypes';
+import { LibraryBrowser } from '../LibraryBrowser';
 
 import {
     mocks,
