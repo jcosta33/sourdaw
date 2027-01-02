@@ -201,7 +201,7 @@ function restoreValueMenuFocus(context: ValueMenuContext, receipt: ValueMenuRece
     }
     context.focusFrameRef.current = window.requestAnimationFrame(() => {
         context.focusFrameRef.current = null;
-        const ownerDoc = context.controlRef.current?.ownerDocument ?? context.menuRef.current?.ownerDocument ?? document;
+        const ownerDoc = context.controlRef.current?.ownerDocument ?? document;
         if (receipt.ownsFocus() && ownerDoc.activeElement === ownerDoc.body) {
             getSlider(context.controlRef)?.focus();
         }

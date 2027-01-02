@@ -31,6 +31,7 @@ class MockChildWindow extends EventTarget {
     constructor(title = 'Detached') {
         super();
         this.document = document.implementation.createHTMLDocument(title);
+        Object.defineProperty(this.document, 'defaultView', { value: window, configurable: true });
     }
 }
 
