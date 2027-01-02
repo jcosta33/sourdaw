@@ -520,7 +520,11 @@ function beginLibraryPreview(
         const original = owner.intent;
         const audioEngine = readAudioEngine();
         if (!audioEngine.admitCuePreview(original)) {
-            retireRequest(state, owner.request);
+            if (options?.failureMessage) {
+                reportPreviewFailure(state, owner, new Error('Cue preview is unavailable'), options.failureMessage);
+            } else {
+                retireRequest(state, owner.request);
+            }
             return null;
         }
         route = 'cue';

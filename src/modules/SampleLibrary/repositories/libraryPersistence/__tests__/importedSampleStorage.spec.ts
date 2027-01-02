@@ -127,4 +127,3 @@ describe('imported sample storage', () => {
         expect((await storage.list()).rows.map((sample) => sample.id)).toEqual([earlier.id, tied.id, row.id]);
     });
 });
-

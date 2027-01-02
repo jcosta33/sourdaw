@@ -10,7 +10,9 @@ export function previewImportedSample(id: string, name: string, preview: Preview
     if (!isImportedSampleId(id)) {
         return false;
     }
-    const request = preview.library.begin({ failureMessage: `Could not preview "${name}" from your imported library.` });
+    const request = preview.library.begin({
+        failureMessage: `Could not preview "${name}" from your imported library.`,
+    });
     if (!request) {
         return true;
     }

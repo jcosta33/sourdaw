@@ -339,9 +339,6 @@ async function prepareSample(
     hold: AudioHold,
     restoration: SampleRestoration
 ): Promise<Preparation> {
-    if (!authority.isCurrent()) {
-        return ABANDONED;
-    }
     const candidateBufferId = sample.audioBufferId ?? sample.id;
     let cachedBuffer = getCachedAudioBuffer({ bufferId: candidateBufferId });
     if (restoration.initiallyUncached) {
@@ -525,8 +522,7 @@ export async function placeLibrarySample(input: PlaceLibrarySampleInput): Promis
         return;
     }
     const assetTransfer = getAssetTransfer();
-    let prepared: PreparedSample | null = null;
-    let committed = false;
+    let uncommittedSample: PreparedSample | null = null;
     let releaseAudio: (() => void) | undefined;
     const decodeHold = openCachedAudioBufferHold();
     try {
@@ -546,6 +542,9 @@ export async function placeLibrarySample(input: PlaceLibrarySampleInput): Promis
                 isCurrent: authority.isCurrent,
             });
             releaseAudio = restored.release;
+            if (!authority.isCurrent()) {
+                return;
+            }
             preparation = await prepareSample(sample, authority, assetTransfer, readTempo, decodeHold, {
                 initiallyUncached: restored.initiallyUncachedIds.includes(candidateBufferId),
                 restoredBuffer: restored.restoredBuffers.get(candidateBufferId),
@@ -555,18 +554,18 @@ export async function placeLibrarySample(input: PlaceLibrarySampleInput): Promis
             return;
         }
         const preparedSample = preparation.prepared;
-        prepared = preparedSample;
+        uncommittedSample = preparedSample;
         notifyPreparedWarning(preparedSample, authority);
         const batchResult = await commitPreparedPlacement(input, preparedSample);
         if (!retainedCreation(batchResult)) {
             releasePrepared(preparedSample, assetTransfer);
             return;
         }
-        committed = true;
+        uncommittedSample = null;
         await promoteCommittedSample(preparedSample, batchResult, authority, assetTransfer);
     } catch {
-        if (prepared && !committed) {
-            releasePrepared(prepared, assetTransfer);
+        if (uncommittedSample) {
+            releasePrepared(uncommittedSample, assetTransfer);
         }
         notifyIfCurrent(authority, LIBRARY_SAMPLE_MALFORMED_MESSAGE);
     } finally {

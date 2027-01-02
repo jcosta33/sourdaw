@@ -24,11 +24,11 @@ export function useImportedSamples() {
     const [samples, setSamples] = useState<SampleItem[]>([]);
     const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
     const [unreadableCount, setUnreadableCount] = useState(0);
-    const mounted = useRef(false);
+    const mountedRef = useRef(false);
 
     useEffect(() => {
         let current = true;
-        mounted.current = true;
+        mountedRef.current = true;
         async function load(): Promise<void> {
             try {
                 const result = await importedSampleLibrary().list();
@@ -46,7 +46,7 @@ export function useImportedSamples() {
         void load();
         return () => {
             current = false;
-            mounted.current = false;
+            mountedRef.current = false;
         };
     }, []);
 
@@ -63,7 +63,7 @@ export function useImportedSamples() {
             );
             return;
         }
-        const isCurrent = () => mounted.current;
+        const isCurrent = () => mountedRef.current;
         for (const file of Array.from(files)) {
             const result = await importLibrarySample(file, isCurrent);
             if (!isCurrent() || result.status === 'cancelled') {
@@ -93,7 +93,7 @@ export function useImportedSamples() {
         }
         try {
             await importedSampleLibrary().remove(sample.id);
-            if (mounted.current) {
+            if (mountedRef.current) {
                 setSamples((previous) => previous.filter((row) => row.id !== sample.id));
             }
         } catch {

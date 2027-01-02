@@ -184,8 +184,12 @@ function ImportedStatus({
                 </p>
             ) : null}
             {status === 'loading' ? <EmptyState message="Loading imported samples…" /> : null}
-            {status === 'failed' ? <EmptyState message="Could not read imported samples. Reload to try again." /> : null}
-            {status === 'ready' && !hasSamples && unreadableCount === 0 ? <EmptyState message="No samples yet" /> : null}
+            {status === 'failed' ? (
+                <EmptyState message="Could not read imported samples. Reload to try again." />
+            ) : null}
+            {status === 'ready' && !hasSamples && unreadableCount === 0 ? (
+                <EmptyState message="No samples yet" />
+            ) : null}
         </>
     );
 }

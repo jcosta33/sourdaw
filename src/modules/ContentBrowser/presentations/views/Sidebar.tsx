@@ -357,7 +357,12 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
         if (libSubTab === 'folders') {
             return (
                 <div className="flex min-h-0 flex-1 flex-col" data-testid="browser-folders-content">
-                    <LibraryBrowser preview={preview.library} onAddSample={(sample) => void addBrowserSample(sample)} />
+                    <LibraryBrowser
+                        preview={preview.library}
+                        onAddSample={(sample) => {
+                            void addBrowserSample(sample);
+                        }}
+                    />
                 </div>
             );
         }
@@ -388,7 +393,9 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
                         onImport={() => fileInputRef.current?.click()}
-                        onRemove={(sample) => void imported.remove(sample)}
+                        onRemove={(sample) => {
+                            void imported.remove(sample);
+                        }}
                         status={imported.status}
                         unreadableCount={imported.unreadableCount}
                         preview={preview}
