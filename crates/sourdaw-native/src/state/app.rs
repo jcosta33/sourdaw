@@ -126,6 +126,8 @@ pub struct AppState {
     pub preferred_input_device: Arc<Mutex<Option<daw_engine::RequestedAudioDevice>>>,
     /// Notice recorded when opening the preferred output device fell back to default.
     pub output_fallback_notice: Arc<Mutex<Option<daw_engine::OutputDeviceFallbackNotice>>>,
+    /// User-preferred audio output sample rate in Hz (`None` = device default).
+    pub preferred_sample_rate: Arc<Mutex<Option<u32>>>,
 }
 
 impl AppState {
@@ -223,6 +225,7 @@ impl Default for AppState {
             preferred_output_device: Arc::new(Mutex::new(None)),
             preferred_input_device: Arc::new(Mutex::new(None)),
             output_fallback_notice: Arc::new(Mutex::new(None)),
+            preferred_sample_rate: Arc::new(Mutex::new(None)),
         }
     }
 }
