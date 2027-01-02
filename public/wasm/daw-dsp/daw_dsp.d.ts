@@ -669,6 +669,12 @@ export class GrinderInstance {
      */
     load_neural_model(json: string): void;
     constructor(sample_rate: number);
+    /**
+     * Run the plucked test note through a fresh reset of this instance's stages
+     * and return two steady-state periods plus stage levels as JSON.
+     * Control-path only: call only on a separate non-audio-thread instance.
+     */
+    probe_stages(): string;
     process(block_size: number): number;
     process_automated(block_size: number): number;
     /**
@@ -1366,6 +1372,7 @@ export interface InitOutput {
     readonly grinderinstance_has_loaded_neural_model: (a: number) => number;
     readonly grinderinstance_load_neural_model: (a: number, b: number, c: number) => [number, number];
     readonly grinderinstance_new: (a: number) => number;
+    readonly grinderinstance_probe_stages: (a: number) => [number, number, number, number];
     readonly grinderinstance_process: (a: number, b: number) => number;
     readonly grinderinstance_process_automated: (a: number, b: number) => number;
     readonly grinderinstance_reset: (a: number) => void;

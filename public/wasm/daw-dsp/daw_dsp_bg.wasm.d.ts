@@ -149,6 +149,7 @@ export const grinderinstance_get_sag_voltage: (a: number) => number;
 export const grinderinstance_has_loaded_neural_model: (a: number) => number;
 export const grinderinstance_load_neural_model: (a: number, b: number, c: number) => [number, number];
 export const grinderinstance_new: (a: number) => number;
+export const grinderinstance_probe_stages: (a: number) => [number, number, number, number];
 export const grinderinstance_process: (a: number, b: number) => number;
 export const grinderinstance_process_automated: (a: number, b: number) => number;
 export const grinderinstance_reset: (a: number) => void;

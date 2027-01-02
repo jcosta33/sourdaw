@@ -52,6 +52,10 @@ impl OverdrivePedal {
         }
     }
 
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
     pub fn process_sample(&mut self, input: f32) -> f32 {
         if !self.enabled {
             return input;
@@ -212,6 +216,10 @@ impl DistortionPedal {
         }
     }
 
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
     pub fn process_sample(&mut self, input: f32) -> f32 {
         if !self.enabled {
             return input;
@@ -330,6 +338,10 @@ impl FuzzPedal {
         }
     }
 
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
     pub fn process_sample(&mut self, input: f32) -> f32 {
         if !self.enabled {
             return input;
@@ -436,6 +448,10 @@ impl CompressorPedal {
             "enabled" => self.enabled = value > 0.5,
             _ => {}
         }
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
     }
 
     pub fn process_sample(&mut self, input: f32) -> f32 {

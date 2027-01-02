@@ -20,7 +20,7 @@ use super::triode::Preamp;
 use crate::primitives::db_to_linear;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum SupportedPedalSlot {
+pub(super) enum SupportedPedalSlot {
     Compressor,
     Overdrive,
     Distortion,
@@ -28,7 +28,7 @@ enum SupportedPedalSlot {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum CabinetMode {
+pub(super) enum CabinetMode {
     Ir,
     Parametric,
     Both,
@@ -45,7 +45,7 @@ impl CabinetMode {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum RoutingMode {
+pub(super) enum RoutingMode {
     Serial,
     Parallel,
     WetDryWet,
@@ -83,57 +83,60 @@ const DEFAULT_SUPPORTED_PEDAL_ORDER: [SupportedPedalSlot; 4] = [
 
 #[allow(dead_code)]
 pub struct GrinderEngine {
+    pub(super) sample_rate: f32,
+
     // Signal chain
-    input_cond: InputConditioner,
-    gate: NoiseGate,
-    preamp: Preamp,
-    tone_stack: ToneStack,
-    power_amp: PowerAmp,
-    dual_power_amp: PowerAmp,
-    transformer: Transformer,
-    dual_transformer: Transformer,
+    pub(super) input_cond: InputConditioner,
+    pub(super) gate: NoiseGate,
+    pub(super) preamp: Preamp,
+    pub(super) tone_stack: ToneStack,
+    pub(super) power_amp: PowerAmp,
+    pub(super) dual_power_amp: PowerAmp,
+    pub(super) transformer: Transformer,
+    pub(super) dual_transformer: Transformer,
     cabinet: CabinetConvolver,
     dual_cabinet: CabinetConvolver,
-    speaker: SpeakerModel,
-    dual_speaker: SpeakerModel,
-    neural: NeuralCapture,
+    pub(super) speaker: SpeakerModel,
+    pub(super) dual_speaker: SpeakerModel,
+    pub(super) neural: NeuralCapture,
 
     // Pedals
-    pre_od: OverdrivePedal,
-    pre_dist: DistortionPedal,
-    pre_fuzz: FuzzPedal,
-    pre_comp: CompressorPedal,
+    pub(super) pre_od: OverdrivePedal,
+    pub(super) pre_dist: DistortionPedal,
+    pub(super) pre_fuzz: FuzzPedal,
+    pub(super) pre_comp: CompressorPedal,
 
     post_od: OverdrivePedal,
     post_dist: DistortionPedal,
     post_fuzz: FuzzPedal,
     post_comp: CompressorPedal,
-    pre_pedal_order: [SupportedPedalSlot; 4],
+    pub(super) pre_pedal_order: [SupportedPedalSlot; 4],
     pre_pedal_order_values: [f32; 4],
     post_pedal_order: [SupportedPedalSlot; 4],
     post_pedal_order_values: [f32; 4],
 
     // Output
-    output_dc_block: DcBlocker,
-    output_gain: SmoothedParam,
-    output_mix: SmoothedParam,
-    clean_blend: SmoothedParam,
-    fat_enabled: bool,
-    fat_low_state: f32,
-    fat_low_coeff: f32,
-    limiter_threshold: f32,
-    limiter_enabled: bool,
-    bypassed: bool,
+    pub(super) output_dc_block: DcBlocker,
+    pub(super) output_gain: SmoothedParam,
+    pub(super) output_mix: SmoothedParam,
+    pub(super) clean_blend: SmoothedParam,
+    pub(super) fat_enabled: bool,
+    pub(super) fat_low_state: f32,
+    pub(super) fat_low_coeff: f32,
+    pub(super) limiter_threshold: f32,
+    pub(super) limiter_enabled: bool,
+    pub(super) bypassed: bool,
+    pub(super) cab_enabled: bool,
     cabinet_mode: CabinetMode,
-    routing_mode: RoutingMode,
+    pub(super) routing_mode: RoutingMode,
     cab_ir_slot: u32,
 
     // Metering
-    meter_decay_coeff: f32,
-    input_peak: f32,
-    preamp_peak: f32,
-    power_amp_peak: f32,
-    output_peak: f32,
+    pub(super) meter_decay_coeff: f32,
+    pub(super) input_peak: f32,
+    pub(super) preamp_peak: f32,
+    pub(super) power_amp_peak: f32,
+    pub(super) output_peak: f32,
 }
 
 impl GrinderEngine {
@@ -163,6 +166,7 @@ impl GrinderEngine {
         let meter_decay_coeff = (-1.0 / (sample_rate * 0.150)).exp();
 
         let mut engine = Self {
+            sample_rate,
             input_cond: InputConditioner::new(sample_rate),
             gate: NoiseGate::new(sample_rate),
             preamp: Preamp::new(sample_rate),
@@ -198,6 +202,7 @@ impl GrinderEngine {
             limiter_threshold: db_to_linear(-0.3),
             limiter_enabled: true,
             bypassed: false,
+            cab_enabled: true,
             cabinet_mode: CabinetMode::Both,
             routing_mode: RoutingMode::Serial,
             cab_ir_slot: 0,
@@ -274,6 +279,7 @@ impl GrinderEngine {
             }
             "cabEnabled" => {
                 let enabled = value > 0.5;
+                self.cab_enabled = enabled;
                 self.cabinet.set_enabled(enabled);
                 self.dual_cabinet.set_enabled(enabled);
                 // The parametric speaker is a cabinet stage too: without this
@@ -651,6 +657,13 @@ impl GrinderEngine {
         }
     }
 
+    /// Run the plucked test note through a fresh reset of this engine's stages
+    /// and return two steady-state periods plus stage levels.
+    /// Control-path only: never call on the audio thread.
+    pub fn probe_stages(&mut self) -> super::probe::GrinderStageProbeResult {
+        super::probe::run_stage_probe(self)
+    }
+
     /// Clear every stage's runtime state. Parameters and routing survive;
     /// filter memories, envelopes, ring buffers and meters do not — so a
     /// relocated playhead does not inherit the tail of the previous position.
@@ -777,7 +790,7 @@ impl GrinderEngine {
         }
     }
 
-    fn process_supported_pedal_chain(&mut self, mut signal: f32, is_post: bool) -> f32 {
+    pub(super) fn process_supported_pedal_chain(&mut self, mut signal: f32, is_post: bool) -> f32 {
         let pedal_order = if is_post {
             self.post_pedal_order
         } else {
@@ -811,7 +824,11 @@ impl GrinderEngine {
         self.dual_cabinet.load_builtin((self.cab_ir_slot + 1) % 3);
     }
 
-    fn process_routed_cab_path(&mut self, primary_transformer: f32, dual_transformer: f32) -> f32 {
+    pub(super) fn process_routed_cab_path(
+        &mut self,
+        primary_transformer: f32,
+        dual_transformer: f32,
+    ) -> f32 {
         match self.routing_mode {
             RoutingMode::Serial => self.process_selected_cab_path(primary_transformer, false),
             RoutingMode::Parallel => match self.cabinet_mode {
@@ -917,7 +934,7 @@ mod restore_default_tests {
     }
 }
 
-fn soft_limit_sample(input: f32, threshold: f32) -> f32 {
+pub(super) fn soft_limit_sample(input: f32, threshold: f32) -> f32 {
     if !input.is_finite() {
         return input;
     }
