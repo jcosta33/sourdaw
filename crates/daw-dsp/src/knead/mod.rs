@@ -315,7 +315,7 @@ mod tests {
         let mut second_block = None;
 
         for block in 0..40usize {
-            let mut drive = |inst: &mut KneadInstance| {
+            let drive = |inst: &mut KneadInstance| {
                 let in_l = inst.get_input_left_ptr();
                 let in_r = inst.get_input_right_ptr();
                 for i in 0..KNEAD_QUANTUM_FRAMES {

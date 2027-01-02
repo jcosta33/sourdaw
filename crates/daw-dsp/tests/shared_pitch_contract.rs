@@ -264,7 +264,7 @@ fn active_knead_stereo_output_and_getters_match_frozen_consumer_per_quantum() {
         let zero_crossings = |samples: &[f32]| -> usize {
             samples
                 .windows(2)
-                .filter(|w| (w[0] <= 0.0 && w[1] > 0.0))
+                .filter(|w| w[0] <= 0.0 && w[1] > 0.0)
                 .count()
         };
         let zc_actual = zero_crossings(&shifted_actual);
