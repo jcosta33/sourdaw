@@ -160,7 +160,7 @@ describe('BitcrusherRateProcessor silence resting & phase parity', () => {
 });
 
 describe('TransientShaperProcessor resting & parity', () => {
-    it('rests after 1.0s silence, skips WASM process_left, wakes on frame 73 and param change, and matches active parity', async () => {
+    it('rests after 1.0s silence, skips WASM, wakes on frame 73/param, and keeps parity', async () => {
         const { registry } = installSampleRateWorkletGlobals<ThreeArgProcessor>();
         await import('../transientShaperProcessor');
         const Ctor = registry.get('transient-shaper-processor');
@@ -232,7 +232,7 @@ describe('TransientShaperProcessor resting & parity', () => {
 });
 
 describe('ProofChamberProcessor tail preservation, self-generating guards, & parity', () => {
-    it('finishes reverb tail before resting with mod_depth=0, keeps mod_depth>0 and algorithm=6 awake, and preserves parity', async () => {
+    it('finishes tail with mod_depth=0, keeps mod_depth>0 and algorithm=6 awake, and matches parity', async () => {
         const { registry } = installSampleRateWorkletGlobals<TwoArgProcessor>();
         await import('../proofChamberProcessor');
         const Ctor = registry.get('proof-chamber-processor');
@@ -260,7 +260,7 @@ describe('ProofChamberProcessor tail preservation, self-generating guards, & par
         expect(revProc.isResting).toBe(false);
         expect(revProc.restedBlocks).toBe(0);
 
-        // 3. mod_depth = 0, plate algorithm finishes tail before resting, skips WASM when resting, and matches reference
+        // 3. mod_depth = 0, plate finishes tail before resting, skips WASM when resting, and keeps parity
         const proc = new Ctor({ processorOptions: { wasmModule: proofChamberWasm } });
         const ref = new Ctor({ processorOptions: { wasmModule: proofChamberWasm } });
         send(proc, { type: 'init' });
@@ -336,7 +336,7 @@ describe('ProofChamberProcessor tail preservation, self-generating guards, & par
 });
 
 describe('Crust, Gluten, Proof, Knead, Grinder, and Scoring resting', () => {
-    it('CrustProcessor enters rest with short algorithm release, skips WASM, publishes final meter, and wakes on control', async () => {
+    it('CrustProcessor enters rest, skips WASM, publishes silent live SAB meters, and wakes on control', async () => {
         const { registry } = installSampleRateWorkletGlobals<TwoArgProcessor>();
         await import('../crustProcessor');
         const Ctor = registry.get('crust-processor');
@@ -381,8 +381,10 @@ describe('Crust, Gluten, Proof, Knead, Grinder, and Scoring resting', () => {
         const spy = vi.spyOn(inst, 'process');
         const silent = makeChannels(2, QUANTUM);
 
-        // Wall (12ms) + 0 lookahead = 0.366s = 138 blocks; start with an impulse so meters rise before resting
-        proc.process([stereoImpulse(QUANTUM, 0, 0.5)], [makeChannels(2, QUANTUM)]);
+        // Wall (12ms) + 0 lookahead = 0.366s = 138 blocks; start with active signal so meters populate
+        for (let b = 0; b < 8; b++) {
+            proc.process([stereoImpulse(QUANTUM, 0, 0.5)], [makeChannels(2, QUANTUM)]);
+        }
         for (let b = 0; b < 145; b++) {
             proc.process([silent], [makeChannels(2, QUANTUM)]);
         }
@@ -391,7 +393,16 @@ describe('Crust, Gluten, Proof, Knead, Grinder, and Scoring resting', () => {
         proc.process([silent], [makeChannels(2, QUANTUM)]);
         expect(spy.mock.calls.length).toBe(callsAtRest);
         expect(proc.restedBlocks).toBe(1);
-        expect(sabView[1]).toBeLessThan(-90);
+        expect(sabView[0]).toBe(0);
+        expect(sabView[1]).toBe(-100);
+        expect(sabView[2]).toBe(-100);
+        expect(sabView[4]).toBe(-100);
+        expect(sabView[5]).toBe(-100);
+        expect(Number.isFinite(sabView[3])).toBe(true);
+        expect(Number.isFinite(sabView[6])).toBe(true);
+        expect(Number.isFinite(sabView[7])).toBe(true);
+        expect(Number.isFinite(sabView[8])).toBe(true);
+        expect(Number.isFinite(sabView[9])).toBe(true);
 
         // Fallback control wakes
         send(proc, {
@@ -421,7 +432,7 @@ describe('Crust, Gluten, Proof, Knead, Grinder, and Scoring resting', () => {
         expect(proc.restedBlocks).toBe(restedBeforeDither);
     });
 
-    it('GlutenProcessor finishes holdover, publishes silent reading on rest, and wakes on external sidechain inputs[1]', async () => {
+    it('GlutenProcessor finishes holdover, publishes silent meters, and wakes on sidechain inputs[1]', async () => {
         const { registry } = installSampleRateWorkletGlobals<TwoArgProcessor>();
         await import('../glutenProcessor');
         const Ctor = registry.get('gluten-processor');
@@ -485,7 +496,7 @@ describe('Crust, Gluten, Proof, Knead, Grinder, and Scoring resting', () => {
         expect(spy.mock.calls.length).toBe(callsAtRest + 1);
     });
 
-    it('ProofProcessor enters rest after release holdover, skips WASM, and wakes on param', async () => {
+    it('ProofProcessor enters rest, clears live SAB meters while preserving cumulative slots, and wakes', async () => {
         const { registry } = installSampleRateWorkletGlobals<TwoArgProcessor>();
         await import('../proofProcessor');
         const Ctor = registry.get('proof-processor');
@@ -495,6 +506,9 @@ describe('Crust, Gluten, Proof, Knead, Grinder, and Scoring resting', () => {
 
         const proc = new Ctor({ processorOptions: { wasmModule: dawDspWasm } });
         send(proc, { type: 'init' });
+        const sab = new SharedArrayBuffer(128);
+        const sabView = new Float32Array(sab, 0, 32);
+        send(proc, { type: 'init-sab', sab, byteOffset: 0 });
         for (const name of [
             'lim_release',
             'dyn_band0_release',
@@ -513,6 +527,11 @@ describe('Crust, Gluten, Proof, Knead, Grinder, and Scoring resting', () => {
         const spy = vi.spyOn(inst, 'process');
         const silent = makeChannels(2, QUANTUM);
 
+        // Feed active blocks so meters populate before resting
+        for (let b = 0; b < 8; b++) {
+            proc.process([stereoImpulse(QUANTUM, 0, 0.5)], [makeChannels(2, QUANTUM)]);
+        }
+
         // 10ms * 18 + 0.25s = 0.43s = 162 blocks (+ latency)
         for (let b = 0; b < 180; b++) {
             proc.process([silent], [makeChannels(2, QUANTUM)]);
@@ -521,6 +540,18 @@ describe('Crust, Gluten, Proof, Knead, Grinder, and Scoring resting', () => {
         const callsAtRest = spy.mock.calls.length;
         proc.process([silent], [makeChannels(2, QUANTUM)]);
         expect(spy.mock.calls.length).toBe(callsAtRest);
+
+        expect(sabView[0]).toBe(-100);
+        expect(sabView[1]).toBe(-100);
+        expect(sabView[2]).toBe(-100);
+        expect(sabView[6]).toBe(1);
+        for (let idx = 7; idx < 24; idx++) {
+            expect(sabView[idx]).toBe(0);
+        }
+        expect(Number.isFinite(sabView[3])).toBe(true);
+        expect(Number.isFinite(sabView[4])).toBe(true);
+        expect(Number.isFinite(sabView[5])).toBe(true);
+        expect(Number.isFinite(sabView[24])).toBe(true);
 
         send(proc, { type: 'param', name: 'output_gain', value: 0 });
         expect(proc.isResting).toBe(false);
@@ -536,7 +567,7 @@ describe('Crust, Gluten, Proof, Knead, Grinder, and Scoring resting', () => {
         expect(proc.restedBlocks).toBe(restedBeforeDither);
     });
 
-    it('KneadProcessor drains 2048-sample ring even when bypassed before resting, and skips WASM once rested', async () => {
+    it('KneadProcessor drains 2048-sample ring when bypassed and rests after holdover', async () => {
         const { registry } = installSampleRateWorkletGlobals<TwoArgProcessor>();
         await import('../kneadProcessor');
         const Ctor = registry.get('knead-processor');
@@ -569,7 +600,78 @@ describe('Crust, Gluten, Proof, Knead, Grinder, and Scoring resting', () => {
         expect(proc.isResting).toBe(false);
     });
 
-    it('GrinderProcessor rests on finite holdover and stays AlwaysActive when sagRecovery > 2381ms', async () => {
+    it('KneadProcessor stays awake while retune glide unwinds onto silence before resting', async () => {
+        const { registry } = installSampleRateWorkletGlobals<TwoArgProcessor>();
+        await import('../kneadProcessor');
+        const Ctor = registry.get('knead-processor');
+        if (!Ctor) {
+            throw new Error('knead-processor not registered');
+        }
+
+        const transportSAB = new SharedArrayBuffer(128);
+        const tView = new Float64Array(transportSAB);
+        const tSeq = new Int32Array(transportSAB);
+        tView[0] = 1;
+        tView[5] = 1;
+        tView[8] = 0.5;
+        tSeq[14] = 2;
+
+        const proc = new Ctor({ processorOptions: { wasmModule: dawDspWasm } });
+        send(proc, { type: 'init', transportSAB });
+        send(proc, {
+            type: 'update-state',
+            clips: {
+                clip1: {
+                    startBeat: 0,
+                    endBeat: 4,
+                    startSeconds: 0,
+                    retuneSpeedMs: 400,
+                    blobs: [
+                        {
+                            startTime: 0,
+                            endTime: 1.0,
+                            pitchCenterCents: 200,
+                            originalPitchCenterCents: 0,
+                        },
+                    ],
+                },
+            },
+        });
+
+        const inst = (proc as unknown as { _instance: { process(frames: number): number } })._instance;
+        const spy = vi.spyOn(inst, 'process');
+        const silent = makeChannels(2, QUANTUM);
+
+        // Process 32 blocks (4096 samples = 2 analysis frames) inside shifted blob -> appliedShift > 0
+        for (let b = 0; b < 32; b++) {
+            proc.process([silent], [makeChannels(2, QUANTUM)]);
+        }
+        const glideProc = proc as TwoArgProcessor & { appliedShift: number };
+        expect(glideProc.appliedShift).toBeGreaterThan(0.2);
+
+        // Exit blob onto targetShift = 0 with silent input: holdover alone is ~110 blocks,
+        // but 400ms retune glide takes ~3.0s (~1125 blocks) to unwind below 0.001 st.
+        tView[8] = 2.0;
+        tSeq[14] = 4;
+        for (let b = 0; b < 300; b++) {
+            proc.process([silent], [makeChannels(2, QUANTUM)]);
+        }
+        expect(glideProc.appliedShift).toBeGreaterThan(0.01);
+        expect(proc.isResting).toBe(false);
+        expect(proc.restedBlocks).toBe(0);
+
+        // Run until glide settles + 110-block holdover finishes -> enters rest and skips WASM
+        for (let b = 0; b < 1100; b++) {
+            proc.process([silent], [makeChannels(2, QUANTUM)]);
+        }
+        expect(glideProc.appliedShift).toBe(0);
+        expect(proc.isResting).toBe(true);
+        const callsAtRest = spy.mock.calls.length;
+        proc.process([silent], [makeChannels(2, QUANTUM)]);
+        expect(spy.mock.calls.length).toBe(callsAtRest);
+    });
+
+    it('GrinderProcessor rests with silent live SAB meters and stays AlwaysActive above 5000ms', async () => {
         const { registry } = installSampleRateWorkletGlobals<ThreeArgProcessor>();
         await import('../grinderProcessor');
         const Ctor = registry.get('grinder-processor');
@@ -579,6 +681,9 @@ describe('Crust, Gluten, Proof, Knead, Grinder, and Scoring resting', () => {
 
         const proc = new Ctor({ processorOptions: { wasmModule: dawDspWasm } });
         send(proc, { type: 'init' });
+        const sab = new SharedArrayBuffer(128);
+        const sabView = new Float32Array(sab, 0, 32);
+        send(proc, { type: 'init-sab', sab, byteOffset: 0 });
         send(proc, {
             schemaVersion: 1,
             command: 'initialize-fallback-control',
@@ -604,6 +709,11 @@ describe('Crust, Gluten, Proof, Knead, Grinder, and Scoring resting', () => {
         const spy = vi.spyOn(inst, 'process_automated');
         const silent = makeChannels(2, QUANTUM);
 
+        // Feed active blocks so meters populate before resting
+        for (let b = 0; b < 8; b++) {
+            proc.process([stereoImpulse(QUANTUM, 0, 0.5)], [makeChannels(2, QUANTUM)], {});
+        }
+
         // 1.0s holdover = 375 blocks
         for (let b = 0; b < 385; b++) {
             proc.process([silent], [makeChannels(2, QUANTUM)], {});
@@ -612,6 +722,17 @@ describe('Crust, Gluten, Proof, Knead, Grinder, and Scoring resting', () => {
         const callsAtRest = spy.mock.calls.length;
         proc.process([silent], [makeChannels(2, QUANTUM)], {});
         expect(spy.mock.calls.length).toBe(callsAtRest);
+
+        expect(sabView[0]).toBe(-100);
+        expect(sabView[1]).toBe(-100);
+        expect(sabView[2]).toBe(-100);
+        expect(sabView[3]).toBe(-100);
+        expect(sabView[4]).toBe(0);
+        expect(sabView[5]).toBe(-100);
+        expect(Number.isFinite(sabView[6])).toBe(true);
+        expect(Number.isFinite(sabView[7])).toBe(true);
+        expect(Number.isFinite(sabView[8])).toBe(true);
+        expect(Number.isFinite(sabView[9])).toBe(true);
 
         // Setting sagRecovery = 2500ms (tau = 5250ms > 5000ms) wakes and forces AlwaysActive
         send(proc, {

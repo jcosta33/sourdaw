@@ -136,12 +136,7 @@ export class BitcrusherRateProcessor extends AudioWorkletProcessor {
         this._framesUntilGrab = 0;
     }
 
-    private _processDecimated(
-        input: Float32Array[],
-        output: Float32Array[],
-        channelCount: number,
-        rate: number
-    ): void {
+    private _processDecimated(input: Float32Array[], output: Float32Array[], channelCount: number, rate: number): void {
         const frameCount = input[0]?.length ?? 0;
         let startFrame = 0;
         if (this._allHeldZero(channelCount)) {
@@ -188,7 +183,7 @@ export class BitcrusherRateProcessor extends AudioWorkletProcessor {
         }
 
         const rawRate = parameters.rate?.[0] ?? MIN_RATE;
-        const rate = Math.min(MAX_RATE, Math.max(MIN_RATE, rawRate));
+        const rate = Math.fround(Math.min(MAX_RATE, Math.max(MIN_RATE, rawRate)));
         const channelCount = Math.min(input.length, output.length, MAX_CHANNELS);
 
         // At the neutral rate every frame is grabbed and re-emitted unchanged,

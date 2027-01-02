@@ -51,6 +51,7 @@ export const LATENCY_CHANGED_MESSAGE_TYPE = 'latency-changed';
 type UnknownRecord = Record<string, unknown>;
 
 const MAX_ID_LENGTH = 128;
+const SILENCE_DB = -100;
 
 function isRecord(value: unknown): value is UnknownRecord {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -460,9 +461,9 @@ class CrustProcessor extends AudioWorkletProcessor {
         return this._restTracker.holdoverFrames(sampleRate);
     }
 
-    _publishMeters(inst: CrustInstance, forcePublish: boolean): void {
+    _publishMeters(inst: CrustInstance, enteredRest: boolean): void {
         this._meterCounter++;
-        if (!forcePublish && this._meterCounter < 8) {
+        if (!enteredRest && this._meterCounter < 8) {
             return;
         }
         this._meterCounter = 0;
@@ -474,12 +475,20 @@ class CrustProcessor extends AudioWorkletProcessor {
         // retries instead of consuming a snapshot torn across two
         // meter blocks.
         beginTelemetryPublish(this._sabSeqView);
-        this._sabView[0] = inst.get_gr_db();
-        this._sabView[1] = inst.get_input_db();
-        this._sabView[2] = inst.get_output_db();
+        if (enteredRest) {
+            this._sabView[0] = 0;
+            this._sabView[1] = SILENCE_DB;
+            this._sabView[2] = SILENCE_DB;
+            this._sabView[4] = SILENCE_DB;
+            this._sabView[5] = SILENCE_DB;
+        } else {
+            this._sabView[0] = inst.get_gr_db();
+            this._sabView[1] = inst.get_input_db();
+            this._sabView[2] = inst.get_output_db();
+            this._sabView[4] = inst.get_lufs_short_term();
+            this._sabView[5] = inst.get_lufs_momentary();
+        }
         this._sabView[3] = inst.get_lufs_integrated();
-        this._sabView[4] = inst.get_lufs_short_term();
-        this._sabView[5] = inst.get_lufs_momentary();
         this._sabView[6] = inst.get_lra();
         this._sabView[7] = inst.get_true_peak_max();
         this._sabView[8] = inst.get_true_peak_exceeded();

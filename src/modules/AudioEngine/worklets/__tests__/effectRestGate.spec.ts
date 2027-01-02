@@ -6,6 +6,7 @@ import {
     EffectRestGate,
     GlutenRestTracker,
     GrinderRestTracker,
+    KneadGlideTracker,
     OUTPUT_QUIET_THRESHOLD,
     ProofRestTracker,
     fillSilentChannels,
@@ -87,7 +88,7 @@ describe('effectRestGate silence & quiet helpers', () => {
 });
 
 describe('EffectRestGate lifecycle', () => {
-    it('stays awake until holdoverFrames of silent-input + quiet-output accumulate, then wakes on input or alwaysActive', () => {
+    it('accumulates holdover across quiet blocks and wakes on input or alwaysActive', () => {
         const gate = new EffectRestGate();
         expect(gate.isResting).toBe(false);
         expect(gate.restedBlocks).toBe(0);
@@ -131,7 +132,7 @@ describe('EffectRestGate lifecycle', () => {
 });
 
 describe('Policy trackers', () => {
-    it('CrustRestTracker matches CrustBody holdover law across styles, algorithms, manual release, and lookahead', () => {
+    it('CrustRestTracker matches CrustBody holdover across style, algorithm, release, and lookahead', () => {
         const tracker = new CrustRestTracker();
         // Default: Transparent (320ms), lookahead 2ms -> (0.32 * 18 + 0.002 + 0.15) * 48000 = 283776
         expect(tracker.holdoverFrames(48_000)).toBe(Math.ceil((0.32 * 18 + 0.002 + 0.15) * 48_000));
@@ -184,7 +185,7 @@ describe('Policy trackers', () => {
         expect(tracker.holdoverFrames(48_000, 256)).toBe(256 + Math.ceil(48_000 * (1.2 * 18 + 0.25)));
     });
 
-    it('GrinderRestTracker computes sag/gate/comp holdover, switches to AlwaysActive above 5000ms, and restores defaults', () => {
+    it('GrinderRestTracker computes holdover, keeps AlwaysActive above 5000ms, and restores defaults', () => {
         const tracker = new GrinderRestTracker();
         // Default sagRecovery 200ms -> tau = 420ms -> 0.42*18 + 0.1 = 7.66s
         expect(tracker.holdoverFrames(48_000)).toBe(Math.ceil(48_000 * (0.42 * 18 + 0.1)));
@@ -201,5 +202,37 @@ describe('Policy trackers', () => {
         // Sag recovery > 2381ms (tau > 5000ms) -> AlwaysActive
         tracker.updateParam('sagRecovery', 2500);
         expect(tracker.holdoverFrames(48_000)).toBe(ALWAYS_ACTIVE_HOLDOVER);
+    });
+
+    it('KneadGlideTracker stays unwinding until appliedShift settles within 0.001 semitones', () => {
+        const glide = new KneadGlideTracker(48_000);
+        expect(glide.isUnwinding(0)).toBe(false);
+
+        // Engage +2 semitones over 16 blocks (2048 samples = 1 analysis frame) with 200ms retune
+        for (let b = 0; b < 16; b++) {
+            glide.advance(128, 2048, 2, 200);
+        }
+        expect(glide.appliedShift).toBeGreaterThan(0.3);
+        expect(glide.isUnwinding(0)).toBe(true);
+
+        // Unwind toward 0: still unwinding after 10 analysis frames (~427ms)
+        for (let f = 0; f < 10; f++) {
+            glide.advance(2048, 2048, 0, 200);
+        }
+        expect(glide.appliedShift).toBeGreaterThan(0.01);
+        expect(glide.isUnwinding(0)).toBe(true);
+
+        // Continue until settled below 0.001 semitones -> snaps to 0
+        for (let f = 0; f < 40; f++) {
+            glide.advance(2048, 2048, 0, 200);
+        }
+        expect(glide.appliedShift).toBe(0);
+        expect(glide.isUnwinding(0)).toBe(false);
+
+        // Instant retune (0ms) snaps immediately
+        glide.advance(2048, 2048, 3, 0);
+        expect(glide.appliedShift).toBe(3);
+        glide.advance(2048, 2048, 0, 0);
+        expect(glide.appliedShift).toBe(0);
     });
 });

@@ -64,7 +64,11 @@ function firstNonZeroInChannel(channel: Float32Array, start: number, end: number
 }
 
 /** True when every frame in `0..frames` is `0` (or `-0`) on both channels. */
-export function isBlockSilent(left: Float32Array | undefined, right: Float32Array | undefined, frames: number): boolean {
+export function isBlockSilent(
+    left: Float32Array | undefined,
+    right: Float32Array | undefined,
+    frames: number
+): boolean {
     return firstNonZeroFrame(left, right, frames) === -1;
 }
 
@@ -114,7 +118,11 @@ function isChannelQuiet(channel: Float32Array | undefined, frames: number): bool
  * True when every frame in `0..frames` on both channels satisfies
  * `Math.abs(sample) <= OUTPUT_QUIET_THRESHOLD`. Non-finite samples return `false`.
  */
-export function isOutputQuiet(left: Float32Array | undefined, right: Float32Array | undefined, frames: number): boolean {
+export function isOutputQuiet(
+    left: Float32Array | undefined,
+    right: Float32Array | undefined,
+    frames: number
+): boolean {
     return isChannelQuiet(left, frames) && isChannelQuiet(right, frames);
 }
 
@@ -490,5 +498,51 @@ export class GrinderRestTracker {
         }
         const secs = Math.max(1.0, maxTauMs * 0.001 * 18.0 + 0.1);
         return Math.ceil(Math.max(1, sampleRate) * secs);
+    }
+}
+
+const KNEAD_RETUNE_SETTLE_SEMITONES = 0.001;
+
+/** Retune glide tracker mirroring `KneadEngine::advance_retune_glide`. */
+export class KneadGlideTracker {
+    private _appliedShift = 0;
+    private _glideSampleAcc = 0;
+    private readonly _sampleRate: number;
+
+    constructor(sampleRate = 48_000) {
+        this._sampleRate = Math.max(1, sampleRate);
+    }
+
+    get appliedShift(): number {
+        return this._appliedShift;
+    }
+
+    isUnwinding(targetShift: number): boolean {
+        return targetShift !== 0 || this._appliedShift !== 0;
+    }
+
+    advance(frames: number, frameSize: number, targetShift: number, retuneSpeedMs: number): void {
+        const safeFrameSize = Math.max(1, frameSize);
+        this._glideSampleAcc += frames;
+        while (this._glideSampleAcc >= safeFrameSize) {
+            this._glideSampleAcc -= safeFrameSize;
+            this._stepFrame(safeFrameSize, targetShift, retuneSpeedMs);
+        }
+    }
+
+    private _stepFrame(frameSize: number, targetShift: number, retuneSpeedMs: number): void {
+        if (targetShift === 0 && this._appliedShift === 0) {
+            return;
+        }
+        if (retuneSpeedMs <= 0) {
+            this._appliedShift = targetShift;
+            return;
+        }
+        const frameMs = (frameSize * 1000) / this._sampleRate;
+        const alpha = 1 - Math.exp(-frameMs / retuneSpeedMs);
+        this._appliedShift += (targetShift - this._appliedShift) * alpha;
+        if (Math.abs(targetShift - this._appliedShift) < KNEAD_RETUNE_SETTLE_SEMITONES) {
+            this._appliedShift = targetShift;
+        }
     }
 }

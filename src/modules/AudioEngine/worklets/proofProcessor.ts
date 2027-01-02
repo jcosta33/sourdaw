@@ -333,11 +333,7 @@ class ProofProcessor extends AudioWorkletProcessor {
                 only(msg, ['schemaVersion', 'command', 'target', 'correlation', 'scheduling']) &&
                 validIdentity('reset-integrated')
             ) {
-                const controlSequence = correlation?.controlSequence;
-                if (typeof controlSequence !== 'number') {
-                    return;
-                }
-                this._lastFallbackControlSequence = controlSequence;
+                this._lastFallbackControlSequence = Number(correlation?.controlSequence);
                 this._restGate.wake();
                 inst.reset_integrated();
                 return;
@@ -348,11 +344,7 @@ class ProofProcessor extends AudioWorkletProcessor {
                 order &&
                 validIdentity('reorder-modules')
             ) {
-                const controlSequence = correlation?.controlSequence;
-                if (typeof controlSequence !== 'number') {
-                    return;
-                }
-                this._lastFallbackControlSequence = controlSequence;
+                this._lastFallbackControlSequence = Number(correlation?.controlSequence);
                 this._restGate.wake();
                 inst.reorder(order[0], order[1], order[2], order[3], order[4]);
                 return;
@@ -496,33 +488,39 @@ class ProofProcessor extends AudioWorkletProcessor {
         }
     }
 
-    _publishMeters(inst: ProofInstance, forcePublish: boolean): void {
+    _publishMeters(inst: ProofInstance, enteredRest: boolean): void {
         this._meterCounter++;
-        if (!forcePublish && this._meterCounter < 8) {
+        if (!enteredRest && this._meterCounter < 8) {
             return;
         }
         this._meterCounter = 0;
-        if (!this._sabView) {
+        const sab = this._sabView;
+        if (!sab) {
             return;
         }
         beginTelemetryPublish(this._sabSeqView);
-        this._sabView[0] = inst.get_input_lufs();
-        this._sabView[1] = inst.get_output_lufs();
-        this._sabView[2] = inst.get_output_st_lufs();
-        this._sabView[3] = inst.get_integrated_lufs();
-        this._sabView[4] = inst.get_true_peak_db();
-        this._sabView[5] = inst.get_lra();
-        this._sabView[6] = inst.get_correlation();
-        this._sabView[7] = inst.get_limiter_gr_db();
-        this._sabView[8] = inst.get_dynamics_gr(0);
-        this._sabView[9] = inst.get_dynamics_gr(1);
-        this._sabView[10] = inst.get_dynamics_gr(2);
-        this._sabView[11] = inst.get_dynamics_gr(3);
-        for (let tap = 0; tap < 6; tap++) {
-            this._sabView[12 + tap * 2] = inst.get_tap_peak_l(tap);
-            this._sabView[13 + tap * 2] = inst.get_tap_peak_r(tap);
+        sab[3] = inst.get_integrated_lufs();
+        sab[4] = inst.get_true_peak_db();
+        sab[5] = inst.get_lra();
+        sab[24] = inst.get_latency_samples();
+        if (enteredRest) {
+            sab.fill(-100, 0, 3);
+            sab[6] = 1;
+            sab.fill(0, 7, 24);
+        } else {
+            sab[0] = inst.get_input_lufs();
+            sab[1] = inst.get_output_lufs();
+            sab[2] = inst.get_output_st_lufs();
+            sab[6] = inst.get_correlation();
+            sab[7] = inst.get_limiter_gr_db();
+            for (let b = 0; b < 4; b++) {
+                sab[8 + b] = inst.get_dynamics_gr(b);
+            }
+            for (let tap = 0; tap < 6; tap++) {
+                sab[12 + tap * 2] = inst.get_tap_peak_l(tap);
+                sab[13 + tap * 2] = inst.get_tap_peak_r(tap);
+            }
         }
-        this._sabView[24] = inst.get_latency_samples();
         endTelemetryPublish(this._sabSeqView);
     }
 

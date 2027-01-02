@@ -53,8 +53,7 @@ class TransientShaperProcessor extends AudioWorkletProcessor {
     private readonly clock = createWorkletFrameClock();
     private resetEpoch = 0;
     private readonly restGate = new EffectRestGate();
-    private lastAttackGain = 1;
-    private lastSustainGain = 1;
+    private readonly lastGains = new Float32Array([1, 1]);
 
     get isResting(): boolean {
         return this.restGate.isResting;
@@ -161,37 +160,31 @@ class TransientShaperProcessor extends AudioWorkletProcessor {
         return true;
     }
 
+    private checkParamChanged(index: 0 | 1, values: Float32Array | undefined): boolean {
+        if (!values || values.length === 0) {
+            return false;
+        }
+        if (values.length > 1) {
+            this.lastGains[index] = values[values.length - 1] ?? this.lastGains[index] ?? 1;
+            return true;
+        }
+        const next = values[0] ?? 1;
+        if (next !== this.lastGains[index]) {
+            this.lastGains[index] = next;
+            return true;
+        }
+        return false;
+    }
+
     private hasParamWake(parameters: Record<string, Float32Array>, frames: number): boolean {
         const blockStart = this.clock.frame;
         const attackIndex = this.shared.attackGain.frame - blockStart;
         const sustainIndex = this.shared.sustainGain.frame - blockStart;
-        let woke =
+        const immediateWake =
             (attackIndex >= 0 && attackIndex < frames) || (sustainIndex >= 0 && sustainIndex < frames);
-
-        const attackGain = parameters.attackGain;
-        if (attackGain && attackGain.length > 1) {
-            this.lastAttackGain = attackGain[attackGain.length - 1] ?? this.lastAttackGain;
-            woke = true;
-        } else if (attackGain && attackGain.length === 1) {
-            const next = attackGain[0] ?? 1;
-            if (next !== this.lastAttackGain) {
-                this.lastAttackGain = next;
-                woke = true;
-            }
-        }
-
-        const sustainGain = parameters.sustainGain;
-        if (sustainGain && sustainGain.length > 1) {
-            this.lastSustainGain = sustainGain[sustainGain.length - 1] ?? this.lastSustainGain;
-            woke = true;
-        } else if (sustainGain && sustainGain.length === 1) {
-            const next = sustainGain[0] ?? 1;
-            if (next !== this.lastSustainGain) {
-                this.lastSustainGain = next;
-                woke = true;
-            }
-        }
-        return woke;
+        const attackWake = this.checkParamChanged(0, parameters.attackGain);
+        const sustainWake = this.checkParamChanged(1, parameters.sustainGain);
+        return immediateWake || attackWake || sustainWake;
     }
 
     private render(

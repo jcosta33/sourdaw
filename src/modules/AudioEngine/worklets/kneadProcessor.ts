@@ -19,6 +19,7 @@ import { initSync, KneadInstance } from '../wasm/daw_dsp.js';
 import {
     ALWAYS_ACTIVE_HOLDOVER,
     EffectRestGate,
+    KneadGlideTracker,
     fillSilentChannels,
     isBlockSilent,
     isOutputQuiet,
@@ -112,6 +113,13 @@ const TRANSPORT_SEQ_MAX_RETRIES = 8;
  */
 const BYPASS_FADE_SAMPLES = 64;
 
+function sampleAt(channel: Float32Array | undefined, frame: number): number {
+    if (!channel) {
+        return 0;
+    }
+    return channel[frame] ?? 0;
+}
+
 class KneadProcessor extends AudioWorkletProcessor {
     _instance: KneadRuntimeInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
@@ -138,6 +146,7 @@ class KneadProcessor extends AudioWorkletProcessor {
 
     _clips: Record<string, KneadClip> = {};
     _restGate = new EffectRestGate();
+    _glide = new KneadGlideTracker(sampleRate);
 
     get isResting(): boolean {
         return this._restGate.isResting;
@@ -145,6 +154,10 @@ class KneadProcessor extends AudioWorkletProcessor {
 
     get restedBlocks(): number {
         return this._restGate.restedBlocks;
+    }
+
+    get appliedShift(): number {
+        return this._glide.appliedShift;
     }
 
     // RT-safe WASM-memory views: each rebuilds itself only when its own backing
@@ -397,6 +410,7 @@ class KneadProcessor extends AudioWorkletProcessor {
             }
 
             const resultPtr = inst.process(frames);
+            this._glide.advance(frames, inst.get_latency_samples() + 1, currentShiftSemitones, currentRetuneSpeedMs);
 
             // Re-read the live buffer AFTER process(): a Rust-side allocation can
             // grow the linear memory mid-call and detach the pre-call `mem`, so the
@@ -437,7 +451,7 @@ class KneadProcessor extends AudioWorkletProcessor {
     }
 
     _holdoverFrames(inst: KneadRuntimeInstance, shiftSemitones: number): number {
-        if (shiftSemitones !== 0 || this._bypassRamp !== (this._bypassed ? 1 : 0)) {
+        if (this._glide.isUnwinding(shiftSemitones) || this._bypassRamp !== (this._bypassed ? 1 : 0)) {
             return ALWAYS_ACTIVE_HOLDOVER;
         }
         return inst.get_latency_samples() + Math.ceil(Math.max(1, sampleRate) * 0.25);
@@ -459,6 +473,7 @@ class KneadProcessor extends AudioWorkletProcessor {
     ): void {
         const frames = wasmOutL.length;
         const in0 = input?.[0];
+        const in1 = input?.[1] ?? in0;
         const target = this._bypassed ? 1 : 0;
         const out0 = output[0];
         const out1 = output[1];
@@ -473,11 +488,10 @@ class KneadProcessor extends AudioWorkletProcessor {
             const dryGain = Math.sin((this._bypassRamp * Math.PI) / 2);
             const wetGain = Math.cos((this._bypassRamp * Math.PI) / 2);
             if (out0) {
-                out0[frame] = (wasmOutL[frame] ?? 0) * wetGain + (in0?.[frame] ?? 0) * dryGain;
+                out0[frame] = sampleAt(wasmOutL, frame) * wetGain + sampleAt(in0, frame) * dryGain;
             }
             if (out1) {
-                const dryRight = input?.[1]?.[frame] ?? in0?.[frame] ?? 0;
-                out1[frame] = (wasmOutR[frame] ?? 0) * wetGain + dryRight * dryGain;
+                out1[frame] = sampleAt(wasmOutR, frame) * wetGain + sampleAt(in1, frame) * dryGain;
             }
         }
     }

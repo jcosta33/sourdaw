@@ -24,12 +24,7 @@ import { PROOF_CHAMBER_AUTOMATION_PARAM_IDS } from '../models/ProofChamberAutoma
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, ProofChamberInstance } from '../wasm/proof_chamber.js';
 
-import {
-    ALWAYS_ACTIVE_HOLDOVER,
-    EffectRestGate,
-    isBlockSilent,
-    isOutputQuiet,
-} from './effectRestGate';
+import { ALWAYS_ACTIVE_HOLDOVER, EffectRestGate, isBlockSilent, isOutputQuiet } from './effectRestGate';
 import { WasmView } from './wasmView';
 import { createProcessFault, reportProcessFault } from './workletProcessFault';
 

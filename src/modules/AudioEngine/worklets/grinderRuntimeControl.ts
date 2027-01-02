@@ -3,7 +3,11 @@ import { nextWorkletFrame, type WorkletFrameClock } from '#/infra/audioWorklet/w
 import { applyGrinderParam, isGrinderLiveParameter } from '../models/GrinderRuntimeControl';
 import { createLatencyReport } from '../models/OfflineLatencyReport';
 import { SET_FALLBACK_PARAM_COMMAND } from '../models/RuntimeDeviceControl';
-import { APPLY_GRINDER_PRESET_COMMAND, GRINDER_PRESET_RESULT } from '../models/RuntimeGrinderPreset';
+import {
+    APPLY_GRINDER_PRESET_COMMAND,
+    GRINDER_PRESET_RESULT,
+    type RuntimeGrinderPreset,
+} from '../models/RuntimeGrinderPreset';
 import { type GrinderInstance } from '../wasm/daw_dsp.js';
 
 import { type EffectRestGate, type GrinderRestTracker } from './effectRestGate';
