@@ -2827,6 +2827,7 @@ describe('project directory save and cold Recent open', () => {
             targetDeviceId: 'stock-compressor-vst3',
             targetParameterId: 'threshold',
             gain: 1,
+            tap: 'pre-fader' as const,
         };
         await runtime.command.executeAppAction({
             type: 'addTrack',
