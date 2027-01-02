@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { createEventBus } from '#/infra/events/createEventBus';
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
@@ -20,6 +23,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import {
     type ConfirmPayload,
     type NotifyPayload,
@@ -401,16 +405,25 @@ describe('drawing a Bacteria drive curve', () => {
     });
 
     it('shows a reopened project’s curve, and leaves it out of a morph corner', async () => {
-        await draw();
-        bacteriaStore.set({});
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => {} });
+        const transition = runProjectLoadTransaction();
+        expect(await transition.prepare()).toBe(true);
+        expect(transition.activate()).toBe(true);
+        try {
+            await draw();
+            flushAutomergeStorageWrites();
+            bacteriaStore.set({});
 
-        hydrateBacteriaPatchFromProject(DEVICE_ID);
-        expect(sessionBand()).toMatchObject({ driveCurveDrawn: true, driveCurveX2: 0.25 });
-        expect(sessionBand(1)).toMatchObject(UNDRAWN);
+            hydrateBacteriaPatchFromProject(DEVICE_ID);
+            expect(sessionBand()).toMatchObject({ driveCurveDrawn: true, driveCurveX2: 0.25 });
+            expect(sessionBand(1)).toMatchObject(UNDRAWN);
 
-        captureBacteriaSnapshot(DEVICE_ID, 0);
-        const corner = getBacteriaState(DEVICE_ID).patch.snapshots[0]?.paramValues ?? {};
-        expect(corner).toHaveProperty('band0_drive');
-        expect(Object.keys(corner).filter((key) => key.includes('driveCurve'))).toEqual([]);
+            captureBacteriaSnapshot(DEVICE_ID, 0);
+            const corner = getBacteriaState(DEVICE_ID).patch.snapshots[0]?.paramValues ?? {};
+            expect(corner).toHaveProperty('band0_drive');
+            expect(Object.keys(corner).filter((key) => key.includes('driveCurve'))).toEqual([]);
+        } finally {
+            await runProjectLoadTransaction().prepare();
+        }
     });
 });
