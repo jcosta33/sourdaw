@@ -186,6 +186,7 @@ export const RecentProjectsSubmenu = (): ReactElement => (
         <DropdownMenuSubTrigger>{SAVED_PROJECT_NAVIGATION_LABELS.recent}</DropdownMenuSubTrigger>
         <DropdownMenuPortal>
             <DropdownMenuSubContent
+                collisionPadding={8}
                 loop
                 className="w-56 max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto overscroll-contain"
             >
