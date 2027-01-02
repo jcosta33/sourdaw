@@ -116,6 +116,7 @@ pub(crate) fn effective_buffer_size(
     super::negotiated_buffer_size(supported)
 }
 
+#[derive(Default)]
 pub(crate) struct AudioThreadOpenConfig {
     pub requested_buffer_frames: Option<usize>,
     pub force_default_buffer: bool,

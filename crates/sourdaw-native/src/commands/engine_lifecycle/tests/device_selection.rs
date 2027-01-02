@@ -2,8 +2,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use daw_engine::{
-    OutputDeviceFallbackNotice, OutputFallbackReason, RequestedAudioDevice,
-    MACOS_AGGREGATE_DEVICE_HINT,
+    engine_handle_for_command_capture, AudioDeviceDescriptor, AudioDeviceInventory,
+    BufferSizeRange, EngineOpenOptions, OutputDeviceFallbackNotice, OutputFallbackReason,
+    RequestedAudioDevice, MACOS_AGGREGATE_DEVICE_HINT,
 };
 use serde_json::{json, Value};
 
@@ -11,11 +12,12 @@ use crate::block_on_test;
 use crate::commands::crumbs::{self, CrumbsState};
 use crate::commands::engine_lifecycle::{
     get_audio_device_status, set_preferred_buffer_frames, set_preferred_input_device,
-    set_preferred_output_device, AudioDeviceStatus, InputOutputClockWarningDto,
-    OutputDeviceFallbackNoticeDto, OutputFallbackReasonDto, ReconfigureBufferOutcome,
-    ReconfigureDeviceOutcome, ReconfigureDeviceResult, RequestedAudioDeviceDto,
+    set_preferred_output_device, AudioDeviceDescriptorDto, AudioDeviceInventoryDto,
+    AudioDeviceStatus, InputOutputClockWarningDto, OutputDeviceFallbackNoticeDto,
+    OutputFallbackReasonDto, ReconfigureBufferOutcome, ReconfigureDeviceOutcome,
+    ReconfigureDeviceResult, RequestedAudioDeviceDto,
 };
-use crate::commands::graph::apply_graph_commands;
+use crate::commands::graph::{apply_graph_commands, start_engine_if_needed_with};
 use crate::host::plugin_window::NoWindowHost;
 use crate::state::AppState;
 
@@ -391,41 +393,150 @@ fn audio_device_status_surfaces_granted_devices_fallback_notice_and_clock_warnin
         }
     );
 
-    // Simulate fallback notice persisted and preferred output cleared by bootstrap,
-    // followed by a buffer reconfigure: the cleared output preference stays None
-    // so restarts do not auto-revert to the missing device until the user chooses one.
-    *state
-        .output_fallback_notice
-        .lock()
-        .expect("fallback notice lock") = Some(fallback);
-    *state
+    // Drive the real bootstrap path with a missing preferred output device and
+    // verify fallback notice persistence, preference clearing, and no auto-revert.
+    let bootstrap_state = AppState::default();
+    let bootstrap_crumbs = CrumbsState::default();
+    let missing_requested = RequestedAudioDevice {
+        id: "out-missing".to_string(),
+        name: Some("Missing DAC".to_string()),
+    };
+    *bootstrap_state
         .preferred_output_device
         .lock()
-        .expect("preferred output lock") = None;
+        .expect("preferred output lock") = Some(missing_requested.clone());
 
-    let buf = block_on_test(set_preferred_buffer_frames(
-        Some(256),
-        &state,
-        &crumbs,
-        &NoWindowHost,
-    ));
-    assert_eq!(buf.outcome, ReconfigureBufferOutcome::Applied);
-    assert!(state
+    let mut recorded_options: Vec<EngineOpenOptions> = Vec::new();
+    let mut kept_commands = Vec::new();
+    start_engine_if_needed_with(&bootstrap_state, 0, false, |options| {
+        recorded_options.push(options.clone());
+        let (mut handle, commands, _retired) =
+            engine_handle_for_command_capture(64).map_err(|e| e.to_string())?;
+        kept_commands.push(commands);
+        handle.set_negotiated_devices_for_test(
+            options.requested_output_device,
+            Some("out-default".to_string()),
+            Some("Built-in".to_string()),
+            Some(OutputDeviceFallbackNotice {
+                requested_device_id: "out-missing".to_string(),
+                requested_device_name: Some("Missing DAC".to_string()),
+                granted_device_id: Some("out-default".to_string()),
+                granted_device_name: Some("Built-in".to_string()),
+                reason: OutputFallbackReason::DeviceMissing,
+            }),
+            options.requested_input_device,
+        );
+        Ok(handle)
+    })
+    .expect("bootstrap succeeds on fallback");
+
+    assert_eq!(recorded_options.len(), 1);
+    assert_eq!(
+        recorded_options[0].requested_output_device,
+        Some(missing_requested)
+    );
+    assert!(bootstrap_state
         .preferred_output_device
         .lock()
         .expect("preferred output lock")
         .is_none());
-    assert!(state
-        .output_fallback_notice
-        .lock()
-        .expect("fallback notice lock")
-        .is_some());
+    let persisted_notice = OutputDeviceFallbackNoticeDto {
+        requested_device_id: "out-missing".to_string(),
+        requested_device_name: Some("Missing DAC".to_string()),
+        granted_device_id: Some("out-default".to_string()),
+        granted_device_name: Some("Built-in".to_string()),
+        reason: OutputFallbackReasonDto::DeviceMissing,
+    };
+    assert_eq!(
+        bootstrap_state
+            .output_fallback_notice
+            .lock()
+            .expect("fallback notice lock")
+            .as_ref()
+            .map(Into::into),
+        Some(persisted_notice.clone())
+    );
 
-    let explicit_reset = select_output(None, &state, &crumbs);
+    let buf = block_on_test(set_preferred_buffer_frames(
+        Some(256),
+        &bootstrap_state,
+        &bootstrap_crumbs,
+        &NoWindowHost,
+    ));
+    assert_eq!(buf.outcome, ReconfigureBufferOutcome::Applied);
+    assert_eq!(
+        get_audio_device_status(&bootstrap_state),
+        AudioDeviceStatus {
+            running: false,
+            requested_output_device: None,
+            granted_output_device_id: None,
+            granted_output_device_name: None,
+            output_fallback_notice: Some(persisted_notice),
+            requested_input_device: None,
+            clock_drift_warning: None,
+        }
+    );
+
+    start_engine_if_needed_with(&bootstrap_state, 0, false, |options| {
+        recorded_options.push(options);
+        let (handle, commands, _retired) =
+            engine_handle_for_command_capture(64).map_err(|e| e.to_string())?;
+        kept_commands.push(commands);
+        Ok(handle)
+    })
+    .expect("second bootstrap succeeds without auto-revert");
+    assert_eq!(recorded_options.len(), 2);
+    assert_eq!(recorded_options[1].requested_output_device, None);
+
+    let explicit_reset = select_output(None, &bootstrap_state, &bootstrap_crumbs);
     assert_eq!(explicit_reset.outcome, ReconfigureDeviceOutcome::Applied);
-    assert!(state
+    assert!(bootstrap_state
         .output_fallback_notice
         .lock()
         .expect("fallback notice lock")
         .is_none());
+}
+
+#[test]
+fn audio_device_inventory_dto_maps_outputs_and_inputs_accurately() {
+    let inventory = AudioDeviceInventory {
+        outputs: vec![AudioDeviceDescriptor {
+            id: "out-usb".to_string(),
+            name: "USB Interface Out".to_string(),
+            is_default: true,
+            supported_buffer_size_range: BufferSizeRange::new(64, 2048, 64),
+            supported_sample_rates: vec![44_100, 48_000, 96_000],
+        }],
+        inputs: vec![AudioDeviceDescriptor {
+            id: "in-mic".to_string(),
+            name: "Condenser Mic".to_string(),
+            is_default: false,
+            supported_buffer_size_range: None,
+            supported_sample_rates: vec![48_000],
+        }],
+    };
+
+    assert_eq!(
+        AudioDeviceInventoryDto::from(inventory),
+        AudioDeviceInventoryDto {
+            outputs: vec![AudioDeviceDescriptorDto {
+                id: "out-usb".to_string(),
+                name: "USB Interface Out".to_string(),
+                is_default: true,
+                supported_min_buffer_frames: Some(64),
+                supported_max_buffer_frames: Some(2048),
+                supported_step_buffer_frames: Some(64),
+                supported_sample_rates: vec![44_100, 48_000, 96_000],
+            }],
+            inputs: vec![AudioDeviceDescriptorDto {
+                id: "in-mic".to_string(),
+                name: "Condenser Mic".to_string(),
+                is_default: false,
+                supported_min_buffer_frames: None,
+                supported_max_buffer_frames: None,
+                supported_step_buffer_frames: None,
+                supported_sample_rates: vec![48_000],
+            }],
+        }
+    );
 }

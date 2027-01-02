@@ -60,6 +60,20 @@ pub(in crate::commands::graph) fn start_engine_if_needed(
     preview_count: usize,
     rolling_aux: bool,
 ) -> Result<(), Result<Value, GraphRefusal>> {
+    start_engine_if_needed_with(state, preview_count, rolling_aux, |options| {
+        daw_engine::EngineHandle::open(options).map_err(|error| error.to_string())
+    })
+}
+
+pub(crate) fn start_engine_if_needed_with<F>(
+    state: &AppState,
+    preview_count: usize,
+    rolling_aux: bool,
+    open_engine: F,
+) -> Result<(), Result<Value, GraphRefusal>>
+where
+    F: FnOnce(daw_engine::EngineOpenOptions) -> Result<daw_engine::EngineHandle, String>,
+{
     if preview_count == 0 && !rolling_aux {
         let requested_buffer_frames = *state.preferred_buffer_frames.lock().map_err(|error| {
             Err(GraphRefusal::lock_poisoned(
@@ -88,7 +102,7 @@ pub(in crate::commands::graph) fn start_engine_if_needed(
             })?
             .clone();
         if let Err(failure) = start_into_empty_slot(&state.engine, || {
-            daw_engine::EngineHandle::open(daw_engine::EngineOpenOptions {
+            open_engine(daw_engine::EngineOpenOptions {
                 requested_buffer_frames,
                 requested_output_device,
                 requested_input_device,

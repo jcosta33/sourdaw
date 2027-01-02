@@ -1,4 +1,5 @@
-use std::sync::{Arc, OnceLock};
+use std::cell::RefCell;
+use std::sync::OnceLock;
 
 use crate::device::{
     assess_clock_drift_warning, collect_supported_sample_rates, enumerate_audio_devices_with,
@@ -62,18 +63,24 @@ impl OutputBackend for FakeMultiDeviceOutputBackend {
     fn enumerate_outputs() -> Vec<AudioDeviceDescriptor> {
         let mut devices = vec![
             AudioDeviceDescriptor {
-                id: "out-usb-b".to_string(),
-                name: "USB Interface".to_string(),
+                id: "out-a-hdmi".to_string(),
+                name: "Zeta HDMI".to_string(),
                 is_default: false,
                 supported_buffer_size_range: BufferSizeRange::new(64, 1024, 64),
-                supported_sample_rates: collect_supported_sample_rates(&[(44_100, 96_000)], Some(48_000)),
+                supported_sample_rates: collect_supported_sample_rates(
+                    &[(44_100, 96_000)],
+                    Some(48_000),
+                ),
             },
             AudioDeviceDescriptor {
-                id: "out-usb-a".to_string(),
-                name: "USB Interface".to_string(),
+                id: "out-z-usb".to_string(),
+                name: "Alpha Interface".to_string(),
                 is_default: false,
-                supported_buffer_size_range: BufferSizeRange::new(64, 1024, 64),
-                supported_sample_rates: collect_supported_sample_rates(&[(48_000, 48_000)], Some(48_000)),
+                supported_buffer_size_range: BufferSizeRange::new(128, 512, 64),
+                supported_sample_rates: collect_supported_sample_rates(
+                    &[(48_000, 48_000)],
+                    Some(48_000),
+                ),
             },
             AudioDeviceDescriptor {
                 id: "out-default".to_string(),
@@ -107,10 +114,15 @@ impl OpenOutput for FakeOpenOutput {
 struct FakeMultiDeviceInputBackend;
 struct FakeOpenInput(NegotiatedInput);
 
+thread_local! {
+    static OPENED_INPUT_DEVICE_IDS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
 impl InputBackend for FakeMultiDeviceInputBackend {
     type Open = FakeOpenInput;
 
     fn open_default_input(request: InputOpenRequest) -> Result<Self::Open, InputOpenRefusal> {
+        OPENED_INPUT_DEVICE_IDS.with(|ids| ids.borrow_mut().push("in-default".to_string()));
         Ok(FakeOpenInput(NegotiatedInput {
             sample_rate: request.engine_sample_rate,
             channels: 2,
@@ -124,8 +136,15 @@ impl InputBackend for FakeMultiDeviceInputBackend {
         device_id: &str,
         request: InputOpenRequest,
     ) -> Result<Self::Open, InputOpenRefusal> {
+        OPENED_INPUT_DEVICE_IDS.with(|ids| ids.borrow_mut().push(device_id.to_string()));
         match device_id {
-            "in-default" => Self::open_default_input(request),
+            "in-default" => Ok(FakeOpenInput(NegotiatedInput {
+                sample_rate: request.engine_sample_rate,
+                channels: 2,
+                period_frames: 512,
+                device_id: Some("in-default".to_string()),
+                device_name: Some("Built-in Mic".to_string()),
+            })),
             "in-usb" => Ok(FakeOpenInput(NegotiatedInput {
                 sample_rate: request.engine_sample_rate,
                 channels: 2,
@@ -187,35 +206,67 @@ fn device_enumeration_sorts_default_first_and_deduplicates_sample_rates() {
         inventory
             .outputs
             .iter()
-            .map(|d| (d.id.as_str(), d.is_default))
+            .map(|d| (
+                d.id.as_str(),
+                d.name.as_str(),
+                d.is_default,
+                d.supported_buffer_size_range,
+                d.supported_sample_rates.as_slice(),
+            ))
             .collect::<Vec<_>>(),
         vec![
-            ("out-default", true),
-            ("out-usb-a", false),
-            ("out-usb-b", false),
+            (
+                "out-default",
+                "Zeta Built-in",
+                true,
+                BufferSizeRange::new(128, 2048, 128),
+                &[44_100, 48_000, 88_200, 96_000, 176_400, 192_000][..],
+            ),
+            (
+                "out-z-usb",
+                "Alpha Interface",
+                false,
+                BufferSizeRange::new(128, 512, 64),
+                &[48_000][..],
+            ),
+            (
+                "out-a-hdmi",
+                "Zeta HDMI",
+                false,
+                BufferSizeRange::new(64, 1024, 64),
+                &[44_100, 48_000, 88_200, 96_000][..],
+            ),
         ]
-    );
-    assert_eq!(
-        inventory.outputs[0].supported_sample_rates,
-        vec![44_100, 48_000, 88_200, 96_000, 176_400, 192_000]
-    );
-    assert_eq!(
-        inventory.outputs[2].supported_sample_rates,
-        vec![44_100, 48_000, 88_200, 96_000]
     );
     assert_eq!(
         inventory
             .inputs
             .iter()
-            .map(|d| (d.id.as_str(), d.is_default))
+            .map(|d| (
+                d.id.as_str(),
+                d.name.as_str(),
+                d.is_default,
+                d.supported_buffer_size_range,
+                d.supported_sample_rates.as_slice(),
+            ))
             .collect::<Vec<_>>(),
-        vec![("in-default", true), ("in-usb", false)]
+        vec![
+            (
+                "in-default",
+                "Built-in Mic",
+                true,
+                BufferSizeRange::new(128, 1024, 128),
+                &[44_100, 48_000][..],
+            ),
+            (
+                "in-usb",
+                "Audio Interface In",
+                false,
+                BufferSizeRange::new(64, 512, 64),
+                &[48_000][..],
+            ),
+        ]
     );
-    assert_eq!(
-        inventory.inputs[0].supported_sample_rates,
-        vec![44_100, 48_000]
-    );
-    assert_eq!(inventory.inputs[1].supported_sample_rates, vec![48_000]);
 }
 
 #[test]
@@ -293,6 +344,8 @@ fn missing_or_refusing_output_device_falls_back_to_default_with_notice() {
 
 #[test]
 fn attach_capture_opens_specific_input_device_and_names_missing_device() {
+    OPENED_INPUT_DEVICE_IDS.with(|ids| ids.borrow_mut().clear());
+
     let (tx, _rx) = engine_event_channel();
     let sink = super::super::stream::stream_error_sink(
         StreamSide::Input,
@@ -311,6 +364,7 @@ fn attach_capture_opens_specific_input_device_and_names_missing_device() {
         RetrospectiveWriter::inert(),
     );
     assert!(opened.is_ok(), "requested input device opens");
+    OPENED_INPUT_DEVICE_IDS.with(|ids| assert_eq!(&*ids.borrow(), &["in-usb".to_string()]));
 
     let (tx_missing, _rx_missing) = engine_event_channel();
     let sink_missing = super::super::stream::stream_error_sink(
@@ -336,6 +390,12 @@ fn attach_capture_opens_specific_input_device_and_names_missing_device() {
         refusal.stream_error_kind(),
         StreamErrorKind::DeviceNotAvailable
     );
+    OPENED_INPUT_DEVICE_IDS.with(|ids| {
+        assert_eq!(
+            &*ids.borrow(),
+            &["in-usb".to_string(), "in-missing".to_string()]
+        )
+    });
 }
 
 #[test]

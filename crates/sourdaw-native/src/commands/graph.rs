@@ -190,6 +190,8 @@ mod values;
 mod wire;
 
 pub(crate) use device::hosted::BoundHostedInstance;
+#[cfg(test)]
+pub(crate) use live::bootstrap::start_engine_if_needed_with;
 pub use live::apply::apply_graph_commands;
 pub use offline::render_graph_offline;
 #[allow(unused_imports)]
