@@ -501,7 +501,7 @@ describe('a single selection whose characters oppose', () => {
         expect(result.mixIntent?.requestedDescriptors).toEqual([]);
     });
 
-    it('states a contradiction with a hold the request keeps without naming a pair, since no two characters pull', () => {
+    it('omits only the track whose recipe contradicts a hold without splitting into alternatives, scheduling the rest', () => {
         const prompt = 'keep the vocal intimate and make it punchier';
         const runId = createLiveRun();
         const result = compileOpposing(['punchy'], prompt, runId, {
@@ -517,9 +517,130 @@ describe('a single selection whose characters oppose', () => {
         });
 
         expect(result.mixAlternatives).toBeUndefined();
-        expect(refusalOfPooledRun(result, ['punchy'], prompt, runId)).toContain(
-            'would be asked to move a metric one way and another, or to move one the request holds'
-        );
+        const brief = result.composedBrief;
+        const mixIntent = readBriefMixIntent({
+            catalogId: getBriefMixIntentCatalog().catalogId,
+            requestedDescriptors: ['punchy'],
+        });
+        if (brief === null || mixIntent === null) {
+            throw new TypeError('Expected a composed brief and a selection from the live catalogue');
+        }
+        const prepared = prepareVibeRunSchedule({
+            prompt,
+            context: getProjectContext(),
+            reading: result.constraintReading ?? { constraints: [], unsupported: [] },
+            brief,
+            mixIntent,
+            runId,
+            priorReceipts: [],
+        });
+        expect(prepared.status).toBe('prepared');
+        if (prepared.status !== 'prepared') {
+            throw new TypeError('Expected the non-clashing tracks to prepare a schedule');
+        }
+        expect(prepared.batches.flatMap((batch) => batch.targetIds)).toEqual([DRUMS_ID, BASS_ID]);
+        expect(prepared.candidate.plan.constraintOmissions).toEqual([
+            expect.objectContaining({
+                targetId: VOCAL_ID,
+                recipeId: 'vocal-punchy',
+                descriptor: 'punchy',
+                clause: 'keep the vocal intimate',
+                reason: 'metric-hold',
+            }),
+        ]);
+    });
+
+    it('unschedules without naming an opposing pair when every plannable track clashes with a hold', () => {
+        const prompt = 'keep the vocal intimate and make it punchier';
+        const runId = createLiveRun();
+        const result = compileOpposing(['punchy'], prompt, runId, {
+            constraints: [
+                {
+                    constraintId: 'vocal-intimacy-v1',
+                    clause: 'keep the vocal intimate',
+                    scope: { kind: 'tracks', trackIds: [VOCAL_ID] },
+                    protection: { kind: 'exclude-dimension', dimension: 'ambience' },
+                },
+            ],
+            unsupported: [],
+        });
+
+        expect(result.mixAlternatives).toBeUndefined();
+        const brief = result.composedBrief;
+        const mixIntent = readBriefMixIntent({
+            catalogId: getBriefMixIntentCatalog().catalogId,
+            requestedDescriptors: ['punchy'],
+        });
+        if (brief === null || mixIntent === null) {
+            throw new TypeError('Expected a composed brief and a selection from the live catalogue');
+        }
+        const prepared = prepareVibeRunSchedule({
+            prompt,
+            context: getProjectContext(),
+            reading: result.constraintReading ?? { constraints: [], unsupported: [] },
+            brief,
+            mixIntent,
+            runId,
+            priorReceipts: [],
+            protectedTrackIds: [DRUMS_ID, BASS_ID],
+        });
+        expect(prepared.status).toBe('unscheduled');
+        if (prepared.status !== 'unscheduled') {
+            throw new TypeError('Expected unscheduled status');
+        }
+        const text = prepared.lines.join('\n');
+        expect(text).toContain('Vocal');
+        expect(text).toContain('punchy');
+        expect(text).toContain('"keep the vocal intimate"');
+        expect(text).not.toContain('would be asked to move a metric one way and another:');
+    });
+
+    it('does not split into opposing readings when a constraint already omits the conflicting character', () => {
+        const prompt = "make this warm and bright, don't touch the low end";
+        const runId = createLiveRun();
+        const result = compileOpposing(['warm', 'bright'], prompt, runId, {
+            constraints: [
+                {
+                    constraintId: 'low-end-untouched-v1',
+                    clause: "don't touch the low end",
+                    scope: { kind: 'mix' },
+                    protection: { kind: 'exclude-dimension', dimension: 'low-frequency-band' },
+                },
+            ],
+            unsupported: [],
+        });
+
+        expect(result.mixAlternatives).toBeUndefined();
+        expect(result.mixIntent?.requestedDescriptors).toEqual(['warm', 'bright']);
+        const brief = result.composedBrief;
+        const mixIntent = readBriefMixIntent({
+            catalogId: getBriefMixIntentCatalog().catalogId,
+            requestedDescriptors: result.mixIntent?.requestedDescriptors ?? [],
+        });
+        if (brief === null || mixIntent === null) {
+            throw new TypeError('Expected a composed brief and a selection from the live catalogue');
+        }
+        const prepared = prepareVibeRunSchedule({
+            prompt,
+            context: getProjectContext(),
+            reading: result.constraintReading ?? { constraints: [], unsupported: [] },
+            brief,
+            mixIntent,
+            runId,
+            priorReceipts: [],
+        });
+        expect(prepared.status).toBe('prepared');
+        if (prepared.status !== 'prepared') {
+            throw new TypeError('Expected surviving bright recipes to prepare a schedule');
+        }
+        expect(prepared.batches.map((batch) => batch.objective.descriptors)).toEqual([
+            ['bright'],
+            ['bright'],
+            ['bright'],
+        ]);
+        const omissions = prepared.candidate.plan.constraintOmissions;
+        expect(omissions.length).toBeGreaterThan(0);
+        expect(omissions.every((omission) => omission.descriptor === 'warm')).toBe(true);
     });
 
     it('offers the original warm and bright readings within the name cap beside neutral characters', () => {

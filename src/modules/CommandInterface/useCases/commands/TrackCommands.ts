@@ -36,7 +36,7 @@ export const trackCommands: CallableCommandEntry[] = [
         description: 'Create a new bus track',
         category: 'Track',
         action: (onCommitted?: () => void) => {
-            void executeCommandAction(onCommitted, { type: 'createBus', payload: { name: 'Bus' } });
+            void executeCommandAction(onCommitted, { type: 'addTrack', payload: { kind: 'bus' } });
         },
     },
     {

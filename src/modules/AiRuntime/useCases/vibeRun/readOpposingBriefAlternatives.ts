@@ -1,5 +1,6 @@
 import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
 
+import { type PerceptualConstraintReading } from '../../models/PerceptualConstraint';
 import { type ProjectContext, type ProjectContextProductionBrief } from '../../models/ProjectContext';
 import { BRIEF_ALTERNATIVE_NAME_MAX_LENGTH, type CatalogBriefMixAlternative } from '../readBriefMixAlternatives';
 import { type CatalogBriefMixIntent } from '../readBriefMixIntent';
@@ -24,16 +25,21 @@ export function readOpposingBriefAlternatives(input: {
     context: ProjectContext;
     brief: ProjectContextProductionBrief;
     mixIntent: CatalogBriefMixIntent;
+    constraintReading?: PerceptualConstraintReading;
 }): CatalogBriefMixAlternative[] {
     const requestedDescriptors: readonly MixDescriptor[] = input.mixIntent.requestedDescriptors;
     if (requestedDescriptors.length < 2) {
         return [];
     }
-    const candidate = readVibeRunCandidates(
-        { context: input.context, brief: input.brief, descriptors: requestedDescriptors },
-        getMixRecipeCatalog(),
-        []
-    );
+    const candidateInput: Parameters<typeof readVibeRunCandidates>[0] = {
+        context: input.context,
+        brief: input.brief,
+        descriptors: requestedDescriptors,
+    };
+    if (input.constraintReading !== undefined) {
+        candidateInput.constraintReading = input.constraintReading;
+    }
+    const candidate = readVibeRunCandidates(candidateInput, getMixRecipeCatalog(), []);
     const opposing = readOpposingVibeQualities(candidate.plan.batches);
     const readings = partitionOpposingVibeQualities(requestedDescriptors, opposing);
     if (readings === null) {

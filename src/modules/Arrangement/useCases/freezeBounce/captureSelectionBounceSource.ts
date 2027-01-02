@@ -49,7 +49,7 @@ export function captureSelectionBounceSource(track: Track, signal?: AbortSignal)
         targetTrack: sampledTrack,
         allTracks: tracks,
         sidechainRoutes: project.sidechainRoutes,
-        includeSendReturns: true,
+        includeSendReturns: false,
     });
     const toasterIds = new Set(renderTracks.filter((row) => hasPadOutputHost(row.devices)).map((row) => row.id));
     const sourceTracks = tracks.filter(

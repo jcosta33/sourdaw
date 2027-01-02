@@ -83,10 +83,13 @@ function renderSweptNoiseRiser(): [Float32Array, Float32Array] {
     biquadSweep(right, { type: 'highpass', q: 0.7, freqStart: 220, freqEnd: 5200 });
     biquadSweep(right, { type: 'lowpass', q: 1, freqStart: 550, freqEnd: 12500 });
 
-    // Non-linear ramp — push most of the energy into the final third.
+    // Non-linear ramp — push most of the energy into the final third, with a 5 ms fade-out to avoid a tail click.
+    const fadeSamples = Math.min(left.length, Math.floor(0.005 * SAMPLE_RATE));
     for (let i = 0; i < left.length; i++) {
         const t = i / left.length;
-        const a = t ** 2;
+        const remaining = left.length - 1 - i;
+        const fade = remaining < fadeSamples ? remaining / fadeSamples : 1;
+        const a = t ** 2 * fade;
         left[i]! *= a;
         right[i]! *= a;
     }

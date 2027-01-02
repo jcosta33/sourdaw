@@ -197,8 +197,8 @@ describe('TimelineEmptyMenu', () => {
 
         fireEvent.click(screen.getByText('Add Bus Track'));
 
-        expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'createBus', payload: { name: 'Bus' } });
-        expect(dispatchedActions()).not.toContainEqual(expect.objectContaining({ type: 'addTrack' }));
+        expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'addTrack', payload: { kind: 'bus' } });
+        expect(dispatchedActions()).not.toContainEqual(expect.objectContaining({ type: 'createBus' }));
         expect(mockOnClose).toHaveBeenCalled();
     });
 

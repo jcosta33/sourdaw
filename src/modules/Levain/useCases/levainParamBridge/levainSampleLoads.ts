@@ -34,6 +34,7 @@ type SampleLoadRegistration = {
     activePort: (deviceId: string) => MessagePort | undefined;
     isDeviceActive: (deviceId: string) => boolean;
     progressObserver: (deviceId: string) => RegistrationProgressObserver | undefined;
+    onBankCommitted?: (deviceId: string, micPositions: readonly (MicPositionType | null)[]) => void;
 };
 
 type LevainSampleLoadState = {
@@ -158,6 +159,36 @@ async function followCurrentSampleLoad(operation: SampleLoadOperation): Promise<
     return outcome;
 }
 
+function registerSampleLoadOperation(
+    state: LevainSampleLoadState,
+    deviceId: string,
+    controller: AbortController,
+    observedLoad: Promise<LevainSampleLoadOutcome>
+): SampleLoadOperation {
+    const { promise: aborted, resolve: resolveAborted } = Promise.withResolvers<LevainSampleLoadOutcome>();
+    function onAbort(): void {
+        resolveAborted('cancelled');
+    }
+    controller.signal.addEventListener('abort', onAbort, { once: true });
+    const completion = Promise.race([observedLoad, aborted]).finally(() => {
+        controller.signal.removeEventListener('abort', onAbort);
+    });
+    const operation: SampleLoadOperation = { controller, completion };
+    const previous = state.loadOperations.get(deviceId);
+    if (previous) {
+        previous.successor = operation;
+        previous.controller.abort();
+    }
+    state.loadOperations.set(deviceId, operation);
+    void completion.then(() => {
+        if (state.loadOperations.get(deviceId) === operation) {
+            state.loadOperations.delete(deviceId);
+        }
+        return undefined;
+    });
+    return operation;
+}
+
 function loadSamplesForInstrument(
     state: LevainSampleLoadState,
     deviceId: string,
@@ -220,6 +251,9 @@ function loadSamplesForInstrument(
             // have just changed the committed bank a later rejection
             // reads back.
             publishLoadedBank(state, deviceId);
+            if (micPositions && state.registration.activePort(deviceId) === port && !controller.signal.aborted) {
+                state.registration.onBankCommitted?.(deviceId, micPositions);
+            }
             // A superseding load already owns the UI; don't claim ready over it.
             if (controller.signal.aborted) {
                 return 'cancelled';
@@ -235,6 +269,10 @@ function loadSamplesForInstrument(
             // (or still holds) the publish.
             if (markLoadSettledIfCurrent(state, deviceId, sequence)) {
                 publishLoadedBank(state, deviceId);
+                const sounding = soundingBank(state, deviceId);
+                if (sounding) {
+                    state.registration.onBankCommitted?.(deviceId, sounding.micPositions);
+                }
             }
             if (controller.signal.aborted) {
                 return 'cancelled';
@@ -243,28 +281,7 @@ function loadSamplesForInstrument(
             return 'failed';
         }
     );
-    const { promise: aborted, resolve: resolveAborted } = Promise.withResolvers<LevainSampleLoadOutcome>();
-    function onAbort(): void {
-        resolveAborted('cancelled');
-    }
-    controller.signal.addEventListener('abort', onAbort, { once: true });
-    const completion = Promise.race([observedLoad, aborted]).finally(() => {
-        controller.signal.removeEventListener('abort', onAbort);
-    });
-    const operation: SampleLoadOperation = { controller, completion };
-    const previous = state.loadOperations.get(deviceId);
-    if (previous) {
-        previous.successor = operation;
-        previous.controller.abort();
-    }
-    state.loadOperations.set(deviceId, operation);
-    void completion.then(() => {
-        if (state.loadOperations.get(deviceId) === operation) {
-            state.loadOperations.delete(deviceId);
-        }
-        return undefined;
-    });
-    return followCurrentSampleLoad(operation);
+    return followCurrentSampleLoad(registerSampleLoadOperation(state, deviceId, controller, observedLoad));
 }
 
 function clearSampleLoad(state: LevainSampleLoadState, deviceId: string): void {

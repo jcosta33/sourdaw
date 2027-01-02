@@ -25,6 +25,7 @@ import { createScheduleTally } from './createScheduleTally';
 import { inspectRenderedPreEdge } from './hasPreEdgeSoundInBuffer';
 import { isTrackMutedWithVca } from './isTrackMutedWithVca';
 import { nativeEngineHostedStripIds } from './nativeEngineHostedStripIds';
+import { classifyNativeOfflineHostedDevice, type NativeOfflineHostedRuntime } from './nativeOfflineHostedDevice';
 import { nativeProgrammeHeadFrames } from './nativeProgrammeHeadFrames';
 import { projectStripTrack, type TargetMixerDisposition } from './projectStripTrack';
 import { readNativeOfflineHostedRuntime } from './readNativeOfflineHostedRuntime';
@@ -84,6 +85,7 @@ type ExecuteNativeSubgraphInput = Readonly<{
     input: RenderNativeSubgraphOfflineInput;
     transport: NativeGraphTransport;
     receipt?: Extract<NativeGraphAvailability, { available: true }>;
+    hostedRuntime: NativeOfflineHostedRuntime;
     nativeTracks: readonly Track[];
     graphCommands: SubgraphGraphCommands;
     nativeDevices: Map<string, AudioGraphDevice>;
@@ -94,7 +96,11 @@ type ExecuteNativeSubgraphInput = Readonly<{
 
 type NativeSubgraphRenderOutput = Readonly<{ rawBuffer: AudioBuffer; tally: OfflineScheduleTally }>;
 
-function projectNativeSubgraphTrack(input: RenderNativeSubgraphOfflineInput, track: Track): Track {
+function projectNativeSubgraphTrack(
+    input: RenderNativeSubgraphOfflineInput,
+    track: Track,
+    hostedRuntime: NativeOfflineHostedRuntime
+): Track {
     const isTarget = track.id === input.targetTrackId;
     const projected = projectStripTrack({
         track,
@@ -102,6 +108,7 @@ function projectNativeSubgraphTrack(input: RenderNativeSubgraphOfflineInput, tra
         includeInserts: input.includeInserts,
         includeAutomation: input.includeAutomation,
         targetMixer: input.targetMixer,
+        keepDevice: (device) => classifyNativeOfflineHostedDevice(device, hostedRuntime) === 'instrument',
     });
     if (!isTarget || input.includeSends) {
         return projected;
@@ -109,20 +116,57 @@ function projectNativeSubgraphTrack(input: RenderNativeSubgraphOfflineInput, tra
     return { ...projected, sends: [] };
 }
 
-function buildNativeSubgraphTracks(input: RenderNativeSubgraphOfflineInput): Track[] {
+function buildNativeSubgraphTracks(
+    input: RenderNativeSubgraphOfflineInput,
+    hostedRuntime: NativeOfflineHostedRuntime
+): Track[] {
     return subgraphAudioTracks(input.renderTracks, input.targetTrackId, input.midiOnlyTrackIds).map((track) =>
-        projectNativeSubgraphTrack(input, track)
+        projectNativeSubgraphTrack(input, track, hostedRuntime)
     );
 }
 
-function buildNativeMidiProgrammeTracks(input: RenderNativeSubgraphOfflineInput): Track[] | undefined {
+function buildNativeMidiProgrammeTracks(
+    input: RenderNativeSubgraphOfflineInput,
+    hostedRuntime: NativeOfflineHostedRuntime
+): Track[] | undefined {
     if (!input.midiOnlyTrackIds || input.midiOnlyTrackIds.length === 0) {
         return undefined;
     }
-    return input.renderTracks.map((track) => projectNativeSubgraphTrack(input, track));
+    return input.renderTracks.map((track) => projectNativeSubgraphTrack(input, track, hostedRuntime));
 }
 
-function resolveSubgraphScheduling(input: RenderNativeSubgraphOfflineInput): NativeScheduling {
+function projectNativeSubgraphLatency(
+    input: RenderNativeSubgraphOfflineInput,
+    nativeTracks: readonly Track[]
+): LatencyCompensationInput {
+    const projectedTarget = nativeTracks.find((track) => track.id === input.targetTrackId);
+    if (!projectedTarget) {
+        return input.latency;
+    }
+    const isolatesTargetOutput =
+        input.targetMixer === 'keepLive' || (!input.includeSends && input.printTrackIds.length === 0);
+    let replacementTarget: Pick<Track, 'id' | 'devices' | 'sends' | 'outputId'> = {
+        ...projectedTarget,
+        outputId: 'master',
+    };
+    if (isolatesTargetOutput) {
+        replacementTarget = { ...replacementTarget, sends: [] };
+    }
+    const nativeTrackIds = new Set(nativeTracks.map((track) => track.id));
+    const routes = input.latency.routes.filter(
+        (route) => !nativeTrackIds.has(route.sourceTrackId) || nativeTrackIds.has(route.targetTrackId)
+    );
+    return {
+        ...input.latency,
+        tracks: input.latency.tracks.map((track) => (track.id === input.targetTrackId ? replacementTarget : track)),
+        routes,
+    };
+}
+
+function resolveSubgraphScheduling(
+    input: RenderNativeSubgraphOfflineInput,
+    latency: LatencyCompensationInput
+): NativeScheduling {
     let base: NativeScheduling;
     if (input.capturedInput === null) {
         const session = input.source?.session ?? captureOfflineRenderSessionSource();
@@ -136,7 +180,7 @@ function resolveSubgraphScheduling(input: RenderNativeSubgraphOfflineInput): Nat
     } else {
         base = input.capturedInput.scheduling;
     }
-    return { ...base, latency: input.latency };
+    return { ...base, latency };
 }
 
 function readSubgraphHostedRuntime(input: RenderNativeSubgraphOfflineInput) {
@@ -335,7 +379,7 @@ async function executeNativeSubgraphRender(
             programmeHooks: buildSubgraphProgrammeHooks(tally, input.historyFrameCount / input.sampleRate),
             sampleRate: input.sampleRate,
             frameCount,
-            durationSeconds: (input.baseFrameCount + input.shiftFrames) / input.sampleRate,
+            durationSeconds: Math.max(frameCount, input.baseFrameCount + input.shiftFrames) / input.sampleRate,
             // Subgraph renders omit regionEndSeconds so clips and notes play on into the tail.
             regionEndSeconds: undefined,
             masterGainValue: 1,
@@ -344,14 +388,14 @@ async function executeNativeSubgraphRender(
             projectPpqEndpoints,
             resolveTempoAtBeat,
             renderableTracks: nativeTracks,
-            midiProgrammeTracks: buildNativeMidiProgrammeTracks(input),
+            midiProgrammeTracks: buildNativeMidiProgrammeTracks(input, execute.hostedRuntime),
             honorMuted: false,
             projectTracks: input.projectTracks,
             scheduledTracks: nativeTracks,
             contributingTrackIds: contributors.contributingTrackIds,
             soloGatedByTrackId: new Map(),
             vcaMultiplierByTrackId: new Map(nativeTracks.map((track) => [track.id, 1])),
-            hostedPluginRuntime: readSubgraphHostedRuntime(input),
+            hostedPluginRuntime: execute.hostedRuntime,
             printsCompensationHead: true,
             onWarning: input.onWarning,
             // Progress is dispatched only on delivery below, never before a possible decline.
@@ -423,11 +467,13 @@ export async function renderNativeSubgraphOffline(
     if (!availability.available) {
         return null;
     }
-    const nativeTracks = buildNativeSubgraphTracks(input);
-    const scheduling = resolveSubgraphScheduling(input);
+    const hostedRuntime = readSubgraphHostedRuntime(input);
+    const nativeTracks = buildNativeSubgraphTracks(input, hostedRuntime);
+    const projectedLatency = projectNativeSubgraphLatency(input, nativeTracks);
+    const scheduling = resolveSubgraphScheduling(input, projectedLatency);
     const contributors = resolveSubgraphContributors(input);
     const compensationHeadFrameCount = nativeProgrammeHeadFrames(
-        input.latency,
+        projectedLatency,
         nativeEngineHostedStripIds(nativeTracks),
         input.sampleRate
     );
@@ -437,14 +483,14 @@ export async function renderNativeSubgraphOffline(
             frameCount,
             renderableTracks: nativeTracks,
             scheduledTracks: nativeTracks,
-            midiProgrammeTracks: buildNativeMidiProgrammeTracks(input),
+            midiProgrammeTracks: buildNativeMidiProgrammeTracks(input, hostedRuntime),
             gainEnvelopes: scheduling.gainEnvelopes,
-            sidechainRoutes: input.latency.routes,
+            sidechainRoutes: projectedLatency.routes,
             modulators: selectSubgraphGateModulators(input, scheduling.modulators),
             adjustmentLayers: selectSubgraphGateLayers(input),
             projectTrackIds: input.projectTracks.map((track) => track.id),
             projectTracks: input.projectTracks,
-            hostedPluginRuntime: readSubgraphHostedRuntime(input),
+            hostedPluginRuntime: hostedRuntime,
         },
         availability
     );
@@ -457,6 +503,7 @@ export async function renderNativeSubgraphOffline(
         input,
         transport: 'receipt' in selection ? selection.receipt.transport : selection.transport,
         receipt: 'receipt' in selection ? selection.receipt : undefined,
+        hostedRuntime,
         nativeTracks,
         graphCommands,
         nativeDevices,

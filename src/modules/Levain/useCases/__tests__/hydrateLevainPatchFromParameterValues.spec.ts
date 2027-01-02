@@ -153,3 +153,46 @@ describe('release trigger hydration', () => {
         expect(result.releaseTriggers.durationScaleMax).toBe(1000);
     });
 });
+
+describe('performance knob macro hydration', () => {
+    it('hydrates all eight named macro positions from parameterValues', () => {
+        const result = hydrateLevainPatchFromParameterValues({
+            parameterValues: {
+                macroDynamics: 0.2,
+                macroExpression: 0.3,
+                macroVibrato: 0.4,
+                macroTightness: 0.9,
+                macroSpace: 0.8,
+                macroTone: 0.7,
+                macroAttack: 0.6,
+                macroRelease: 0.1,
+            },
+            patch: DEFAULT_PATCH,
+        });
+        expect(result.macros).toEqual([0.2, 0.3, 0.4, 0.9, 0.8, 0.7, 0.6, 0.1]);
+    });
+
+    it('clamps saved macro values to [0, 1] and ignores non-finite values', () => {
+        const result = hydrateLevainPatchFromParameterValues({
+            parameterValues: {
+                macroDynamics: 1.5,
+                macroExpression: -0.4,
+                macroVibrato: Number.NaN,
+                macroTone: Number.POSITIVE_INFINITY,
+            },
+            patch: DEFAULT_PATCH,
+        });
+        expect(result.macros[0]).toBe(1);
+        expect(result.macros[1]).toBe(0);
+        expect(result.macros[2]).toBe(DEFAULT_PATCH.macros[2]);
+        expect(result.macros[5]).toBe(DEFAULT_PATCH.macros[5]);
+    });
+
+    it('keeps default macro values when macro keys are absent', () => {
+        const result = hydrateLevainPatchFromParameterValues({
+            parameterValues: { masterGain: 0.9 },
+            patch: DEFAULT_PATCH,
+        });
+        expect(result.macros).toEqual(DEFAULT_PATCH.macros);
+    });
+});

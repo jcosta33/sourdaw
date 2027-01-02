@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { initDeviceStateReconciliation } from '#/app/initDeviceStateReconciliation';
 import { nativeSampleBankKey } from '#/app/nativeSampleBanks';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
@@ -19,9 +21,10 @@ import {
     trackStore,
     type Track,
 } from '#/modules/Arrangement/stores';
+import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
-import { clearUndoHistory } from '#/modules/Command/useCases';
+import { clearUndoHistory, undo } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,
@@ -159,6 +162,7 @@ function clickArticulation(name: string): void {
 describe('LevainPanel edits reach the live engine', () => {
     let setParam: SetParamMock;
     let rafCallbacks: FrameRequestCallback[];
+    let stopReconciliation: () => void = () => undefined;
 
     /** Run the rAF batch the param bridge coalesces engine writes into. */
     function flushFrames(): void {
@@ -181,7 +185,9 @@ describe('LevainPanel edits reach the live engine', () => {
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
         registerProjectSlotProjections();
+        stopReconciliation = initDeviceStateReconciliation();
         clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
         registerHandlerMap(getLevainHandlers());
         clearUndoHistory();
         mocks.autoLoadLevainSamples.mockClear();
@@ -203,6 +209,7 @@ describe('LevainPanel edits reach the live engine', () => {
             writeNativeBuiltinParameters,
             sendNativeLiveMidiControl,
         });
+        fillAudioEngineToken();
         setNotificationEventBus({ emit: vi.fn(() => Promise.resolve()), on: vi.fn() });
 
         trackStore.set({ ...defaultTrackState, tracks: makeLevainTracks() });
@@ -214,9 +221,11 @@ describe('LevainPanel edits reach the live engine', () => {
         // together so each case reads only what the panel edit sent.
         setParam.mockClear();
         writeNativeBuiltinParameters.mockClear();
+        sendNativeLiveMidiControl.mockClear();
     });
 
     afterEach(() => {
+        stopReconciliation();
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         clearHandlerRegistry();
         clearUndoHistory();
@@ -270,6 +279,7 @@ describe('LevainPanel edits reach the live engine', () => {
             writeNativeBuiltinParameters,
             sendNativeLiveMidiControl,
         });
+        fillAudioEngineToken();
         setNotificationEventBus({ emit: vi.fn(() => Promise.resolve()), on: vi.fn() });
         render(<LevainPanel deviceId={DEVICE_ID} />);
 
@@ -304,5 +314,51 @@ describe('LevainPanel edits reach the live engine', () => {
 
         expect(offlineValue(posted, 'mic_0_volume')).toBe(0.8);
         expect(lastLiveValue(setParam, 'mic_0_volume')).toBe(offlineValue(posted, 'mic_0_volume'));
+    });
+
+    it('persists a turned performance knob, matches offline render, and undoes cleanly', async () => {
+        render(<LevainPanel deviceId={DEVICE_ID} />);
+        const toneKnob = screen.getByRole('slider', { name: 'Tone' });
+        Object.defineProperties(toneKnob, {
+            setPointerCapture: { value: vi.fn() },
+            releasePointerCapture: { value: vi.fn() },
+        });
+
+        for (const [type, clientY] of [
+            ['pointerdown', 100],
+            ['pointermove', 80],
+        ] as const) {
+            const event = new MouseEvent(type, { bubbles: true, button: 0, clientY });
+            Object.defineProperty(event, 'pointerId', { value: 1 });
+            fireEvent(toneKnob, event);
+        }
+        await act(async () => {
+            const up = new MouseEvent('pointerup', { bubbles: true, button: 0, clientY: 80 });
+            Object.defineProperty(up, 'pointerId', { value: 1 });
+            fireEvent(toneKnob, up);
+        });
+
+        await vi.waitFor(() => {
+            expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.macroTone).toBe(0.63);
+        });
+        await vi.waitFor(() => {
+            expect(toneKnob).toHaveAttribute('aria-valuenow', '0.63');
+        });
+        expect(lastLiveValue(setParam, 'tone')).toBe(0.63);
+        expect(lastNativeValue('tone')).toBe(0.63);
+
+        const { port, posted } = fakePort();
+        await prepareOfflineLevain({ deviceId: DEVICE_ID, port });
+        expect(offlineValue(posted, 'tone')).toBe(0.63);
+
+        await act(async () => {
+            await undo();
+        });
+        await vi.waitFor(() => {
+            expect(toneKnob).toHaveAttribute('aria-valuenow', '0.5');
+        });
+        expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.macroTone).toBeUndefined();
+        expect(lastLiveValue(setParam, 'tone')).toBe(0.5);
+        expect(lastNativeValue('tone')).toBe(0.5);
     });
 });

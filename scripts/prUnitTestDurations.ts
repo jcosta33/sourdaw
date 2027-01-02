@@ -4,7 +4,6 @@ export const prUnitTestDurationsMs: ReadonlyMap<string, number> = new Map([
     ['scripts/__tests__/checkBarrelMockCoverage.spec.ts', 70_000],
     ['scripts/__tests__/checkReleaseInventory.spec.ts', 15_000],
     ['scripts/__tests__/cleanupLanes.spec.ts', 16_000],
-    ['scripts/__tests__/gitCheckpoint.spec.ts', 23_000],
     ['scripts/__tests__/laneAdoption.spec.ts', 50_000],
     ['scripts/__tests__/lintQualityIntegration.spec.ts', 33_000],
     ['scripts/__tests__/oxlintPluginMigration.spec.ts', 472_000],

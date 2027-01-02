@@ -11,6 +11,7 @@ import {
     withPianoRollScaleWindow,
     withPianoRollZoomSlider,
 } from './helpers/pianoRollToolbar';
+import { expectNewMidiClip } from './helpers/timelineClips';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const SECOND_LANE = /^Second lane/;
@@ -27,7 +28,7 @@ async function open_midi_editor(page: import('@playwright/test').Page): Promise<
     const timeline = page.getByLabel('Timeline editor surface');
     await timeline.click({ button: 'right', position: { x: 300, y: 30 } });
     await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
-    await expect(page.getByText(/New midi clip/i).first()).toBeVisible();
+    await expectNewMidiClip(page, 'MIDI 1');
     await timeline.dblclick({ position: { x: 300, y: 30 } });
     await page.getByLabel('Piano roll editor').waitFor({ state: 'visible', timeout: 10000 });
 }

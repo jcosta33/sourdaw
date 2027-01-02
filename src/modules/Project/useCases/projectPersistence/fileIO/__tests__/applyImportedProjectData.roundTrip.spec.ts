@@ -223,6 +223,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     loadCrdtProject: vi.fn(),
     isNewerDocumentVersionError: vi.fn(() => false),
     prepareExternalProjectDocument: vi.fn(),
+    compareStoredProjectWithExternal: vi.fn(),
     mutateCrdtDoc: vi.fn(),
     persistCrdtProject,
     beginBranchSession: vi.fn(),

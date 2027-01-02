@@ -621,8 +621,8 @@ describe('handleRestoreTrack', () => {
     });
 
     it('restores a surviving track’s MIDI output route through its routing patch', async () => {
-        const removed = TrackDummy.create({ id: 'track-1', name: 'MIDI Destination', kind: 'midi' });
-        const survivor = TrackDummy.create({ id: 'survivor', kind: 'midi' });
+        const removed = dummyTrack({ id: 'track-1', name: 'MIDI Destination', kind: 'midi' });
+        const survivor = dummyTrack({ id: 'survivor', kind: 'midi' });
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [survivor],
             selectedTrackId: null,
@@ -652,14 +652,14 @@ describe('handleRestoreTrack', () => {
     });
 
     it('refuses to write restored routes that would close a MIDI output cycle', () => {
-        const removed = TrackDummy.create({
+        const removed = dummyTrack({
             id: 'track-1',
             name: 'MIDI Destination',
             kind: 'midi',
             midiOutputTrackId: 'concurrent',
         });
-        const survivor = TrackDummy.create({ id: 'survivor', kind: 'midi' });
-        const concurrent = TrackDummy.create({
+        const survivor = dummyTrack({ id: 'survivor', kind: 'midi' });
+        const concurrent = dummyTrack({
             id: 'concurrent',
             kind: 'midi',
             midiOutputTrackId: 'survivor',
@@ -690,13 +690,13 @@ describe('handleRestoreTrack', () => {
     });
 
     it('validates a grouped undo when a later clip-state restore returns the MIDI destination kind', () => {
-        const removed = TrackDummy.create({
+        const removed = dummyTrack({
             id: 'track-a',
             name: 'MIDI Source',
             kind: 'midi',
             midiOutputTrackId: 'track-b',
         });
-        const flattened = TrackDummy.create({
+        const flattened = dummyTrack({
             id: 'track-b',
             name: 'Flattened Destination',
             kind: 'audio',
@@ -756,13 +756,13 @@ describe('handleRestoreTrack', () => {
     });
 
     it('undoes a legacy routing patch while the survivor keeps its MIDI route', async () => {
-        const removed = TrackDummy.create({ id: 'track-1', name: 'MIDI Destination', kind: 'midi' });
-        const survivor = TrackDummy.create({
+        const removed = dummyTrack({ id: 'track-1', name: 'MIDI Destination', kind: 'midi' });
+        const survivor = dummyTrack({
             id: 'survivor',
             kind: 'midi',
             midiOutputTrackId: 'preserved-destination',
         });
-        const preservedDestination = TrackDummy.create({ id: 'preserved-destination', kind: 'midi' });
+        const preservedDestination = dummyTrack({ id: 'preserved-destination', kind: 'midi' });
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [survivor, preservedDestination],
             selectedTrackId: null,
@@ -1141,7 +1141,8 @@ describe('handleRestoreTrack', () => {
     });
 
     it('conflicts instead of overwriting a concurrent survivor MIDI output route edit', () => {
-        const survivor = TrackDummy.create({
+        const removed = dummyTrack({ id: 'track-1', name: 'MIDI Destination', kind: 'midi' });
+        const survivor = dummyTrack({
             id: 'survivor',
             kind: 'midi',
             midiOutputTrackId: 'new-destination',
@@ -1152,6 +1153,9 @@ describe('handleRestoreTrack', () => {
             ghostClips: [],
         });
         const action = createRestoreTrackAction({
+            trackSnapshot: removed,
+            trackName: removed.name,
+            trackKind: removed.kind,
             routingPatches: [
                 {
                     trackId: survivor.id,

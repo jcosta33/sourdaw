@@ -244,6 +244,9 @@ export type ScanResult = {
     complete: boolean;
     /** The candidate paths this walk reached — the only rows this result is authoritative for. */
     scanned_paths: string[];
+    total_candidates?: number;
+    scanned_candidates?: number;
+    next_offset?: number;
 };
 
 export type PluginGuiInfo = {

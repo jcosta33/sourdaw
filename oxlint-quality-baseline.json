@@ -205,11 +205,6 @@
             "count": 1
         }
     },
-    "scripts/__tests__/gitCheckpoint.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 7
-        }
-    },
     "scripts/__tests__/githubAppIdentity.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 2
@@ -641,21 +636,6 @@
     },
     "scripts/flipElectronFuses.ts": {
         "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
-    "scripts/gitCheckpoint.ts": {
-        "sourdaw-craft/no-silent-catch": {
-            "count": 3
-        }
-    },
-    "scripts/gitCheckpointDiscovery.ts": {
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 3
-        }
-    },
-    "scripts/gitCheckpointProcess.ts": {
-        "sourdaw-craft/no-silent-catch": {
             "count": 1
         }
     },
@@ -5430,11 +5410,6 @@
     },
     "src/modules/Arrangement/useCases/device/addMidiFx.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/useCases/device/applyDeviceChainRuntimeDelta.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },
@@ -11774,20 +11749,6 @@
     "src/modules/PluginHost/useCases/pluginLifecycle/serializePluginLifecycle.ts": {
         "sourdaw-craft/no-silent-catch": {
             "count": 2
-        }
-    },
-    "src/modules/PluginHost/useCases/pluginScan/scanning/startPluginScan.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 4
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
         }
     },
     "src/modules/Preferences/stores/__tests__/validateStoredPreferences.spec.ts": {

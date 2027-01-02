@@ -6,9 +6,13 @@ import { defaultLibraryState, libraryStore } from '#/modules/SampleLibrary/store
 import { searchSamples } from '#/modules/SampleLibrary/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { useTracks } from '../../hooks/useTracks';
 import { Sidebar } from '../Sidebar';
 
 const previewStop = vi.hoisted(() => vi.fn());
+const executeAddDeviceActionMock = vi.hoisted(() =>
+    vi.fn().mockResolvedValue({ status: 'applied', deviceId: 'device-1' })
+);
 type DecodeAudioFileFn = typeof import('#/modules/AudioEngine/useCases').decodeAudioFile;
 type ImportedSampleDecodeHold = NonNullable<Parameters<DecodeAudioFileFn>[1]>;
 
@@ -60,6 +64,9 @@ const mockPlatformPlugins = [
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
     getPlatformPlugins: vi.fn(() => mockPlatformPlugins),
+    getFactoryPresets: vi.fn(() => []),
+    getUserPresets: vi.fn(() => []),
+    executeAddDeviceAction: executeAddDeviceActionMock,
 }));
 // Mock child components
 vi.mock('../Sidebar/InstrumentsTab', () => ({
@@ -167,6 +174,7 @@ describe('Sidebar panel search on the Library Folders view', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.mocked(useTracks).mockReturnValue({ tracks: [], selectedTrackId: null });
         act(() => {
             searchSamples('');
         });
@@ -204,24 +212,81 @@ describe('Sidebar panel search on the Library Folders view', () => {
         expect(panelField()).toHaveValue('');
     });
 
-    it('keeps the other tabs search separate from the library search', () => {
+    it('keeps one unified cross-kind search query across tabs and orders the active tab first', () => {
+        const previousState = libraryStore.value;
+        try {
+            libraryStore.set({
+                ...defaultLibraryState,
+                samples: [
+                    {
+                        id: 'sample-reverb-1',
+                        libraryRootId: 'root-1',
+                        relativePath: 'FX/Reverb Tail.wav',
+                        displayName: 'Reverb Tail',
+                        ext: 'wav',
+                        folder: 'FX',
+                        sync: { exists: true, status: 'analyzed' },
+                        format: { durationSec: 4 },
+                        tags: [],
+                        favorite: false,
+                    },
+                ],
+            });
+            render(<Sidebar />);
+            fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+            fireEvent.change(panelField(), { target: { value: 'reverb' } });
+
+            const libraryOrder = screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'));
+            expect(libraryOrder).toEqual(['Samples', 'Effects']);
+
+            fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
+            expect(panelField()).toHaveValue('reverb');
+            const effectsOrder = screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'));
+            expect(effectsOrder).toEqual(['Effects', 'Samples']);
+        } finally {
+            act(() => {
+                libraryStore.set(previousState);
+            });
+        }
+    });
+
+    it('navigates cross-kind search with Up/Down, skips IME Enter, activates on Enter, and clears on Escape', () => {
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [
+                {
+                    id: 'track-1',
+                    name: 'Lead',
+                    kind: 'audio',
+                    devices: [],
+                } as unknown as ReturnType<typeof useTracks>['tracks'][number],
+            ],
+            selectedTrackId: 'track-1',
+        });
         render(<Sidebar />);
-        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
-        fireEvent.change(panelField(), { target: { value: 'kick' } });
-
         fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
+        fireEvent.change(panelField(), { target: { value: 'e' } });
+
+        const firstRow = screen.getByRole('button', { name: 'Reverb Hall' });
+        const secondRow = screen.getByRole('button', { name: 'Delay Line' });
+        expect(firstRow).toHaveAttribute('data-active', 'true');
+        expect(firstRow).toHaveTextContent('Enter: load onto Lead');
+
+        fireEvent.keyDown(panelField(), { key: 'ArrowDown' });
+        expect(secondRow).toHaveAttribute('data-active', 'true');
+        expect(firstRow).not.toHaveAttribute('data-active');
+
+        fireEvent.keyDown(panelField(), { key: 'Enter', isComposing: true, keyCode: 229 });
+        expect(executeAddDeviceActionMock).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(panelField(), { key: 'Enter' });
+        expect(executeAddDeviceActionMock).toHaveBeenCalledExactlyOnceWith('track-1', 'p2');
+
+        fireEvent.keyDown(panelField(), { key: 'ArrowUp' });
+        expect(firstRow).toHaveAttribute('data-active', 'true');
+
+        fireEvent.keyDown(panelField(), { key: 'Escape' });
         expect(panelField()).toHaveValue('');
-        expect(screen.getByTestId('effects-tab')).toHaveAttribute(
-            'data-plugin-names',
-            'Reverb Hall|Delay Line|Grain Synth'
-        );
-
-        fireEvent.change(panelField(), { target: { value: 'DELAY' } });
-        expect(screen.getByTestId('effects-tab')).toHaveAttribute('data-plugin-names', 'Delay Line');
-        expect(libraryStore.value?.searchQuery).toBe('kick');
-
-        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
-        expect(panelField()).toHaveValue('kick');
+        expect(screen.getByTestId('effects-tab')).toBeInTheDocument();
     });
 
     it('leaves the library search alone while a view is open over the Library tab', () => {
@@ -234,6 +299,27 @@ describe('Sidebar panel search on the Library Folders view', () => {
         fireEvent.change(panelField(), { target: { value: 'snare' } });
 
         expect(libraryStore.value?.searchQuery).toBe('kick');
+    });
+
+    it('keeps LibraryBrowser mounted when Library Folders searches with similar: prefix', () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+
+        fireEvent.change(panelField(), { target: { value: 'similar:sample-1' } });
+
+        expect(screen.getByTestId('library-browser')).toBeInTheDocument();
+        expect(libraryStore.value?.searchQuery).toBe('similar:sample-1');
+    });
+
+    it('keeps RailBackBar and category-scoped view when searching inside a drilled-in route', () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
+        fireEvent.click(screen.getByRole('button', { name: 'open category' }));
+
+        fireEvent.change(panelField(), { target: { value: 'yeast' } });
+
+        expect(screen.getByRole('button', { name: 'MIDI Effects, back' })).toBeInTheDocument();
+        expect(screen.getByTestId('effects-tab')).toBeInTheDocument();
     });
 });
 
@@ -253,6 +339,7 @@ describe('Sidebar', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.mocked(useTracks).mockReturnValue({ tracks: [], selectedTrackId: null });
         window.localStorage.clear();
         holdLifecycle.released = false;
         audioEngineMocks.decodeAudioFileMock.mockImplementation(audioEngineMocks.decodeImportedFile);
@@ -483,14 +570,21 @@ describe('Sidebar', () => {
         expect(screen.getByRole('searchbox', { name: 'Search browser' })).toBeInTheDocument();
     });
 
-    it('should filter effects tab plugins by the search query, case-insensitively against the plugin name', () => {
+    it('filters matching effects in unified cross-kind search and restores EffectsTab when cleared', () => {
         render(<Sidebar />);
         fireEvent.click(screen.getByText('Effects'));
 
         const searchInput = screen.getByPlaceholderText(/Search/);
         fireEvent.change(searchInput, { target: { value: 'REVERB' } });
 
-        expect(screen.getByTestId('effects-tab')).toHaveAttribute('data-plugin-names', 'Reverb Hall');
+        expect(screen.getByRole('button', { name: 'Reverb Hall' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Delay Line' })).not.toBeInTheDocument();
+
+        fireEvent.change(searchInput, { target: { value: '' } });
+        expect(screen.getByTestId('effects-tab')).toHaveAttribute(
+            'data-plugin-names',
+            'Reverb Hall|Delay Line|Grain Synth'
+        );
     });
 
     it('should pass through all platform plugins to the effects tab when the search query is blank', () => {

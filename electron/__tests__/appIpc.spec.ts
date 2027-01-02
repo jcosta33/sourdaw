@@ -109,6 +109,7 @@ describe('the scan command', () => {
 
     const supervisorSpy = (scan: ScanSupervisor['scan']): ScanSupervisor => ({
         scan,
+        cancel: () => false,
         isRunning: () => false,
         dispose: () => undefined,
     });
@@ -725,7 +726,6 @@ describe('the path helpers', () => {
         registerPathChannels({
             ipcMain,
             isTrustedFrameUrl,
-            samplesBaseUrl: 'app://sourdaw/samples',
             join: (...segments) => segments.join('/'),
         });
         return handlers;
@@ -802,7 +802,6 @@ describe('the origin guard on every non-command channel', () => {
         registerPathChannels({
             ipcMain,
             isTrustedFrameUrl,
-            samplesBaseUrl: 'app://sourdaw/samples',
             join: (...segments) => segments.join('/'),
         });
         registerSystemChannels({

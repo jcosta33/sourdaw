@@ -39,6 +39,7 @@ vi.mock('#/modules/PluginHost/useCases', () => ({
     removePluginFolder: vi.fn(),
     refreshPluginFolderGrants: vi.fn(),
     startPluginScan: vi.fn(),
+    cancelPluginScan: vi.fn(),
 }));
 
 vi.mock('#/utils/platformCapabilities', () => ({
@@ -47,8 +48,14 @@ vi.mock('#/utils/platformCapabilities', () => ({
 }));
 
 const { useStore } = await import('#/infra/store/useStore');
-const { startPluginScan, addPluginFolder, removePluginFolder, refreshPluginFolderGrants, removeScanPath } =
-    await import('#/modules/PluginHost/useCases');
+const {
+    startPluginScan,
+    cancelPluginScan,
+    addPluginFolder,
+    removePluginFolder,
+    refreshPluginFolderGrants,
+    removeScanPath,
+} = await import('#/modules/PluginHost/useCases');
 const { getPlatformCapabilities } = await import('#/utils/platformCapabilities');
 
 describe('PluginScanSettings', () => {
@@ -488,5 +495,25 @@ describe('PluginScanSettings', () => {
         expect(remove).toHaveFocus();
         expect(remove.tagName).toBe('BUTTON');
         expect(remove).not.toHaveClass('opacity-0');
+    });
+
+    it('renders chunk scan progress and invokes cancelPluginScan when Cancel is clicked', () => {
+        (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
+            scanPaths: [],
+            scannedPlugins: [],
+            isScanning: true,
+            scanProgress: { scanned: 64, total: 300 },
+            errors: [],
+            notices: [],
+            lastScanTime: null,
+            quarantined: [],
+            grantedFolders: [],
+        });
+
+        render(<PluginScanSettings />);
+
+        expect(screen.getByText('Scanning 64 of 300...')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(cancelPluginScan).toHaveBeenCalledTimes(1);
     });
 });
