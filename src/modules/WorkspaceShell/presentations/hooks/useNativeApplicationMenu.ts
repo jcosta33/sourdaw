@@ -12,6 +12,7 @@ import {
     discardProjectChanges,
     getRecentProjects,
     getProjectSnapshotKey,
+    importProjectFromPath,
     isOpenProjectKey,
     pendingProjectReplacements,
     loadRecentProject,
@@ -34,6 +35,7 @@ import { openAllProjectsDialog } from '../../useCases/dialogs/openAllProjectsDia
 import { openDiagnosticReportDialog } from '../../useCases/dialogs/openDiagnosticReportDialog';
 import { openExportDialog } from '../../useCases/dialogs/openExportDialog';
 import { openPreferencesDialog } from '../../useCases/dialogs/openPreferencesDialog';
+import { importExternalMediaFile } from '../../useCases/importExternalMediaFile';
 import { nativeApplicationMenu } from '../../useCases/nativeApplicationMenu';
 import { toggleAutomationPanel } from '../../useCases/togglePanel/panelToggles/toggleAutomationPanel';
 import { toggleChatPanel } from '../../useCases/togglePanel/panelToggles/toggleChatPanel';
@@ -305,6 +307,21 @@ const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
         case 'project:import-project':
             await pickAndImportProjectFile();
             return;
+        case 'project:open-file':
+            if (intent.filePath !== undefined) {
+                await importProjectFromPath(intent.filePath);
+            }
+            return;
+        case 'project:open-audio-file':
+            if (intent.filePath !== undefined) {
+                await importExternalMediaFile('audio', intent.filePath);
+            }
+            return;
+        case 'project:open-midi-file':
+            if (intent.filePath !== undefined) {
+                await importExternalMediaFile('midi', intent.filePath);
+            }
+            return;
         case 'project:save':
             await handleSaveProjectMenuAction(intent);
             return;
@@ -382,7 +399,10 @@ export const useNativeApplicationMenu = (project: ProjectStoreState): void => {
             if (
                 intent.action === 'project:new' ||
                 intent.action === 'project:open-recent' ||
-                intent.action === 'project:import-project'
+                intent.action === 'project:import-project' ||
+                intent.action === 'project:open-file' ||
+                intent.action === 'project:open-audio-file' ||
+                intent.action === 'project:open-midi-file'
             ) {
                 projectTransition.current = projectTransition.current.then(() => runMenuAction(intent));
                 return;

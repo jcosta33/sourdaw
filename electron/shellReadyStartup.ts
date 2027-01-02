@@ -52,6 +52,7 @@ export type StartShellReadyInput = {
     readonly registerDiagnosticReportChannels?: typeof registerDiagnosticReportChannels;
     readonly diagnosticLog?: DiagnosticLogBuffer;
     readonly onSafeStartCrashPromoterReady?: (promote: () => void) => void;
+    readonly onShellReadyForExternalFiles?: () => void;
 };
 
 const safeAppVersion = (): string => {
@@ -285,6 +286,7 @@ export const startShellReady = (input: StartShellReadyInput): Promise<void> => {
 
         createAndActivateWindow(() => safeStartStore.noteLaunchSafeStartRequested());
         markRendererStartupComplete();
+        input.onShellReadyForExternalFiles?.();
         return undefined;
     });
 };

@@ -117,6 +117,9 @@ type SourdawNativeMenuAction =
     | 'project:import-project'
     | 'project:import-audio'
     | 'project:import-midi'
+    | 'project:open-file'
+    | 'project:open-audio-file'
+    | 'project:open-midi-file'
     | 'project:open-recent'
     | 'project:open-all'
     | 'project:save'
@@ -213,6 +216,7 @@ type SourdawDesktopBridge = {
                 readonly recentKey?: string;
                 readonly projectKey?: string;
                 readonly revision?: string;
+                readonly filePath?: string;
             }) => void
         ) => () => void;
         readonly projectState: (state: {
