@@ -65,7 +65,7 @@ vi.mock('#/modules/Project/useCases', () => ({
     getNewerProjectVersionMessage: vi.fn(() => 'newer'),
     getRecentProjects: vi.fn(() => []),
     isNewerProjectVersionError: vi.fn(() => false),
-    loadProject: vi.fn().mockResolvedValue(undefined),
+    loadProject: vi.fn().mockResolvedValue(true),
     reportProjectLoadFailure: vi.fn(),
     saveProject: vi.fn(),
     whenProjectIdentityTransitionDependenciesConfigured: vi.fn().mockResolvedValue(undefined),
@@ -78,7 +78,7 @@ vi.mock('#/modules/Synth/useCases', () => ({
     registerProSynthInstruments: vi.fn(),
 }));
 vi.mock('#/modules/Transport/useCases', () => ({
-    ensureTrackStrips: vi.fn(),
+    ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [] })),
     getTransportState: vi.fn(() => null),
     rearmNativeSessionAfterEngineRetire: vi.fn(() => vi.fn()),
     syncTransportMapsToNativeSession: vi.fn(() => vi.fn()),
@@ -98,7 +98,7 @@ describe('useAppInitialization — safe-start gate and project-open markers', ()
         vi.clearAllMocks();
         safeStartPromptStore.set(null);
         vi.mocked(getRecentProjects).mockReturnValue([]);
-        vi.mocked(loadProject).mockResolvedValue(undefined);
+        vi.mocked(loadProject).mockResolvedValue(true);
         mocks.beginProjectOpen.mockResolvedValue(undefined);
         mocks.endProjectOpen.mockResolvedValue(undefined);
     });

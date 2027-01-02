@@ -6,6 +6,7 @@ export type SafeStartPluginSummary = {
 
 export type SafeStartPromptState = {
     readonly reason: 'crash' | 'user-requested';
+    readonly projectOpen?: boolean;
     readonly projectId?: string;
     readonly projectName?: string;
     readonly loadingPlugins: readonly SafeStartPluginSummary[];

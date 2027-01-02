@@ -8,7 +8,7 @@ const baseDevice = (overrides: Partial<Device> = {}): Device => ({
     name: 'MySynth',
     type: 'external-plugin',
     bypassed: false,
-    parameters: {},
+    parameterValues: {},
     externalPluginId: 'plugin-synth',
     externalPluginPortableId: 'vst3:com.vendor.mysynth',
     externalInstanceId: 'inst-1',

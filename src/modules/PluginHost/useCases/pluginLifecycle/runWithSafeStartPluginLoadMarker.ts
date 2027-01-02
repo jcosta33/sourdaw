@@ -10,10 +10,10 @@ export async function runWithSafeStartPluginLoadMarker<Result>(
     input: { instanceId: string; pluginId: string; pluginName?: string },
     run: (beforeLoad: () => Promise<void> | undefined) => Promise<Result>
 ): Promise<Result> {
-    let loadAttempted = false;
+    const markerState = { loadAttempted: false };
 
     function beforeLoad(): Promise<void> | undefined {
-        loadAttempted = true;
+        markerState.loadAttempted = true;
         return beginSafeStartPluginLoad({
             instanceId: input.instanceId,
             pluginId: input.pluginId,
@@ -24,7 +24,7 @@ export async function runWithSafeStartPluginLoadMarker<Result>(
     try {
         return await run(beforeLoad);
     } finally {
-        if (loadAttempted) {
+        if (markerState.loadAttempted) {
             await endSafeStartPluginLoad(input.instanceId);
         }
     }

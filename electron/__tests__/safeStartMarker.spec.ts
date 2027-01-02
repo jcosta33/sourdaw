@@ -231,4 +231,27 @@ describe('safeStartMarker', () => {
         expect(existsSync(markerPath)).toBe(false);
         expect(store.getLaunchState().crashMarker).toBeNull();
     });
+
+    it('clears stale boot project identity when idle so a mid-session plugin crash is not misattributed', () => {
+        const markerPath = makeMarkerPath();
+        const store = createSafeStartMarkerStore({ markerPath, now });
+
+        store.beginProjectOpen({ projectId: 'proj-boot', projectName: 'Old Boot Project' });
+        store.endProjectOpen();
+        expect(existsSync(markerPath)).toBe(false);
+
+        store.beginPluginLoad({
+            instanceId: 'inst-mid',
+            pluginId: 'vst3:mid',
+            pluginName: 'MidSessionSynth',
+        });
+
+        const reloadedMidSession = createSafeStartMarkerStore({ markerPath, now });
+        expect(reloadedMidSession.getLaunchState().crashMarker).toEqual({
+            version: 1,
+            startedAtMs: 1_700_000_000_200,
+            projectOpen: false,
+            loadingPlugins: [{ instanceId: 'inst-mid', pluginId: 'vst3:mid', pluginName: 'MidSessionSynth' }],
+        });
+    });
 });

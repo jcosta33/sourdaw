@@ -114,4 +114,21 @@ describe('SafeStartDialog', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Open without plug-ins' }));
         expect(handlers.onOpenWithoutPlugins).toHaveBeenCalledTimes(1);
     });
+
+    it('omits project-opening attribution when projectOpen is false for a mid-session plugin crash', () => {
+        const handlers = createHandlers();
+        const prompt: SafeStartPromptState = {
+            reason: 'crash',
+            projectOpen: false,
+            projectName: 'Stale Project',
+            loadingPlugins: [{ instanceId: 'inst-1', pluginId: 'vst3:crasher', pluginName: 'CrashSynth' }],
+        };
+
+        render(<SafeStartDialog prompt={prompt} {...handlers} />);
+
+        const dialog = screen.getByRole('dialog', { name: 'Safe Start' });
+        expect(dialog).toHaveTextContent('while loading CrashSynth.');
+        expect(dialog).not.toHaveTextContent('while opening');
+        expect(dialog).not.toHaveTextContent('Stale Project');
+    });
 });

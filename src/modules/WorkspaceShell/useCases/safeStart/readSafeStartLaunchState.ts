@@ -17,11 +17,13 @@ export async function readSafeStartLaunchState(): Promise<SafeStartPromptState |
         if (state.crashMarker !== null) {
             const prompt: {
                 reason: 'crash';
+                projectOpen: boolean;
                 projectId?: string;
                 projectName?: string;
                 loadingPlugins: SafeStartPromptState['loadingPlugins'];
             } = {
                 reason: 'crash',
+                projectOpen: state.crashMarker.projectOpen,
                 loadingPlugins: state.crashMarker.loadingPlugins,
             };
             if (state.crashMarker.projectId !== undefined) {

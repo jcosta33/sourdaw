@@ -178,7 +178,7 @@ async function handleLaunchFailedOpen({
 
 async function settleCommittedLaunchStrips(): Promise<void> {
     const strips = ensureTrackStrips({ collectExternalPluginActivations: true });
-    if (strips?.status === 'ready' && strips.externalPluginActivations.length > 0) {
+    if (strips.status === 'ready' && strips.externalPluginActivations.length > 0) {
         await Promise.allSettled(strips.externalPluginActivations);
     }
 }

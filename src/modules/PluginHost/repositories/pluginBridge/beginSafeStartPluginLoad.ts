@@ -1,7 +1,13 @@
 import { logger } from '#/infra/logger/appLogger';
-import { desktopSafeStart, isDesktopRuntime, type DesktopSafeStartPluginEntry } from '#/utils/desktopBridge';
+import { desktopSafeStart, isDesktopRuntime } from '#/utils/desktopBridge';
 
 const MAX_SAFE_START_STRING_LENGTH = 512;
+
+type SafeStartPluginLoadEntry = {
+    readonly instanceId: string;
+    readonly pluginId: string;
+    readonly pluginName: string;
+};
 
 function normalizeBoundedString(value: string, fallback: string): string {
     const trimmed = value.trim();
@@ -14,7 +20,7 @@ function normalizeBoundedString(value: string, fallback: string): string {
  * an ungraceful process termination identifies the plug-in on the next launch.
  * Returns `undefined` synchronously off-desktop so callers avoid an extra microtask.
  */
-export function beginSafeStartPluginLoad(entry: DesktopSafeStartPluginEntry): Promise<void> | undefined {
+export function beginSafeStartPluginLoad(entry: SafeStartPluginLoadEntry): Promise<void> | undefined {
     if (!isDesktopRuntime()) {
         return undefined;
     }

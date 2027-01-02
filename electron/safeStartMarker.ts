@@ -264,6 +264,8 @@ const clearMarkerWhenIdle = (markerPath: string, state: ActiveMarkerDraft): bool
         return false;
     }
     state.activeStartedAtMs = undefined;
+    state.lastProjectId = undefined;
+    state.lastProjectName = undefined;
     unlinkMarkerIfExists(markerPath);
     return true;
 };

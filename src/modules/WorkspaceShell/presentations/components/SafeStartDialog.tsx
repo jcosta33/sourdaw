@@ -56,7 +56,8 @@ function describePrompt(prompt: SafeStartPromptState): string {
         return `Safe Start was requested for this launch. ${preservationNote}`;
     }
     const pluginLabel = prompt.loadingPlugins.length > 0 ? formatPluginList(prompt.loadingPlugins) : null;
-    if (pluginLabel && prompt.projectName) {
+    const isOpeningProject = prompt.projectOpen !== false && prompt.projectName !== undefined;
+    if (pluginLabel && isOpeningProject) {
         return `Sourdaw ended unexpectedly while opening “${prompt.projectName}” and loading ${pluginLabel}. ${preservationNote}`;
     }
     if (pluginLabel) {

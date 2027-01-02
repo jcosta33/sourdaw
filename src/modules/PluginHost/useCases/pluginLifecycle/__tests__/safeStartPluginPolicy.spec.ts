@@ -24,7 +24,9 @@ const mocks = vi.hoisted(() => ({
     loadPluginRepo: vi.fn<(pluginId: string, instanceId: string) => Promise<unknown>>(),
     setPluginStateRepo: vi.fn<(instanceId: string, state: Uint8Array) => Promise<void>>(),
     getPluginStateRepo: vi.fn<(instanceId: string) => Promise<Uint8Array>>(),
-    unloadPluginRepo: vi.fn<() => Promise<{ unloadedInstanceIds: string[]; errors: unknown[]; reports: unknown[] }>>(),
+    unloadPluginRepo: vi.fn<
+        (instanceId?: string) => Promise<{ unloadedInstanceIds: string[]; errors: string[]; reports: unknown[] }>
+    >(),
     subscribeLatency: vi.fn<() => Promise<() => void>>(() => Promise.resolve(() => {})),
 }));
 
@@ -90,7 +92,11 @@ describe('safe-start plugin policy and crash markers', () => {
             engine_plugin_id: 'eng-1',
         }));
         mocks.setPluginStateRepo.mockResolvedValue(undefined);
-        mocks.unloadPluginRepo.mockResolvedValue({ unloadedInstanceIds: [], errors: [], reports: [] });
+        mocks.unloadPluginRepo.mockImplementation(async (instanceId?: string) => ({
+            unloadedInstanceIds: instanceId ? [instanceId] : [],
+            errors: [],
+            reports: [],
+        }));
     });
 
     it('skip-all withholds loadPlugin, marks the slot disabled, and preserves saved state on capture', async () => {
@@ -142,7 +148,7 @@ describe('safe-start plugin policy and crash markers', () => {
         expect(outcomeA.status).toBe('disabled');
         expect(outcomeB).toEqual({ status: 'active' });
         expect(mocks.loadPluginRepo).toHaveBeenCalledTimes(1);
-        expect(mocks.loadPluginRepo).toHaveBeenCalledWith(PLUGIN_B.id, 'inst-b', undefined);
+        expect(mocks.loadPluginRepo).toHaveBeenCalledWith(PLUGIN_B.id, 'inst-b');
         expect(externalPluginActivationStore.value?.byInstanceId['inst-a']?.status).toBe('disabled');
         expect(externalPluginActivationStore.value?.byInstanceId['inst-b']).toEqual({ status: 'active' });
     });
@@ -166,7 +172,7 @@ describe('safe-start plugin policy and crash markers', () => {
         expect(outcomeA).toEqual({ status: 'active' });
         expect(outcomeB.status).toBe('disabled');
         expect(mocks.loadPluginRepo).toHaveBeenCalledTimes(1);
-        expect(mocks.loadPluginRepo).toHaveBeenCalledWith(PLUGIN_A.id, 'inst-a', undefined);
+        expect(mocks.loadPluginRepo).toHaveBeenCalledWith(PLUGIN_A.id, 'inst-a');
     });
 
     it('awaits beginSafeStartPluginLoad inside serializePluginLifecycle before loadPlugin and serializes unload behind it', async () => {
