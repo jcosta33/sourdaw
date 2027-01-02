@@ -13,8 +13,12 @@ fn resolve_detector_input_by_name_matches_unique_mono_aux_regardless_of_bus_inde
         ],
         vec![FakeBus::main(SpeakerArr::kStereo)],
     );
-    *forward.custom_input_names.lock().unwrap() =
-        vec![Some("Main"), Some("Key A"), Some("Key B"), Some("StereoAux")];
+    *forward.custom_input_names.lock().unwrap() = vec![
+        Some("Main"),
+        Some("Key A"),
+        Some("Key B"),
+        Some("StereoAux"),
+    ];
 
     let forward_wrapper = load(&forward, COMBINED_CID);
     let forward_ports = forward_wrapper.audio_ports().expect("settled layout");
@@ -25,10 +29,16 @@ fn resolve_detector_input_by_name_matches_unique_mono_aux_regardless_of_bus_inde
         forward_ports[2].availability,
         Ok(AudioPortIdentity::Vst3Live(forward_key_b))
     );
-    assert!(forward_wrapper.resolve_detector_input_by_name("Key A").is_some());
+    assert!(forward_wrapper
+        .resolve_detector_input_by_name("Key A")
+        .is_some());
     assert!(forward_wrapper.resolve_detector_input_by_name("").is_none());
-    assert!(forward_wrapper.resolve_detector_input_by_name("Missing").is_none());
-    assert!(forward_wrapper.resolve_detector_input_by_name("Main").is_none());
+    assert!(forward_wrapper
+        .resolve_detector_input_by_name("Missing")
+        .is_none());
+    assert!(forward_wrapper
+        .resolve_detector_input_by_name("Main")
+        .is_none());
     assert!(forward_wrapper
         .resolve_detector_input_by_name("StereoAux")
         .is_none());

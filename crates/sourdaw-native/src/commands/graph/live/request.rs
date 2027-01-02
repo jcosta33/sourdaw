@@ -5,8 +5,7 @@ use super::super::mapping::{
 };
 use super::super::registry::GraphRegistry;
 use super::super::wire::{
-    ClapDetectorTargetPayload, GraphApplyResultPayload, GraphBatchPayload, GraphCommandPayload,
-    Vst3DetectorTargetPayload,
+    GraphApplyResultPayload, GraphBatchPayload, GraphCommandPayload, Vst3DetectorTargetPayload,
 };
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::state::{AppState, TimelineSamplePool};
@@ -85,8 +84,7 @@ pub(in crate::commands::graph) fn check_transport_rules(
     rolling_aux: Option<(&str, &str, u64)>,
     has_detector_edit: bool,
     has_aux_edit: bool,
-    project_clap_target: Option<&ClapDetectorTargetPayload>,
-    project_vst3_target: Option<&Vst3DetectorTargetPayload>,
+    project_detector_stopped_fence: Option<u64>,
     baseline_fence: u64,
 ) -> Result<(), Result<Value, GraphRefusal>> {
     // This snapshot pairs stopped state with the fence that published it.
@@ -95,12 +93,7 @@ pub(in crate::commands::graph) fn check_transport_rules(
         let position = engine.transport_position_snapshot();
         if position.playing
             || position.batches_applied != baseline_fence
-            || project_clap_target
-                .and_then(|target| target.project_endpoint.as_ref())
-                .is_some_and(|endpoint| endpoint.stopped_fence != baseline_fence)
-            || project_vst3_target
-                .and_then(|target| target.project_endpoint.as_ref())
-                .is_some_and(|endpoint| endpoint.stopped_fence != baseline_fence)
+            || project_detector_stopped_fence.is_some_and(|fence| fence != baseline_fence)
         {
             return Err(result_json(&GraphApplyResultPayload::rejected(
                 GraphRefusal::DetectorRequiresStopped.to_string(),

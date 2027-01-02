@@ -300,8 +300,14 @@ fn admit_live_batch(
             }),
         has_detector_edit,
         has_aux_edit,
-        project_clap_target,
-        project_vst3_target,
+        project_clap_target
+            .and_then(|target| target.project_endpoint.as_ref())
+            .map(|endpoint| endpoint.stopped_fence)
+            .or_else(|| {
+                project_vst3_target
+                    .and_then(|target| target.project_endpoint.as_ref())
+                    .map(|endpoint| endpoint.stopped_fence)
+            }),
         baseline_fence,
     ) {
         return answer.map(LiveBatchAdmission::Completed);

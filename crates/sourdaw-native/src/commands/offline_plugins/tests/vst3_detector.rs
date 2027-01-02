@@ -505,7 +505,13 @@ fn native_vst3_saved_project_detector_binds_by_port_name_and_stopped_fence() {
     };
     let assert_refused = |result: Value, reason: &str| {
         assert_eq!(result["application"], "not-applied", "{result}");
-        assert!(result["reason"].as_str().unwrap_or_default().contains(reason), "{result}");
+        assert!(
+            result["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains(reason),
+            "{result}"
+        );
     };
     let setup = apply(arrangement);
     assert_eq!(setup["application"], "applied", "{setup}");
@@ -540,16 +546,34 @@ fn native_vst3_saved_project_detector_binds_by_port_name_and_stopped_fence() {
         })
     };
 
-    assert_refused(apply(vec![saved_connect(&descriptor, "Key B", setup_fence)]), "settled stopped transport");
+    assert_refused(
+        apply(vec![saved_connect(&descriptor, "Key B", setup_fence)]),
+        "settled stopped transport",
+    );
     output.render(1).expect("settle the stopped setup fence");
 
-    assert_refused(apply(vec![saved_connect("00000000000000000000000000000000", "Key B", setup_fence)]), "identity is stale");
-    assert_refused(apply(vec![saved_connect(&descriptor, "Key B", setup_fence - 1)]), "settled stopped transport");
-    assert_refused(apply(vec![saved_connect(&descriptor, "Missing Key", setup_fence)]), "unique mono auxiliary");
+    assert_refused(
+        apply(vec![saved_connect(
+            "00000000000000000000000000000000",
+            "Key B",
+            setup_fence,
+        )]),
+        "identity is stale",
+    );
+    assert_refused(
+        apply(vec![saved_connect(&descriptor, "Key B", setup_fence - 1)]),
+        "settled stopped transport",
+    );
+    assert_refused(
+        apply(vec![saved_connect(&descriptor, "Missing Key", setup_fence)]),
+        "unique mono auxiliary",
+    );
 
     let connected = apply(vec![saved_connect(&descriptor, "Key B", setup_fence)]);
     assert_eq!(connected["application"], "applied", "{connected}");
-    output.render(1).expect("settle the connected detector fence");
+    output
+        .render(1)
+        .expect("settle the connected detector fence");
 
     let play = || json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0, "locate": true });
     let stop = || json!({ "kind": "set-transport", "playing": false, "positionSeconds": 0 });
@@ -559,13 +583,17 @@ fn native_vst3_saved_project_detector_binds_by_port_name_and_stopped_fence() {
     let stopped = apply(vec![stop()]);
     assert_eq!(stopped["application"], "applied", "{stopped}");
     let stopped_fence = stopped["admittedBatch"].as_u64().expect("stop fence");
-    output.render(1).expect("settle the stopped fence before disconnect");
+    output
+        .render(1)
+        .expect("settle the stopped fence before disconnect");
 
     assert_eq!(
         apply(vec![saved_disconnect(&descriptor, "Key B", stopped_fence)])["application"],
         "applied"
     );
-    output.render(1).expect("settle the disconnected detector fence");
+    output
+        .render(1)
+        .expect("settle the disconnected detector fence");
     assert_eq!(apply(vec![play()])["application"], "applied");
     assert_detector_callback_pcm::<BLOCK>(&mut output, &dry);
 

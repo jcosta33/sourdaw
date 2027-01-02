@@ -75,7 +75,9 @@ pub(in crate::commands::graph) fn hosted_snapshot(
             return Err(GraphRefusal::DetectorEndpoint);
         };
         let entry = &instance.load_resolution.entry;
-        if entry.format != format || descriptor_id.is_empty() || entry.descriptor_id != descriptor_id
+        if entry.format != format
+            || descriptor_id.is_empty()
+            || entry.descriptor_id != descriptor_id
         {
             return Err(GraphRefusal::DetectorStale);
         }
