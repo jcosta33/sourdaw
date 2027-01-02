@@ -3,8 +3,8 @@ import { beforeEach, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
-import { type PreviewHandle } from '../presentations/hooks/usePreviewAudio';
-import { type SidebarPanelActions } from '../presentations/views/Sidebar/SidebarTypes';
+import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
+import { type SidebarPanelActions } from '../SidebarTypes';
 
 export type FactoryPresetMock = {
     id: string;
