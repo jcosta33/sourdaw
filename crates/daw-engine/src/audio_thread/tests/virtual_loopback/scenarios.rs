@@ -199,7 +199,10 @@ fn loop_takes_land_at_zero_sample_offset_across_multiple_passes() {
         harness.step_callback();
     }
     let wraps = harness.position_snapshot().loop_wraps;
-    assert_eq!(wraps, PASSES as u64, "expected 3 loop wraps across 3 passes");
+    assert_eq!(
+        wraps, PASSES as u64,
+        "expected 3 loop wraps across 3 passes"
+    );
 
     let take = harness.finish_take();
     for pass in 0..PASSES {

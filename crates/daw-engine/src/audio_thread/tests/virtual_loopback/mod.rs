@@ -81,10 +81,7 @@ pub(super) fn measure_sample_offset(
     reference: &[f32],
     max_lag: usize,
 ) -> (i64, f64) {
-    let total_ref_energy: f64 = reference
-        .iter()
-        .map(|&s| f64::from(s) * f64::from(s))
-        .sum();
+    let total_ref_energy: f64 = reference.iter().map(|&s| f64::from(s) * f64::from(s)).sum();
     let mut best_lag = 0_i64;
     let mut best_corr = f64::NEG_INFINITY;
     let limit = max_lag as i64;
@@ -305,7 +302,10 @@ impl NativePlugin for LatentDelayPlugin {
         if cap == 0 {
             return;
         }
-        for (l, r) in left[..num_samples].iter_mut().zip(&mut right[..num_samples]) {
+        for (l, r) in left[..num_samples]
+            .iter_mut()
+            .zip(&mut right[..num_samples])
+        {
             let (in_l, in_r) = (*l, *r);
             *l = self.left[self.cursor];
             *r = self.right[self.cursor];
@@ -496,11 +496,8 @@ impl LoopbackHarness {
             engine_epoch: ENGINE_EPOCH,
             valid: true,
         });
-        let controller = ProjectTakeController::start::<LoopbackBackend>(
-            pending,
-            SAMPLE_RATE,
-            engine_clock,
-        );
+        let controller =
+            ProjectTakeController::start::<LoopbackBackend>(pending, SAMPLE_RATE, engine_clock);
         LOOPBACK_CONFIG.with(|cell| cell.set(None));
         self.active_capture = ACTIVE_CAPTURE.with(|cell| cell.borrow_mut().take());
         self.active_controller = Some(controller.expect("start loopback take"));
@@ -527,8 +524,10 @@ impl LoopbackHarness {
             },
         );
         self.engine_frame_cursor = end_frames;
-        self.cable
-            .process_interleaved(&self.out_scratch[..samples], &mut self.in_scratch[..samples]);
+        self.cable.process_interleaved(
+            &self.out_scratch[..samples],
+            &mut self.in_scratch[..samples],
+        );
         self.input_fifo
             .push_interleaved(&self.in_scratch[..samples]);
 
@@ -545,7 +544,11 @@ impl LoopbackHarness {
                 valid: true,
             };
             if let Some(func) = capture_fn.as_deref_mut() {
-                func(&self.chunk_scratch[..chunk_samples], OUTPUT_CHANNELS, Some(block));
+                func(
+                    &self.chunk_scratch[..chunk_samples],
+                    OUTPUT_CHANNELS,
+                    Some(block),
+                );
             }
             self.source_frame_cursor += chunk_frames as u64;
         }
