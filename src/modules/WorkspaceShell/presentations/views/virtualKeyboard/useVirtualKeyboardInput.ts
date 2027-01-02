@@ -144,47 +144,48 @@ export type VirtualKeyboardInput = {
     releaseKeybedNotes: () => void;
 };
 
-type KeybedNoteControls = Pick<
-    VirtualKeyboardInput,
-    'triggerKeybedNoteOn' | 'triggerKeybedNoteOff' | 'releaseKeybedNotes'
->;
+const startKeybedNote = (
+    heldKeybedNotes: Map<string, number>,
+    snapshot: KeyboardInputSnapshot,
+    activationKey: string,
+    midiNote: number
+): void => {
+    if (projectStore.value?.loading === true || heldKeybedNotes.has(activationKey)) {
+        return;
+    }
+    heldKeybedNotes.set(activationKey, midiNote);
+    resumeVirtualKeyboardEngine();
+    snapshot.triggerNoteOn(midiNote);
+};
 
-const createKeybedNoteControls = (
-    heldKeybedNotesRef: RefObject<Map<string, number>>,
-    keyboardInputRef: RefObject<KeyboardInputSnapshot>
-): KeybedNoteControls => ({
-    triggerKeybedNoteOn: (activationKey: string, midiNote: number) => {
-        if (projectStore.value?.loading === true || heldKeybedNotesRef.current.has(activationKey)) {
+const stopKeybedNote = (
+    heldKeybedNotes: Map<string, number>,
+    snapshot: KeyboardInputSnapshot,
+    activationKey: string
+): void => {
+    const heldNote = heldKeybedNotes.get(activationKey);
+    if (heldNote === undefined) {
+        return;
+    }
+    heldKeybedNotes.delete(activationKey);
+    for (const remainingNote of heldKeybedNotes.values()) {
+        if (remainingNote === heldNote) {
             return;
         }
-        heldKeybedNotesRef.current.set(activationKey, midiNote);
-        resumeVirtualKeyboardEngine();
-        keyboardInputRef.current.triggerNoteOn(midiNote);
-    },
-    triggerKeybedNoteOff: (activationKey: string) => {
-        const heldNote = heldKeybedNotesRef.current.get(activationKey);
-        if (heldNote === undefined) {
-            return;
-        }
-        heldKeybedNotesRef.current.delete(activationKey);
-        for (const remainingNote of heldKeybedNotesRef.current.values()) {
-            if (remainingNote === heldNote) {
-                return;
-            }
-        }
-        keyboardInputRef.current.triggerNoteOff(heldNote);
-    },
-    releaseKeybedNotes: () => {
-        if (heldKeybedNotesRef.current.size === 0) {
-            return;
-        }
-        const heldNotes = new Set(heldKeybedNotesRef.current.values());
-        heldKeybedNotesRef.current.clear();
-        for (const midiNote of heldNotes) {
-            keyboardInputRef.current.triggerNoteOff(midiNote);
-        }
-    },
-});
+    }
+    snapshot.triggerNoteOff(heldNote);
+};
+
+const releaseAllKeybedNotes = (heldKeybedNotes: Map<string, number>, snapshot: KeyboardInputSnapshot): void => {
+    if (heldKeybedNotes.size === 0) {
+        return;
+    }
+    const heldNotes = new Set(heldKeybedNotes.values());
+    heldKeybedNotes.clear();
+    for (const midiNote of heldNotes) {
+        snapshot.triggerNoteOff(midiNote);
+    }
+};
 
 export const useVirtualKeyboardInput = ({
     octave,
@@ -241,6 +242,10 @@ export const useVirtualKeyboardInput = ({
             heldKeyNotesRef.current.clear();
             heldKeybedNotesRef.current.clear();
         },
-        ...createKeybedNoteControls(heldKeybedNotesRef, keyboardInputRef),
+        triggerKeybedNoteOn: (activationKey: string, midiNote: number) =>
+            startKeybedNote(heldKeybedNotesRef.current, keyboardInputRef.current, activationKey, midiNote),
+        triggerKeybedNoteOff: (activationKey: string) =>
+            stopKeybedNote(heldKeybedNotesRef.current, keyboardInputRef.current, activationKey),
+        releaseKeybedNotes: () => releaseAllKeybedNotes(heldKeybedNotesRef.current, keyboardInputRef.current),
     };
 };
