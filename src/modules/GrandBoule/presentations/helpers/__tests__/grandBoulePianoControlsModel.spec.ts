@@ -34,7 +34,10 @@ describe('grandBoulePianoControlsModel', () => {
         const stretchedCurve = buildTuningCurveGeometry({ stretchAmount: 2, temperament: 3 });
         expect(stretchedCurve.yLabels.map((label) => label.text)).toEqual(['+80', '+40', '0 ct']);
 
-        const meantoneCurve = buildTuningCurveGeometry({ stretchAmount: 0, temperament: 5 });
+        const unstretchedMeantone = buildTuningCurveGeometry({ stretchAmount: 0, temperament: 5 });
+        expect(unstretchedMeantone.yLabels.map((label) => label.text)).toEqual(['+40', '+20', '0 ct']);
+
+        const meantoneCurve = buildTuningCurveGeometry({ stretchAmount: 0.75, temperament: 5 });
         expect(meantoneCurve.yLabels.map((label) => label.text)).toEqual(['+80', '+40', '0 ct']);
     });
 
