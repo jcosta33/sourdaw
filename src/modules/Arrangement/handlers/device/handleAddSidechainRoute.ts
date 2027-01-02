@@ -1,11 +1,7 @@
 import { getSidechainTargetCapability } from '#/modules/AudioEngine/useCases';
 import { addSidechainRouteSnapshot } from '#/modules/Routing/useCases';
 import { createHandler } from '#/utils/createHandler';
-import {
-    type AppAction,
-    type HandlerNoopContext,
-    type HandlerValidationContext,
-} from '#/utils/handlerContract';
+import { type AppAction, type HandlerNoopContext, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type SidechainRouteSnapshot } from '../../events/arrangementTrackSnapshots';
 import { type Track } from '../../models/Track';

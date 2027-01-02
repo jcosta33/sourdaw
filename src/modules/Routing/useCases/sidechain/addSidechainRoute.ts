@@ -24,14 +24,14 @@ export function addSidechainRoute(
     targetDeviceId: string,
     targetParameterIdOrOptions: string | AddSidechainRouteOptions = 'threshold'
 ): boolean {
-    const targetParameterId =
-        typeof targetParameterIdOrOptions === 'string'
-            ? targetParameterIdOrOptions
-            : (targetParameterIdOrOptions.targetParameterId ?? 'threshold');
-    const tap =
-        typeof targetParameterIdOrOptions === 'string'
-            ? DEFAULT_SIDECHAIN_TAP
-            : (targetParameterIdOrOptions.tap ?? DEFAULT_SIDECHAIN_TAP);
+    let targetParameterId = 'threshold';
+    let tap = DEFAULT_SIDECHAIN_TAP;
+    if (typeof targetParameterIdOrOptions === 'string') {
+        targetParameterId = targetParameterIdOrOptions;
+    } else {
+        targetParameterId = targetParameterIdOrOptions.targetParameterId ?? 'threshold';
+        tap = targetParameterIdOrOptions.tap ?? DEFAULT_SIDECHAIN_TAP;
+    }
     const tracks = trackStore.value?.tracks;
     const sourceTrack = tracks?.find((track) => track.id === sourceTrackId);
     const targetTrack = tracks?.find((track) => track.id === targetTrackId);

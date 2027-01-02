@@ -105,10 +105,7 @@ function collectTrackGateSets({
     isSoloGated,
     isDirectOutputMuted,
     isMuted,
-}: Pick<
-    ResolvePrintReachabilityInput,
-    'tracks' | 'honorMuted' | 'isSoloGated' | 'isDirectOutputMuted' | 'isMuted'
->) {
+}: Pick<ResolvePrintReachabilityInput, 'tracks' | 'honorMuted' | 'isSoloGated' | 'isDirectOutputMuted' | 'isMuted'>) {
     const tapClosed = new Set<string>();
     const silentOutput = new Set<string>();
     const directOutputMuted = new Set<string>();

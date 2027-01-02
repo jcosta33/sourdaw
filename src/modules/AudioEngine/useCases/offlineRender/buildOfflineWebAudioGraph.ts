@@ -369,6 +369,37 @@ function resolveTrackCompositionsForRender(
     };
 }
 
+function resolveStripSoloFields({
+    track,
+    soloGatedByTrackId,
+    sendAudition,
+}: {
+    track: Track;
+    soloGatedByTrackId: ReadonlyMap<string, boolean>;
+    sendAudition: SendAuditionFeederPlan | undefined;
+}) {
+    let soloGated = soloGatedByTrackId.get(track.id) ?? false;
+    if (sendAudition?.ungatedFeederTrackIds.has(track.id)) {
+        soloGated = false;
+    }
+    const fields: {
+        soloGated: boolean;
+        directOutputMuted?: boolean;
+        soloed?: boolean;
+        soloSafe?: boolean;
+    } = { soloGated };
+    if (sendAudition?.directOutputMutedTrackIds.has(track.id)) {
+        fields.directOutputMuted = true;
+    }
+    if (track.soloed) {
+        fields.soloed = true;
+    }
+    if (track.kind === 'master' || track.soloSafe) {
+        fields.soloSafe = true;
+    }
+    return fields;
+}
+
 function buildRenderableStripState({
     track,
     projectTracks,
@@ -385,11 +416,15 @@ function buildRenderableStripState({
     composition: ReturnType<typeof resolveTrackAdjustmentComposition> | undefined;
 }) {
     const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
-    const vcaMultiplier = activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1);
-    const level = composition
-        ? composeOfflineStripLevel({ gain: track.gain, pan: track.pan }, composition)
-        : { gain: track.gain, pan: track.pan };
-    const isUngatedFeeder = sendAudition?.ungatedFeederTrackIds.has(track.id) ?? false;
+    let vcaMultiplier = vcaMultiplierByTrackId.get(track.id) ?? 1;
+    if (activeVca) {
+        vcaMultiplier = 1;
+    }
+    let level = { gain: track.gain, pan: track.pan };
+    if (composition) {
+        level = composeOfflineStripLevel(level, composition);
+    }
+    const soloFields = resolveStripSoloFields({ track, soloGatedByTrackId, sendAudition });
     const state: {
         gain: number;
         pan: number;
@@ -405,19 +440,10 @@ function buildRenderableStripState({
         gain: level.gain,
         pan: level.pan,
         muted: track.muted,
-        soloGated: isUngatedFeeder ? false : (soloGatedByTrackId.get(track.id) ?? false),
         soloGateAuthoritative: true,
         vcaMultiplier,
+        ...soloFields,
     };
-    if (sendAudition?.directOutputMutedTrackIds.has(track.id)) {
-        state.directOutputMuted = true;
-    }
-    if (track.soloed) {
-        state.soloed = true;
-    }
-    if (track.kind === 'master' || track.soloSafe) {
-        state.soloSafe = true;
-    }
     if (activeVca) {
         state.vcaId = activeVca.id;
     }
@@ -465,13 +491,8 @@ async function createRenderableStrips({
     busStripsById: Map<string, OfflineBusStrip>;
     abortSignal?: AbortSignal;
 }): Promise<void> {
-    const {
-        allRenderableTracks,
-        contributingTrackIds,
-        soloGatedByTrackId,
-        sendAudition,
-        vcaMultiplierByTrackId,
-    } = plan;
+    const { allRenderableTracks, contributingTrackIds, soloGatedByTrackId, sendAudition, vcaMultiplierByTrackId } =
+        plan;
     const projectTracks = plan.renderContext.tracks?.tracks ?? [];
     const vcaCommands = buildActiveVcaTrackCommands(projectTracks, allRenderableTracks);
     if (vcaCommands.length > 0) {

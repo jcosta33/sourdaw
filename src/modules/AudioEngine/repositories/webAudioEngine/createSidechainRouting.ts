@@ -146,13 +146,19 @@ function resolveRouteEndpoint(state: SidechainState, route: SidechainRoute): Rou
     return { state: 'ready', sourceNode, targetNode: deviceNode.inputNode };
 }
 
-function connectSidechainEdges(
-    state: SidechainState,
-    route: SidechainRoute,
-    key: string,
-    endpoint: Extract<RouteEndpoint, { state: 'ready' }>,
-    deferred: boolean
-): void {
+function connectSidechainEdges({
+    state,
+    route,
+    key,
+    endpoint,
+    deferred,
+}: {
+    state: SidechainState;
+    route: SidechainRoute;
+    key: string;
+    endpoint: Extract<RouteEndpoint, { state: 'ready' }>;
+    deferred: boolean;
+}): void {
     const { connections, pendingRoutes, readContext, keyDelayFor } = state;
     const { sourceNode, targetNode } = endpoint;
     const candidate: SidechainEdges = { sourceNode };
@@ -215,7 +221,7 @@ function applyRoute(state: SidechainState, route: SidechainRoute): boolean {
         return removed;
     }
 
-    connectSidechainEdges(state, route, key, endpoint, deferred);
+    connectSidechainEdges({ state, route, key, endpoint, deferred });
     return true;
 }
 
