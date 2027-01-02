@@ -12,6 +12,8 @@
  */
 
 import type { NativeMenuIntent } from './applicationMenu.js';
+import type { CrashDumpSummary, CrashDumpsInfo } from './crashDumps.js';
+import type { DiagnosticLogEntry } from './diagnosticLog.js';
 import type {
     SafeStartLaunchState,
     SafeStartMarker,
@@ -19,7 +21,15 @@ import type {
     SafeStartProjectOpenInput,
 } from './safeStartMarker.js';
 
-export type { SafeStartLaunchState, SafeStartMarker, SafeStartPluginEntry, SafeStartProjectOpenInput };
+export type {
+    CrashDumpSummary,
+    CrashDumpsInfo,
+    DiagnosticLogEntry,
+    SafeStartLaunchState,
+    SafeStartMarker,
+    SafeStartPluginEntry,
+    SafeStartProjectOpenInput,
+};
 
 /** Main → renderer: one pushed event, as `(name, payload)`. */
 export const EVENT_CHANNEL = 'sourdaw:event';
@@ -105,6 +115,44 @@ export const SAFE_START_BEGIN_PROJECT_OPEN_CHANNEL = 'sourdaw:safe-start:begin-p
 export const SAFE_START_END_PROJECT_OPEN_CHANNEL = 'sourdaw:safe-start:end-project-open';
 export const SAFE_START_BEGIN_PLUGIN_LOAD_CHANNEL = 'sourdaw:safe-start:begin-plugin-load';
 export const SAFE_START_END_PLUGIN_LOAD_CHANNEL = 'sourdaw:safe-start:end-plugin-load';
+
+/** Renderer → main, invoke: diagnostic report snapshot collection and UTF-8 text save. */
+export const DIAGNOSTIC_REPORT_COLLECT_CHANNEL = 'sourdaw:diagnostic-report:collect';
+export const DIAGNOSTIC_REPORT_SAVE_CHANNEL = 'sourdaw:diagnostic-report:save';
+
+export type DiagnosticReportCrashContext = {
+    readonly crashedPreviously: boolean;
+    readonly startedAt?: string;
+    readonly projectOpen?: boolean;
+    readonly loadingPlugins: readonly SafeStartPluginEntry[];
+};
+
+export type DiagnosticReportShellSnapshot = {
+    readonly collectedAt: string;
+    readonly appVersion: string;
+    readonly versions: {
+        readonly electron: string;
+        readonly chrome: string;
+        readonly node: string;
+        readonly v8: string;
+    };
+    readonly system: {
+        readonly platform: string;
+        readonly release: string;
+        readonly arch: string;
+        readonly cpuModel: string;
+        readonly cpuCores: number;
+        readonly totalMemoryBytes: number;
+        readonly gpuMemoryBudget: GpuMemoryBudget;
+    };
+    readonly crashContext: DiagnosticReportCrashContext;
+    readonly crashDumps: CrashDumpsInfo;
+    readonly recentMainErrors: readonly DiagnosticLogEntry[];
+};
+
+export type DiagnosticReportSaveResult =
+    | { readonly status: 'cancelled' }
+    | { readonly status: 'saved'; readonly fileName: string };
 
 /** Exact terminal state of one correlated renderer-session retirement request. */
 export type RendererSessionQuiesceOutcome = 'success' | 'rejected' | 'terminal';
@@ -308,5 +356,9 @@ export type SourdawBridge = {
         readonly endProjectOpen: () => Promise<void>;
         readonly beginPluginLoad: (input: SafeStartPluginEntry) => Promise<void>;
         readonly endPluginLoad: (instanceId: string) => Promise<void>;
+    };
+    diagnosticReport: {
+        readonly collect: () => Promise<DiagnosticReportShellSnapshot>;
+        readonly save: (content: string, defaultFileName?: string) => Promise<DiagnosticReportSaveResult>;
     };
 };

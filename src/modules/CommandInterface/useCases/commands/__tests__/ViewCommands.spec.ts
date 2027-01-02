@@ -11,16 +11,21 @@ import {
     toggleAutomationPanel,
 } from '#/modules/WorkspaceShell/useCases';
 
+import { diagnosticReportOpenerPort } from '../../../ports/diagnosticReportOpenerPort';
+
 import { onboardingTourLauncher } from '../../onboardingTourLauncher';
 import { viewCommands } from '../ViewCommands';
 
 const mocks = vi.hoisted(() => ({
     transportValue: null as { loopStart: number; loopEnd: number } | null,
     startTour: vi.fn(),
+    openDiagnosticReport: vi.fn(),
 }));
 
-// The tour the composition root hands the palette, doubled to observe the start.
+// The tour and diagnostic report dialog the composition root hands the palette,
+// doubled to observe the start and open actions.
 onboardingTourLauncher.configure({ startTour: mocks.startTour });
+diagnosticReportOpenerPort.configure({ open: mocks.openDiagnosticReport });
 
 vi.mock('#/modules/Arrangement/useCases', () => ({ zoomTimelineBy: vi.fn() }));
 vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction: vi.fn().mockResolvedValue(undefined) }));
@@ -85,6 +90,7 @@ describe('viewCommands', () => {
             { id: 'tool-automation', label: 'Automation Tool', category: 'Tools' },
             { id: 'tool-stretch', label: 'Stretch Tool', category: 'Tools' },
             { id: 'show-onboarding-tour', label: 'Show Tour Again', category: 'Help' },
+            { id: 'save-diagnostic-report', label: 'Save Diagnostic Report…', category: 'Help' },
         ]);
     });
 
@@ -138,6 +144,12 @@ describe('viewCommands', () => {
         runAction('show-onboarding-tour');
 
         expect(mocks.startTour).toHaveBeenCalledTimes(1);
+    });
+
+    it('save-diagnostic-report opens the diagnostic report dialog', () => {
+        runAction('save-diagnostic-report');
+
+        expect(mocks.openDiagnosticReport).toHaveBeenCalledTimes(1);
     });
 
     it('delete-time removes the loop region, shifting everything left', () => {

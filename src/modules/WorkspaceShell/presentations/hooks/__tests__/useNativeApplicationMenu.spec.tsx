@@ -156,6 +156,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 }));
 const workspace = vi.hoisted(() => ({
     openAllProjectsDialog: vi.fn(),
+    openDiagnosticReportDialog: vi.fn(),
     openExportDialog: vi.fn(),
     openPreferencesDialog: vi.fn(),
     toggleInspector: vi.fn(),
@@ -184,6 +185,9 @@ const workspace = vi.hoisted(() => ({
 }));
 vi.mock('../../../useCases/dialogs/openAllProjectsDialog', () => ({
     openAllProjectsDialog: workspace.openAllProjectsDialog,
+}));
+vi.mock('../../../useCases/dialogs/openDiagnosticReportDialog', () => ({
+    openDiagnosticReportDialog: workspace.openDiagnosticReportDialog,
 }));
 vi.mock('../../../useCases/dialogs/openExportDialog', () => ({ openExportDialog: workspace.openExportDialog }));
 vi.mock('../../../useCases/dialogs/openPreferencesDialog', () => ({
@@ -1854,6 +1858,7 @@ describe('useNativeApplicationMenu', () => {
         desktop.listener?.({ action: 'view:zoom-fit' });
         desktop.listener?.({ action: 'view:zoom-selection' });
         desktop.listener?.({ action: 'help:show-tour' });
+        desktop.listener?.({ action: 'help:save-diagnostic-report' });
 
         await vi.waitFor(() => expect(command.executeUserAppAction).toHaveBeenCalledWith({ type: 'importMidiFile' }));
         expect(command.executeUserAppAction).toHaveBeenCalledWith({ type: 'importAudioFile' });
@@ -1876,6 +1881,7 @@ describe('useNativeApplicationMenu', () => {
         expect(workspace.zoomToFit).toHaveBeenCalledTimes(1);
         expect(workspace.zoomToSelection).toHaveBeenCalledTimes(1);
         expect(onboarding.startOnboardingTour).toHaveBeenCalledTimes(1);
+        expect(workspace.openDiagnosticReportDialog).toHaveBeenCalledTimes(1);
     });
 
     it('refreshes recent projects, replaces a rerendered listener, and detaches it on unmount', () => {

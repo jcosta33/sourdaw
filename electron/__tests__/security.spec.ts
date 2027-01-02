@@ -71,6 +71,7 @@ vi.mock('electron', () => {
         },
         BrowserWindow: MockBrowserWindow,
         BaseWindow: { getFocusedWindow: vi.fn() },
+        crashReporter: { start: vi.fn() },
         dialog: { showErrorBox: vi.fn() },
         ipcMain: { handle: vi.fn() },
         Menu: { buildFromTemplate: vi.fn(), setApplicationMenu: vi.fn(), sendActionToFirstResponder: vi.fn() },

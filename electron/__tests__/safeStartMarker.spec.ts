@@ -254,4 +254,42 @@ describe('safeStartMarker', () => {
             loadingPlugins: [{ instanceId: 'inst-mid', pluginId: 'vst3:mid', pluginName: 'MidSessionSynth' }],
         });
     });
+
+    it('retains getLastCrashMarker across dismissLaunchState and beginProjectOpen for diagnostic reports', () => {
+        const markerPath = makeMarkerPath();
+        const priorRun = createSafeStartMarkerStore({ markerPath, now });
+        priorRun.beginProjectOpen({ projectId: 'proj-crash', projectName: 'Private Song' });
+        priorRun.beginPluginLoad({
+            instanceId: 'inst-crash',
+            pluginId: 'vst3:faulty',
+            pluginName: 'FaultySynth',
+        });
+
+        const launchStore = createSafeStartMarkerStore({ markerPath, now });
+        expect(launchStore.getLastCrashMarker()?.loadingPlugins).toEqual([
+            { instanceId: 'inst-crash', pluginId: 'vst3:faulty', pluginName: 'FaultySynth' },
+        ]);
+
+        launchStore.dismissLaunchState();
+        expect(launchStore.getLaunchState().crashMarker).toBeNull();
+        expect(launchStore.getLastCrashMarker()?.loadingPlugins).toEqual([
+            { instanceId: 'inst-crash', pluginId: 'vst3:faulty', pluginName: 'FaultySynth' },
+        ]);
+
+        launchStore.beginProjectOpen({ projectId: 'proj-next', projectName: 'Next Song' });
+        expect(launchStore.getLastCrashMarker()?.startedAtMs).toBe(1_700_000_000_100);
+        expect(launchStore.getLastCrashMarker()?.loadingPlugins).toEqual([
+            { instanceId: 'inst-crash', pluginId: 'vst3:faulty', pluginName: 'FaultySynth' },
+        ]);
+
+        launchStore.beginPluginLoad({
+            instanceId: 'inst-live-crash',
+            pluginId: 'vst3:midfault',
+            pluginName: 'MidFault',
+        });
+        launchStore.promoteActiveMarkerOnRendererCrash();
+        expect(launchStore.getLastCrashMarker()?.loadingPlugins).toEqual([
+            { instanceId: 'inst-live-crash', pluginId: 'vst3:midfault', pluginName: 'MidFault' },
+        ]);
+    });
 });

@@ -214,6 +214,10 @@ test('native transcript stays a draft until explicit submission and confirmation
                 beginPluginLoad: async () => undefined,
                 endPluginLoad: async () => undefined,
             },
+            diagnosticReport: {
+                collect: () => refuse('diagnosticReport.collect'),
+                save: () => refuse('diagnosticReport.save'),
+            },
         };
         window.__SOURDAW_VOICE_BOUNDARY__ = probe;
         Reflect.set(window, 'sourdaw', bridge);

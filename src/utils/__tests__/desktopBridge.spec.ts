@@ -17,6 +17,7 @@ import {
     desktopSamplesBaseUrl,
     desktopGpuMemoryBudgetBytes,
     desktopTotalMemoryBytes,
+    desktopDiagnosticReport,
     desktopSafeStart,
     desktopWindowControls,
     invokeForBinaryResponse,
@@ -79,6 +80,30 @@ const createBridgeMock = (platform = 'linux') => ({
         endProjectOpen: vi.fn().mockResolvedValue(undefined),
         beginPluginLoad: vi.fn().mockResolvedValue(undefined),
         endPluginLoad: vi.fn().mockResolvedValue(undefined),
+    },
+    diagnosticReport: {
+        collect: vi.fn().mockResolvedValue({
+            collectedAt: '2027-01-02T00:00:00.000Z',
+            appVersion: '0.1.0',
+            versions: { electron: '34.0.0', chrome: '132.0.0', node: '22.0.0', v8: '13.0.0' },
+            system: {
+                platform: 'linux',
+                release: '6.0.0',
+                arch: 'x64',
+                cpuModel: 'Test CPU',
+                cpuCores: 4,
+                totalMemoryBytes: 17_179_869_184,
+                gpuMemoryBudget: { state: 'unknown' },
+            },
+            crashContext: { crashedPreviously: false, loadingPlugins: [] },
+            crashDumps: {
+                enabled: false,
+                excludedByDefaultReason: 'Excluded',
+                dumps: [],
+            },
+            recentMainErrors: [],
+        }),
+        save: vi.fn().mockResolvedValue({ status: 'saved', fileName: 'report.txt' }),
     },
 });
 
@@ -165,9 +190,10 @@ describe('desktopBridge', () => {
             await expect(call()).rejects.toThrow('Sourdaw desktop bridge is not available');
         });
 
-        it('should refuse the synchronous window-control and safe-start accessors loudly too', () => {
+        it('should refuse the synchronous window-control, safe-start, and diagnostic-report accessors loudly too', () => {
             expect(() => desktopWindowControls()).toThrow('Sourdaw desktop bridge is not available');
             expect(() => desktopSafeStart()).toThrow('Sourdaw desktop bridge is not available');
+            expect(() => desktopDiagnosticReport()).toThrow('Sourdaw desktop bridge is not available');
         });
 
         it('should answer the platform probes without the bridge rather than throwing', () => {
@@ -245,6 +271,19 @@ describe('desktopBridge', () => {
                 projectName: 'Song',
             });
             expect(bridge.safeStart.endProjectOpen).toHaveBeenCalledTimes(1);
+        });
+
+        it('should hand the diagnostic-report surface through', async () => {
+            const bridge = installBridge();
+
+            await expect(desktopDiagnosticReport().collect()).resolves.toMatchObject({ appVersion: '0.1.0' });
+            await expect(desktopDiagnosticReport().save('body', 'report.txt')).resolves.toEqual({
+                status: 'saved',
+                fileName: 'report.txt',
+            });
+
+            expect(bridge.diagnosticReport.collect).toHaveBeenCalledTimes(1);
+            expect(bridge.diagnosticReport.save).toHaveBeenCalledWith('body', 'report.txt');
         });
     });
 

@@ -16,6 +16,7 @@ import { useStore } from '#/infra/store/useStore';
 import { aiStore } from '#/modules/AiGeneration/stores';
 import { toggleAiPanel } from '#/modules/AiGeneration/useCases';
 
+import { openDiagnosticReportDialog } from '../../../useCases/dialogs/openDiagnosticReportDialog';
 import { openPreferencesDialog } from '../../../useCases/dialogs/openPreferencesDialog';
 import { openBrowserMacrosTab } from '../../../useCases/togglePanel/panelToggles/openBrowserMacrosTab';
 import { toggleDualView } from '../../../useCases/togglePanel/panelToggles/toggleDualView';
@@ -152,6 +153,9 @@ export const ViewMenu = ({
                 <DropdownMenuItem onSelect={openBrowserMacrosTab}>Macros…</DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <PreferencesEntry />
+                <DropdownMenuItem onSelect={openDiagnosticReportDialog} data-testid="save-diagnostic-report">
+                    Save Diagnostic Report…
+                </DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>
     );

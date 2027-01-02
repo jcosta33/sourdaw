@@ -49,12 +49,15 @@ const masterOnlyTrack = (): ReturnType<typeof TrackDummy.create> =>
 
 const closedShellDialogs: ShellDialogs = {
     allProjectsOpen: false,
+    diagnosticReportOpen: false,
     exportOpen: false,
     prefsOpen: false,
     prefsSection: undefined,
     cheatSheetOpen: false,
     anyDialogOpen: false,
     closeAllProjects: () => {},
+    openDiagnosticReport: () => {},
+    closeDiagnosticReport: () => {},
     closeExport: () => {},
     closePreferences: () => {},
     setCheatSheetOpen: () => {},

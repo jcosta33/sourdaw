@@ -49,6 +49,7 @@ const collectingIpc = (): {
 
 const createStoreSpy = (): SafeStartMarkerStore => ({
     getLaunchState: vi.fn(() => ({ crashMarker: null, requestedByLaunch: false })),
+    getLastCrashMarker: vi.fn(() => null),
     noteLaunchSafeStartRequested: vi.fn(),
     dismissLaunchState: vi.fn(),
     beginProjectOpen: vi.fn(),
