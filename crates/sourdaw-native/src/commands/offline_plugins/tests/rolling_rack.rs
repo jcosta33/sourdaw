@@ -112,7 +112,7 @@ fn delay_and_bitcrusher_mixed_rack_matches_export(format: Format) {
         // amplitude is the first echo times the two filters' b0s and feedback.
         let lowcut = std::f64::consts::TAU * 480.0 / LIVE_RATE;
         let highcut = std::f64::consts::TAU * 8_000.0 / LIVE_RATE;
-        let q = 10.0_f64.powf(0.7 / 20.0);
+        let q = std::f64::consts::FRAC_1_SQRT_2;
         let denominator = |w: f64| 2.0 * (1.0 + w.sin() / (2.0 * q));
         let highpass_b0 = (1.0 + lowcut.cos()) / denominator(lowcut);
         let lowpass_b0 = (1.0 - highcut.cos()) / denominator(highcut);

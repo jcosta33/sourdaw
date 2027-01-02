@@ -3,7 +3,7 @@ use daw_dsp::proof::biquad::{BiquadCoeffs, BiquadState};
 const MAX_DELAY_MS: f64 = 2_000.0;
 // The Web Audio node is always part of a feedback cycle.
 const MIN_DELAY_FRAMES: f64 = 128.0;
-const FILTER_Q: f64 = 1.083_926_914_021_204; // 0.7 dB, the Web Audio Q.
+const FILTER_Q: f64 = std::f64::consts::FRAC_1_SQRT_2; // Butterworth Q (-3.01 dB in Web Audio).
 
 struct FeedbackChannel {
     history: Vec<f32>,
@@ -190,7 +190,7 @@ mod tests {
         assert!(left[1..128].iter().all(|sample| *sample == 0.0));
         assert_eq!((left[128], right[128]), (0.75, -0.375));
         assert!(left[129..256].iter().all(|sample| *sample == 0.0));
-        assert!(left[256] > 0.0 && left[256] < 0.375);
+        assert!(left[256] > 0.05 && left[256] < 0.375);
         assert_eq!(right, left.map(|sample| -0.5 * sample));
     }
 
@@ -255,5 +255,173 @@ mod tests {
         assert!(left[..148].iter().all(|sample| *sample == 0.0));
         assert_eq!(&left[148..], &[0.5, 0.5]);
         assert_eq!(right, [0.0; 150]);
+    }
+
+    struct PeakSummary {
+        all_finite: bool,
+        global_left: f32,
+        global_right: f32,
+        first_second_left: f32,
+        first_second_right: f32,
+        last_second_left: f32,
+        last_second_right: f32,
+    }
+
+    fn render_delay_summary(
+        delay: &mut StockDelayBody,
+        seconds: usize,
+        impulse_left_frame: usize,
+        impulse_right_frame: usize,
+        mut on_block: impl FnMut(&mut StockDelayBody, usize, usize),
+    ) -> PeakSummary {
+        const SAMPLE_RATE: usize = 48_000;
+        const BLOCK_FRAMES: usize = 256;
+        let total_frames = seconds * SAMPLE_RATE;
+        let block_count = total_frames.div_ceil(BLOCK_FRAMES);
+        let last_second_start = total_frames - SAMPLE_RATE;
+        let mut summary = PeakSummary {
+            all_finite: true,
+            global_left: 0.0,
+            global_right: 0.0,
+            first_second_left: 0.0,
+            first_second_right: 0.0,
+            last_second_left: 0.0,
+            last_second_right: 0.0,
+        };
+        let mut left_block = [0.0_f32; BLOCK_FRAMES];
+        let mut right_block = [0.0_f32; BLOCK_FRAMES];
+        let mut frame_offset = 0_usize;
+        let mut block_index = 0_usize;
+        while frame_offset < total_frames {
+            let frames = (total_frames - frame_offset).min(BLOCK_FRAMES);
+            on_block(delay, block_index, block_count);
+            left_block[..frames].fill(0.0);
+            right_block[..frames].fill(0.0);
+            if (frame_offset..frame_offset + frames).contains(&impulse_left_frame) {
+                left_block[impulse_left_frame - frame_offset] = 0.2;
+            }
+            if (frame_offset..frame_offset + frames).contains(&impulse_right_frame) {
+                right_block[impulse_right_frame - frame_offset] = -0.1;
+            }
+            assert_no_alloc::assert_no_alloc(|| {
+                delay.process(&mut left_block, &mut right_block, frames);
+            });
+            for (i, (&l, &r)) in left_block[..frames]
+                .iter()
+                .zip(&right_block[..frames])
+                .enumerate()
+            {
+                if !l.is_finite() || !r.is_finite() {
+                    summary.all_finite = false;
+                }
+                let abs_l = l.abs();
+                let abs_r = r.abs();
+                summary.global_left = summary.global_left.max(abs_l);
+                summary.global_right = summary.global_right.max(abs_r);
+                let global_frame = frame_offset + i;
+                if global_frame < SAMPLE_RATE {
+                    summary.first_second_left = summary.first_second_left.max(abs_l);
+                    summary.first_second_right = summary.first_second_right.max(abs_r);
+                }
+                if global_frame >= last_second_start {
+                    summary.last_second_left = summary.last_second_left.max(abs_l);
+                    summary.last_second_right = summary.last_second_right.max(abs_r);
+                }
+            }
+            frame_offset += frames;
+            block_index += 1;
+        }
+        summary
+    }
+
+    #[test]
+    fn stock_delay_decays_quiet_impulse_at_max_feedback_across_cutoff_pairs() {
+        let cases = [
+            (
+                80.0_f32,
+                12_000.0_f32,
+                250.0_f32,
+                24_usize,
+                12_000_usize,
+                12_024_usize,
+            ),
+            (
+                1_000.0_f32,
+                2_000.0_f32,
+                250.0_f32,
+                24_usize,
+                12_000_usize,
+                12_024_usize,
+            ),
+            (
+                1_000.0_f32,
+                2_000.0_f32,
+                1.0_f32,
+                2_usize,
+                0_usize,
+                24_usize,
+            ),
+        ];
+        for (lowcut, highcut, time_ms, seconds, imp_l, imp_r) in cases {
+            let mut delay = StockDelayBody::new(48_000.0);
+            assert!(delay.set_param("time_ms", time_ms));
+            assert!(delay.set_param("mix", 0.3));
+            assert!(delay.set_param("feedback", 0.95));
+            assert!(delay.set_param("lowcut_hz", lowcut));
+            assert!(delay.set_param("highcut_hz", highcut));
+            let summary = render_delay_summary(&mut delay, seconds, imp_l, imp_r, |_, _, _| {});
+            assert!(summary.all_finite);
+            assert!(summary.global_left < 1.0);
+            assert!(summary.global_right < 1.0);
+            assert!(summary.first_second_left > 0.0);
+            assert!(summary.first_second_right > 0.0);
+            assert!(summary.last_second_left < summary.first_second_left * 0.01);
+            assert!(summary.last_second_right < summary.first_second_right * 0.01);
+        }
+    }
+
+    #[test]
+    fn stock_delay_stays_bounded_and_decays_when_cutoffs_move_at_max_feedback() {
+        let mut sweep = StockDelayBody::new(48_000.0);
+        assert!(sweep.set_param("time_ms", 250.0));
+        assert!(sweep.set_param("mix", 0.3));
+        assert!(sweep.set_param("feedback", 0.95));
+        let sweep_summary =
+            render_delay_summary(&mut sweep, 12, 12_000, 12_024, |d, block, count| {
+                let t = block as f32 / (count - 1).max(1) as f32;
+                let lowcut = 80.0 + (1_800.0 - 80.0) * t;
+                let highcut = 12_000.0 - (12_000.0 - 1_500.0) * t;
+                assert!(d.set_param("lowcut_hz", lowcut));
+                assert!(d.set_param("highcut_hz", highcut));
+            });
+        assert!(sweep_summary.all_finite);
+        assert!(sweep_summary.global_left < 1.0);
+        assert!(sweep_summary.global_right < 1.0);
+        assert!(sweep_summary.first_second_left > 0.0);
+        assert!(sweep_summary.first_second_right > 0.0);
+        assert!(sweep_summary.last_second_left < sweep_summary.first_second_left * 0.05);
+        assert!(sweep_summary.last_second_right < sweep_summary.first_second_right * 0.05);
+
+        let mut toggle = StockDelayBody::new(48_000.0);
+        assert!(toggle.set_param("time_ms", 250.0));
+        assert!(toggle.set_param("mix", 0.3));
+        assert!(toggle.set_param("feedback", 0.95));
+        let toggle_summary =
+            render_delay_summary(&mut toggle, 12, 12_000, 12_024, |d, block, _| {
+                let (lowcut, highcut) = if block % 2 == 1 {
+                    (1_000.0, 2_000.0)
+                } else {
+                    (80.0, 12_000.0)
+                };
+                assert!(d.set_param("lowcut_hz", lowcut));
+                assert!(d.set_param("highcut_hz", highcut));
+            });
+        assert!(toggle_summary.all_finite);
+        assert!(toggle_summary.global_left < 1.0);
+        assert!(toggle_summary.global_right < 1.0);
+        assert!(toggle_summary.first_second_left > 0.0);
+        assert!(toggle_summary.first_second_right > 0.0);
+        assert!(toggle_summary.last_second_left < toggle_summary.first_second_left * 0.05);
+        assert!(toggle_summary.last_second_right < toggle_summary.first_second_right * 0.05);
     }
 }
