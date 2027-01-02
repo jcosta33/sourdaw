@@ -1,11 +1,14 @@
-/* Grand Boule: Piano tab palette, columns, controls, and Strings/Tuning screens. */
-.grand-boule-piano {
+/* Grand Boule: Piano and Controller tab palette, columns, controls, and screens. */
+.grand-boule-piano,
+.grand-boule-controller {
     --gb-dev: #cfc4b6;
     --gb-rest: #645d54;
     --gb-brass: #cda75a;
     --gb-steel: #86a3bf;
     --gb-felt: #cf7f88;
     --gb-quiet: #6b655e;
+    --gb-play: #ffeed6;
+    --gb-quietmix: 62%;
     --gb-ink: #f0ece7;
     --gb-ink2: #c4bfb9;
     --gb-ink3: #a39e98;
@@ -17,21 +20,27 @@
     --gb-axis: rgb(255 238 214 / 0.16);
     --gb-grid: rgb(255 238 214 / 0.07);
 
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-    align-items: start;
     font-variant-numeric: tabular-nums;
     color: var(--gb-ink);
 }
 
-:root.light .grand-boule-piano {
+.grand-boule-piano {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+}
+
+:root.light .grand-boule-piano,
+:root.light .grand-boule-controller {
     --gb-dev: #574d3f;
     --gb-rest: #726b60;
     --gb-brass: #654904;
     --gb-steel: #33516e;
     --gb-felt: #863240;
     --gb-quiet: #7b736b;
+    --gb-play: #1d1812;
+    --gb-quietmix: 76%;
     --gb-ink: #26221f;
     --gb-ink2: #423c37;
     --gb-ink3: #4d4640;
@@ -364,9 +373,150 @@
     color: var(--gb-ink3);
 }
 
+.grand-boule-ctl {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: 16px;
+}
+
+.grand-boule-ctl-screen {
+    --gb-restc: color-mix(in srgb, var(--gb-c) var(--gb-quietmix), var(--color-screen));
+
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    max-width: 572px;
+    min-width: 0;
+    border-radius: 4px;
+    background-color: var(--color-screen);
+    box-shadow: var(--shadow-recess);
+}
+
+.grand-boule-ctl-velocity {
+    --gb-c: var(--gb-felt);
+}
+
+.grand-boule-ctl-pedal {
+    --gb-c: var(--gb-brass);
+}
+
+.grand-boule-ctl-screen svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.grand-boule-ctl-screen text {
+    font-family: var(--font-sans);
+    font-weight: 500;
+    font-size: 11px;
+    fill: var(--gb-ink3);
+    font-variant-numeric: tabular-nums;
+}
+
+.grand-boule-ctl-screen text.gb-on {
+    fill: var(--gb-ink);
+}
+
+.grand-boule-controller-hr {
+    height: 2px;
+    flex: none;
+    margin: 14px -15px 0;
+    background: linear-gradient(180deg, var(--gb-cut) 1px, var(--gb-lip) 1px);
+}
+
+.grand-boule-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding-top: 14px;
+}
+
+.grand-boule-vr {
+    display: none;
+}
+
+.grand-boule-half {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 16px 0;
+}
+
+.grand-boule-foot .grand-boule-grp > h2 {
+    margin-bottom: 12px;
+}
+
+.grand-boule-ctl-ks {
+    display: flex;
+    align-items: flex-end;
+    height: 113px;
+}
+
+.grand-boule-ctl-ks > .grand-boule-kn {
+    width: 104px;
+}
+
+.grand-boule-ctl-ks > .grand-boule-kn:first-child {
+    width: 92px;
+    margin-right: 6px;
+}
+
+.grand-boule-ctl-reading {
+    margin-left: 36px;
+}
+
+.grand-boule-ctl-num {
+    margin: 29px 0 0 -2px;
+    font-size: 44px;
+    line-height: 44px;
+    font-weight: 300;
+    letter-spacing: -0.01em;
+    color: var(--gb-ink);
+}
+
+@container (min-width: 70rem) {
+    .grand-boule-ctl {
+        grid-template-columns: 572px 572px;
+        justify-content: center;
+        gap: 24px;
+    }
+
+    .grand-boule-ctl-screen {
+        height: 400px;
+    }
+
+    .grand-boule-foot {
+        display: grid;
+        grid-template-columns: 572px 2px 572px;
+        justify-content: center;
+        column-gap: 11px;
+    }
+
+    .grand-boule-vr {
+        display: block;
+        width: 2px;
+        height: 158px;
+        flex: none;
+        background: linear-gradient(90deg, var(--gb-cut) 1px, var(--gb-lip) 1px);
+    }
+
+    .grand-boule-half {
+        flex-wrap: nowrap;
+        gap: 0;
+    }
+}
+
 @media (forced-colors: active) {
-    .grand-boule-hr {
+    .grand-boule-hr,
+    .grand-boule-controller-hr {
         height: 1px;
+        background: CanvasText;
+    }
+
+    .grand-boule-vr {
+        width: 1px;
         background: CanvasText;
     }
 
@@ -381,7 +531,8 @@
     }
 
     .grand-boule-tuning-screen,
-    .grand-boule-strings-screen {
+    .grand-boule-strings-screen,
+    .grand-boule-ctl-screen {
         border: 1px solid CanvasText;
     }
 

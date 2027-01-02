@@ -10,6 +10,8 @@ mod timeline;
 
 pub use capture::PreparedCaptureRegistration;
 pub use commands::{CommandError, GraphBatchError};
+#[cfg(test)]
+pub(crate) use startup::spawn_with_rate_fallback;
 pub use startup::{DefaultPeriodRetryError, EngineBootError, EngineOpenOptions, EngineStartError};
 pub use take_requests::{
     GroupedProjectTake, GroupedProjectTakeRequest, GroupedProjectTakeRoute,

@@ -89,6 +89,8 @@ pub(crate) fn engine_handle_fixture(
         granted_output_device_name: None,
         output_fallback_notice: None,
         requested_input_device: None,
+        requested_sample_rate: None,
+        supported_sample_rates: Vec::new(),
         active_project_takes: Vec::new(),
     })
 }
@@ -119,6 +121,17 @@ impl EngineHandle {
         self.granted_output_device_name = granted_output_device_name;
         self.output_fallback_notice = output_fallback_notice;
         self.requested_input_device = requested_input_device;
+    }
+
+    pub fn set_negotiated_sample_rate_for_test(
+        &mut self,
+        sample_rate: f32,
+        requested_sample_rate: Option<u32>,
+        supported_sample_rates: Vec<u32>,
+    ) {
+        self.sample_rate = sample_rate;
+        self.requested_sample_rate = requested_sample_rate;
+        self.supported_sample_rates = supported_sample_rates;
     }
 
     pub fn push_active_project_take_for_test(&mut self, active: Arc<AtomicBool>) {
