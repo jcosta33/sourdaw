@@ -5,12 +5,13 @@ import { type AppAction } from '#/utils/handlerContract';
 import { type SidechainRouteSnapshot } from '../../events/arrangementTrackSnapshots';
 
 import { describeClapDetectorRoute, resolveClapDetectorRoute } from './resolveClapDetectorRoute';
+import { isValidSidechainTap, withSidechainSoloReconciliation } from './withSidechainSoloReconciliation';
 
 type RemoveSidechainRouteAction = Extract<AppAction, { type: 'removeSidechainRoute' }>;
 type RouteResolution =
     { status: 'resolved'; route: SidechainRouteSnapshot } | { status: 'absent' } | { status: 'conflict' };
 
-function hasCompleteSnapshot(action: RemoveSidechainRouteAction): boolean {
+function hasSnapshotBaseFields(action: RemoveSidechainRouteAction): boolean {
     const { sourceTrackId, targetTrackId, routeId, targetDeviceId, targetParameterId, gain } = action.payload;
     return (
         typeof sourceTrackId === 'string' &&
@@ -28,16 +29,27 @@ function hasCompleteSnapshot(action: RemoveSidechainRouteAction): boolean {
     );
 }
 
+function hasCompleteSnapshot(action: RemoveSidechainRouteAction): boolean {
+    return hasSnapshotBaseFields(action) && isValidSidechainTap(action.payload.tap);
+}
+
 function resolveRoute(action: RemoveSidechainRouteAction): RouteResolution {
     const { payload } = action;
-    const { gain, routeId, targetDeviceId, targetParameterId } = payload;
+    const { gain, routeId, targetDeviceId, targetParameterId, tap } = payload;
+    if (tap !== undefined && !isValidSidechainTap(tap)) {
+        return { status: 'conflict' };
+    }
     if (
-        hasCompleteSnapshot(action) &&
+        hasSnapshotBaseFields(action) &&
         routeId !== undefined &&
         targetDeviceId !== undefined &&
         targetParameterId !== undefined &&
         gain !== undefined
     ) {
+        const resolvedTap =
+            tap ??
+            getSidechainRoutesForTrack(payload.targetTrackId).find((candidate) => candidate.id === routeId)?.tap ??
+            'post-fader';
         return {
             status: 'resolved',
             route: {
@@ -47,6 +59,7 @@ function resolveRoute(action: RemoveSidechainRouteAction): RouteResolution {
                 targetDeviceId,
                 targetParameterId,
                 gain,
+                tap: resolvedTap,
             },
         };
     }
@@ -55,7 +68,8 @@ function resolveRoute(action: RemoveSidechainRouteAction): RouteResolution {
         payload.routeId !== undefined ||
         payload.targetDeviceId !== undefined ||
         payload.targetParameterId !== undefined ||
-        payload.gain !== undefined;
+        payload.gain !== undefined ||
+        payload.tap !== undefined;
     if (hasPartialSnapshot) {
         return { status: 'conflict' };
     }
@@ -75,6 +89,7 @@ function resolveRoute(action: RemoveSidechainRouteAction): RouteResolution {
     action.payload.targetDeviceId = route.targetDeviceId;
     action.payload.targetParameterId = route.targetParameterId;
     action.payload.gain = route.gain;
+    action.payload.tap = route.tap;
     return { status: 'resolved', route };
 }
 
@@ -112,7 +127,7 @@ export const handleRemoveSidechainRoute = createHandler<'removeSidechainRoute'>(
         if (resolution.status === 'conflict') {
             return { status: 'conflict' };
         }
-        return removeSidechainRouteSnapshot(resolution.route);
+        return withSidechainSoloReconciliation(removeSidechainRouteSnapshot(resolution.route));
     },
     describe: (action) => {
         if (action.payload.clapDetector !== undefined) {
@@ -136,6 +151,7 @@ export const handleRemoveSidechainRoute = createHandler<'removeSidechainRoute'>(
                     targetDeviceId: resolution.route.targetDeviceId,
                     targetParameterId: resolution.route.targetParameterId,
                     gain: resolution.route.gain,
+                    tap: resolution.route.tap,
                 },
             },
         };

@@ -1,4 +1,4 @@
-import { findActiveVcaTrack, type Track } from '#/modules/Arrangement/stores';
+import { findActiveVcaTrack, type SendAuditionFeederPlan, type Track } from '#/modules/Arrangement/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
@@ -103,19 +103,23 @@ async function routeOfflineStrips(
             trackStripIds: trackStripsById,
         });
 
+        const allowedSends = plan.sendAudition?.allowedSendBusIdsByTrackId.get(track.id);
         const routingResult = await backend.apply({
             schemaVersion: 1,
             commands: [
                 { kind: 'set-track-output', trackId: track.id, target: outputTarget },
                 ...track.sends
                     .filter((send) => !disabledSinkIds.has(send.busId))
-                    .map((send): AudioGraphCommand => ({
-                        kind: 'add-send',
-                        trackId: track.id,
-                        busId: send.busId,
-                        tap: send.preFader ? 'pre-fader' : 'post-fader',
-                        level: send.level,
-                    })),
+                    .map(
+                        (send): AudioGraphCommand => ({
+                            kind: 'add-send',
+                            trackId: track.id,
+                            busId: send.busId,
+                            tap: send.preFader ? 'pre-fader' : 'post-fader',
+                            level: send.level,
+                            ...(allowedSends && !allowedSends.has(send.busId) ? { soloGated: true } : {}),
+                        })
+                    ),
             ],
         });
         assertBatchApplied(routingResult, `route the output and sends of track "${track.name}"`);
@@ -178,6 +182,9 @@ function insertAdjustmentBusChains({
     const sum = offlineDeterministicSum(offlineCtx);
     let warnedMovingDsp = false;
     for (const track of plan.allRenderableTracks) {
+        if (plan.sendAudition?.directOutputMutedTrackIds.has(track.id)) {
+            continue;
+        }
         const strip = trackStripsById.get(track.id);
         const composition = compositionsByTrackId.get(track.id);
         if (!strip || !composition || composition.dsp.length === 0) {
@@ -331,23 +338,33 @@ function buildRenderableStripCommand(input: {
     projectTracks: readonly Track[];
     contributingTrackIds: ReadonlySet<string>;
     soloGatedByTrackId: ReadonlyMap<string, boolean>;
+    sendAudition: SendAuditionFeederPlan | undefined;
     vcaMultiplierByTrackId: ReadonlyMap<string, number>;
     composition: ReturnType<typeof resolveTrackAdjustmentComposition> | undefined;
 }): AudioGraphCommand {
-    const { track, projectTracks, contributingTrackIds, soloGatedByTrackId, vcaMultiplierByTrackId, composition } =
-        input;
+    const {
+        track,
+        projectTracks,
+        contributingTrackIds,
+        soloGatedByTrackId,
+        sendAudition,
+        vcaMultiplierByTrackId,
+        composition,
+    } = input;
     const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
     const vcaMultiplier = activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1);
     let level = { gain: track.gain, pan: track.pan };
     if (composition) {
         level = composeOfflineStripLevel({ gain: track.gain, pan: track.pan }, composition);
     }
+    const isUngatedFeeder = sendAudition?.ungatedFeederTrackIds.has(track.id) ?? false;
     const state: {
         gain: number;
         pan: number;
         muted: boolean;
         soloGated: boolean;
         soloGateAuthoritative?: boolean;
+        directOutputMuted?: boolean;
         vcaMultiplier: number;
         soloed?: boolean;
         soloSafe?: boolean;
@@ -356,10 +373,13 @@ function buildRenderableStripCommand(input: {
         gain: level.gain,
         pan: level.pan,
         muted: track.muted,
-        soloGated: soloGatedByTrackId.get(track.id) ?? false,
+        soloGated: isUngatedFeeder ? false : (soloGatedByTrackId.get(track.id) ?? false),
         soloGateAuthoritative: true,
         vcaMultiplier,
     };
+    if (sendAudition?.directOutputMutedTrackIds.has(track.id)) {
+        state.directOutputMuted = true;
+    }
     if (track.soloed) {
         state.soloed = true;
     }
@@ -400,7 +420,7 @@ async function createRenderableStrips({
     busStripsById: Map<string, OfflineBusStrip>;
     abortSignal?: AbortSignal;
 }): Promise<void> {
-    const { allRenderableTracks, contributingTrackIds, soloGatedByTrackId, vcaMultiplierByTrackId } = plan;
+    const { allRenderableTracks, contributingTrackIds, soloGatedByTrackId, sendAudition, vcaMultiplierByTrackId } = plan;
     const projectTracks = plan.renderContext.tracks?.tracks ?? [];
     const vcaCommands = buildActiveVcaTrackCommands(projectTracks, allRenderableTracks);
     if (vcaCommands.length > 0) {
@@ -414,6 +434,7 @@ async function createRenderableStrips({
             projectTracks,
             contributingTrackIds,
             soloGatedByTrackId,
+            sendAudition,
             vcaMultiplierByTrackId,
             composition: compositionsByTrackId.get(track.id),
         });

@@ -20,7 +20,14 @@ const SIDECHAIN_KEY_DELAY_RAMP_SECONDS = 0.01;
  *  runs every scheduler tick and must not churn AudioParam events. */
 const SIDECHAIN_KEY_DELAY_EPSILON_SECONDS = 1e-6;
 
-export type SidechainRoute = { sourceTrackId: string; targetTrackId: string; targetDeviceId: string };
+export type SidechainTapPoint = 'pre-fader' | 'post-fader';
+
+export type SidechainRoute = {
+    sourceTrackId: string;
+    targetTrackId: string;
+    targetDeviceId: string;
+    tap?: SidechainTapPoint;
+};
 
 /** Resolves the seconds of key delay a wired sidechain route currently needs.
  *  Supplied by the use-case layer (`refreshSidechainAlignment`) so the engine
@@ -49,7 +56,7 @@ export type SidechainRouting = {
     readonly pendingRoutes: Map<string, SidechainRoute>;
     connectionCount(): number;
     listConnections(): readonly SidechainRoute[];
-    wireRoute(sourceTrackId: string, targetTrackId: string, targetDeviceId: string): void;
+    wireRoute(sourceTrackId: string, targetTrackId: string, targetDeviceId: string, tap?: SidechainTapPoint): void;
     unwireRoute(sourceTrackId: string, targetDeviceId: string): void;
     refreshAlignment(keyDelayFor: SidechainKeyDelayResolver): void;
     /** Reconciles incoming and outgoing keys after the strip's graph rebuild. */
@@ -135,7 +142,8 @@ function resolveRouteEndpoint(state: SidechainState, route: SidechainRoute): Rou
     if (!sourceStrip || !deviceNode || deviceNode.inputNode.numberOfInputs < 2) {
         return { state: 'pending' };
     }
-    return { state: 'ready', sourceNode: sourceStrip.analyserNode, targetNode: deviceNode.inputNode };
+    const sourceNode = route.tap === 'post-fader' ? sourceStrip.analyserNode : sourceStrip.preFaderTap;
+    return { state: 'ready', sourceNode, targetNode: deviceNode.inputNode };
 }
 
 function applyRoute(state: SidechainState, route: SidechainRoute): boolean {
@@ -147,7 +155,11 @@ function applyRoute(state: SidechainState, route: SidechainRoute): boolean {
         return false;
     }
     const endpoint = resolveRouteEndpoint(state, route);
-    if (endpoint.state === 'ready' && previous?.targetNode === endpoint.targetNode) {
+    if (
+        endpoint.state === 'ready' &&
+        previous?.sourceNode === endpoint.sourceNode &&
+        previous?.targetNode === endpoint.targetNode
+    ) {
         pendingRoutes.delete(key);
         return false;
     }
@@ -253,10 +265,10 @@ function reconnectConnectionsOfTrack(connections: ConnectionMap, trackId: string
         if (connection.sourceTrackId !== trackId) {
             continue;
         }
-        // The tap stays post-fader (`analyserNode`); the key alignment line
-        // sits between it and the route gain, so a rebuild re-attaches the
+        // The key alignment line sits between the tap (`preFaderTap` or post-fader
+        // `analyserNode`) and the route gain, so a rebuild re-attaches the
         // tap to the delay rather than straight to the gain.
-        const sourceNode = strip.analyserNode;
+        const sourceNode = connection.tap === 'post-fader' ? strip.analyserNode : strip.preFaderTap;
         try {
             connection.sourceNode.disconnect(connection.keyDelayNode);
         } catch {
@@ -315,15 +327,21 @@ export function createSidechainRouting({
     const pendingRoutes = new Map<string, SidechainRoute>();
     const state: SidechainState = { connections, pendingRoutes, readContext, readTrackStrip, isFallback };
 
-    function wireRoute(sourceTrackId: string, targetTrackId: string, targetDeviceId: string): void {
+    function wireRoute(
+        sourceTrackId: string,
+        targetTrackId: string,
+        targetDeviceId: string,
+        tap: SidechainTapPoint = 'pre-fader'
+    ): void {
         const key = routeKey(sourceTrackId, targetDeviceId);
+        const route: SidechainRoute = { sourceTrackId, targetTrackId, targetDeviceId, tap };
         if (isFallback()) {
-            pendingRoutes.set(key, { sourceTrackId, targetTrackId, targetDeviceId });
+            pendingRoutes.set(key, route);
             return;
         }
         mutateRuntimeGraph(() => {
             const replayed = replayPendingRoutes(state);
-            const applied = applyRoute(state, { sourceTrackId, targetTrackId, targetDeviceId });
+            const applied = applyRoute(state, route);
             return replayed || applied;
         });
     }
@@ -339,10 +357,11 @@ export function createSidechainRouting({
         pendingRoutes,
         connectionCount: () => connections.size,
         listConnections: () =>
-            Array.from(connections.values(), ({ sourceTrackId, targetTrackId, targetDeviceId }) => ({
+            Array.from(connections.values(), ({ sourceTrackId, targetTrackId, targetDeviceId, tap }) => ({
                 sourceTrackId,
                 targetTrackId,
                 targetDeviceId,
+                tap,
             })),
         wireRoute,
         unwireRoute,
@@ -361,6 +380,7 @@ export function createSidechainRouting({
                         sourceTrackId: connection.sourceTrackId,
                         targetTrackId: connection.targetTrackId,
                         targetDeviceId: connection.targetDeviceId,
+                        tap: connection.tap,
                     });
                 }
             }

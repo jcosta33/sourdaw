@@ -4,7 +4,7 @@ import { type HandlerExecutionResult } from '#/utils/handlerContract';
 import { wouldCreateRoutingCycle } from '#/utils/routingCycle';
 
 import { type ClapDetectorRoute } from '../../models/ClapDetectorRoute';
-import { sidechainRoutesMatch, type SidechainRoute } from '../../models/SidechainRoute';
+import { isSidechainTapPoint, sidechainRoutesMatch, type SidechainRoute } from '../../models/SidechainRoute';
 import { sidechainStore } from '../../stores/sidechainStore';
 
 import { getAllSidechainRoutes } from './getAllSidechainRoutes';
@@ -18,7 +18,12 @@ function supportsStockRoute(
     if (!capability) {
         return false;
     }
-    return route.targetParameterId === capability.targetParameterId && Boolean(route.id) && Number.isFinite(route.gain);
+    return (
+        route.targetParameterId === capability.targetParameterId &&
+        Boolean(route.id) &&
+        Number.isFinite(route.gain) &&
+        isSidechainTapPoint(route.tap)
+    );
 }
 
 export function addSidechainRouteSnapshot(route: SidechainRoute | ClapDetectorRoute): HandlerExecutionResult {

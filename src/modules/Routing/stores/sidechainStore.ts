@@ -2,7 +2,7 @@ import { createStore } from '#/infra/store/createStore';
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
 
 import { copyClapDetectorRoute, isClapDetectorRoute, type ClapDetectorRoute } from '../models/ClapDetectorRoute';
-import { type SidechainRoute } from '../models/SidechainRoute';
+import { isSidechainTapPoint, LEGACY_SIDECHAIN_TAP, type SidechainRoute } from '../models/SidechainRoute';
 
 const DOC_PREFIX_ROOT = 'root';
 
@@ -24,6 +24,7 @@ const SIDECHAIN_ROUTE_KEYS = [
     'targetDeviceId',
     'targetParameterId',
     'gain',
+    'tap',
 ] as const;
 
 function has_exact_keys(value: object, keys: readonly string[]): boolean {
@@ -72,7 +73,8 @@ function is_valid_sidechain_route(value: unknown): value is SidechainRoute {
         typeof value.targetParameterId === 'string' &&
         'gain' in value &&
         typeof value.gain === 'number' &&
-        Number.isFinite(value.gain)
+        Number.isFinite(value.gain) &&
+        (!('tap' in value) || value.tap === undefined || isSidechainTapPoint(value.tap))
     );
 }
 
@@ -84,6 +86,7 @@ function normalize_sidechain_route(route: SidechainRoute): SidechainRoute {
         targetDeviceId: route.targetDeviceId,
         targetParameterId: route.targetParameterId,
         gain: route.gain,
+        tap: isSidechainTapPoint(route.tap) ? route.tap : LEGACY_SIDECHAIN_TAP,
     };
 }
 
@@ -99,6 +102,7 @@ function get_sidechain_route_sort_key(route: SidechainRoute): string {
         route.targetDeviceId,
         route.targetParameterId,
         route.gain,
+        route.tap,
     ]);
 }
 
@@ -147,7 +151,12 @@ function canonicalize_sidechain_routes(values: readonly unknown[]): SidechainRou
 }
 
 function is_exact_sidechain_route_array(routes: unknown[]): routes is SidechainRoute[] {
-    return routes.every((route) => is_valid_sidechain_route(route) && has_exact_keys(route, SIDECHAIN_ROUTE_KEYS));
+    return routes.every(
+        (route) =>
+            is_valid_sidechain_route(route) &&
+            isSidechainTapPoint(route.tap) &&
+            has_exact_keys(route, SIDECHAIN_ROUTE_KEYS)
+    );
 }
 
 function is_exact_sidechain_store_state(value: unknown): value is SidechainStoreState {

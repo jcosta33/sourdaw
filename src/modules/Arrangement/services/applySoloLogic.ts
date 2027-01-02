@@ -13,6 +13,8 @@ export type ApplySoloLogicInput = {
     liveStripTrackIds: ReadonlySet<string>;
     /** Live-strip folders that host the pad outputs of a kit. */
     padHostTrackIds?: ReadonlySet<string>;
+    /** Active sidechain routes so soloing a destination keeps its key sources ungated. */
+    sidechainRoutes?: readonly { sourceTrackId: string; targetTrackId: string }[];
 };
 
 export type SendAuditionFeederPlan = Readonly<{
@@ -218,7 +220,10 @@ function addAdjacencyEdge(graph: Map<string, Set<string>>, fromId: string, toId:
     neighbors.add(toId);
 }
 
-function buildReverseFeederGraph(eligibleById: ReadonlyMap<string, Track>): Map<string, Set<string>> {
+function buildReverseFeederGraph(
+    eligibleById: ReadonlyMap<string, Track>,
+    sidechainRoutes?: readonly { sourceTrackId: string; targetTrackId: string }[]
+): Map<string, Set<string>> {
     const feedersByTargetId = new Map<string, Set<string>>();
     for (const track of eligibleById.values()) {
         if (track.outputId !== 'master' && eligibleById.has(track.outputId)) {
@@ -227,6 +232,13 @@ function buildReverseFeederGraph(eligibleById: ReadonlyMap<string, Track>): Map<
         for (const send of track.sends) {
             if (eligibleById.has(send.busId)) {
                 addAdjacencyEdge(feedersByTargetId, send.busId, track.id);
+            }
+        }
+    }
+    if (sidechainRoutes) {
+        for (const route of sidechainRoutes) {
+            if (eligibleById.has(route.sourceTrackId) && eligibleById.has(route.targetTrackId)) {
+                addAdjacencyEdge(feedersByTargetId, route.targetTrackId, route.sourceTrackId);
             }
         }
     }
@@ -268,7 +280,8 @@ function traverseGraph(adjacency: ReadonlyMap<string, Set<string>>, seeds: reado
 
 function collectTracksReachingSoloed(
     eligibleById: ReadonlyMap<string, Track>,
-    activeVcaById: ReadonlyMap<string, Track>
+    activeVcaById: ReadonlyMap<string, Track>,
+    sidechainRoutes?: readonly { sourceTrackId: string; targetTrackId: string }[]
 ): Set<string> {
     const seeds: string[] = [];
     for (const track of eligibleById.values()) {
@@ -276,7 +289,7 @@ function collectTracksReachingSoloed(
             seeds.push(track.id);
         }
     }
-    return traverseGraph(buildReverseFeederGraph(eligibleById), seeds);
+    return traverseGraph(buildReverseFeederGraph(eligibleById, sidechainRoutes), seeds);
 }
 
 function collectDirectForwardReachable(
@@ -503,6 +516,7 @@ export function applySoloLogic({
     unityHeldTrackIds,
     liveStripTrackIds,
     padHostTrackIds,
+    sidechainRoutes,
 }: ApplySoloLogicInput): ApplySoloLogicOutput {
     const activeVcaById = buildActiveVcaById(tracks);
     const anySoloed = hasActiveSoloTrack(tracks, liveStripTrackIds, activeVcaById);
@@ -510,7 +524,7 @@ export function applySoloLogic({
     let directForwardReachableIds = new Set<string>();
     if (anySoloed) {
         const eligibleById = collectEligibleLiveStrips(tracks, liveStripTrackIds);
-        reachesSoloedIds = collectTracksReachingSoloed(eligibleById, activeVcaById);
+        reachesSoloedIds = collectTracksReachingSoloed(eligibleById, activeVcaById, sidechainRoutes);
         directForwardReachableIds = collectDirectForwardReachable(
             eligibleById,
             tracks,

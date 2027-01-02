@@ -10,6 +10,7 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
 import { describeClapDetectorRoute, resolveClapDetectorRoute } from './resolveClapDetectorRoute';
+import { isValidSidechainTap, withSidechainSoloReconciliation } from './withSidechainSoloReconciliation';
 
 type AddSidechainRouteAction = Extract<AppAction, { type: 'addSidechainRoute' }>;
 type RouteResolution =
@@ -65,11 +66,12 @@ function resolveTargetDevice(
 }
 
 function hasInvalidExplicitRouteFields(action: AddSidechainRouteAction): boolean {
-    const { sourceTrackId, routeId, gain } = action.payload;
+    const { sourceTrackId, routeId, gain, tap } = action.payload;
     return (
         sourceTrackId.trim().length === 0 ||
         (routeId !== undefined && routeId.trim().length === 0) ||
-        (gain !== undefined && !Number.isFinite(gain))
+        (gain !== undefined && !Number.isFinite(gain)) ||
+        (tap !== undefined && !isValidSidechainTap(tap))
     );
 }
 
@@ -99,10 +101,12 @@ function resolveRoute(action: AddSidechainRouteAction, tracks: readonly Track[] 
         return { status: 'conflict' };
     }
     const gain = action.payload.gain ?? 1;
+    const tap = action.payload.tap ?? 'pre-fader';
     action.payload.routeId = routeId;
     action.payload.targetDeviceId = targetDeviceId;
     action.payload.targetParameterId = targetParameterId;
     action.payload.gain = gain;
+    action.payload.tap = tap;
 
     return {
         status: 'resolved',
@@ -113,6 +117,7 @@ function resolveRoute(action: AddSidechainRouteAction, tracks: readonly Track[] 
             targetDeviceId,
             targetParameterId,
             gain,
+            tap,
         },
     };
 }
@@ -148,7 +153,7 @@ function validateRoute(action: AddSidechainRouteAction, context?: HandlerValidat
 }
 
 function hasCompleteSnapshot(action: AddSidechainRouteAction): boolean {
-    const { sourceTrackId, targetTrackId, routeId, targetDeviceId, targetParameterId, gain } = action.payload;
+    const { sourceTrackId, targetTrackId, routeId, targetDeviceId, targetParameterId, gain, tap } = action.payload;
     return (
         typeof sourceTrackId === 'string' &&
         sourceTrackId.trim().length > 0 &&
@@ -161,7 +166,8 @@ function hasCompleteSnapshot(action: AddSidechainRouteAction): boolean {
         typeof targetParameterId === 'string' &&
         targetParameterId.trim().length > 0 &&
         typeof gain === 'number' &&
-        Number.isFinite(gain)
+        Number.isFinite(gain) &&
+        isValidSidechainTap(tap)
     );
 }
 
@@ -202,7 +208,7 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
             return { status: 'conflict' };
         }
         const commitValidation = captureSidechainRouteCommitValidation(resolution.route, context);
-        const result = addSidechainRouteSnapshot(resolution.route);
+        const result = withSidechainSoloReconciliation(addSidechainRouteSnapshot(resolution.route));
         if (result.status !== 'written' || !commitValidation) {
             return result;
         }
@@ -230,6 +236,7 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
                     targetDeviceId: resolution.route.targetDeviceId,
                     targetParameterId: resolution.route.targetParameterId,
                     gain: resolution.route.gain,
+                    tap: resolution.route.tap,
                 },
             },
         };

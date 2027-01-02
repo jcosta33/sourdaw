@@ -7,11 +7,16 @@ import { handleRemoveSidechainRoute } from '../handleRemoveSidechainRoute';
 const mocks = vi.hoisted(() => ({
     getSidechainRoutesForTrack: vi.fn(),
     removeSidechainRouteSnapshot: vi.fn(),
+    applySoloLogic: vi.fn(),
 }));
 
 vi.mock('#/modules/Routing/useCases', () => ({
     getSidechainRoutesForTrack: mocks.getSidechainRoutesForTrack,
     removeSidechainRouteSnapshot: mocks.removeSidechainRouteSnapshot,
+}));
+
+vi.mock('../../../useCases/toggleTrackState/applySoloLogic', () => ({
+    applySoloLogic: mocks.applySoloLogic,
 }));
 
 const route = {
@@ -21,6 +26,7 @@ const route = {
     targetDeviceId: 'sidechain-device',
     targetParameterId: 'threshold',
     gain: 0.75,
+    tap: 'pre-fader' as const,
 };
 
 describe('handleRemoveSidechainRoute', () => {
@@ -44,6 +50,7 @@ describe('handleRemoveSidechainRoute', () => {
             targetDeviceId: 'sidechain-device',
             targetParameterId: 'threshold',
             gain: 0.75,
+            tap: 'pre-fader',
         });
         expect(description.inverseAction).toEqual({
             type: 'addSidechainRoute',
@@ -65,6 +72,7 @@ describe('handleRemoveSidechainRoute', () => {
             targetDeviceId: 'sidechain-device',
             targetParameterId: 'threshold',
             gain: 0.75,
+            tap: 'pre-fader',
         });
     });
 
@@ -107,7 +115,7 @@ describe('handleRemoveSidechainRoute', () => {
         expect(mocks.removeSidechainRouteSnapshot).not.toHaveBeenCalled();
     });
 
-    it('forwards the exact snapshot and deferred runtime effects from Routing', () => {
+    it('forwards the exact snapshot and deferred runtime effects plus solo reconciliation from Routing', async () => {
         const afterCommit = vi.fn();
         const afterAmbiguousCommit = vi.fn();
         mocks.removeSidechainRouteSnapshot.mockReturnValue({
@@ -122,7 +130,17 @@ describe('handleRemoveSidechainRoute', () => {
         });
 
         expect(mocks.removeSidechainRouteSnapshot).toHaveBeenCalledWith(route);
-        expect(result).toEqual({ status: 'written', afterCommit, afterAmbiguousCommit });
+        expect(result.status).toBe('written');
+        if (result.status !== 'written') {
+            return;
+        }
+        await result.afterCommit?.();
+        expect(afterCommit).toHaveBeenCalledOnce();
+        expect(mocks.applySoloLogic).toHaveBeenCalledTimes(1);
+
+        await result.afterAmbiguousCommit?.();
+        expect(afterAmbiguousCommit).toHaveBeenCalledOnce();
+        expect(mocks.applySoloLogic).toHaveBeenCalledTimes(2);
     });
 
     it('declares conflict reporting', () => {
@@ -139,6 +157,7 @@ describe('handleRemoveSidechainRoute', () => {
                 targetDeviceId: 'sidechain-device',
                 targetParameterId: 'threshold',
                 gain: 0.75,
+                tap: 'pre-fader',
             },
         };
         expect(handleRemoveSidechainRoute.canReapplyAfterDivergence?.(valid)).toBe(true);
@@ -150,6 +169,7 @@ describe('handleRemoveSidechainRoute', () => {
             { ...valid, payload: { ...valid.payload, targetParameterId: ' ' } },
             { ...valid, payload: { ...valid.payload, gain: Number.NaN } },
             { ...valid, payload: { ...valid.payload, gain: Number.POSITIVE_INFINITY } },
+            { ...valid, payload: { ...valid.payload, tap: 'bogus' as never } },
         ];
         for (const bad of invalidCases) {
             expect(handleRemoveSidechainRoute.canReapplyAfterDivergence?.(bad)).toBe(false);

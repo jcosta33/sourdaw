@@ -36,6 +36,7 @@ const routes = [
         targetDeviceId: removedDeviceId,
         targetParameterId: 'threshold',
         gain: 0.37,
+        tap: 'pre-fader' as const,
     },
     {
         id: 'stock-route-retain',
@@ -44,6 +45,7 @@ const routes = [
         targetDeviceId: retainedDeviceId,
         targetParameterId: 'threshold',
         gain: 0.81,
+        tap: 'pre-fader' as const,
     },
 ];
 
@@ -207,7 +209,7 @@ describe('stock sidechain target device removal', () => {
         expect(restoredKey.length).toBeGreaterThan(0);
         for (const observation of restoredKey) {
             expect(observation).toEqual({
-                args: ['stock-key-remove', targetTrackId, removedDeviceId],
+                args: ['stock-key-remove', targetTrackId, removedDeviceId, 'pre-fader'],
                 state: {
                     devices: originalDevices,
                     routes,

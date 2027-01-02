@@ -107,6 +107,7 @@ function route(id: string, sourceTrackId: string, targetTrackId: string) {
         targetDeviceId: `device-${id}`,
         targetParameterId: 'sidechain',
         gain: 1,
+        tap: 'pre-fader' as const,
     };
 }
 

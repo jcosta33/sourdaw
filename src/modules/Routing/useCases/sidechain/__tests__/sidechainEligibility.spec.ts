@@ -12,6 +12,7 @@ type TestRoute = {
     targetDeviceId: string;
     targetParameterId: string;
     gain: number;
+    tap: 'pre-fader' | 'post-fader';
 };
 
 const mocks = vi.hoisted(() => ({
@@ -57,6 +58,7 @@ const ordinaryRoute: TestRoute = {
     targetDeviceId: 'device-1',
     targetParameterId: 'threshold',
     gain: 1,
+    tap: 'pre-fader',
 };
 
 const dormantRoute: TestRoute = {
@@ -96,7 +98,7 @@ describe('sidechain eligibility', () => {
         const didWrite = addSidechainRoute('audio-1', 'audio-2', 'device-1');
 
         expect(mocks.setRoutes).toHaveBeenCalledTimes(1);
-        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('audio-1', 'audio-2', 'device-1');
+        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('audio-1', 'audio-2', 'device-1', 'pre-fader');
         expect(didWrite).toBe(true);
     });
 
@@ -105,7 +107,7 @@ describe('sidechain eligibility', () => {
 
         expect(mocks.routes).toEqual([ordinaryRoute]);
         expect(mocks.wireSidechainRoute).toHaveBeenCalledTimes(1);
-        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('audio-1', 'audio-2', 'device-1');
+        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('audio-1', 'audio-2', 'device-1', 'pre-fader');
     });
 
     it('skips dormant VCA replay but preserves ordinary replay', () => {
@@ -114,7 +116,7 @@ describe('sidechain eligibility', () => {
         wireSidechainRoutes();
 
         expect(mocks.wireSidechainRoute).toHaveBeenCalledTimes(1);
-        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('audio-1', 'audio-2', 'device-1');
+        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('audio-1', 'audio-2', 'device-1', 'pre-fader');
     });
 
     it('permits dormant VCA route teardown', () => {

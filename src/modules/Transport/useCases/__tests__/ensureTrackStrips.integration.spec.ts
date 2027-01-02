@@ -311,6 +311,7 @@ describe('project strip initialization before bus facade and send publication', 
                             targetDeviceId,
                             targetParameterId: 'threshold',
                             gain: 1,
+                            tap: 'pre-fader',
                         },
                     ],
                 });
@@ -351,6 +352,7 @@ describe('project strip initialization before bus facade and send publication', 
                 targetDeviceId: target === 'missing-device' ? 'missing-device' : 'first-bus-eq',
                 targetParameterId: 'threshold',
                 gain: 1,
+                tap: 'pre-fader' as const,
             };
             sidechainStore.set({ routes: [route] });
             flushAutomergeStorageWrites();
@@ -378,6 +380,7 @@ describe('project strip initialization before bus facade and send publication', 
             targetDeviceId,
             targetParameterId: 'threshold',
             gain: 1,
+            tap: 'pre-fader' as const,
         };
         sidechainStore.set({ routes: [route] });
         flushAutomergeStorageWrites();
@@ -389,9 +392,9 @@ describe('project strip initialization before bus facade and send publication', 
             .getTrackStrip(route.targetTrackId)!
             .deviceNodes.find((device) => device.deviceId === targetDeviceId)!;
         expect(target.type).toBe('builtin-sidechain-compressor');
-        // Observe the production analyser -> alignment delay -> gain -> detector
+        // Observe the production preFaderTap -> alignment delay -> gain -> detector
         // connection, not a routing call or stored flag.
-        const connectedKeys = Array.from(edges.get(source.analyserNode) ?? []).filter(
+        const connectedKeys = Array.from(edges.get(source.preFaderTap) ?? []).filter(
             (delay) =>
                 typeof delay === 'object' &&
                 delay !== null &&

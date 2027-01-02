@@ -894,13 +894,45 @@ describe('isHydratableProjectData', () => {
         ).toBe(false);
     });
 
-    it('rejects sidechain routes missing a required string field', () => {
+    it('rejects sidechain routes missing a required string field or invalid tap', () => {
         expect(
             isHydratableProjectData({
                 ...buildValidProjectData(),
                 sidechainRoutes: [{ id: 'route-1', sourceTrackId: 'track-1', gain: 1 }],
             })
         ).toBe(false);
+        expect(
+            isHydratableProjectData({
+                ...buildValidProjectData(),
+                sidechainRoutes: [
+                    {
+                        id: 'route-1',
+                        sourceTrackId: 'track-1',
+                        targetTrackId: 'track-2',
+                        targetDeviceId: 'device-1',
+                        targetParameterId: 'param-1',
+                        gain: 1,
+                        tap: 'bogus',
+                    },
+                ],
+            })
+        ).toBe(false);
+        expect(
+            isHydratableProjectData({
+                ...buildValidProjectData(),
+                sidechainRoutes: [
+                    {
+                        id: 'route-1',
+                        sourceTrackId: 'track-1',
+                        targetTrackId: 'track-2',
+                        targetDeviceId: 'device-1',
+                        targetParameterId: 'param-1',
+                        gain: 1,
+                        tap: 'pre-fader',
+                    },
+                ],
+            })
+        ).toBe(true);
     });
 });
 

@@ -879,3 +879,82 @@ describe('web offline backend pan law handling', () => {
         backend.dispose();
     });
 });
+
+describe('web offline backend solo audition directOutputMuted and gated sends', () => {
+    it('skips connecting strip outputNode on set-track-output when directOutputMuted is true', async () => {
+        const { backend, master } = backendUnderTest();
+        const result = await backend.apply({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'create-track-strip',
+                    trackId: 'feeder',
+                    name: 'Feeder',
+                    state: { ...REST, directOutputMuted: true },
+                    devices: [],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+                {
+                    kind: 'set-track-output',
+                    trackId: 'feeder',
+                    target: { kind: 'master' },
+                },
+            ],
+        });
+
+        expect(result).toMatchObject({ acceptance: 'accepted', application: 'applied' });
+        const feederStrip = backend.getTrackStrip('feeder')!;
+        expect(feederStrip.preFaderTap.gain.value).toBe(1);
+        expect(feederStrip.outputNode.connect).not.toHaveBeenCalled();
+        expect(master.connect).not.toHaveBeenCalled();
+
+        backend.dispose();
+    });
+
+    it('gates soloGated sends at gain 0 without connecting to the bus gainNode', async () => {
+        const { backend } = backendUnderTest();
+        const result = await backend.apply({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'create-track-strip',
+                    trackId: 'feeder',
+                    name: 'Feeder',
+                    state: { ...REST, directOutputMuted: true },
+                    devices: [],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+                {
+                    kind: 'create-bus-strip',
+                    trackId: 'unsoloed-bus',
+                    name: 'Unsoloed Bus',
+                    state: REST,
+                    devices: [],
+                    honorMuted: true,
+                    contributesAudio: true,
+                },
+                {
+                    kind: 'add-send',
+                    trackId: 'feeder',
+                    busId: 'unsoloed-bus',
+                    tap: 'post-fader',
+                    level: 0.6,
+                    soloGated: true,
+                },
+            ],
+        });
+
+        expect(result).toMatchObject({ acceptance: 'accepted', application: 'applied' });
+        const busStrip = backend.getBusStrip('unsoloed-bus')!;
+        expect(backend.getSendGainParam('feeder', 'unsoloed-bus')?.value).toBe(0);
+        // No send node should connect into busStrip.gainNode when soloGated is true.
+        const feederStrip = backend.getTrackStrip('feeder')!;
+        for (const [connectedNode] of feederStrip.outputNode.connect.mock.calls) {
+            expect(connectedNode.connect).not.toHaveBeenCalledWith(busStrip.gainNode);
+        }
+
+        backend.dispose();
+    });
+});

@@ -2546,6 +2546,7 @@ describe('bounceTrack async authority and source guards', () => {
                     targetDeviceId: 'dev-1',
                     targetParameterId: 'sidechain',
                     gain: 1,
+                    tap: 'pre-fader',
                 },
             ],
         });

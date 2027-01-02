@@ -265,11 +265,12 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
             targetDeviceId: 'sc-1',
             targetParameterId: 'threshold',
             gain: 1,
+            tap: 'pre-fader',
         });
         expect(projectedRoutes()).toEqual([routeA]);
-        expect(engine.wireSidechainRoute).toHaveBeenCalledWith('drums', 'bass', 'sc-1');
+        expect(engine.wireSidechainRoute).toHaveBeenCalledWith('drums', 'bass', 'sc-1', 'pre-fader');
         expect(select).toHaveValue('drums');
-        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Drums (post-fader)');
+        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Drums (pre-fader)');
 
         // Switch Drums -> Percussion atomically
         engine.wireSidechainRoute.mockClear();
@@ -280,7 +281,7 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
         expect(rawRoutes()).toEqual([routeB]);
         expect(projectedRoutes()).toEqual([routeB]);
         expect(engine.unwireSidechainRoute).toHaveBeenCalledWith('drums', 'sc-1');
-        expect(engine.wireSidechainRoute).toHaveBeenCalledWith('perc', 'bass', 'sc-1');
+        expect(engine.wireSidechainRoute).toHaveBeenCalledWith('perc', 'bass', 'sc-1', 'pre-fader');
         expect(engine.unwireSidechainRoute.mock.invocationCallOrder[0]).toBeLessThan(
             engine.wireSidechainRoute.mock.invocationCallOrder[0]!
         );
@@ -294,7 +295,7 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
         expect(projectedRoutes()).toEqual([routeA]);
         expect(select).toHaveValue('drums');
         expect(engine.unwireSidechainRoute).toHaveBeenCalledWith('perc', 'sc-1');
-        expect(engine.wireSidechainRoute).toHaveBeenCalledWith('drums', 'bass', 'sc-1');
+        expect(engine.wireSidechainRoute).toHaveBeenCalledWith('drums', 'bass', 'sc-1', 'pre-fader');
 
         // One redo restores Percussion (exact routeB)
         engine.wireSidechainRoute.mockClear();
@@ -304,7 +305,7 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
         expect(projectedRoutes()).toEqual([routeB]);
         expect(select).toHaveValue('perc');
         expect(engine.unwireSidechainRoute).toHaveBeenCalledWith('drums', 'sc-1');
-        expect(engine.wireSidechainRoute).toHaveBeenCalledWith('perc', 'bass', 'sc-1');
+        expect(engine.wireSidechainRoute).toHaveBeenCalledWith('perc', 'bass', 'sc-1', 'pre-fader');
 
         // Clear to None, then undo restores exact route ID and custom gain
         const customGainRoute: SidechainRoute = {
@@ -314,6 +315,7 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
             targetDeviceId: 'sc-1',
             targetParameterId: 'threshold',
             gain: 0.42,
+            tap: 'post-fader',
         };
         act(() => {
             sidechainStore.set({ routes: [customGainRoute] });
@@ -331,7 +333,7 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
         await act(() => command.undo());
         expect(rawRoutes()).toEqual([customGainRoute]);
         expect(projectedRoutes()).toEqual([customGainRoute]);
-        expect(engine.wireSidechainRoute).toHaveBeenCalledWith('drums', 'bass', 'sc-1');
+        expect(engine.wireSidechainRoute).toHaveBeenCalledWith('drums', 'bass', 'sc-1', 'post-fader');
         expect(select).toHaveValue('drums');
         expect(notifyUser).not.toHaveBeenCalled();
     });
@@ -369,6 +371,7 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
             targetDeviceId: 'sc-1',
             targetParameterId: 'threshold',
             gain: 0.37,
+            tap: 'pre-fader',
         };
         sidechainStore.set({ routes: [routeA] });
         settlePendingProjectWritesAndCaptureRevision();
@@ -413,7 +416,7 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
         expect(rawRoutes()).toEqual([routeA]);
         expect(projectedRoutes()).toEqual([routeA]);
         expect(select).toHaveValue('drums');
-        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Drums (post-fader)');
+        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Drums (pre-fader)');
         expect(undoStore.value?.past).toEqual([]);
         expect(undoStore.value?.future).toEqual([]);
         expect(actionHistoryStore.value?.entries).toEqual([]);
@@ -430,6 +433,7 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
             targetDeviceId: 'sc-1',
             targetParameterId: 'threshold',
             gain: 0.61,
+            tap: 'pre-fader',
         };
         sidechainStore.set({ routes: [routeA] });
         settlePendingProjectWritesAndCaptureRevision();
@@ -465,12 +469,13 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
             targetDeviceId: 'sc-1',
             targetParameterId: 'threshold',
             gain: 1,
+            tap: 'pre-fader',
         });
         expect(routeB.id).not.toBe(routeA.id);
         expect(rawRoutes()).toEqual([routeB]);
         expect(projectedRoutes()).toEqual([routeB]);
         expect(select).toHaveValue('perc');
-        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Percussion (post-fader)');
+        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Percussion (pre-fader)');
         expect(undoStore.value?.past).toHaveLength(2);
         const entries = actionHistoryStore.value?.entries ?? [];
         expect(entries).toHaveLength(2);
@@ -482,13 +487,13 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
             'Change sidechain key input',
         ]);
         expect(engine.unwireSidechainRoute).toHaveBeenCalledWith('drums', 'sc-1');
-        expect(engine.wireSidechainRoute).toHaveBeenCalledWith('perc', 'bass', 'sc-1');
+        expect(engine.wireSidechainRoute).toHaveBeenCalledWith('perc', 'bass', 'sc-1', 'pre-fader');
 
         await act(() => command.undo());
         expect(rawRoutes()).toEqual([routeA]);
         expect(projectedRoutes()).toEqual([routeA]);
         expect(select).toHaveValue('drums');
-        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Drums (post-fader)');
+        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Drums (pre-fader)');
         expect(undoStore.value?.past).toEqual([]);
         expect(undoStore.value?.future).toHaveLength(2);
 
@@ -496,7 +501,7 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
         expect(rawRoutes()).toEqual([routeB]);
         expect(projectedRoutes()).toEqual([routeB]);
         expect(select).toHaveValue('perc');
-        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Percussion (post-fader)');
+        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Percussion (pre-fader)');
         expect(undoStore.value?.past).toHaveLength(2);
         expect(undoStore.value?.future).toEqual([]);
         expect(notifyUser).not.toHaveBeenCalled();
@@ -510,6 +515,7 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
             targetDeviceId: 'sc-1',
             targetParameterId: 'threshold',
             gain: 0.85,
+            tap: 'pre-fader',
         };
         sidechainStore.set({ routes: [initialRoute] });
         trackStore.set({
@@ -542,5 +548,39 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
         await waitFor(() => expect(rawRoutes()).toEqual([]));
         expect(projectedRoutes()).toEqual([]);
         expect(engine.unwireSidechainRoute).toHaveBeenCalledWith('drums', 'sc-1');
+    });
+
+    it('switches tap point between pre-fader and post-fader with CRDT persistence, engine wiring, and undo/redo', async () => {
+        render(<Inspector />);
+        fireEvent.change(screen.getByLabelText('Key Input'), { target: { value: 'drums' } });
+        await waitFor(() => expect(rawRoutes()).toHaveLength(1));
+        const preRoute = rawRoutes()[0]!;
+        expect(preRoute.tap).toBe('pre-fader');
+
+        engine.wireSidechainRoute.mockClear();
+        engine.unwireSidechainRoute.mockClear();
+        const tapSelect = screen.getByTestId('sidechain-tap-select');
+        expect(tapSelect).toHaveValue('pre-fader');
+
+        fireEvent.change(tapSelect, { target: { value: 'post-fader' } });
+        await waitFor(() => expect(rawRoutes()[0]?.tap).toBe('post-fader'));
+        const postRoute = rawRoutes()[0]!;
+        expect(postRoute).toEqual({ ...preRoute, tap: 'post-fader' });
+        expect(projectedRoutes()).toEqual([postRoute]);
+        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Drums (post-fader)');
+        expect(engine.unwireSidechainRoute).toHaveBeenCalledWith('drums', 'sc-1');
+        expect(engine.wireSidechainRoute).toHaveBeenCalledWith('drums', 'bass', 'sc-1', 'post-fader');
+
+        await act(() => command.undo());
+        expect(rawRoutes()).toEqual([preRoute]);
+        expect(projectedRoutes()).toEqual([preRoute]);
+        expect(screen.getByTestId('sidechain-tap-select')).toHaveValue('pre-fader');
+        expect(engine.wireSidechainRoute).toHaveBeenCalledWith('drums', 'bass', 'sc-1', 'pre-fader');
+
+        await act(() => command.redo());
+        expect(rawRoutes()).toEqual([postRoute]);
+        expect(projectedRoutes()).toEqual([postRoute]);
+        expect(screen.getByTestId('sidechain-tap-select')).toHaveValue('post-fader');
+        expect(engine.wireSidechainRoute).toHaveBeenCalledWith('drums', 'bass', 'sc-1', 'post-fader');
     });
 });

@@ -1,11 +1,16 @@
 import { resolveCapturedInsertionIndex } from '#/utils/resolveCapturedInsertionIndex';
 
-import { type SidechainRoute } from '../../models/SidechainRoute';
+import {
+    isSidechainTapPoint,
+    LEGACY_SIDECHAIN_TAP,
+    type SidechainRoute,
+    type SidechainTapPoint,
+} from '../../models/SidechainRoute';
 import { sidechainStore } from '../../stores/sidechainStore';
 
 import { wireSidechainRoutes } from './wireSidechainRoutes';
 
-type RestorableSidechainRoute = Readonly<SidechainRoute>;
+type RestorableSidechainRoute = Readonly<Omit<SidechainRoute, 'tap'> & { tap?: SidechainTapPoint }>;
 
 type RestoreSidechainRoutesOptions = {
     deferRuntimeEffect?: boolean;
@@ -20,6 +25,7 @@ function copyRoute(route: RestorableSidechainRoute): SidechainRoute {
         targetDeviceId: route.targetDeviceId,
         targetParameterId: route.targetParameterId,
         gain: route.gain,
+        tap: isSidechainTapPoint(route.tap) ? route.tap : LEGACY_SIDECHAIN_TAP,
     };
 }
 

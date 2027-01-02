@@ -54,6 +54,7 @@ export type SidechainRouteSnapshot = {
     readonly targetDeviceId: string;
     readonly targetParameterId: string;
     readonly gain: number;
+    readonly tap: 'pre-fader' | 'post-fader';
 };
 export type AutomationLaneSnapshot = { readonly id: string; readonly trackId: string };
 export type TakeLaneSnapshot = { readonly id: string; readonly trackId: string };

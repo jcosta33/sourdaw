@@ -164,6 +164,7 @@ function seedProject(): void {
                 targetDeviceId: 'device-bass-comp',
                 targetParameterId: 'sidechain',
                 gain: 1,
+                tap: 'pre-fader',
             },
         ],
     });

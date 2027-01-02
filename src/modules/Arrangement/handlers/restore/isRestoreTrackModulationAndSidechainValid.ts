@@ -64,7 +64,10 @@ function hasValidSidechainTargets(route: Record<string, unknown>, trackId: strin
 }
 
 function isValidSidechainRoute(route: unknown, trackId: string): { id: string; pairKey: string } | null {
-    if (!isPlainRecord(route) || !hasAllowedKeys(route, SIDECHAIN_ROUTE_KEYS)) {
+    if (!isPlainRecord(route) || !hasAllowedKeys(route, SIDECHAIN_ROUTE_KEYS, ['tap'])) {
+        return null;
+    }
+    if (route.tap !== undefined && route.tap !== 'pre-fader' && route.tap !== 'post-fader') {
         return null;
     }
     if (!isNonEmptyString(route.id) || !isFiniteNumber(route.gain) || route.gain < 0) {

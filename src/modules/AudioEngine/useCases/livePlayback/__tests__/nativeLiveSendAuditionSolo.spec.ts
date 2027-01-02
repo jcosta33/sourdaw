@@ -5,6 +5,7 @@ import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDevic
 import { soloModeStore, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
+import { sidechainStore } from '#/modules/Routing/stores';
 import { DEFAULT_TEMPO_BPM, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 
 import {
@@ -105,6 +106,7 @@ describe('native live send-audition solo wiring', () => {
         nativeLiveGraphSession.loopEnabled = false;
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         trackStore.set({ tracks: [], selectedTrackId: null });
+        sidechainStore.set({ routes: [] });
         soloModeStore.set({ soloMode: 'sip' });
         automationStore.set({ lanes: [] });
         modulationStore.set({ modulators: [] });
@@ -116,6 +118,7 @@ describe('native live send-audition solo wiring', () => {
 
     afterEach(() => {
         disarmNativeLiveAutomationWriter();
+        sidechainStore.set({ routes: [] });
         nativeLiveGraphSession.backend = null;
     });
 
@@ -440,6 +443,95 @@ describe('native live send-audition solo wiring', () => {
                     kind: 'write-parameter',
                     target: { kind: 'track-send-solo-gate', trackId: 'source', busId: 'room' },
                     write: { shape: 'step', time: 0.3, value: 1 },
+                },
+            ])
+        );
+    });
+
+    it('keeps a sidechain key source ungated with direct output muted and sibling sends gated when destination is soloed', async () => {
+        const kick = {
+            ...createTrack({ id: 'kick', name: 'Kick', kind: 'audio', withoutDefaultDevice: true }),
+            sends: [{ busId: 'room', level: 0.4, preFader: false }],
+        };
+        const bass = {
+            ...createTrack({ id: 'bass', name: 'Bass', kind: 'audio', withoutDefaultDevice: true }),
+            soloed: true,
+        };
+        const room = {
+            ...createTrack({ id: 'room', name: 'Room', kind: 'bus', withoutDefaultDevice: true }),
+            soloSafe: false,
+        };
+        const tracks = [kick, bass, room];
+        trackStore.set({ tracks, selectedTrackId: null });
+        sidechainStore.set({
+            routes: [
+                {
+                    id: 'sc-1',
+                    sourceTrackId: 'kick',
+                    targetTrackId: 'bass',
+                    targetDeviceId: 'comp-1',
+                    targetParameterId: 'threshold',
+                    gain: 1,
+                    tap: 'pre-fader',
+                },
+            ],
+        });
+
+        const prepared = prepareNativeSessionStart({
+            session: { positionSeconds: 0, sampleRate: SAMPLE_RATE, monitor: 'audible' },
+            transport: makeStubTransport(),
+            defaultMonitor: 'audible',
+            materialOwner: nativeTimelineMaterialLeases.captureOwner(),
+        });
+        expect(prepared.outcome).toBe('prepared');
+        if (prepared.outcome !== 'prepared') {
+            return;
+        }
+
+        const kickStrip = stripCommand(prepared.firstCommands, 'kick');
+        expect(kickStrip?.kind === 'create-track-strip' && kickStrip.state).toMatchObject({
+            soloGated: false,
+            soloGateAuthoritative: true,
+            directOutputMuted: true,
+        });
+        const sends = prepared.firstCommands.filter((command) => command.kind === 'add-send');
+        expect(sends).toStrictEqual([
+            { kind: 'add-send', trackId: 'kick', busId: 'room', tap: 'post-fader', level: 0.4, soloGated: true },
+        ]);
+
+        const installedSends = sends as AudioGraphAddSendCommand[];
+        prepared.backend.dispose();
+
+        const { backend, batches } = makeRecordingBackend();
+        nativeLiveGraphSession.backend = backend;
+
+        armNativeLiveAutomationWriter({
+            stripTracks: tracks,
+            installedSends,
+            sampleRate: SAMPLE_RATE,
+            programmeEndSeconds: 8,
+            positionSeconds: 0,
+            provenAfterBatch: 1,
+        });
+        await vi.waitFor(() => expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull());
+        expect(batches).toEqual([]);
+
+        // Removing the sidechain route mid-playback gates the orphaned key source.
+        sidechainStore.set({ routes: [] });
+        await pumpAt(0.25, 1);
+
+        expect(batches).toHaveLength(1);
+        expect(batches[0]?.commands).toEqual(
+            expect.arrayContaining([
+                {
+                    kind: 'write-parameter',
+                    target: { kind: 'track-solo-gate', trackId: 'kick' },
+                    write: { shape: 'step', time: 0.25, value: 0 },
+                },
+                {
+                    kind: 'write-parameter',
+                    target: { kind: 'track-direct-output-gate', trackId: 'kick' },
+                    write: { shape: 'step', time: 0.25, value: 1 },
                 },
             ])
         );

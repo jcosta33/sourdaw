@@ -7,6 +7,7 @@ import { handleAddSidechainRoute } from '../handleAddSidechainRoute';
 const mocks = vi.hoisted(() => ({
     addSidechainRouteSnapshot: vi.fn(),
     getTrackStoreState: vi.fn(),
+    applySoloLogic: vi.fn(),
 }));
 
 vi.mock('#/modules/Routing/useCases', () => ({
@@ -16,6 +17,10 @@ vi.mock('#/modules/Routing/useCases', () => ({
 
 vi.mock('../../../useCases/getTrackStoreState', () => ({
     getTrackStoreState: mocks.getTrackStoreState,
+}));
+
+vi.mock('../../../useCases/toggleTrackState/applySoloLogic', () => ({
+    applySoloLogic: mocks.applySoloLogic,
 }));
 
 const supportedDevice = {
@@ -48,6 +53,7 @@ describe('handleAddSidechainRoute', () => {
             targetDeviceId: 'sidechain-device',
             targetParameterId: 'threshold',
             gain: 1,
+            tap: 'pre-fader',
         });
         expect(secondDescription.inverseAction).toEqual(firstDescription.inverseAction);
         expect(firstDescription.inverseAction).toEqual({
@@ -108,7 +114,7 @@ describe('handleAddSidechainRoute', () => {
         expect(mocks.addSidechainRouteSnapshot).not.toHaveBeenCalled();
     });
 
-    it('forwards explicit status and deferred runtime effects from Routing', () => {
+    it('forwards explicit status and deferred runtime effects plus solo reconciliation from Routing', async () => {
         const afterCommit = vi.fn();
         const afterAmbiguousCommit = vi.fn();
         mocks.addSidechainRouteSnapshot.mockReturnValue({
@@ -130,8 +136,19 @@ describe('handleAddSidechainRoute', () => {
             targetDeviceId: 'sidechain-device',
             targetParameterId: 'threshold',
             gain: 1,
+            tap: 'pre-fader',
         });
-        expect(result).toEqual({ status: 'written', afterCommit, afterAmbiguousCommit });
+        expect(result.status).toBe('written');
+        if (result.status !== 'written') {
+            return;
+        }
+        await result.afterCommit?.();
+        expect(afterCommit).toHaveBeenCalledOnce();
+        expect(mocks.applySoloLogic).toHaveBeenCalledTimes(1);
+
+        await result.afterAmbiguousCommit?.();
+        expect(afterAmbiguousCommit).toHaveBeenCalledOnce();
+        expect(mocks.applySoloLogic).toHaveBeenCalledTimes(2);
     });
 
     it('declares conflict reporting', () => {
@@ -202,12 +219,25 @@ describe('handleAddSidechainRoute', () => {
             },
         };
 
+        const badTap: Extract<AppAction, { type: 'addSidechainRoute' }> = {
+            type: 'addSidechainRoute',
+            payload: {
+                sourceTrackId: 'source',
+                targetTrackId: 'target',
+                routeId: 'route-1',
+                targetDeviceId: 'sidechain-device',
+                targetParameterId: 'threshold',
+                gain: 0.5,
+                tap: 'bogus' as never,
+            },
+        };
+
         expect(handleAddSidechainRoute.canReapplyAfterDivergence?.(emptyDevice)).toBe(false);
         expect(() => handleAddSidechainRoute.materializeCommandArguments?.(emptyDevice)).toThrow(
             'Sidechain route arguments conflict with current project state'
         );
         expect(handleAddSidechainRoute.execute(emptyDevice)).toEqual({ status: 'conflict' });
-        for (const bad of [badGain, blankRouteId]) {
+        for (const bad of [badGain, blankRouteId, badTap]) {
             expect(handleAddSidechainRoute.canReapplyAfterDivergence?.(bad)).toBe(false);
             expect(handleAddSidechainRoute.validate?.(bad, { actions: [bad], actionIndex: 0 })).toBe(false);
             expect(() => handleAddSidechainRoute.materializeCommandArguments?.(bad)).toThrow(

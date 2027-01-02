@@ -7,6 +7,7 @@ export type PrintReachabilitySidechainRoute = Readonly<{
     sourceTrackId: string;
     targetTrackId: string;
     targetDeviceId: string;
+    tap?: 'pre-fader' | 'post-fader';
 }>;
 
 /** A detector route this render actually wires, with its resolved compressor. */
@@ -14,6 +15,7 @@ export type WiredSidechainDetectorRoute = Readonly<{
     sourceTrackId: string;
     targetTrackId: string;
     targetDevice: Device;
+    tap: 'pre-fader' | 'post-fader';
 }>;
 
 export type CollectWiredSidechainDetectorRoutesInput = Readonly<{
@@ -50,7 +52,12 @@ export function collectWiredSidechainDetectorRoutes({
         if (!targetDevice || !acceptsSidechainInput(targetDevice.type)) {
             continue;
         }
-        wired.push({ sourceTrackId: route.sourceTrackId, targetTrackId: route.targetTrackId, targetDevice });
+        wired.push({
+            sourceTrackId: route.sourceTrackId,
+            targetTrackId: route.targetTrackId,
+            targetDevice,
+            tap: route.tap ?? 'post-fader',
+        });
     }
     return wired;
 }

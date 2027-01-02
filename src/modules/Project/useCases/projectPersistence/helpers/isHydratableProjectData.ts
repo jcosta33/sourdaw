@@ -756,7 +756,8 @@ function isSidechainRoute(value: unknown): value is ProjectSidechainRoute {
             type: 'string',
         }) &&
         typeof value.gain === 'number' &&
-        Number.isFinite(value.gain)
+        Number.isFinite(value.gain) &&
+        (value.tap === undefined || value.tap === 'pre-fader' || value.tap === 'post-fader')
     );
 }
 

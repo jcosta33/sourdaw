@@ -873,6 +873,7 @@ export type ProjectSidechainRoute = {
     targetDeviceId: string;
     targetParameterId: string;
     gain: number;
+    tap?: 'pre-fader' | 'post-fader';
 };
 
 /**

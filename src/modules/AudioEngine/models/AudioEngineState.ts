@@ -223,7 +223,12 @@ export type AudioEngine = {
     stopAllScheduled(editCutoff?: number): void;
     /** Track a scheduled source so `stopAllScheduled` can silence it (audit MD-6). */
     registerScheduledSource(node: AudioScheduledSourceNode): void;
-    wireSidechainRoute(sourceTrackId: string, targetTrackId: string, targetDeviceId: string): void;
+    wireSidechainRoute(
+        sourceTrackId: string,
+        targetTrackId: string,
+        targetDeviceId: string,
+        tap?: 'pre-fader' | 'post-fader'
+    ): void;
     unwireSidechainRoute(sourceTrackId: string, targetDeviceId: string): void;
     /** FX-5 — re-resolve and glide every wired key-alignment delay. The resolver
      *  is supplied by the caller so the engine never reads project state. */
@@ -259,7 +264,12 @@ export type AudioEngine = {
     listLiveTrackStripIds?(): string[];
     listLiveBusStripIds?(): string[];
     listLiveSendEdges?(): ReadonlyArray<{ sourceTrackId: string; busId: string }>;
-    listLiveSidechainEdges?(): ReadonlyArray<{ sourceTrackId: string; targetTrackId: string; targetDeviceId: string }>;
+    listLiveSidechainEdges?(): ReadonlyArray<{
+        sourceTrackId: string;
+        targetTrackId: string;
+        targetDeviceId: string;
+        tap?: 'pre-fader' | 'post-fader';
+    }>;
     getToasterPadBinding?(trackId: string): { toasterParentTrackId: string; padIndex: number } | undefined;
 };
 

@@ -251,6 +251,7 @@ describe('captureTrackRemovalSnapshot', () => {
             targetDeviceId: 'device-1',
             targetParameterId: 'threshold',
             gain: 0.75,
+            tap: 'pre-fader' as const,
         };
         const unrelatedSidechainRoute = {
             ...removedSidechainRoute,

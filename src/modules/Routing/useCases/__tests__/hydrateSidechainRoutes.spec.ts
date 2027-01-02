@@ -8,6 +8,7 @@ type SidechainState = {
         targetDeviceId: string;
         targetParameterId: string;
         gain: number;
+        tap: 'pre-fader' | 'post-fader';
     }>;
 };
 
@@ -58,6 +59,7 @@ function createRoute(id: string, sourceTrackId: string, targetDeviceId: string) 
         targetDeviceId,
         targetParameterId: 'threshold',
         gain: 1,
+        tap: 'pre-fader' as const,
     };
 }
 

@@ -45,6 +45,7 @@ const ROUTE = {
     targetDeviceId: TARGET_DEVICE_ID,
     targetParameterId: 'threshold',
     gain: 0.63,
+    tap: 'pre-fader' as const,
 };
 
 function root() {

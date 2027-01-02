@@ -110,6 +110,7 @@ function sidechainRoute(gain: number) {
         targetDeviceId: 'device-1',
         targetParameterId: 'key',
         gain,
+        tap: 'pre-fader' as const,
     };
 }
 
@@ -706,6 +707,7 @@ describe('a freeze whose render reads a routed source track', () => {
                         targetDeviceId: 'device-1',
                         targetParameterId: 'key',
                         gain: 1,
+                        tap: 'pre-fader',
                     },
                 ],
             });
@@ -731,6 +733,7 @@ describe('a freeze whose render reads a routed source track', () => {
                         targetDeviceId: 'device-1',
                         targetParameterId: 'key',
                         gain: 1,
+                        tap: 'pre-fader',
                     },
                 ],
             });

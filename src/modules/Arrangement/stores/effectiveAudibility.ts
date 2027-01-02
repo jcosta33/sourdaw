@@ -41,6 +41,8 @@ export type EffectiveAudibilityInput = {
     stripTrackIds: ReadonlySet<string>;
     /** The live-strip folders that host the pad outputs of a kit. */
     padHostTrackIds?: ReadonlySet<string>;
+    /** Active sidechain routes so soloing a destination keeps its key sources ungated. */
+    sidechainRoutes?: readonly { sourceTrackId: string; targetTrackId: string }[];
     /** Whether automation can raise a track's send that stands at zero. Only `heardWhileGatedTrackIds` asks. */
     canAutomationOpenSend?: (track: Track, busId: string) => boolean;
 };
@@ -202,6 +204,7 @@ export function deriveEffectiveAudibility({
     soloMode,
     stripTrackIds,
     padHostTrackIds,
+    sidechainRoutes,
     canAutomationOpenSend,
 }: EffectiveAudibilityInput): EffectiveAudibility {
     // A fresh, stateless plan: which strips PFL holds at unity is a live-only
@@ -214,6 +217,7 @@ export function deriveEffectiveAudibility({
         unityHeldTrackIds: new Set(),
         liveStripTrackIds: stripTrackIds,
         padHostTrackIds,
+        sidechainRoutes,
     });
 
     const audibleByTrackId = new Map<string, boolean>();

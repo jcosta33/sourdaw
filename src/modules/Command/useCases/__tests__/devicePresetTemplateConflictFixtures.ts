@@ -79,6 +79,7 @@ function seedDevicePresetWorld(options?: { readonly includeTargetTrack?: boolean
                 targetDeviceId: 'dpt-target-comp',
                 targetParameterId: 'threshold',
                 gain: 0.85,
+                tap: 'pre-fader',
             },
         ],
     });

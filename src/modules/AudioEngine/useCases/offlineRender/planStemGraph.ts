@@ -8,6 +8,7 @@ export type StemSidechainRoute = {
     sourceTrackId: string;
     targetTrackId: string;
     targetDeviceId: string;
+    tap?: 'pre-fader' | 'post-fader';
 };
 
 export type StemGraphTrack = {

@@ -1,4 +1,4 @@
-import { deriveVcaMultiplier, findActiveVcaTrack, type Track } from '#/modules/Arrangement/stores';
+import { deriveVcaMultiplier, findActiveVcaTrack, type SendAuditionFeederPlan, type Track } from '#/modules/Arrangement/stores';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { clampRenderFrameCount, MAX_OFFLINE_FRAMES } from '../../repositories/clampRenderFrameCount';
@@ -91,12 +91,14 @@ function resolveMixContributingTrackIds({
     input,
     allRenderableTracks,
     soloGatedByTrackId,
+    sendAudition,
     busTrackIds,
     trackTrackIds,
 }: {
     input: ReturnType<typeof captureOfflineRenderInput>;
     allRenderableTracks: readonly Track[];
     soloGatedByTrackId: ReadonlyMap<string, boolean>;
+    sendAudition: SendAuditionFeederPlan;
     busTrackIds: ReadonlySet<string>;
     trackTrackIds: ReadonlySet<string>;
 }): ReadonlySet<string> {
@@ -120,7 +122,10 @@ function resolveMixContributingTrackIds({
         honorMuted: () => true,
         sendsRendered: (trackId) => !disabledSinkIds.has(trackId),
         detectorRoutes: wiredDetectorRoutes,
-        isSoloGated: (trackId) => (soloGatedByTrackId.get(trackId) ?? false) || disabledSinkIds.has(trackId),
+        isSoloGated: (trackId) =>
+            ((soloGatedByTrackId.get(trackId) ?? false) && !sendAudition.ungatedFeederTrackIds.has(trackId)) ||
+            disabledSinkIds.has(trackId),
+        isDirectOutputMuted: (trackId) => sendAudition.directOutputMutedTrackIds.has(trackId),
         isMuted: (track) => track.muted || Boolean(findActiveVcaTrack(track.vcaGroupId, projectTracks)?.muted),
         resolveOutputRoute: (track) => {
             if (disabledSinkIds.has(track.id)) {
@@ -155,6 +160,7 @@ export function resolveOfflineMixPlan(
         soloGatedByTrackId,
         withheldPadTrackIds,
         withheldPadHostTrackIds,
+        sendAudition,
         busTrackIds,
         trackTrackIds,
     } = resolveOfflineMixAudibility(input);
@@ -192,6 +198,7 @@ export function resolveOfflineMixPlan(
         input,
         allRenderableTracks,
         soloGatedByTrackId,
+        sendAudition,
         busTrackIds,
         trackTrackIds,
     });
@@ -220,6 +227,7 @@ export function resolveOfflineMixPlan(
         soloGatedByTrackId,
         withheldPadTrackIds,
         withheldPadHostTrackIds,
+        sendAudition,
         vcaMultiplierByTrackId,
         renderContext: {
             ...renderContext,

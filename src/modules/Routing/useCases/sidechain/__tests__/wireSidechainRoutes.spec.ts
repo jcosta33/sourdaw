@@ -30,6 +30,7 @@ function route(partial: Partial<SidechainRoute>): SidechainRoute {
         targetDeviceId: 'dev1',
         targetParameterId: 'threshold',
         gain: 1,
+        tap: 'pre-fader',
         ...partial,
     };
 }
@@ -43,16 +44,16 @@ describe('wireSidechainRoutes', () => {
     it('wires every persisted route into the engine', () => {
         mockStoreValue.value = {
             routes: [
-                route({ sourceTrackId: 'a', targetTrackId: 'b', targetDeviceId: 'devA' }),
-                route({ sourceTrackId: 'c', targetTrackId: 'd', targetDeviceId: 'devB' }),
+                route({ sourceTrackId: 'a', targetTrackId: 'b', targetDeviceId: 'devA', tap: 'pre-fader' }),
+                route({ sourceTrackId: 'c', targetTrackId: 'd', targetDeviceId: 'devB', tap: 'post-fader' }),
             ],
         };
 
         wireSidechainRoutes();
 
         expect(mocks.wireSidechainRoute).toHaveBeenCalledTimes(2);
-        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('a', 'b', 'devA');
-        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('c', 'd', 'devB');
+        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('a', 'b', 'devA', 'pre-fader');
+        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('c', 'd', 'devB', 'post-fader');
     });
 
     it('does not mutate or wire when the store is unhydrated', () => {

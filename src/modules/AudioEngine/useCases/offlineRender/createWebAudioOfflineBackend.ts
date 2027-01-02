@@ -158,6 +158,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
     const sendEdgeNodesByTrack = new Map<string, Map<string, AudioNode>>();
     const sendParamsByTrack = new Map<string, Map<string, AudioParam>>();
     const outputDelayNodesByTrack = new Map<string, DelayNode>();
+    const directOutputMutedTrackIds = new Set<string>();
     const vcaState = createWebAudioOfflineVcaState(trackStrips);
     const offlinePanLaw: OfflinePanLawRuntimeState = {
         panLawDb: panLawState.panLawDb,
@@ -316,6 +317,11 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 if (command.state.soloGated) {
                     strip.preFaderTap.gain.value = 0;
                 }
+                if (command.state.directOutputMuted === true) {
+                    directOutputMutedTrackIds.add(strip.trackId);
+                } else {
+                    directOutputMutedTrackIds.delete(strip.trackId);
+                }
                 trackStrips.set(strip.trackId, strip);
                 offlinePanLaw.lastScheduledStereoPanByTrack.set(strip.trackId, toStereoPan(command.state.pan));
                 deviceEntriesByTrack.set(strip.trackId, strip.deviceEntries);
@@ -342,17 +348,21 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
             case 'set-track-output': {
                 const strip = trackStrips.get(command.trackId);
                 if (strip) {
-                    const delayNode = connectOfflineRouteWithDelay({
-                        context,
-                        source: strip.outputNode,
-                        destination: resolveRouteTarget(command.target),
-                        delaySeconds: deps.getOutputRouteDelaySeconds?.(command.trackId) ?? 0,
-                        sum,
-                    });
-                    if (delayNode) {
-                        outputDelayNodesByTrack.set(command.trackId, delayNode);
-                    } else {
+                    if (directOutputMutedTrackIds.has(command.trackId)) {
                         outputDelayNodesByTrack.delete(command.trackId);
+                    } else {
+                        const delayNode = connectOfflineRouteWithDelay({
+                            context,
+                            source: strip.outputNode,
+                            destination: resolveRouteTarget(command.target),
+                            delaySeconds: deps.getOutputRouteDelaySeconds?.(command.trackId) ?? 0,
+                            sum,
+                        });
+                        if (delayNode) {
+                            outputDelayNodesByTrack.set(command.trackId, delayNode);
+                        } else {
+                            outputDelayNodesByTrack.delete(command.trackId);
+                        }
                     }
                     vcaState.setTrackOutput(command.trackId, command.target);
                 }
@@ -368,16 +378,19 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                     return null;
                 }
                 const sendGain = context.createGain();
-                sendGain.gain.value = Math.max(0, Math.min(1, command.level));
+                sendGain.gain.value = command.soloGated === true ? 0 : Math.max(0, Math.min(1, command.level));
                 const tapNode = command.tap === 'pre-fader' ? strip.preFaderTap : strip.outputNode;
                 tapNode.connect(sendGain);
-                const sendDelay = connectOfflineRouteWithDelay({
-                    context,
-                    source: sendGain,
-                    destination: busStrip.gainNode,
-                    delaySeconds: deps.getSendRouteDelaySeconds?.(command.trackId, command.busId) ?? 0,
-                    sum,
-                });
+                const sendDelay =
+                    command.soloGated === true
+                        ? undefined
+                        : connectOfflineRouteWithDelay({
+                              context,
+                              source: sendGain,
+                              destination: busStrip.gainNode,
+                              delaySeconds: deps.getSendRouteDelaySeconds?.(command.trackId, command.busId) ?? 0,
+                              sum,
+                          });
 
                 const key = sendParameterKey(command.busId);
                 let gains = sendGainsByTrack.get(command.trackId);

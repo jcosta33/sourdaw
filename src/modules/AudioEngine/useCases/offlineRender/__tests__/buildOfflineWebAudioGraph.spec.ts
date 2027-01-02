@@ -574,4 +574,63 @@ describe('buildOfflineWebAudioGraph master solo-safe', () => {
             panLawState.panLawDb = previousPanLaw;
         }
     });
+
+    it('keeps a soloed sidechain feeder preFaderTap open while suppressing direct output, adjustment bus leak, and disallowed sends', async () => {
+        const masterTrack: Track = { ...track, id: 'master', name: 'Master', kind: 'master', outputId: 'hw_out' };
+        const unsoloedBus: Track = { ...track, id: 'unsoloed-bus', name: 'Reverb', kind: 'bus', soloSafe: false };
+        const feederTrack: Track = {
+            ...track,
+            id: 'feeder',
+            name: 'Kick',
+            kind: 'audio',
+            outputId: 'master',
+            sends: [{ busId: 'unsoloed-bus', level: 0.6, preFader: false }],
+        };
+        const soloedTarget: Track = {
+            ...track,
+            id: 'target',
+            name: 'Bass',
+            kind: 'audio',
+            outputId: 'master',
+            soloed: true,
+        };
+        adjustmentLayerStore.set({
+            layers: [{ ...earlyLayer, affectedTrackIds: ['feeder', 'target'], regions: [] }],
+        });
+        const input = captureOfflineRenderInput(
+            { durationBeats: 4 },
+            {
+                project: {
+                    ...project,
+                    tracks: { tracks: [masterTrack, unsoloedBus, feederTrack, soloedTarget], selectedTrackId: null },
+                    sidechainRoutes: [
+                        {
+                            id: 'sc-1',
+                            sourceTrackId: 'feeder',
+                            targetTrackId: 'target',
+                            targetDeviceId: 'comp-1',
+                            targetParameterId: 'threshold',
+                            gain: 1,
+                            tap: 'pre-fader',
+                        },
+                    ],
+                },
+            }
+        );
+        const plan = resolveOfflineMixPlan(input);
+        const offlineCtx = context() as unknown as OfflineAudioContext;
+        const masterNode = node() as unknown as AudioNode;
+        const backend = createWebAudioOfflineBackend({ context: offlineCtx, masterNode });
+        try {
+            const graph = await buildOfflineWebAudioGraph({ input, plan, offlineCtx, backend, masterNode });
+            const feederStrip = graph.trackStripsById.get('feeder')!;
+            expect(feederStrip.preFaderTap.gain.value).toBe(1);
+            expect(routedDestinations(feederStrip.outputNode as unknown as FakeNode).size).toBe(0);
+            expect(graph.sendAutomationParamsByTrack.get('feeder')?.get('send:unsoloed-bus')?.value).toBe(0);
+            expect(routedDestinations(graph.trackStripsById.get('target')!.outputNode as unknown as FakeNode).has(masterNode)).toBe(true);
+        } finally {
+            adjustmentLayerStore.set({ layers: [] });
+            backend.dispose();
+        }
+    });
 });

@@ -18,6 +18,7 @@ const restoredRoute = {
     targetDeviceId: 'device-a',
     targetParameterId: 'threshold',
     gain: 0.75,
+    tap: 'pre-fader' as const,
 };
 
 describe('restoreSidechainRoutes', () => {
@@ -46,5 +47,12 @@ describe('restoreSidechainRoutes', () => {
 
         expect(sidechainStore.value?.routes).toEqual([restoredRoute]);
         expect(mocks.wireSidechainRoutes).toHaveBeenCalledOnce();
+    });
+
+    it('defaults missing legacy tap to post-fader when restoring', () => {
+        const { tap: _omitted, ...legacyRoute } = restoredRoute;
+        restoreSidechainRoutes([legacyRoute]);
+
+        expect(sidechainStore.value?.routes).toEqual([{ ...legacyRoute, tap: 'post-fader' }]);
     });
 });

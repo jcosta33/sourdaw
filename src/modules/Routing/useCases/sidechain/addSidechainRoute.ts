@@ -3,7 +3,7 @@ import { wireSidechainRoute } from '#/modules/AudioEngine/useCases';
 import { wouldCreateRoutingCycle } from '#/utils/routingCycle';
 
 import { SidechainCycleError } from '../../errors/RoutingErrors';
-import { createSidechainRoute } from '../../models/SidechainRoute';
+import { createSidechainRoute, DEFAULT_SIDECHAIN_TAP, type SidechainTapPoint } from '../../models/SidechainRoute';
 import { sidechainStore } from '../../stores/sidechainStore';
 
 import { getAllSidechainRoutes } from './getAllSidechainRoutes';
@@ -17,7 +17,8 @@ export function addSidechainRoute(
     sourceTrackId: string,
     targetTrackId: string,
     targetDeviceId: string,
-    targetParameterId = 'threshold'
+    targetParameterId = 'threshold',
+    tap: SidechainTapPoint = DEFAULT_SIDECHAIN_TAP
 ): boolean {
     const tracks = trackStore.value?.tracks;
     const sourceTrack = tracks?.find((track) => track.id === sourceTrackId);
@@ -50,9 +51,9 @@ export function addSidechainRoute(
         throw new SidechainCycleError(sourceTrackId, targetTrackId);
     }
 
-    const route = createSidechainRoute(sourceTrackId, targetTrackId, targetDeviceId, targetParameterId);
+    const route = createSidechainRoute(sourceTrackId, targetTrackId, targetDeviceId, targetParameterId, 1, tap);
     sidechainStore.set({ ...state, routes: [...state.routes, route] });
 
-    wireSidechainRoute(sourceTrackId, targetTrackId, targetDeviceId);
+    wireSidechainRoute(sourceTrackId, targetTrackId, targetDeviceId, route.tap);
     return true;
 }

@@ -1,4 +1,5 @@
 import { deriveVcaMultiplier, soloModeStore, trackStore, type Track } from '#/modules/Arrangement/stores';
+import { sidechainStore } from '#/modules/Routing/stores';
 
 import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import { type AudioGraphCommand, type AudioGraphCommandBatch } from '../../models/AudioGraphBackend';
@@ -70,6 +71,7 @@ function readSessionTopology(monitor: LiveGraphMonitorMode): Readonly<{
         projectTracks,
         stripTracks,
         soloMode: soloModeStore.value?.soloMode ?? 'sip',
+        sidechainRoutes: sidechainStore.value?.routes,
     });
     return {
         stripTracks,
