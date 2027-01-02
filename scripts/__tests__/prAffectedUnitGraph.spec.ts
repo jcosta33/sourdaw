@@ -25,7 +25,8 @@ const PUBLIC_ASSET_SPEC = 'src/specs/publicAsset.spec.ts';
 const EXCLUDED_SPEC = 'src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts';
 const PUBLIC_ASSET = 'public/wasm/daw-dsp/daw_dsp.js';
 const STYLESHEET_SPEC = 'src/specs/stylesheet.spec.ts';
-const DEVICE_CARD_SPEC = 'src/modules/ContentBrowser/presentations/components/Sidebar/__tests__/deviceCardContrast.spec.ts';
+const DEVICE_CARD_SPEC =
+    'src/modules/ContentBrowser/presentations/components/Sidebar/__tests__/deviceCardContrast.spec.ts';
 const STYLESHEET_INPUTS = ['src/styles/tokens.css', 'src/styles/tokens/theme.css'];
 const ACTUAL_STYLESHEET_FILES = [
     'src/styles/testing/readStylesheet.ts',
@@ -356,7 +357,11 @@ describe('affected unit graph adapter', () => {
             const selection = await current.selectAffected([path]);
             expect(selection.selectedSpecs).toEqual([DEVICE_CARD_SPEC, STYLESHEET_SPEC].sort());
             expect(selection.dependencyIndex).toEqual(
-                expect.arrayContaining([path, 'src/styles/testing/readStylesheet.ts', 'src/styles/testing/themeTokens.ts'])
+                expect.arrayContaining([
+                    path,
+                    'src/styles/testing/readStylesheet.ts',
+                    'src/styles/testing/themeTokens.ts',
+                ])
             );
             expect(selection.selectedSpecs).not.toContain(BASELINE_SPEC);
             const plan = await buildAffectedUnitPlan(

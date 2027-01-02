@@ -231,7 +231,7 @@ export async function openAffectedUnitGraph(root: string): Promise<AffectedUnitG
             if (changedStylesheets.length > 0) {
                 relatedPaths.add(STYLESHEET_READER);
             }
-            queryState.changedPaths = [...relatedPaths].map((path) => relatedAbsolute(canonicalRoot, path));
+            queryState.changedPaths = Array.from(relatedPaths, (path) => relatedAbsolute(canonicalRoot, path));
             queryState.dependencyFiles = undefined;
             queryState.providerRan = false;
             queryState.dependenciesCaptured = false;
