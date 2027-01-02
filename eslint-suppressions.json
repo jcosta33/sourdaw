@@ -218,11 +218,6 @@
       "count": 8
     }
   },
-  "src/modules/ContentBrowser/presentations/views/Sidebar.tsx": {
-    "no-void": {
-      "count": 1
-    }
-  },
   "src/modules/ContentBrowser/presentations/views/Sidebar/SamplesTab.tsx": {
     "no-void": {
       "count": 1
