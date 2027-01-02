@@ -2706,7 +2706,8 @@ print('fixture passed')
             expect(jobEnvironment).not.toHaveProperty('GITHUB_SHA');
 
             const steps = toArray(job.steps, 'affected-unit steps').map((step) => toObject(step, 'affected-unit step'));
-            const fastCondition = '${{ !contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}';
+            const fastCondition =
+                '${{ !contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}';
             const isolatedCondition =
                 '${{ contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}';
             for (const fastStepName of ['Set up pnpm', 'Set up Node', 'Install dependencies']) {
@@ -6474,6 +6475,11 @@ print('fixture passed')
             allowedDownstreamIf: Readonly<Record<string, string>>;
         };
 
+        const AFFECTED_UNIT_FAST_CONDITION =
+            '${{ !contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}';
+        const AFFECTED_UNIT_ISOLATED_CONDITION =
+            '${{ contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}';
+
         const REMAINING_CHECKOUT_SPECS: readonly RemainingCheckoutSpec[] = [
             {
                 jobId: 'boundaries',
@@ -6509,14 +6515,14 @@ print('fixture passed')
                 nonSoftStepName: 'Set up pnpm',
                 softStepNames: ['Checkout', 'Set up Node'],
                 allowedDownstreamIf: {
-                    'Set up pnpm': '${{ !contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}',
-                    'Set up Node': '${{ !contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}',
-                    'Install dependencies': '${{ !contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}',
-                    'Prepare unit tool directory': '${{ contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}',
-                    'Set up isolated pnpm': '${{ contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}',
-                    'Set up isolated Node': '${{ contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}',
-                    'Prepare isolated unit account': '${{ contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}',
-                    'Install isolated dependencies': '${{ contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}',
+                    'Set up pnpm': AFFECTED_UNIT_FAST_CONDITION,
+                    'Set up Node': AFFECTED_UNIT_FAST_CONDITION,
+                    'Install dependencies': AFFECTED_UNIT_FAST_CONDITION,
+                    'Prepare unit tool directory': AFFECTED_UNIT_ISOLATED_CONDITION,
+                    'Set up isolated pnpm': AFFECTED_UNIT_ISOLATED_CONDITION,
+                    'Set up isolated Node': AFFECTED_UNIT_ISOLATED_CONDITION,
+                    'Prepare isolated unit account': AFFECTED_UNIT_ISOLATED_CONDITION,
+                    'Install isolated dependencies': AFFECTED_UNIT_ISOLATED_CONDITION,
                 },
             },
             {
