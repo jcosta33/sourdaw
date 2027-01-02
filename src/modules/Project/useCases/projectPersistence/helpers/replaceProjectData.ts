@@ -38,6 +38,7 @@ import {
 import { resetModuleStoresToDefault } from './resetModuleStoresToDefault';
 import { retainedProjectTransition } from './retainedProjectTransition';
 import { projectLoadEpoch, type ProjectLoadTransaction } from './runProjectLoadTransaction';
+import { savedProjectWitness } from './savedProjectWitness';
 import { stopActiveAutoSave } from './stopActiveAutoSave';
 import { verifyAudioBufferReferences } from './verifyAudioBufferReferences';
 
@@ -268,6 +269,9 @@ async function settleCommittedProjectPersistence(input: {
 
     if (durable && isCurrent()) {
         runCommittedStep('CRDT durability lifecycle start', () => setAutoSaveHandle(startCrdtAutoSave()));
+        if (!projectStore.value?.dirty) {
+            await savedProjectWitness.recordCleanProjectWitness(projectStore.value?.projectId);
+        }
     }
 
     if (degraded && isCurrent()) {

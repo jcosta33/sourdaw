@@ -1,11 +1,29 @@
 import { mixerSnapshotProjectRevisionStore, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
+import { captureRootDocumentHeads, DOC_PREFIX_ROOT, subscribeToCrdtChanges } from '#/modules/CrdtDocument/useCases';
 import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
 
 import { markDirty } from './markDirty';
 
+const EXCLUDED_ROOT_SLOTS: ReadonlySet<string> = new Set(['actionHistory', 'commandBatchIdempotency', 'projectMeta']);
+
+function readRootHeads(): readonly string[] {
+    return typeof captureRootDocumentHeads === 'function' ? (captureRootDocumentHeads() ?? []) : [];
+}
+
+function headsEqual(left: readonly string[], right: readonly string[]): boolean {
+    if (left.length !== right.length) {
+        return false;
+    }
+    const sortedLeft = [...left].toSorted();
+    const sortedRight = [...right].toSorted();
+    return sortedLeft.every((head, index) => head === sortedRight[index]);
+}
+
 /**
- * Mark the open project dirty for track and take-lane edits and committed tempo,
- * Loop Station, Setlist, and mixer snapshot changes.
+ * Mark the open project dirty for root CRDT document edits (excluding
+ * bookkeeping slots and no-op / playback-only runtime updates) alongside
+ * synchronous track, take-lane, tempo, Loop Station, Setlist, and mixer
+ * snapshot revision trackers.
  *
  * Shaped like `initGrooveTemplateDirtyTracking`: the subscription is owned by a
  * use case rather than written inline in the composition root, so the wiring a
@@ -15,6 +33,24 @@ export function initProjectDirtyTracking(
     subscribeLoopStationEdits?: (onCommit: () => void) => () => void,
     subscribeSetlistEdits?: (onCommit: () => void) => () => void
 ): () => void {
+    let lastRootHeads = readRootHeads();
+    const unsubscribeCrdt = subscribeToCrdtChanges((docId, hint) => {
+        if (docId !== undefined && docId !== DOC_PREFIX_ROOT) {
+            return;
+        }
+        const previousHeads = lastRootHeads;
+        const currentHeads = readRootHeads();
+        lastRootHeads = currentHeads;
+        if (previousHeads.length > 0 && currentHeads.length > 0 && headsEqual(previousHeads, currentHeads)) {
+            return;
+        }
+        if (docId === DOC_PREFIX_ROOT && hint !== undefined) {
+            if (!hint.localSlots.some((slot) => !EXCLUDED_ROOT_SLOTS.has(slot))) {
+                return;
+            }
+        }
+        markDirty();
+    });
     const unsubscribeTracks = trackStore.subscribe(() => markDirty());
     const unsubscribeTakeLanes = takeLaneStore.subscribe(() => markDirty());
     const unsubscribeTempo = tempoProjectRevisionStore.subscribe(() => markDirty());
@@ -22,6 +58,7 @@ export function initProjectDirtyTracking(
     const unsubscribeSetlist = subscribeSetlistEdits?.(() => markDirty());
     const unsubscribeMixerSnapshots = mixerSnapshotProjectRevisionStore.subscribe(() => markDirty());
     return () => {
+        unsubscribeCrdt?.();
         unsubscribeMixerSnapshots();
         unsubscribeTracks();
         unsubscribeTakeLanes();

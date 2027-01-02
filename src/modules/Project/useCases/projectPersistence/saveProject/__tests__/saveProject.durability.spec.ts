@@ -89,7 +89,9 @@ vi.mock('../buildPreparedProjectSaveData', () => ({
 }));
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    captureDurableDocumentWitness: vi.fn(() => ''),
     captureProjectIdentity: () => 'project-identity',
+    durableDocumentMatchesLiveIgnoringSaveWrites: vi.fn(() => true),
     exportSdawFile: vi.fn(() => {
         throw new Error('Unexpected directory document export in this fixture');
     }),

@@ -1,5 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 import { batchStoreUpdates } from '#/infra/store/createStore';
+import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { migrateTrimmedClipPassTakes } from '#/modules/Arrangement/useCases';
 import {
     clearRuntimeCachedAudioBuffers,
@@ -34,6 +35,7 @@ import { getDurableProjectOwnerId } from '../getDurableProjectOwnerId';
 import { reportProjectLoadFailure } from '../reportProjectLoadFailure';
 
 import { setAutoSaveHandle } from './helpers/autoSaveHandle';
+import { clearProjectLoadingState } from './helpers/clearProjectLoadingState';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
 import {
     type IncomingProjectSourceResult,
@@ -46,13 +48,13 @@ import { prepareBrowserAudioWithFolderFallback } from './helpers/prepareBrowserA
 import { type OutgoingProjectDisposition } from './helpers/replaceCrdtProjectWithTransportStopped';
 import { resetModuleStoresToDefault } from './helpers/resetModuleStoresToDefault';
 import { runProjectLoadTransaction, type ProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
+import { savedProjectWitness } from './helpers/savedProjectWitness';
 import { settleBootFolderLink } from './helpers/settleBootFolderLink';
 import { stopActiveAutoSave } from './helpers/stopActiveAutoSave';
 import { verifyAudioBufferReferences } from './helpers/verifyAudioBufferReferences';
 import { migrateActiveProjectIdentity } from './migrateActiveProjectIdentity';
 import { prepareProjectDirectoryRead, type PreparedProjectDirectoryRead } from './projectDirectoryRead';
 import { readProjectIdentityTransitionDependencies } from './readProjectIdentityTransitionDependencies';
-import { markDirty } from './saveProject/markDirty';
 import { whenProjectIdentityTransitionDependenciesConfigured } from './whenProjectIdentityTransitionDependenciesConfigured';
 
 const { loadProjectDirectoryBinding } = projectDirectoryBinding;
@@ -369,18 +371,6 @@ async function persistLoadedProjectAudio(input: {
     return { status: 'ok', directoryDurable: persisted.durable };
 }
 
-function clearProjectLoadingState(markDirtyAfterLoad: boolean): void {
-    // Outside batch so clearing loading keeps the dirty tracker from flagging hydration as a user edit (audit M-011).
-    projectLoadFailureStore.set(null);
-    const project = projectStore.value;
-    if (project?.loading) {
-        const dirty = markDirtyAfterLoad ? true : project.dirty;
-        projectStore.set({ ...project, loading: false, initialized: true, dirty });
-    } else if (markDirtyAfterLoad) {
-        markDirty();
-    }
-}
-
 function resolveMediaActivationDirectory(
     activeDirectory: PreparedProjectDirectoryRead | undefined,
     browserFallbackDirectory: PreparedProjectDirectoryRead | undefined
@@ -543,7 +533,17 @@ export async function loadProject({
             return false;
         }
 
-        clearProjectLoadingState(sourceOutcome.markDirtyAfterLoad === true);
+        flushAutomergeStorageWrites();
+        const dirtyResolution = await savedProjectWitness.resolveLoadedDirtyState({
+            projectId: projectStore.value?.projectId,
+            hasDirectorySource: Boolean(activeDirectory || browserFallbackDirectory),
+            initialMarkDirtyAfterLoad: sourceOutcome.markDirtyAfterLoad === true,
+            isCurrent: isTransactionCurrent,
+        });
+        if (dirtyResolution.aborted) {
+            return false;
+        }
+        clearProjectLoadingState(dirtyResolution.markDirtyAfterLoad);
 
         const durableOwnerId = getDurableProjectOwnerId();
         if (!isTransactionCurrent() || (!durableOwnerId && (!activeDirectory || directoryDurable))) {

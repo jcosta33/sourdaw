@@ -25,6 +25,7 @@ import {
     type ProjectLoadTransaction,
     runProjectLoadTransaction,
 } from '../../projectPersistence/helpers/runProjectLoadTransaction';
+import { savedProjectWitness } from '../../projectPersistence/helpers/savedProjectWitness';
 import { stopActiveAutoSave } from '../../projectPersistence/helpers/stopActiveAutoSave';
 
 import { templates } from './helpers';
@@ -161,6 +162,9 @@ async function executeTemplateBuildAndPersist(
     }
     await compactProject();
     await finalizeTemplatePersistence(templateId, replaced);
+    if (transaction.isCurrent() && !projectStore.value?.dirty) {
+        await savedProjectWitness.recordCleanProjectWitness(projectStore.value?.projectId);
+    }
     return true;
 }
 

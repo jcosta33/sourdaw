@@ -27,6 +27,13 @@ describe('clearActionHistoryInActiveDocument', () => {
         clearActionHistoryInActiveDocument();
 
         expect(document).toEqual({ actionHistory: { entries: [] } });
+        expect(automergeRepository.changeDoc).toHaveBeenCalledWith(
+            'root',
+            expect.any(Function),
+            undefined,
+            undefined,
+            ['actionHistory']
+        );
     });
 
     it('should propagate active-document mutation failure', () => {

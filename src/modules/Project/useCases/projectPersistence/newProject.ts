@@ -40,6 +40,7 @@ import {
     type ProjectLoadTransaction,
     runProjectLoadTransaction,
 } from './helpers/runProjectLoadTransaction';
+import { savedProjectWitness } from './helpers/savedProjectWitness';
 import { stopActiveAutoSave } from './helpers/stopActiveAutoSave';
 
 type NewProjectOptions = {
@@ -360,6 +361,13 @@ async function commitNewProject({
             const current = projectStore.value;
             if (current?.identityPersistencePending && current.projectId === publishedProjectId) {
                 projectStore.set({ ...current, identityPersistencePending: false });
+            }
+            if (
+                publishedProjectId !== undefined &&
+                projectStore.value?.projectId === publishedProjectId &&
+                !projectStore.value.dirty
+            ) {
+                await savedProjectWitness.recordCleanProjectWitness(publishedProjectId);
             }
         } else {
             degraded = true;
