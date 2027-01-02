@@ -242,16 +242,12 @@ export async function transformPianoRollTakeNotes(
         }
         return executeChangedRows(actions, label);
     }
-    const resolvedTransform =
-        transform.kind === 'quantize'
-            ? { ...transform, gridOriginBeat: resolveClipSongGridOriginForTracks(clipId, trackStore.value?.tracks ?? []) }
-            : transform;
     const selected = uniqueOccurrences(projection, selectedNoteIds);
     const localNotes = selected.map(({ owner }) => ({
         ...owner.row,
         startBeat: owner.row.startBeat - owner.sourceEntryBeat,
     }));
-    const transformed = projectMidiNoteMenuTransform(localNotes, resolvedTransform);
+    const transformed = projectMidiNoteMenuTransform(localNotes, transform);
     const actions: (RowAction | BaseRowAction)[] = [];
     for (const [index, { owner }] of selected.entries()) {
         const output = transformed[index];
@@ -261,7 +257,11 @@ export async function transformPianoRollTakeNotes(
         actions.push(rowAction(owner, editedSourceRow(owner, output)));
     }
     const baseRows = uniqueBaseRows(projection, selectedNoteIds);
-    const transformedBase = projectMidiNoteMenuTransform(baseRows, resolvedTransform);
+    const resolvedBaseTransform =
+        transform.kind === 'quantize'
+            ? { ...transform, gridOriginBeat: resolveClipSongGridOriginForTracks(clipId, trackStore.value?.tracks ?? []) }
+            : transform;
+    const transformedBase = projectMidiNoteMenuTransform(baseRows, resolvedBaseTransform);
     for (const [index, row] of baseRows.entries()) {
         const output = transformedBase[index];
         if (!output) {

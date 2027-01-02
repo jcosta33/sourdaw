@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
+
 import { midiStore } from '../../../stores/midiStore';
 import { copyMidiArticulationsToNotes } from '../../../transformers/copyMidiArticulationsToNotes';
 import { invertMidiNotes } from '../../../transformers/invertMidiNotes';
@@ -460,5 +463,82 @@ describe('projectMidiNotesByClipIdThroughRestores', () => {
         ]);
         expect(mismatchedTarget.target).toEqual(targetNotes);
         expect(midiStore.value?.notesByClipId.target).toEqual(targetNotes);
+    });
+
+    it('projects quantizeNotes onto the song grid for live, added, and moved clips in the batch', () => {
+        const track = createTrack({ id: 'track-1', kind: 'midi', name: 'MIDI', withoutDefaultDevice: true });
+        try {
+            trackStore.set({
+                ...defaultTrackState,
+                tracks: [
+                    {
+                        ...track,
+                        clips: [
+                            {
+                                id: 'clip-live',
+                                trackId: 'track-1',
+                                name: 'Live',
+                                type: 'midi',
+                                startBeat: 5.37,
+                                endBeat: 9.37,
+                                fadeInBeats: 0,
+                                fadeOutBeats: 0,
+                                gain: 1,
+                                color: '#00aaff',
+                                locked: false,
+                                muted: false,
+                            },
+                            {
+                                id: 'clip-moved',
+                                trackId: 'track-1',
+                                name: 'Moved',
+                                type: 'midi',
+                                startBeat: 0,
+                                endBeat: 4,
+                                fadeInBeats: 0,
+                                fadeOutBeats: 0,
+                                gain: 1,
+                                color: '#00aaff',
+                                locked: false,
+                                muted: false,
+                            },
+                        ],
+                    },
+                ],
+            });
+            midiStore.set({
+                notesByClipId: {
+                    'clip-live': [{ id: 'n1', pitch: 60, startBeat: 0.65, duration: 0.5, velocity: 100 }],
+                    'clip-added': [{ id: 'n2', pitch: 60, startBeat: 0.65, duration: 0.5, velocity: 100 }],
+                    'clip-moved': [{ id: 'n3', pitch: 60, startBeat: 0.65, duration: 0.5, velocity: 100 }],
+                },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+
+            const projected = projectMidiNotesByClipIdThroughRestores([
+                { type: 'quantizeNotes', payload: { clipId: 'clip-live', gridSize: 0.25 } },
+                {
+                    type: 'addClip',
+                    payload: {
+                        id: 'clip-added',
+                        trackId: 'track-1',
+                        name: 'Added',
+                        startBeat: 5.37,
+                        endBeat: 9.37,
+                        type: 'midi',
+                    },
+                },
+                { type: 'quantizeNotes', payload: { clipId: 'clip-added', gridSize: 0.25 } },
+                { type: 'moveClip', payload: { clipId: 'clip-moved', trackId: 'track-1', startBeat: 5.37 } },
+                { type: 'quantizeNotes', payload: { clipId: 'clip-moved', gridSize: 0.25 } },
+            ]);
+
+            expect(projected['clip-live']?.[0]?.startBeat).toBeCloseTo(0.63, 10);
+            expect(projected['clip-added']?.[0]?.startBeat).toBeCloseTo(0.63, 10);
+            expect(projected['clip-moved']?.[0]?.startBeat).toBeCloseTo(0.63, 10);
+        } finally {
+            trackStore.set(structuredClone(defaultTrackState));
+        }
     });
 });

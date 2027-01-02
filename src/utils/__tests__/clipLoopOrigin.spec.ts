@@ -331,6 +331,41 @@ describe('resolveClipSongGridOrigin', () => {
         ).toBeCloseTo(12.37, 10);
     });
 
+    it('keeps headOnSeam trims just before or after a loop seam on the same grid', () => {
+        expect(
+            resolveClipSongGridOrigin({
+                startBeat: 5.37 - 5e-10,
+                endBeat: 12.37,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 3.5,
+                loopOriginBeat: 5.37,
+            })
+        ).toBeCloseTo(5.37 - 5e-10, 12);
+
+        expect(
+            resolveClipSongGridOrigin({
+                startBeat: 3.5 - 5e-10,
+                endBeat: 10.5,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 3.5,
+                loopOriginBeat: 0,
+            })
+        ).toBeCloseTo(7.0 - 5e-10, 12);
+
+        expect(
+            resolveClipSongGridOrigin({
+                startBeat: 5.37 + 5e-10,
+                endBeat: 12.37,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 3.5,
+                loopOriginBeat: 5.37,
+            })
+        ).toBeCloseTo(5.37 + 5e-10, 12);
+    });
+
     it('returns 0 for absent or non-finite clip inputs and normalizes -0', () => {
         expect(resolveClipSongGridOrigin(undefined)).toBe(0);
         expect(resolveClipSongGridOrigin(null)).toBe(0);

@@ -4,10 +4,7 @@ import { type AppAction, type HandlerNoopContext, type HandlerValidationContext 
 import { type MidiNote } from '../../models/MidiNote';
 import { quantizeMidiNotes } from '../../transformers/quantizeMidiNotes';
 import { quantizeNotes } from '../../useCases/midiNoteTransforms/quantizeNotes';
-import {
-    resolveMidiClipSongGridOrigin,
-    resolveMidiClipSongGridOriginForBatch,
-} from '../../useCases/midiNoteTransforms/resolveMidiClipSongGridOrigin';
+import { resolveMidiClipSongGridOriginForBatch } from '../../useCases/midiNoteTransforms/resolveMidiClipSongGridOrigin';
 import { getWritableMidiClipReplayGuardForBatch } from '../getWritableMidiClipReplayGuard';
 
 import { isMidiNoteTransformSessionEntry } from './isMidiNoteTransformSessionEntry';
@@ -63,6 +60,7 @@ function prepareQuantizeNotes(action: QuantizeNotesAction, context?: HandlerVali
         clipId: action.payload.clipId,
         label,
         transform: (notes) => transformQuantizeNotes(action, notes, gridOriginBeat),
+        expectedGridOriginBeat: gridOriginBeat,
     });
 }
 
@@ -101,7 +99,10 @@ export const handleQuantizeNotes = createHandler<'quantizeNotes'>({
         if (action.type !== 'quantizeNotes') {
             return false;
         }
-        const gridOriginBeat = resolveMidiClipSongGridOrigin(action.payload.clipId);
+        const gridOriginBeat =
+            entry.inverseAction?.type === 'restoreMidiClipNotes'
+                ? (entry.inverseAction.payload.noteTransformReplayGuard?.expectedGridOriginBeat ?? 0)
+                : 0;
         return isMidiNoteTransformSessionEntry({
             entry,
             clipId: action.payload.clipId,

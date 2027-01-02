@@ -135,4 +135,16 @@ describe('drawBeatRuler', () => {
         expect(fillText).toHaveBeenCalledWith('2.3', 34, 13);
         expect(fillText).toHaveBeenCalledWith('3', 130, 13);
     });
+
+    it('labels scrolled slices accurately when gridOriginBeat is 5.37', () => {
+        const ctx = createCanvasStub();
+        const fillText = vi.spyOn(ctx, 'fillText');
+
+        drawBeatRuler({ ctx, startPx: 96, widthPx: 200, beatWidth: 48, dpr: 1, gridOriginBeat: 5.37 });
+
+        expect(fillText).toHaveBeenCalledWith('3', 130, 13);
+        expect(fillText).toHaveBeenCalledWith('3.2', 178, 13);
+        expect(fillText).toHaveBeenCalledWith('3.3', 226, 13);
+        expect(fillText).toHaveBeenCalledWith('3.4', 274, 13);
+    });
 });

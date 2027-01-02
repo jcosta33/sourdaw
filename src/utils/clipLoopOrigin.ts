@@ -150,11 +150,16 @@ export function resolveClipSongGridOrigin(clip: ClipSongGridOriginInput | undefi
                 loopLengthBeats: window.windowLengthBeats,
                 loopAdvanceBeats: advanceBeats,
             });
-            const windowOrigin =
-                anchorGeometry.headOnSeam && anchorGeometry.remainderBeats > 0
-                    ? anchorGeometry.entryOffsetBeat
-                    : window.startBeat;
-            return anchorGeometry.firstPassStartBeat - windowOrigin || 0;
+            if (anchorGeometry.headOnSeam && anchorGeometry.remainderBeats > 0) {
+                const origin =
+                    anchorGeometry.remainderBeats <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE
+                        ? anchorGeometry.firstPassStartBeat - anchorGeometry.entryOffsetBeat
+                        : anchorGeometry.firstPassStartBeat -
+                          anchorGeometry.entryOffsetBeat +
+                          window.windowLengthBeats;
+                return origin || 0;
+            }
+            return anchorGeometry.firstPassStartBeat - window.startBeat || 0;
         }
     }
     return clip.startBeat - midiOffsetBeats || 0;

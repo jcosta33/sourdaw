@@ -20,11 +20,18 @@ function isWritableGuard(guard: RestorePayload['noteTransformReplayGuard']): boo
     return guard !== undefined && guard.expectedTrackFrozen === false && guard.expectedClipLocked === false;
 }
 
+function isValidExpectedGridOriginBeat(value: number | undefined): boolean {
+    return value === undefined || (typeof value === 'number' && Number.isFinite(value));
+}
+
 function isGuardedPair(inverse: RestorePayload, redo: RestorePayload): boolean {
     return (
         isWritableGuard(inverse.noteTransformReplayGuard) &&
         isWritableGuard(redo.noteTransformReplayGuard) &&
-        inverse.noteTransformReplayGuard?.trackId === redo.noteTransformReplayGuard?.trackId
+        inverse.noteTransformReplayGuard?.trackId === redo.noteTransformReplayGuard?.trackId &&
+        isValidExpectedGridOriginBeat(inverse.noteTransformReplayGuard?.expectedGridOriginBeat) &&
+        inverse.noteTransformReplayGuard?.expectedGridOriginBeat ===
+            redo.noteTransformReplayGuard?.expectedGridOriginBeat
     );
 }
 

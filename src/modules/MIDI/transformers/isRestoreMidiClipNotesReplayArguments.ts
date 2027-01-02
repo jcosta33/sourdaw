@@ -14,6 +14,15 @@ function absentBucketContradictsSnapshot(
     return payload[bucketPresentKey] === false && Array.isArray(payload[notesKey]) && payload[notesKey].length > 0;
 }
 
+function isValidNoteTransformReplayGuard(guard: unknown): boolean {
+    return (
+        isRecord(guard) &&
+        (guard.requiresEditableBaseClip === undefined || guard.requiresEditableBaseClip === true) &&
+        (guard.expectedGridOriginBeat === undefined ||
+            (typeof guard.expectedGridOriginBeat === 'number' && Number.isFinite(guard.expectedGridOriginBeat)))
+    );
+}
+
 export function isRestoreMidiClipNotesReplayArguments(value: unknown): boolean {
     return (
         isRecord(value) &&
@@ -23,9 +32,7 @@ export function isRestoreMidiClipNotesReplayArguments(value: unknown): boolean {
             (isRecord(value.articulationReplayGuard) &&
                 isMidiNoteSnapshot(value.articulationReplayGuard.expectedSourceNotes))) &&
         (value.noteTransformReplayGuard === undefined ||
-            (isRecord(value.noteTransformReplayGuard) &&
-                (value.noteTransformReplayGuard.requiresEditableBaseClip === undefined ||
-                    value.noteTransformReplayGuard.requiresEditableBaseClip === true))) &&
+            isValidNoteTransformReplayGuard(value.noteTransformReplayGuard)) &&
         !absentBucketContradictsSnapshot(value, 'notesBucketPresent', 'notes') &&
         !absentBucketContradictsSnapshot(value, 'expectedNotesBucketPresent', 'expectedNotes')
     );

@@ -9,7 +9,14 @@ import { playheadPositionRef } from '#/modules/Transport/stores';
 import { ROW_HEIGHT } from '../../helpers/pianoRollConstants';
 import { createPianoRollPointedSignal } from '../../helpers/pianoRollPointedSignal';
 import { drawActiveNotes } from '../../renderers/pianoRoll/noteRenderer';
-import { cellStartAtPointer, snapToGrid } from '../pianoRollInteractions/interactionModel';
+import {
+    cellStartAtPointer,
+    createDragState,
+    createInteractionContext,
+    resolveInteractionTargets,
+    snapToGrid,
+} from '../pianoRollInteractions/interactionModel';
+import { handleDrawPointerMove } from '../pianoRollInteractions/paintGestures';
 import { usePianoRollInteractions } from '../usePianoRollInteractions';
 
 const mocks = vi.hoisted(() => {
@@ -3010,6 +3017,62 @@ describe('usePianoRollInteractions', () => {
                 0.25,
                 PREFERRED_DEFAULT_VELOCITY
             );
+        });
+
+        it('snaps painted notes onto the song grid in paint mode when gridOriginBeat is 5.37', () => {
+            const { canvas } = renderRoll({
+                paintMode: true,
+                notes: [],
+                gridSnap: 0.25,
+                gridOriginBeat: 5.37,
+            });
+
+            fireEvent.mouseDown(canvas, { clientX: 26, clientY: yForPitch(70) });
+            fireEvent.mouseMove(canvas, { clientX: 46, clientY: yForPitch(70) });
+            fireEvent.mouseUp(canvas, { clientX: 46, clientY: yForPitch(70) });
+
+            const paintedBeats = mocks.addMidiNote.mock.calls.map((call) => call[2] as number);
+            expect(paintedBeats.some((beat) => Math.abs(beat - 0.63) < 1e-9)).toBe(true);
+            expect(paintedBeats.some((beat) => Math.abs(beat - 0.88) < 1e-9)).toBe(true);
+            expect(paintedBeats.some((beat) => Math.abs(beat - 1.13) < 1e-9)).toBe(true);
+        });
+
+        it('snaps draw preview end beat onto the song grid when gridOriginBeat is 5.37', () => {
+            const args = buildArgs({
+                notes: [],
+                gridSnap: 0.25,
+                gridOriginBeat: 5.37,
+            });
+            const fullArgs: HookArgs = { ...args, canvasRef: { current: null } };
+            const ctx = createInteractionContext({
+                args: fullArgs,
+                refs: {
+                    dragRef: { current: createDragState({ mode: 'draw', noteId: null, startX: 25.2, startY: 0, origBeat: 0.63, origPitch: 70, origDuration: 0.25 }) },
+                    paintNotesRef: { current: new Set() },
+                    auditionRef: { current: null },
+                    hoverTimerRef: { current: null },
+                    hoverIntentRef: { current: null },
+                    hoverNoteIdRef: { current: null },
+                    previewStopTimerRef: { current: null },
+                    previewStopRef: { current: null },
+                    pendingStampRef: { current: null },
+                    stampedByClickRef: { current: null },
+                    cancelLasso: () => false,
+                },
+                targets: resolveInteractionTargets(fullArgs),
+                ui: {
+                    ctxMenu: null,
+                    setCtxMenu: vi.fn(),
+                    hoverCursor: 'crosshair',
+                    setHoverCursor: vi.fn(),
+                },
+            });
+
+            // 46px / 40 = 1.15 clip beats -> 6.52 song beats -> snaps to 6.50 song beats (1.13 clip beats).
+            handleDrawPointerMove(ctx, ctx.refs.dragRef.current, 46);
+
+            expect(fullArgs.drawPreviewRef.current?.beat).toBe(0.63);
+            expect(fullArgs.drawPreviewRef.current?.duration).toBeCloseTo(0.5, 10);
         });
     });
 });

@@ -1261,4 +1261,47 @@ describe('usePianoRollRenderer', () => {
 
         expect(cancelRaf).toHaveBeenCalled();
     });
+
+    it('rebuilds the grid cache and repaints the ruler when the clip moves to startBeat 5.37', () => {
+        const fillRect = vi.spyOn(ctx, 'fillRect');
+        const fillText = vi.spyOn(ctx, 'fillText');
+        const ruler = document.createElement('canvas');
+        mocks.trackState = {
+            tracks: [
+                {
+                    id: 'track-1',
+                    kind: 'midi',
+                    color: 'blue',
+                    clips: [{ id: 'clip-1', type: 'midi', color: 'blue', startBeat: 0, endBeat: 8 }],
+                },
+            ],
+        };
+        const deps = buildDeps({ beatWidth: 48, gridSnap: 1, rulerRef: { current: ruler } });
+        renderHook(() => usePianoRollRenderer(deps));
+
+        runTick();
+        const noteAreaHeight = 128 * ROW_HEIGHT;
+        expect(fillRect).toHaveBeenCalledWith(0, 0, 1, noteAreaHeight);
+        expect(fillText).toHaveBeenCalledWith('1', 4, 13);
+
+        fillRect.mockClear();
+        fillText.mockClear();
+        mocks.trackState = {
+            tracks: [
+                {
+                    id: 'track-1',
+                    kind: 'midi',
+                    color: 'blue',
+                    clips: [{ id: 'clip-1', type: 'midi', color: 'blue', startBeat: 5.37, endBeat: 13.37 }],
+                },
+            ],
+        };
+        runTick();
+
+        // Song beat 6 lands at clipBeat 0.63 (30.24px -> 30px); song bar 8 lands at clipBeat 2.63 (126.24px -> 126px).
+        expect(fillRect).toHaveBeenCalledWith(30, 0, 1, noteAreaHeight);
+        expect(fillRect).toHaveBeenCalledWith(126, 0, 1, noteAreaHeight);
+        expect(fillText).toHaveBeenCalledWith('2.3', 34, 13);
+        expect(fillText).toHaveBeenCalledWith('3', 130, 13);
+    });
 });
