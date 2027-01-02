@@ -261,40 +261,50 @@ async function formattingSuggestion(root: string, target: string, budget: Sugges
     reportFormattingRegions(target, source, formatted, budget);
 }
 
+function shellQuote(value: string): string {
+    if (/^[A-Za-z0-9_./@-]+$/u.test(value)) {
+        return value;
+    }
+    return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function reportFormattingRepairCommand(targets: readonly string[]): void {
+    console.error(`Format the listed files with:\npnpm exec prettier --write -- ${targets.map(shellQuote).join(' ')}`);
+}
+
 async function checkFormatting(root: string, batch: string[], budget: SuggestionBudget): Promise<void> {
     const args = ['exec', 'prettier', '--check', '--', ...batch];
-    if (process.env.GITHUB_ACTIONS !== 'true') {
-        run(root, args);
-        return;
-    }
-    const result = await new Promise<{ status: number | null; signal: NodeJS.Signals | null; stderr: string }>(
-        (_resolve, reject) => {
-            const child = spawn('pnpm', args, { cwd: root, stdio: ['inherit', 'inherit', 'pipe'] });
-            const chunks: Buffer[] = [];
-            let bytes = 0;
-            let saturated = false;
-            child.stderr.on('data', (chunk: Buffer) => {
-                if (!process.stderr.write(chunk)) {
-                    child.stderr.pause();
-                    process.stderr.once('drain', () => child.stderr.resume());
-                }
-                if (!saturated && bytes + chunk.length <= FORMAT_DIAGNOSTIC_BYTE_LIMIT) {
-                    chunks.push(chunk);
-                    bytes += chunk.length;
-                } else {
-                    saturated = true;
-                }
-            });
-            child.once('error', reject);
-            child.once('close', (status, signal) => {
-                let stderr = '';
-                if (!saturated) {
-                    stderr = Buffer.concat(chunks).toString('utf8');
-                }
-                _resolve({ status, signal, stderr });
-            });
-        }
-    );
+    const result = await new Promise<{
+        status: number | null;
+        signal: NodeJS.Signals | null;
+        stderr: string;
+        saturated: boolean;
+    }>((_resolve, reject) => {
+        const child = spawn('pnpm', args, { cwd: root, stdio: ['inherit', 'inherit', 'pipe'] });
+        const chunks: Buffer[] = [];
+        let bytes = 0;
+        let saturated = false;
+        child.stderr.on('data', (chunk: Buffer) => {
+            if (!process.stderr.write(chunk)) {
+                child.stderr.pause();
+                process.stderr.once('drain', () => child.stderr.resume());
+            }
+            if (!saturated && bytes + chunk.length <= FORMAT_DIAGNOSTIC_BYTE_LIMIT) {
+                chunks.push(chunk);
+                bytes += chunk.length;
+            } else {
+                saturated = true;
+            }
+        });
+        child.once('error', reject);
+        child.once('close', (status, signal) => {
+            let stderr = '';
+            if (!saturated) {
+                stderr = Buffer.concat(chunks).toString('utf8');
+            }
+            _resolve({ status, signal, stderr, saturated });
+        });
+    });
     if (result.status === 1 && !result.signal) {
         const warnings = new Set<string>();
         for (const warning of result.stderr.split(/\r?\n/u)) {
@@ -303,16 +313,24 @@ async function checkFormatting(root: string, batch: string[], budget: Suggestion
                 warnings.add(warning.slice(boundary + 1));
             }
         }
-        for (const target of batch) {
-            if (budget.remaining === 0 || !warnings.has(target)) {
-                continue;
+        const unformatted = batch.filter((target) => warnings.has(target));
+        if (process.env.GITHUB_ACTIONS === 'true') {
+            for (const target of unformatted) {
+                if (budget.remaining === 0) {
+                    break;
+                }
+                budget.remaining--;
+                try {
+                    await formattingSuggestion(root, target, budget);
+                } catch {
+                    console.error('Prettier suggestion unavailable.');
+                }
             }
-            budget.remaining--;
-            try {
-                await formattingSuggestion(root, target, budget);
-            } catch {
-                console.error('Prettier suggestion unavailable.');
-            }
+        }
+        if (unformatted.length > 0) {
+            reportFormattingRepairCommand(unformatted);
+        } else if (result.saturated) {
+            reportFormattingRepairCommand(batch);
         }
     }
     if (result.status !== 0) {

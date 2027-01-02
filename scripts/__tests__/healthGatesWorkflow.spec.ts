@@ -73,6 +73,7 @@ const WORKFLOW_PERMISSION_PINS: Readonly<Record<string, Readonly<Record<string, 
 };
 
 const CONTINUE_ON_ERROR_STEP_ALLOWLIST = new Set<string>([
+    'health-gates.yml:preflight:Checkout',
     'health-gates.yml:scope:Checkout',
     'validation.yml:decide:Filter changed paths',
     'validation.yml:static:Checkout',
@@ -338,14 +339,42 @@ function assertValidationGateSummary(validationWorkflow: unknown): string {
 function assertHealthGatesWiring(healthWorkflow: unknown): string {
     const workflow = toObject(healthWorkflow, 'health-gates.yml');
     const jobs = toObject(workflow.jobs, 'health-gates.yml jobs');
+    const preflight = toObject(jobs.preflight, 'health-gates.yml preflight');
+    if (preflight.if !== 'github.event.pull_request.draft == false') {
+        throw new Error('health-gates.yml preflight job must guard draft pull requests');
+    }
+    if (preflight.needs !== undefined) {
+        throw new Error('health-gates.yml preflight job must not declare needs');
+    }
+    const preflightSteps = toArray(preflight.steps, 'health-gates.yml preflight steps').map((step) =>
+        toObject(step, 'preflight step')
+    );
+    const preflightStep = preflightSteps.find((step) => step.name === 'Check changed files early');
+    if (!preflightStep || preflightStep.run !== 'node scripts/prChangedFilePreflight.ts') {
+        throw new Error('health-gates.yml preflight job must run node scripts/prChangedFilePreflight.ts');
+    }
+    const scope = toObject(jobs.scope, 'health-gates.yml scope');
+    const scopeSteps = toArray(scope.steps, 'health-gates.yml scope steps').map((step) => toObject(step, 'scope step'));
+    if (
+        scopeSteps.some(
+            (step) =>
+                step.name === 'Check changed files early' ||
+                (typeof step.run === 'string' && step.run.includes('prChangedFilePreflight.ts'))
+        )
+    ) {
+        throw new Error('health-gates.yml scope job must not run prChangedFilePreflight.ts');
+    }
     const validation = toObject(jobs.validation, 'health-gates.yml validation');
     if (validation.uses !== './.github/workflows/validation.yml') {
         throw new Error('health-gates.yml validation job must call ./.github/workflows/validation.yml');
     }
+    if (validation.needs !== 'scope') {
+        throw new Error('health-gates.yml validation job must depend only on scope');
+    }
     const gate = toObject(jobs.gate, 'health-gates.yml gate');
     const needs = toArray(gate.needs, 'health-gates.yml gate needs');
-    if (JSON.stringify(needs) !== JSON.stringify(['scope', 'validation'])) {
-        throw new Error('health-gates.yml gate.needs must be exactly ["scope", "validation"]');
+    if (JSON.stringify(needs) !== JSON.stringify(['preflight', 'scope', 'validation'])) {
+        throw new Error('health-gates.yml gate.needs must be exactly ["preflight", "scope", "validation"]');
     }
     const steps = toArray(gate.steps, 'health-gates.yml gate steps').map((step) => toObject(step, 'gate step'));
     const gateStep = steps.find((step) => step.name === 'Require selected checks to succeed');
@@ -1471,6 +1500,141 @@ print('fixture passed')
         });
     });
 
+    describe('preflight checkout stall retry', () => {
+        const CHECKOUT_USES = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
+        const RETRY_STEP_NAME = 'Retry stalled preflight checkout';
+        const RETRY_CONDITION = "steps.preflight-checkout.outcome == 'failure'";
+
+        const assertPreflightCheckoutRetry = (targetWorkflows: WorkflowSnapshot): void => {
+            const job = getJob(targetWorkflows, 'health-gates.yml', 'preflight');
+            const steps = toArray(job.steps, 'health-gates.yml preflight steps').map((step) =>
+                toObject(step, 'health-gates.yml preflight step')
+            );
+            const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+            if (checkoutIndex < 0) {
+                throw new Error('health-gates.yml preflight must define Checkout');
+            }
+            const checkout = toObject(steps[checkoutIndex], 'health-gates.yml preflight Checkout');
+            if (checkout.id !== 'preflight-checkout') {
+                throw new Error('health-gates.yml preflight Checkout must have id: preflight-checkout');
+            }
+            if (checkout.if !== undefined) {
+                throw new Error('health-gates.yml preflight Checkout must be unconditional without an if condition');
+            }
+            if (checkout['continue-on-error'] !== true) {
+                throw new Error('health-gates.yml preflight Checkout must set continue-on-error: true');
+            }
+            if (checkout['timeout-minutes'] !== 5) {
+                throw new Error('health-gates.yml preflight Checkout must keep timeout-minutes: 5');
+            }
+            if (checkout.uses !== CHECKOUT_USES) {
+                throw new Error('health-gates.yml preflight Checkout must keep the pinned actions/checkout ref');
+            }
+            if (
+                !isDeepStrictEqual(toObject(checkout.with, 'health-gates.yml preflight Checkout with'), {
+                    'fetch-depth': 2,
+                    'persist-credentials': false,
+                })
+            ) {
+                throw new Error(
+                    'health-gates.yml preflight Checkout must keep fetch-depth: 2 and persist-credentials: false'
+                );
+            }
+            if (
+                !isDeepStrictEqual(toObject(checkout.env, 'health-gates.yml preflight Checkout env'), {
+                    GIT_HTTP_LOW_SPEED_LIMIT: '1000',
+                    GIT_HTTP_LOW_SPEED_TIME: '60',
+                })
+            ) {
+                throw new Error('health-gates.yml preflight Checkout must keep the low-speed abort env');
+            }
+
+            const retryIndex = steps.findIndex((step) => step.name === RETRY_STEP_NAME);
+            if (retryIndex < 0) {
+                throw new Error(`health-gates.yml preflight must define ${RETRY_STEP_NAME}`);
+            }
+            const fetchHistoryIndex = steps.findIndex((step) => step.name === 'Fetch preflight history');
+            if (fetchHistoryIndex < 0) {
+                throw new Error('health-gates.yml preflight must define Fetch preflight history');
+            }
+            if (!(checkoutIndex < retryIndex && retryIndex < fetchHistoryIndex)) {
+                throw new Error(
+                    `health-gates.yml preflight Checkout and ${RETRY_STEP_NAME} must precede Fetch preflight history`
+                );
+            }
+            if (retryIndex !== checkoutIndex + 1) {
+                throw new Error(`health-gates.yml preflight ${RETRY_STEP_NAME} must run immediately after Checkout`);
+            }
+            const retry = toObject(steps[retryIndex], `health-gates.yml preflight ${RETRY_STEP_NAME}`);
+            if (retry.if !== RETRY_CONDITION) {
+                throw new Error(`health-gates.yml preflight ${RETRY_STEP_NAME} must run only when ${RETRY_CONDITION}`);
+            }
+            if (retry['timeout-minutes'] !== 4) {
+                throw new Error(`health-gates.yml preflight ${RETRY_STEP_NAME} timeout-minutes must be 4`);
+            }
+            if (retry.uses !== checkout.uses) {
+                throw new Error(`health-gates.yml preflight ${RETRY_STEP_NAME} must use the same action as Checkout`);
+            }
+            if (!isDeepStrictEqual(retry.with, checkout.with)) {
+                throw new Error(`health-gates.yml preflight ${RETRY_STEP_NAME} with must deep-equal Checkout with`);
+            }
+            if (!isDeepStrictEqual(retry.env, checkout.env)) {
+                throw new Error(`health-gates.yml preflight ${RETRY_STEP_NAME} env must deep-equal Checkout env`);
+            }
+            if (retry['continue-on-error'] !== undefined) {
+                throw new Error(`health-gates.yml preflight ${RETRY_STEP_NAME} must not set continue-on-error`);
+            }
+
+            const softSteps = steps.filter((step) => step['continue-on-error'] === true);
+            const softStepNames = softSteps.map((step) => (typeof step.name === 'string' ? step.name : ''));
+            softStepNames.sort();
+            if (!isDeepStrictEqual(softStepNames, ['Checkout', 'Set up Node'])) {
+                throw new Error(
+                    'health-gates.yml preflight may soft-fail only Checkout (allowlisted for the retry) and Set up Node'
+                );
+            }
+            for (const step of steps.slice(retryIndex + 1)) {
+                if (step.if !== undefined) {
+                    const label = typeof step.name === 'string' ? step.name : 'unnamed step';
+                    throw new Error(
+                        `health-gates.yml preflight ${label} must keep the default success() condition after the retry`
+                    );
+                }
+            }
+
+            const jobTimeout = job['timeout-minutes'];
+            if (typeof jobTimeout !== 'number' || !Number.isInteger(jobTimeout) || jobTimeout !== 30) {
+                throw new Error('health-gates.yml preflight job must keep timeout-minutes: 30');
+            }
+            const declaredStepTimeouts = steps.reduce(
+                (total, step) => total + (typeof step['timeout-minutes'] === 'number' ? step['timeout-minutes'] : 0),
+                0
+            );
+            if (declaredStepTimeouts > jobTimeout) {
+                throw new Error(
+                    `health-gates.yml preflight step timeout-minutes sum ${String(declaredStepTimeouts)} exceeds the job timeout ${String(jobTimeout)}`
+                );
+            }
+        };
+
+        it('enforces credentialless checkout and bounded retry on preflight', () => {
+            expect(() => assertPreflightCheckoutRetry(workflows)).not.toThrow();
+
+            const persisted = cloneWorkflows(workflows);
+            const job = getJob(persisted, 'health-gates.yml', 'preflight');
+            const steps = toArray(job.steps, 'preflight steps').map((step) => toObject(step, 'step'));
+            const retry = steps.find((step) => step.name === RETRY_STEP_NAME);
+            if (retry === undefined) {
+                throw new Error(`missing ${RETRY_STEP_NAME}`);
+            }
+            retry.with = { ...toObject(retry.with, 'retry with'), 'persist-credentials': true };
+            job.steps = steps;
+            setJob(persisted, 'health-gates.yml', 'preflight', job);
+            expect(() => assertCredentiallessCheckouts(persisted)).toThrow('persist-credentials: false');
+            expect(() => assertPreflightCheckoutRetry(persisted)).toThrow('deep-equal Checkout with');
+        });
+    });
+
     describe('required Gate and validation-gate summary jobs', () => {
         it('enforces Gate and validation-gate contracts and executes their verdict scripts', () => {
             expect(() => assertPullRequestGateWorkflows(workflows)).not.toThrow();
@@ -1481,7 +1645,11 @@ print('fixture passed')
                 env: {
                     ...runnerEnvironment,
                     DRAFT: 'false',
-                    RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'success' } }),
+                    RESULTS: JSON.stringify({
+                        preflight: { result: 'success' },
+                        scope: { result: 'success' },
+                        validation: { result: 'success' },
+                    }),
                 },
                 encoding: 'utf8',
             });
@@ -1491,7 +1659,11 @@ print('fixture passed')
                 env: {
                     ...runnerEnvironment,
                     DRAFT: 'true',
-                    RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'success' } }),
+                    RESULTS: JSON.stringify({
+                        preflight: { result: 'success' },
+                        scope: { result: 'success' },
+                        validation: { result: 'success' },
+                    }),
                 },
                 encoding: 'utf8',
             });
@@ -1501,7 +1673,11 @@ print('fixture passed')
                 env: {
                     ...runnerEnvironment,
                     DRAFT: 'false',
-                    RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'failure' } }),
+                    RESULTS: JSON.stringify({
+                        preflight: { result: 'success' },
+                        scope: { result: 'success' },
+                        validation: { result: 'failure' },
+                    }),
                 },
                 encoding: 'utf8',
             });
@@ -1511,11 +1687,44 @@ print('fixture passed')
                 env: {
                     ...runnerEnvironment,
                     DRAFT: 'false',
-                    RESULTS: JSON.stringify({ scope: { result: 'cancelled' }, validation: { result: 'skipped' } }),
+                    RESULTS: JSON.stringify({
+                        preflight: { result: 'success' },
+                        scope: { result: 'cancelled' },
+                        validation: { result: 'skipped' },
+                    }),
                 },
                 encoding: 'utf8',
             });
             expect(gateCancelledScope.status).not.toBe(0);
+
+            for (const badResult of ['failure', 'skipped', 'cancelled'] as const) {
+                const gateBadPreflight = spawnSync('bash', ['-c', gateRun], {
+                    env: {
+                        ...runnerEnvironment,
+                        DRAFT: 'false',
+                        RESULTS: JSON.stringify({
+                            preflight: { result: badResult },
+                            scope: { result: 'success' },
+                            validation: { result: 'success' },
+                        }),
+                    },
+                    encoding: 'utf8',
+                });
+                expect(gateBadPreflight.status, `preflight=${badResult}`).not.toBe(0);
+            }
+
+            const gateMissingPreflight = spawnSync('bash', ['-c', gateRun], {
+                env: {
+                    ...runnerEnvironment,
+                    DRAFT: 'false',
+                    RESULTS: JSON.stringify({
+                        scope: { result: 'success' },
+                        validation: { result: 'success' },
+                    }),
+                },
+                encoding: 'utf8',
+            });
+            expect(gateMissingPreflight.status).not.toBe(0);
 
             const validationPass = spawnSync('bash', ['-c', validationGateRun], {
                 env: { ...runnerEnvironment, PULL_REQUEST: 'true', RESULTS: makeValidationResults() },
@@ -2194,6 +2403,12 @@ print('fixture passed')
             setJob(noAlways, 'health-gates.yml', 'gate', gateJob);
             expect(() => assertPullRequestGateWorkflows(noAlways)).toThrow('cancellation');
 
+            const unguardedPreflight = cloneWorkflows(workflows);
+            const preflightJob = getJob(unguardedPreflight, 'health-gates.yml', 'preflight');
+            delete preflightJob.if;
+            setJob(unguardedPreflight, 'health-gates.yml', 'preflight', preflightJob);
+            expect(() => assertPullRequestGateWorkflows(unguardedPreflight)).toThrow('non-draft pull request');
+
             const repointedValidation = cloneWorkflows(workflows);
             const validationJob = getJob(repointedValidation, 'health-gates.yml', 'validation');
             validationJob.uses = './.github/workflows/nightly.yml';
@@ -2202,7 +2417,7 @@ print('fixture passed')
 
             const extraNeed = cloneWorkflows(workflows);
             const extraNeedGate = getJob(extraNeed, 'health-gates.yml', 'gate');
-            extraNeedGate.needs = ['scope', 'validation', 'extra'];
+            extraNeedGate.needs = ['preflight', 'scope', 'validation', 'extra'];
             setJob(extraNeed, 'health-gates.yml', 'gate', extraNeedGate);
             expect(() => assertHealthGatesWiring(extraNeed['health-gates.yml'])).toThrow('gate.needs');
 
@@ -5935,7 +6150,11 @@ print('fixture passed')
                     env: {
                         ...runnerEnvironment,
                         DRAFT: 'false',
-                        RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'failure' } }),
+                        RESULTS: JSON.stringify({
+                            preflight: { result: 'success' },
+                            scope: { result: 'success' },
+                            validation: { result: 'failure' },
+                        }),
                     },
                     encoding: 'utf8',
                     timeout: SPAWN_CEILING_MS,
