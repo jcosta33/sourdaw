@@ -724,9 +724,9 @@ describe('handleRemoveMidiMapping — grouped batch prefix projection', () => {
         const removeFirst = { type: 'removeMidiMapping' as const, payload: { mappingId: 'm1' } };
         const duplicateActions = [removeFirst, removeFirst];
 
-        expect(
-            handleRemoveMidiMapping.isNoop?.(removeFirst, { actions: duplicateActions, actionIndex: 0 })
-        ).toBe(false);
+        expect(handleRemoveMidiMapping.isNoop?.(removeFirst, { actions: duplicateActions, actionIndex: 0 })).toBe(
+            false
+        );
         expect(handleRemoveMidiMapping.isNoop?.(removeFirst, { actions: duplicateActions, actionIndex: 1 })).toBe(true);
 
         // Concurrent removal: m1 was already removed before the batch ran, leaving [mappingB, mappingC].
@@ -791,9 +791,9 @@ describe('handleRemoveMidiMapping — grouped batch prefix projection', () => {
                 actionIndex: 1,
             })
         ).toBe(true);
-        expect(
-            handleRemoveMidiMapping.validate?.(removeAction, { actions: restoreThenRemove, actionIndex: 1 })
-        ).toBe(true);
+        expect(handleRemoveMidiMapping.validate?.(removeAction, { actions: restoreThenRemove, actionIndex: 1 })).toBe(
+            true
+        );
         expect(
             handleRemoveMidiMapping.describe(removeAction, { actions: restoreThenRemove, actionIndex: 1 }).inverseAction
         ).toEqual({
@@ -816,15 +816,15 @@ describe('handleRemoveMidiMapping — grouped batch prefix projection', () => {
                 actionIndex: 0,
             })
         ).toBe(false);
-        expect(
-            handleRemoveMidiMapping.validate?.(removeAction, { actions: conflictedBatch, actionIndex: 1 })
-        ).toBe(false);
-        expect(
-            handleRemoveMidiMapping.isNoop?.(removeAction, { actions: conflictedBatch, actionIndex: 1 })
-        ).toBe(false);
-        expect(
-            handleRemoveMidiMapping.describe(removeAction, { actions: conflictedBatch, actionIndex: 1 })
-        ).toEqual({ label: 'Remove MIDI mapping' });
+        expect(handleRemoveMidiMapping.validate?.(removeAction, { actions: conflictedBatch, actionIndex: 1 })).toBe(
+            false
+        );
+        expect(handleRemoveMidiMapping.isNoop?.(removeAction, { actions: conflictedBatch, actionIndex: 1 })).toBe(
+            false
+        );
+        expect(handleRemoveMidiMapping.describe(removeAction, { actions: conflictedBatch, actionIndex: 1 })).toEqual({
+            label: 'Remove MIDI mapping',
+        });
 
         // completeMidiLearn prefix before removeMidiMapping projects the newly learned mapping.
         setState({
@@ -839,9 +839,9 @@ describe('handleRemoveMidiMapping — grouped batch prefix projection', () => {
         };
         const removeLearned = { type: 'removeMidiMapping' as const, payload: { mappingId: 'learned-id' } };
         const completeThenRemove = [completeAction, removeLearned];
-        expect(
-            handleRemoveMidiMapping.isNoop?.(removeLearned, { actions: completeThenRemove, actionIndex: 1 })
-        ).toBe(false);
+        expect(handleRemoveMidiMapping.isNoop?.(removeLearned, { actions: completeThenRemove, actionIndex: 1 })).toBe(
+            false
+        );
         expect(
             handleRemoveMidiMapping.describe(removeLearned, { actions: completeThenRemove, actionIndex: 1 })
                 .inverseAction

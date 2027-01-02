@@ -1,17 +1,27 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { injectDependencies } from '#/infra/di/testing/injectDependencies';
-
 import {
     defaultMidiLearnState,
     midiLearnStore,
     type MidiLearnState,
     type MidiMapping,
 } from '../../../stores/midiLearnStore';
-import { removeMapping } from '../../../useCases/midiLearn/removeMapping';
-import { removeMappings } from '../../../useCases/midiLearn/removeMappings';
 import { MidiLearnContextMenu } from '../MidiLearnContextMenu';
+
+const commandMocks = vi.hoisted(() => ({
+    dispatch: vi.fn((_action: unknown) => Promise.resolve()),
+    dispatchBatch: vi.fn((_actions: unknown, _options?: unknown) => Promise.resolve()),
+}));
+
+vi.mock('#/modules/Command/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
+    return {
+        ...actual,
+        executeUserAppAction: commandMocks.dispatch,
+        executeUserAppActionBatch: commandMocks.dispatchBatch,
+    };
+});
 
 const platform = vi.hoisted(() => ({ hasMidiInput: true, isMac: false, reason: 'No MIDI input in this browser.' }));
 
@@ -80,8 +90,7 @@ const otherTargetMapping: MidiMapping = {
     maxValue: 50,
 };
 
-const dispatch = vi.fn((_action: unknown) => Promise.resolve());
-const dispatchBatch = vi.fn((_actions: unknown, _options?: unknown) => Promise.resolve());
+const { dispatch, dispatchBatch } = commandMocks;
 
 function setLearnState(overrides: Partial<MidiLearnState>): void {
     act(() => midiLearnStore.set({ ...defaultMidiLearnState, ...overrides }));
@@ -118,8 +127,6 @@ describe('MidiLearnContextMenu', () => {
         vi.useFakeTimers();
         platform.hasMidiInput = true;
         platform.isMac = false;
-        injectDependencies(removeMapping, { executeUserAppAction: dispatch });
-        injectDependencies(removeMappings, { executeUserAppActionBatch: dispatchBatch });
         setLearnState({});
     });
 

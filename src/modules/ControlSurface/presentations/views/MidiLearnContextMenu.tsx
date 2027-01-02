@@ -236,6 +236,7 @@ export const MidiLearnContextMenu = ({
 }: MidiLearnContextMenuProps): ReactElement => {
     const hintId = useId();
     const statusId = useId();
+    const detailsId = useId();
     const target: MixerTarget = { targetType, trackId };
     const mappings = useStoreSelector(midiLearnStore, () => findMappingsForTarget(target), areMidiMappingsEqual);
     const isLearning = useStoreSelector(
@@ -248,10 +249,11 @@ export const MidiLearnContextMenu = ({
     const menu = useControlMenu();
 
     const status = readMappingStatus(mappings, isLearning);
+    const hasMultiMappingDetails = status !== null && !isLearning && mappings.length >= 2;
     let describedBy = hintId;
     let mappingStatus: ReactNode = null;
     if (status) {
-        describedBy = `${hintId} ${statusId}`;
+        describedBy = hasMultiMappingDetails ? `${hintId} ${detailsId}` : `${hintId} ${statusId}`;
         mappingStatus = (
             <output
                 id={statusId}
@@ -270,6 +272,11 @@ export const MidiLearnContextMenu = ({
                 <span id={hintId} hidden>
                     MIDI Learn menu: right-click or press Shift+F10.
                 </span>
+                {hasMultiMappingDetails && status ? (
+                    <span id={detailsId} hidden>
+                        {status.spoken}
+                    </span>
+                ) : null}
             </div>
             {menu.position ? (
                 <MidiLearnMenu
