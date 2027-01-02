@@ -43,9 +43,8 @@ describe('levainSeatingPlanGeometry', () => {
     });
 
     it('includes all 17 recorded instruments in ring order without Harp', () => {
-        expect(
-            LEVAIN_SEATING_WEDGES.map((wedge) => [wedge.id, wedge.name, wedge.family, wedge.dots.length])
-        ).toEqual(EXPECTED_RECORDING_COUNTS);
+        const actual = LEVAIN_SEATING_WEDGES.map((wedge) => [wedge.id, wedge.name, wedge.family, wedge.dots.length]);
+        expect(actual).toEqual(EXPECTED_RECORDING_COUNTS);
         expect(LEVAIN_SEATING_WEDGES.some((wedge) => wedge.id === 'harp')).toBe(false);
     });
 

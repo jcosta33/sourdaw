@@ -228,7 +228,9 @@ const HALF_SPAN_RAD = (58 * Math.PI) / 180;
 const DOT_STEP = 4;
 const ROW_STEP = 4.8;
 
-function polarPoint(radius: number, angle: number): { x: number; y: number } {
+type PolarPoint = { x: number; y: number };
+
+function polarPoint(radius: number, angle: number): PolarPoint {
     return { x: CENTER_X + radius * Math.sin(angle), y: CENTER_Y - radius * Math.cos(angle) };
 }
 
@@ -295,12 +297,7 @@ type TipAnchorInput = {
     endAngle: number;
 };
 
-function computeTipAnchor({
-    outerRadius,
-    labelRadius,
-    startAngle,
-    endAngle,
-}: TipAnchorInput): { x: number; y: number } {
+function computeTipAnchor({ outerRadius, labelRadius, startAngle, endAngle }: TipAnchorInput): PolarPoint {
     const midAngle = (startAngle + endAngle) / 2;
     const labelCenter = polarPoint(labelRadius, midAngle);
     const outerYs = [polarPoint(outerRadius, startAngle).y, polarPoint(outerRadius, endAngle).y];

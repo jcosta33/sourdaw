@@ -514,7 +514,7 @@ export const LevainInstrumentList = ({
     const [hoveredId, setHoveredId] = useState<InstrumentId | null>(null);
     const [focusedId, setFocusedId] = useState<InstrumentId | null>(null);
     const triggerRef = useRef<HTMLButtonElement>(null);
-    const idPrefix = useId();
+    const listId = useId();
 
     const handleOpenChange = (open: boolean): void => {
         setBelongsToDeviceEditor(open && Boolean(triggerRef.current?.closest(DEVICE_EDITOR_SELECTOR)));
@@ -561,7 +561,7 @@ export const LevainInstrumentList = ({
                 }}
             >
                 <SeatingPlanPopoverBody
-                    idPrefix={idPrefix}
+                    idPrefix={listId}
                     instrumentId={instrumentId}
                     hoveredId={hoveredId}
                     focusedId={focusedId}

@@ -38,13 +38,10 @@ describe('LevainInstrumentList', () => {
         const { dialog } = renderOpenList();
         const families = within(dialog).getByRole('group', { name: 'Filter instruments by family' });
 
-        expect(within(families).getAllByRole('button').map((button) => button.textContent)).toEqual([
-            'All',
-            'Strings',
-            'Woodwinds',
-            'Brass',
-            'Percussion',
-        ]);
+        const familyNames = within(families)
+            .getAllByRole('button')
+            .map((button) => button.textContent);
+        expect(familyNames).toEqual(['All', 'Strings', 'Woodwinds', 'Brass', 'Percussion']);
         expect(within(families).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
         expect(within(dialog).getByText('Samples: Ready')).toBeInTheDocument();
     });
