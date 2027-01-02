@@ -191,14 +191,11 @@ function buildTrackResults(input: {
             input.unmeasured.push({ target: track.name, reason: silentReason });
             return { track, liveAudibility, metrics: summary, unmeasuredReason: silentReason };
         }
-        return {
-            track,
-            liveAudibility,
-            metrics: summary,
-            unmeasuredReason: summary
-                ? null
-                : (input.refusalReasonsByKey.get(`${input.kind}:${track.id}`) ?? 'no audio rendered'),
-        };
+        if (summary !== null) {
+            return { track, liveAudibility, metrics: summary, unmeasuredReason: null };
+        }
+        const reason = input.refusalReasonsByKey.get(`${input.kind}:${track.id}`) ?? 'no audio rendered';
+        return { track, liveAudibility, metrics: null, unmeasuredReason: reason };
     });
 }
 

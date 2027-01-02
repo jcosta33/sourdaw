@@ -277,9 +277,7 @@ function describeMixBalance(measured: MixHealthMeasurement): string[] {
         const vsLoudest = entry.relativeToLoudestDb.toFixed(1);
         const vsAvg = `${avgSign}${entry.relativeToMixAverageDb.toFixed(1)}`;
         const name = escapeProjectString(entry.name);
-        lines.push(
-            `  - Loudness Rank: ${name} (${levelText}, ${vsLoudest} dB vs loudest, ${vsAvg} dB vs mix avg)`
-        );
+        lines.push(`  - Loudness Rank: ${name} (${levelText}, ${vsLoudest} dB vs loudest, ${vsAvg} dB vs mix avg)`);
     }
     if (mixBalance.loudnessRanking.length > 0) {
         const { panSpread } = mixBalance;
