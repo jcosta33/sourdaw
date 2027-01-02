@@ -2768,6 +2768,7 @@ print('fixture passed')
                 'pnpm test:run src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts',
                 'pnpm test:run scripts/__tests__/releaseProof.spec.ts',
                 'pnpm test:run scripts/__tests__/agentDeliveryScripts.spec.ts',
+                'pnpm test:run src/modules/AudioEngine/__tests__/versionedSdawRegression.integration.spec.ts',
             ]) {
                 expect(nightlyStaticRuns, command).toContain(command);
             }

@@ -182,6 +182,9 @@ jobs:
           SOURDAW_EXPORT_CONFORMANCE: '1'
         run: pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance
 
+      - name: Versioned project sound regression
+        run: pnpm test:run src/modules/AudioEngine/__tests__/versionedSdawRegression.integration.spec.ts
+
   lint:
     name: Lint
     needs: decide
