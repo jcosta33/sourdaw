@@ -393,7 +393,12 @@ fn a_spliced_crumbs_device_maps_step_and_hold_parameter_automation() {
     );
 
     let hold = map_crumbs_batch(
-        &batch(json!([device_hold("pads", "d-crumbs", "filterCutoff", 1.0)])),
+        &batch(json!([device_hold(
+            "pads",
+            "d-crumbs",
+            "filterCutoff",
+            1.0
+        )])),
         &mut registry,
         &sample_pool(),
         48_000.0,
