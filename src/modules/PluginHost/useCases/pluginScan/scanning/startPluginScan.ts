@@ -101,6 +101,13 @@ type RunChunkedScanParams = {
     accumulated: ChunkAccumulation;
 };
 
+function filterOutRemovedFolders(
+    plugins: readonly ScannedPlugin[],
+    removedFolders: readonly string[]
+): ScannedPlugin[] {
+    return plugins.filter((plugin) => !removedFolders.some((folder) => isWithinFolder(plugin.path, folder)));
+}
+
 function publishChunkProgress(
     result: ScanResult,
     nextOffset: number,
@@ -123,7 +130,7 @@ function publishChunkProgress(
             ...currentState,
             scanProgress: { scanned, total },
             quarantined: accumulated.quarantined,
-            scannedPlugins: merged.filter((plugin) => !removedFolders.some((folder) => isWithinFolder(plugin.path, folder))),
+            scannedPlugins: filterOutRemovedFolders(merged, removedFolders),
         };
     });
 }
@@ -226,7 +233,7 @@ function applySettledScanToStore(params: {
         errors: accumulated.errors,
         notices,
         quarantined,
-        scannedPlugins: merged.filter((plugin) => !removedFolders.some((folder) => isWithinFolder(plugin.path, folder))),
+        scannedPlugins: filterOutRemovedFolders(merged, removedFolders),
         lastScanTime,
         scanComplete,
     };
