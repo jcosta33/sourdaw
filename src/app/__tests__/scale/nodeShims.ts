@@ -107,6 +107,12 @@ function createStubAudioNode() {
         attack: createStubAudioParam(0.003),
         release: createStubAudioParam(0.25),
         offset: createStubAudioParam(0),
+        curve: null as Float32Array | null,
+        oversample: 'none' as OverSampleType,
+        type: 'sine' as string,
+        buffer: null as AudioBuffer | null,
+        start: () => undefined,
+        stop: () => undefined,
         connect: () => node,
         disconnect: () => undefined,
         addEventListener: () => undefined,
@@ -142,35 +148,59 @@ function installNavigatorLocksShim(saved: SavedGlobal[]): (() => void) | null {
     return null;
 }
 
-function installOfflineAudioContextShim(saved: SavedGlobal[]): void {
-    const existingOfflineAudioContext: unknown = Reflect.get(globalThis, 'OfflineAudioContext');
-    if (existingOfflineAudioContext !== undefined) {
-        return;
+class StubBaseAudioContext {
+    readonly sampleRate: number;
+    readonly currentTime = 0;
+    readonly state: AudioContextState = 'running';
+    readonly baseLatency = 0;
+    readonly outputLatency = 0;
+    readonly destination = { ...createStubAudioNode(), maxChannelCount: 2 };
+    readonly audioWorklet = { addModule: () => Promise.resolve() };
+
+    constructor(sampleRate: number) {
+        this.sampleRate = sampleRate;
     }
-    class StubOfflineAudioContext {
-        readonly sampleRate: number;
-        readonly currentTime = 0;
-        readonly destination = createStubAudioNode();
+
+    createGain = () => createStubAudioNode();
+    createStereoPanner = () => createStubAudioNode();
+    createAnalyser = () => ({ ...createStubAudioNode(), context: this });
+    createWaveShaper = () => createStubAudioNode();
+    createChannelSplitter = () => createStubAudioNode();
+    createChannelMerger = () => createStubAudioNode();
+    createBiquadFilter = () => createStubAudioNode();
+    createDynamicsCompressor = () => createStubAudioNode();
+    createDelay = () => createStubAudioNode();
+    createConvolver = () => createStubAudioNode();
+    createOscillator = () => createStubAudioNode();
+    createConstantSource = () => createStubAudioNode();
+    createBufferSource = () => createStubAudioNode();
+    addEventListener = () => undefined;
+    removeEventListener = () => undefined;
+    close = () => Promise.resolve();
+    resume = () => Promise.resolve();
+    suspend = () => Promise.resolve();
+}
+
+function installAudioContextShims(saved: SavedGlobal[]): void {
+    class StubOfflineAudioContext extends StubBaseAudioContext {
         constructor(_channels: number, _length: number, sampleRate: number) {
-            this.sampleRate = sampleRate;
+            super(sampleRate);
         }
-        createGain = () => createStubAudioNode();
-        createStereoPanner = () => createStubAudioNode();
-        createAnalyser = () => createStubAudioNode();
-        createChannelSplitter = () => createStubAudioNode();
-        createChannelMerger = () => createStubAudioNode();
-        createBiquadFilter = () => createStubAudioNode();
-        createDynamicsCompressor = () => createStubAudioNode();
-        createDelay = () => createStubAudioNode();
-        createConvolver = () => createStubAudioNode();
-        createOscillator = () => createStubAudioNode();
-        createConstantSource = () => createStubAudioNode();
-        createBufferSource = () => createStubAudioNode();
-        addEventListener = () => undefined;
-        removeEventListener = () => undefined;
-        close = () => Promise.resolve();
     }
+
+    class StubAudioContext extends StubBaseAudioContext {
+        constructor(options?: AudioContextOptions) {
+            super(options?.sampleRate ?? 48_000);
+        }
+    }
+
     saveAndSetGlobal(saved, 'OfflineAudioContext', StubOfflineAudioContext);
+
+    // Pure Node runtimes without AudioWorkletNode must stay on the OfflineAudioContext fallback path;
+    // test environments that install an incomplete AudioContext get the stub.
+    if (Reflect.get(globalThis, 'AudioContext') !== undefined) {
+        saveAndSetGlobal(saved, 'AudioContext', StubAudioContext);
+    }
 }
 
 export function installNodeRuntimeShims(): () => void {
@@ -184,7 +214,7 @@ export function installNodeRuntimeShims(): () => void {
         saveAndSetGlobal(saved, 'sessionStorage', createMemoryStorage());
     }
     const restoreLocks = installNavigatorLocksShim(saved);
-    installOfflineAudioContextShim(saved);
+    installAudioContextShims(saved);
 
     return () => {
         if (restoreLocks) {

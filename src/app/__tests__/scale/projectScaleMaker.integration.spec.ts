@@ -133,4 +133,79 @@ describe('project-scale deterministic maker', () => {
             restoreShims();
         }
     });
+
+    it('isolates AudioContext and OfflineAudioContext shims and restores prior descriptors', () => {
+        const originalAudioContext = Object.getOwnPropertyDescriptor(globalThis, 'AudioContext');
+        const originalOfflineAudioContext = Object.getOwnPropertyDescriptor(globalThis, 'OfflineAudioContext');
+
+        const restoreDescriptor = (key: PropertyKey, descriptor: PropertyDescriptor | undefined): void => {
+            if (descriptor) {
+                Object.defineProperty(globalThis, key, descriptor);
+                return;
+            }
+            Reflect.deleteProperty(globalThis, key);
+        };
+
+        class MinimalAudioContext {}
+        class MinimalOfflineAudioContext {}
+
+        try {
+            Object.defineProperty(globalThis, 'AudioContext', {
+                configurable: true,
+                writable: true,
+                value: MinimalAudioContext,
+            });
+            Object.defineProperty(globalThis, 'OfflineAudioContext', {
+                configurable: true,
+                writable: true,
+                value: MinimalOfflineAudioContext,
+            });
+
+            const priorAudioDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'AudioContext');
+            const priorOfflineDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'OfflineAudioContext');
+
+            const restoreCase1 = installNodeRuntimeShims();
+            try {
+                const audioCtx = new globalThis.AudioContext();
+                const offlineCtx = new globalThis.OfflineAudioContext(2, 128, 48_000);
+                expect(typeof audioCtx.createStereoPanner).toBe('function');
+                expect(typeof audioCtx.createWaveShaper).toBe('function');
+                expect(typeof offlineCtx.createStereoPanner).toBe('function');
+                expect(typeof offlineCtx.createWaveShaper).toBe('function');
+            } finally {
+                restoreCase1();
+            }
+
+            expect(Object.getOwnPropertyDescriptor(globalThis, 'AudioContext')).toEqual(priorAudioDescriptor);
+            expect(Object.getOwnPropertyDescriptor(globalThis, 'OfflineAudioContext')).toEqual(priorOfflineDescriptor);
+
+            Reflect.deleteProperty(globalThis, 'AudioContext');
+            expect(Object.hasOwn(globalThis, 'AudioContext')).toBe(false);
+
+            Object.defineProperty(globalThis, 'OfflineAudioContext', {
+                configurable: true,
+                writable: true,
+                value: MinimalOfflineAudioContext,
+            });
+            const priorOfflineOnlyDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'OfflineAudioContext');
+
+            const restoreCase2 = installNodeRuntimeShims();
+            try {
+                expect(Object.hasOwn(globalThis, 'AudioContext')).toBe(false);
+                const offlineCtx = new globalThis.OfflineAudioContext(2, 128, 48_000);
+                expect(typeof offlineCtx.createStereoPanner).toBe('function');
+                expect(typeof offlineCtx.createWaveShaper).toBe('function');
+            } finally {
+                restoreCase2();
+            }
+
+            expect(Object.hasOwn(globalThis, 'AudioContext')).toBe(false);
+            expect(Object.getOwnPropertyDescriptor(globalThis, 'OfflineAudioContext')).toEqual(
+                priorOfflineOnlyDescriptor
+            );
+        } finally {
+            restoreDescriptor('AudioContext', originalAudioContext);
+            restoreDescriptor('OfflineAudioContext', originalOfflineAudioContext);
+        }
+    });
 });
