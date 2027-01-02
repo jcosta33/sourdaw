@@ -83,6 +83,34 @@ function projectTrimClipStart(
     };
 }
 
+function projectRecordedSlip(
+    projected: ClipSongGridOriginInput,
+    action: Extract<AppAction, { type: 'slipClipContent' }>
+): ClipSongGridOriginInput {
+    let nextLoopOriginBeat = projected.loopOriginBeat;
+    if (action.payload.loopOriginBeat === null) {
+        nextLoopOriginBeat = undefined;
+    } else if (action.payload.loopOriginBeat !== undefined && Number.isFinite(action.payload.loopOriginBeat)) {
+        nextLoopOriginBeat = action.payload.loopOriginBeat;
+    }
+    return { ...projected, midiOffsetBeats: action.payload.offset, loopOriginBeat: nextLoopOriginBeat };
+}
+
+function resolveSlipLoopOrigin(
+    projected: ClipSongGridOriginInput,
+    nextMidiOffsetBeats: number,
+    oldOffset: number
+): number | undefined {
+    if (
+        projected.loopEnabled === true &&
+        projected.loopOriginBeat !== undefined &&
+        Number.isFinite(projected.loopOriginBeat)
+    ) {
+        return projected.loopOriginBeat - (nextMidiOffsetBeats - oldOffset);
+    }
+    return projected.loopOriginBeat;
+}
+
 function projectSlipClipContent(
     projected: ClipSongGridOriginInput,
     action: Extract<AppAction, { type: 'slipClipContent' }>
@@ -91,13 +119,7 @@ function projectSlipClipContent(
         return projected;
     }
     if (action.payload.rowLiftBeats !== undefined) {
-        let nextLoopOriginBeat = projected.loopOriginBeat;
-        if (action.payload.loopOriginBeat === null) {
-            nextLoopOriginBeat = undefined;
-        } else if (action.payload.loopOriginBeat !== undefined && Number.isFinite(action.payload.loopOriginBeat)) {
-            nextLoopOriginBeat = action.payload.loopOriginBeat;
-        }
-        return { ...projected, midiOffsetBeats: action.payload.offset, loopOriginBeat: nextLoopOriginBeat };
+        return projectRecordedSlip(projected, action);
     }
     const oldOffset = projected.midiOffsetBeats ?? 0;
     const nextMidiOffsetBeats = resolveLoopedOffsetBeats({
@@ -106,11 +128,11 @@ function projectSlipClipContent(
         clipDurationBeats: projected.endBeat - projected.startBeat,
         configuredLoopLengthBeats: projected.loopLength,
     });
-    let nextLoopOriginBeat = projected.loopOriginBeat;
-    if (projected.loopEnabled === true && projected.loopOriginBeat !== undefined && Number.isFinite(projected.loopOriginBeat)) {
-        nextLoopOriginBeat = projected.loopOriginBeat - (nextMidiOffsetBeats - oldOffset);
-    }
-    return { ...projected, midiOffsetBeats: nextMidiOffsetBeats, loopOriginBeat: nextLoopOriginBeat };
+    return {
+        ...projected,
+        midiOffsetBeats: nextMidiOffsetBeats,
+        loopOriginBeat: resolveSlipLoopOrigin(projected, nextMidiOffsetBeats, oldOffset),
+    };
 }
 
 function projectSetClipLoop(
@@ -128,6 +150,29 @@ function projectSetClipLoop(
         }
     }
     return { ...projected, loopEnabled: enabled, loopOriginBeat: nextLoopOriginBeat, loopLength: nextLoopLength };
+}
+
+function projectSetClipLoopLength(
+    projected: ClipSongGridOriginInput,
+    action: Extract<AppAction, { type: 'setClipLoopLength' }>
+): ClipSongGridOriginInput {
+    if (Number.isFinite(action.payload.loopLength) && action.payload.loopLength > 0) {
+        return { ...projected, loopLength: action.payload.loopLength };
+    }
+    return projected;
+}
+
+function projectRestoreClipMoves(
+    projected: ClipSongGridOriginInput,
+    action: Extract<AppAction, { type: 'restoreClipMoves' }>,
+    clipId: string
+): ClipSongGridOriginInput {
+    const moved = action.payload.movedClips.find((candidate) => candidate.clipId === clipId);
+    if (moved) {
+        return relocateClip(projected, moved.startBeat);
+    }
+    const shifted = action.payload.neighborShifts.find((candidate) => candidate.clipId === clipId);
+    return shifted ? relocateClip(projected, shifted.origStartBeat, shifted.origEndBeat) : projected;
 }
 
 function projectMoveClipAction(
@@ -149,12 +194,7 @@ function projectMoveClipAction(
         return relocateClip(projected, action.payload.replacement.startBeat, action.payload.replacement.endBeat);
     }
     if (action.type === 'restoreClipMoves') {
-        const moved = action.payload.movedClips.find((candidate) => candidate.clipId === clipId);
-        if (moved) {
-            return relocateClip(projected, moved.startBeat);
-        }
-        const shifted = action.payload.neighborShifts.find((candidate) => candidate.clipId === clipId);
-        return shifted ? relocateClip(projected, shifted.origStartBeat, shifted.origEndBeat) : projected;
+        return projectRestoreClipMoves(projected, action, clipId);
     }
     return projected;
 }
@@ -185,6 +225,26 @@ function projectClipLifecycleAction(
     return projected;
 }
 
+function projectClipEditAction(
+    projected: ClipSongGridOriginInput,
+    action: AppAction,
+    clipId: string
+): ClipSongGridOriginInput {
+    if (action.type === 'trimClipStart') {
+        return action.payload.clipId === clipId ? projectTrimClipStart(projected, action) : projected;
+    }
+    if (action.type === 'slipClipContent') {
+        return action.payload.clipId === clipId ? projectSlipClipContent(projected, action) : projected;
+    }
+    if (action.type === 'setClipLoop') {
+        return action.payload.clipId === clipId ? projectSetClipLoop(projected, action) : projected;
+    }
+    if (action.type === 'setClipLoopLength') {
+        return action.payload.clipId === clipId ? projectSetClipLoopLength(projected, action) : projected;
+    }
+    return projected;
+}
+
 function projectClipAction(
     projected: ClipSongGridOriginInput | null,
     action: AppAction,
@@ -196,30 +256,8 @@ function projectClipAction(
     if (!projected) {
         return null;
     }
-    switch (action.type) {
-        case 'moveClip':
-        case 'moveClips':
-        case 'restoreClipPlacement':
-        case 'restoreClipMoves':
-            return projectMoveClipAction(projected, action, clipId);
-        case 'trimClipStart':
-            return action.payload.clipId === clipId ? projectTrimClipStart(projected, action) : projected;
-        case 'slipClipContent':
-            return action.payload.clipId === clipId ? projectSlipClipContent(projected, action) : projected;
-        case 'setClipLoop':
-            return action.payload.clipId === clipId ? projectSetClipLoop(projected, action) : projected;
-        case 'setClipLoopLength':
-            if (
-                action.payload.clipId === clipId &&
-                Number.isFinite(action.payload.loopLength) &&
-                action.payload.loopLength > 0
-            ) {
-                return { ...projected, loopLength: action.payload.loopLength };
-            }
-            return projected;
-        default:
-            return projected;
-    }
+    const moved = projectMoveClipAction(projected, action, clipId);
+    return moved !== projected ? moved : projectClipEditAction(projected, action, clipId);
 }
 
 export function resolveMidiClipSongGridOrigin(
