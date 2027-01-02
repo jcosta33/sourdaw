@@ -519,7 +519,9 @@ fn a_registry_file_with_more_rows_than_a_scan_can_produce_reads_as_absent() {
             * scanner::MAX_SCANNED_BUNDLE_PLUGINS as usize
             * SCANNED_PLUGIN_KEY_CAPACITY
     );
-    const { assert!(MAX_SCAN_CANDIDATES >= 4096); }
+    const {
+        assert!(MAX_SCAN_CANDIDATES >= 4096);
+    }
 
     let test_root = TestRegistryRoot::create("registry-row-cap");
     let plugin_path = test_root.write_plugin_file("Reverb.clap", b"clap-bytes");
