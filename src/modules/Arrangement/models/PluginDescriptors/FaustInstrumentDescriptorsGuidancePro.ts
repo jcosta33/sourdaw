@@ -180,53 +180,57 @@ export const ADDITIVE_SYNTH_PARAMETER_GUIDANCE: Readonly<Record<string, DevicePa
 };
 
 export const PHYSICAL_MODEL_STRING_GUIDANCE = instrumentGuidance(
-    'Pluck a Karplus-Strong string: a 3 ms noise burst enters a delay feedback loop with a body lowpass and damping feedback.',
-    ['Burst level is scaled by excitation and the loop output by gain; up to eight strings sum into the same output.'],
+    'Pluck a Karplus-Strong string: an up-to-3 ms noise burst capped within one period enters a phase-compensated Thiran all-pass delay loop with a body lowpass and per-second T60 damping.',
     [
-        'damping reduces the loop feedback coefficient and body raises its lowpass cutoff; excitation sets the burst level and freq sets the delay length.',
+        'Burst level is scaled by excitation, loop output is DC-blocked and scaled by gain, and soft-limiting keeps each voice below full scale; up to eight strings sum into the same output.',
     ],
     [
-        'At damping near 0 the feedback coefficient approaches 0.99, so low notes ring for tens of seconds and can pile up across voices.',
+        'damping sets the per-second T60 decay and body raises the loop lowpass cutoff; excitation sets the burst level and freq sets the delay length.',
+    ],
+    [
+        'At damping near 0 the loop T60 approaches 19.2 s, so low notes sustain long and dense full-velocity chords of eight voices can still clip when summed.',
     ]
 );
 
 export const PHYSICAL_MODEL_STRING_PARAMETER_GUIDANCE: Readonly<Record<string, DeviceParameterGuidance>> = {
     damping: parameterGuidance(
         'Feedback damping amount',
-        'Lowers the loop feedback coefficient from 0.99 at 0 to 0.84 at 1, shortening the ring-out and making the string decay faster.',
+        'Sets per-second loop T60 decay from 19.2 s at 0 through 2.4 s at 0.5 to 0.3 s at 1, shortening the ring-out and making the string decay faster.',
         0.2,
         0.8,
-        ['body sets the loop lowpass corner that damping then feeds; excitation sets how hard the string is struck.'],
         [
-            'Near 0 the feedback coefficient reaches 0.99 and a low freq note can ring for tens of seconds; near 1 notes stop almost at once.',
+            'body sets the loop lowpass corner whose loss adds to damping; excitation sets how hard the string is struck.',
         ],
+        ['Near 0 the loop T60 reaches 19.2 s so notes ring long across voices; near 1 notes decay in 0.3 s.'],
         noExternalModulation
     ),
     excitation: parameterGuidance(
         'Noise-burst excitation level',
-        'Scales the short 3 ms noise burst that starts the string; higher values give a louder, more present pluck.',
+        'Scales the up-to-3 ms noise burst (capped within one period) that excites the string; higher values give a louder, more present pluck.',
         0.4,
         0.95,
         ['damping and body set how long and how bright that burst then rings in the loop.'],
-        ['At 1 the burst can push the string transient past full scale before gain scales the output.'],
+        [
+            'At 1 with high gain the burst drives the output soft-limiter harder, though single voices stay below full scale.',
+        ],
         noExternalModulation
     ),
     body: parameterGuidance(
         'Loop-lowpass cutoff multiple',
-        'Raises the feedback-loop lowpass cutoff from 2 to 10 times the note frequency as body goes 0 to 1, brightening the string body.',
+        'Raises the phase-compensated loop lowpass cutoff from 8 to 32 times freq (capped below Nyquist) as body goes 0 to 1, brightening the string without shifting pitch.',
         0.2,
         0.8,
         [
-            'The cutoff is a multiple of freq, so body tracks pitch; damping sets the feedback that decides how quickly the loop decays.',
+            'The cutoff tracks freq with bilinear phase-delay compensation, keeping pitch invariant while damping sets per-second T60 decay.',
         ],
         [
-            'At 1 the cutoff is 10 times the note frequency, so upper harmonics stay bright and audible longer on top notes.',
+            'At 1 the cutoff reaches 32 times freq (capped below Nyquist), keeping upper harmonics bright and audible longer on top notes.',
         ],
         noExternalModulation
     ),
     gain: parameterGuidance(
         'String output level',
-        'Scales the feedback-loop output after the string is excited; each note-on sets it to velocity/127.',
+        'Scales the feedback-loop output before soft-limiting; each note-on sets it to velocity/127.',
         0.3,
         0.8,
         ['excitation sets the burst strength that gain then scales; damping decides where the ring ends.'],
@@ -237,10 +241,12 @@ export const PHYSICAL_MODEL_STRING_PARAMETER_GUIDANCE: Readonly<Record<string, D
     ),
     freq: parameterGuidance(
         'Per-voice string frequency',
-        'Sets the Karplus-Strong delay length (sample rate / freq) and the body lowpass multiple; each note-on writes the played MIDI pitch.',
+        'Sets the phase-compensated Thiran all-pass delay length, burst cap, and body lowpass multiple; each note-on writes the played MIDI pitch.',
         27.5,
         4186,
-        ['body scales the loop lowpass corner as a multiple of freq; damping sets how quickly the loop fades.'],
+        [
+            'body scales the loop lowpass corner as 8 to 32 times freq; damping sets per-second T60 decay across pitches.',
+        ],
         [
             'Changing freq from automation retunes every sounding voice at once and moves the delay-line read position, producing a click.',
         ],
@@ -248,14 +254,14 @@ export const PHYSICAL_MODEL_STRING_PARAMETER_GUIDANCE: Readonly<Record<string, D
     ),
     gate: parameterGuidance(
         'Per-voice excitation trigger',
-        'Triggers the 3 ms noise burst on a rising gate; gate 0 does not release an already-started burst, and the feedback loop keeps ringing after the burst ends regardless of gate.',
+        'Triggers the up-to-3 ms noise burst on a rising gate; gate 0 does not release an already-started burst, and the feedback loop keeps ringing after the burst ends regardless of gate.',
         0,
         0,
         [
             'gate starts the burst from excitation; the burst releases itself, and damping and body keep the string sounding after it ends.',
         ],
         [
-            'Taking gate from 0 to 1 retriggers a burst on every allocated voice whose gate was 0, adding excitation to strings that are still ringing.',
+            'Taking gate from 0 to 1 retriggers a burst on every allocated voice whose gate was 0, adding excitation to ringing strings while soft-limiting bounds each voice below full scale.',
         ],
         noExternalModulation
     ),

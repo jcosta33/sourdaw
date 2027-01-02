@@ -2,6 +2,7 @@
 
 use crate::scheduler::devices::builtin_type::BuiltinEffectType;
 use crate::scheduler::devices::patch::precedence_first;
+use crate::scheduler::devices::resting::EffectRestPolicy;
 use crate::timeline::BuiltinParamName;
 use crate::timeline::DeviceParam;
 use daw_dsp::grinder::engine::GrinderEngine;
@@ -87,6 +88,13 @@ pub(in crate::scheduler::devices) const GRINDER_PATCH_PRECEDENCE: &[&str] = &["n
 /// still travels the registry, so this body declares nothing.
 pub struct GrinderBody {
     engine: GrinderEngine,
+    gate_enabled: bool,
+    gate_release_ms: f32,
+    pre_comp_enabled: bool,
+    pre_comp_release_ms: f32,
+    post_comp_enabled: bool,
+    post_comp_release_ms: f32,
+    sag_recovery_ms: f32,
 }
 
 impl GrinderBody {
@@ -96,6 +104,44 @@ impl GrinderBody {
     pub(in crate::scheduler::devices) fn new(sample_rate: f32) -> Self {
         Self {
             engine: GrinderEngine::new(sample_rate),
+            gate_enabled: false,
+            gate_release_ms: 90.0,
+            pre_comp_enabled: false,
+            pre_comp_release_ms: 200.0,
+            post_comp_enabled: false,
+            post_comp_release_ms: 200.0,
+            sag_recovery_ms: 200.0,
+        }
+    }
+
+    pub(in crate::scheduler::devices) fn rest_policy(&self, sample_rate: f32) -> EffectRestPolicy {
+        let rate = sample_rate.max(1.0);
+        let max_tau_ms = [
+            self.sag_recovery_ms * 2.10,
+            if self.gate_enabled {
+                self.gate_release_ms.max(5.0)
+            } else {
+                0.0
+            },
+            if self.pre_comp_enabled {
+                self.pre_comp_release_ms
+            } else {
+                0.0
+            },
+            if self.post_comp_enabled {
+                self.post_comp_release_ms
+            } else {
+                0.0
+            },
+        ]
+        .into_iter()
+        .fold(0.0_f32, f32::max);
+        if max_tau_ms > 5000.0 {
+            return EffectRestPolicy::AlwaysActive;
+        }
+        let secs = (max_tau_ms * 0.001 * 18.0 + 0.1).max(1.0);
+        EffectRestPolicy::QuietHoldover {
+            holdover_frames: (rate * secs).ceil() as usize,
         }
     }
 
@@ -133,6 +179,9 @@ impl GrinderBody {
 
     /// Restore one constructor default the prepared model update names.
     pub(in crate::scheduler) fn restore_parameter_default(&mut self, name: &str) {
+        if name == "gateRelease" {
+            self.gate_release_ms = 90.0;
+        }
         self.engine.restore_parameter_default(name);
     }
 
@@ -179,6 +228,18 @@ impl GrinderBody {
     /// parameters and is forwarded like any other; the device's bypass is the
     /// graph's own [`GraphCommand::SetBypass`], as it is for every other body.
     pub(in crate::scheduler::devices) fn set_param(&mut self, name: &str, value: f32) {
+        if value.is_finite() {
+            match name {
+                "gateEnabled" => self.gate_enabled = value > 0.5,
+                "gateRelease" => self.gate_release_ms = value.max(5.0),
+                "preCompressorEnabled" => self.pre_comp_enabled = value > 0.5,
+                "preCompressorRelease" => self.pre_comp_release_ms = value.max(1.0),
+                "postCompressorEnabled" => self.post_comp_enabled = value > 0.5,
+                "postCompressorRelease" => self.post_comp_release_ms = value.max(1.0),
+                "sagRecovery" => self.sag_recovery_ms = value.max(1.0),
+                _ => {}
+            }
+        }
         self.engine.set_param(name, value);
     }
 

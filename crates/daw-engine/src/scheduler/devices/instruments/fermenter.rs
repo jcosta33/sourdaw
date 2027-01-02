@@ -8,6 +8,7 @@ use crate::scheduler::midi_rules::member_channel;
 use crate::timeline::BuiltinParamName;
 use daw_dsp::fermenter::FermenterInstance;
 use daw_dsp::fermenter::FERMENTER_BLOCK_FRAMES;
+use daw_dsp::primitives::ProcessLifecycle;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -40,6 +41,9 @@ pub struct FermenterBody {
     telemetry_filled: usize,
     telemetry_peak_l: f32,
     telemetry_peak_r: f32,
+    telemetry_silent: bool,
+    #[cfg(test)]
+    pub(in crate::scheduler) rested_runs: u64,
 }
 
 impl FermenterBody {
@@ -53,6 +57,9 @@ impl FermenterBody {
             telemetry_filled: 0,
             telemetry_peak_l: 0.0,
             telemetry_peak_r: 0.0,
+            telemetry_silent: true,
+            #[cfg(test)]
+            rested_runs: 0,
         }
     }
 
@@ -84,6 +91,7 @@ impl FermenterBody {
         self.telemetry_peak_r = 0.0;
         let silence = [0.0; FERMENTER_TELEMETRY_SCOPE_FRAMES];
         self.telemetry.publish(0, 0.0, 0.0, &silence);
+        self.telemetry_silent = true;
     }
 
     /// Render this instrument's material for the block and sum it into the
@@ -119,6 +127,7 @@ impl FermenterBody {
     ///
     /// Nothing here allocates: the runs write into buffers the instrument
     /// already owns, and the events are pushed into its fixed block list.
+    #[cfg(test)]
     pub(in crate::scheduler::devices) fn process(
         &mut self,
         left: &mut [f32],
@@ -126,6 +135,18 @@ impl FermenterBody {
         frames: usize,
         events: &[MidiNoteEvent],
         diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) {
+        self.process_with_resting(left, right, frames, events, diagnostics, true);
+    }
+
+    pub(in crate::scheduler::devices) fn process_with_resting(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        frames: usize,
+        events: &[MidiNoteEvent],
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+        resting_enabled: bool,
     ) {
         let mut next_event = 0;
         let mut rendered = 0;
@@ -147,8 +168,44 @@ impl FermenterBody {
                 self.push_event(event, at.saturating_sub(rendered) as u32, diagnostics);
                 next_event += 1;
             }
-            self.render_run(&mut left[rendered..run_end], &mut right[rendered..run_end]);
+            if resting_enabled
+                && run == FERMENTER_BLOCK_FRAMES
+                && self.instance.lifecycle_state() == ProcessLifecycle::SLEEP_CODE
+            {
+                self.instance.advance_silence();
+                if !self.telemetry_silent {
+                    self.record_silent_telemetry(run);
+                }
+                #[cfg(test)]
+                {
+                    self.rested_runs += 1;
+                }
+            } else {
+                self.telemetry_silent = false;
+                self.render_run(&mut left[rendered..run_end], &mut right[rendered..run_end]);
+            }
             rendered = run_end;
+        }
+    }
+
+    fn record_silent_telemetry(&mut self, frames: usize) {
+        for _ in 0..frames {
+            self.telemetry_scope[self.telemetry_filled] = 0.0;
+            self.telemetry_filled += 1;
+            if self.telemetry_filled == FERMENTER_TELEMETRY_SCOPE_FRAMES {
+                self.telemetry.publish(
+                    0,
+                    self.telemetry_peak_l,
+                    self.telemetry_peak_r,
+                    &self.telemetry_scope,
+                );
+                if self.telemetry_peak_l == 0.0 && self.telemetry_peak_r == 0.0 {
+                    self.telemetry_silent = true;
+                }
+                self.telemetry_filled = 0;
+                self.telemetry_peak_l = 0.0;
+                self.telemetry_peak_r = 0.0;
+            }
         }
     }
 

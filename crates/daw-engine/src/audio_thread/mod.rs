@@ -233,3 +233,6 @@ mod device_output_tests;
 #[cfg(test)]
 #[path = "tests/tests/mod.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "tests/virtual_loopback/mod.rs"]
+mod virtual_loopback;

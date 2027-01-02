@@ -4,6 +4,7 @@ use crate::plugin_slot::MidiNoteEvent;
 use crate::scheduler::devices::builtin_type::BuiltinEffectType;
 use crate::scheduler::devices::patch::precedence_first;
 use crate::timeline::BuiltinParamName;
+use daw_dsp::primitives::ProcessLifecycle;
 use daw_dsp::toaster::ToasterInstance;
 
 /// Pads one hosted Toaster addresses.
@@ -162,6 +163,8 @@ pub(in crate::scheduler::devices) fn toaster_pad_for_note(note: u8) -> Option<u8
 /// no per-pad output surface to send the taps to.
 pub struct ToasterBody {
     instance: ToasterInstance,
+    #[cfg(test)]
+    pub(in crate::scheduler) rested_runs: u64,
 }
 
 impl ToasterBody {
@@ -171,6 +174,8 @@ impl ToasterBody {
     pub(in crate::scheduler::devices) fn new(sample_rate: f32) -> Self {
         Self {
             instance: ToasterInstance::new(sample_rate, TOASTER_PAD_COUNT),
+            #[cfg(test)]
+            rested_runs: 0,
         }
     }
 
@@ -198,6 +203,7 @@ impl ToasterBody {
     ///
     /// Nothing here allocates: the runs write into buffers the instrument
     /// already owns, and a hit is a call rather than a queued message.
+    #[cfg(test)]
     pub(in crate::scheduler::devices) fn process(
         &mut self,
         left: &mut [f32],
@@ -205,10 +211,22 @@ impl ToasterBody {
         frames: usize,
         events: &[MidiNoteEvent],
     ) {
+        self.process_with_resting(left, right, frames, events, true);
+    }
+
+    pub(in crate::scheduler::devices) fn process_with_resting(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        frames: usize,
+        events: &[MidiNoteEvent],
+        resting_enabled: bool,
+    ) {
         let mut next_event = 0;
         let mut rendered = 0;
         while rendered < frames {
-            let run_end = rendered + (frames - rendered).min(TOASTER_RUN_FRAMES);
+            let run = (frames - rendered).min(TOASTER_RUN_FRAMES);
+            let run_end = rendered + run;
             while let Some(event) = events.get(next_event) {
                 // The last run takes everything still queued: an event stamped
                 // past the block it was handed with would otherwise fall
@@ -220,7 +238,15 @@ impl ToasterBody {
                 self.deliver(event);
                 next_event += 1;
             }
-            self.render_run(&mut left[rendered..run_end], &mut right[rendered..run_end]);
+            if resting_enabled && self.instance.lifecycle_state() == ProcessLifecycle::SLEEP_CODE {
+                self.instance.advance_silence(run as u32);
+                #[cfg(test)]
+                {
+                    self.rested_runs += 1;
+                }
+            } else {
+                self.render_run(&mut left[rendered..run_end], &mut right[rendered..run_end]);
+            }
             rendered = run_end;
         }
     }

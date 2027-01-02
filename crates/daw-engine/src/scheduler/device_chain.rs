@@ -26,6 +26,7 @@ pub(in crate::scheduler) struct TrackDeviceChain<'a> {
     pub(in crate::scheduler) midi_rt_diagnostics: &'a mut ActiveMidiRtDiagnostics,
     pub(in crate::scheduler) transport: TransportState,
     pub(in crate::scheduler) sample_rate: f32,
+    pub(in crate::scheduler) device_resting_enabled: bool,
 }
 /// Resolve one chain entry to the device it names.
 ///
@@ -80,6 +81,7 @@ impl DeviceChain for TrackDeviceChain<'_> {
             &self.transport,
             self.sample_rate,
             self.midi_rt_diagnostics,
+            self.device_resting_enabled,
             DeviceAudioSpan {
                 left,
                 right,
@@ -131,6 +133,7 @@ impl DeviceChain for TrackDeviceChain<'_> {
                 &self.transport,
                 self.sample_rate,
                 self.midi_rt_diagnostics,
+                self.device_resting_enabled,
                 DeviceAudioSpan {
                     left: scratch_left,
                     right: scratch_right,

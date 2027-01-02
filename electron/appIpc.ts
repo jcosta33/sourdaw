@@ -29,6 +29,7 @@ export type {
     DiagnosticReportDialogs,
     RegisterDiagnosticReportChannelsInput,
 } from './appIpc/diagnosticReportChannels.js';
+export type { RegisterAppUpdateChannelsInput } from './appIpc/appUpdateChannels.js';
 export { registerScanCommand } from './appIpc/scanCommand.js';
 export { registerDialogChannels } from './appIpc/dialogChannels.js';
 export { registerPluginFolderChannels } from './appIpc/pluginFolderChannels.js';
@@ -37,3 +38,4 @@ export { registerWindowControlChannels } from './appIpc/windowControlChannels.js
 export { registerNativeMenuChannels } from './appIpc/nativeMenuChannels.js';
 export { registerSafeStartChannels } from './appIpc/safeStartChannels.js';
 export { registerDiagnosticReportChannels } from './appIpc/diagnosticReportChannels.js';
+export { registerAppUpdateChannels } from './appIpc/appUpdateChannels.js';

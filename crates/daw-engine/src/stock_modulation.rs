@@ -27,6 +27,8 @@ pub struct StockModulationBody {
     rate_hz: f64,
     depth: f32,
     alternate_shape: bool,
+    #[cfg(test)]
+    pub(crate) rested_blocks: u64,
 }
 
 impl StockModulationBody {
@@ -43,6 +45,8 @@ impl StockModulationBody {
             rate_hz,
             depth,
             alternate_shape: false,
+            #[cfg(test)]
+            rested_blocks: 0,
         }
     }
 
@@ -68,9 +72,52 @@ impl StockModulationBody {
         value as f32
     }
 
-    pub(crate) fn process(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
+    fn advance_silence(&mut self, silent_count: usize) {
+        if silent_count == 0 {
+            return;
+        }
         let step = (self.rate_hz / self.sample_rate).min(0.5);
-        for (left, right) in left[..frames].iter_mut().zip(&mut right[..frames]) {
+        self.phase = (self.phase + step * silent_count as f64).rem_euclid(1.0);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn process(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
+        self.process_with_resting(left, right, frames, true);
+    }
+
+    pub(crate) fn process_with_resting(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        frames: usize,
+        resting_enabled: bool,
+    ) {
+        if frames == 0 {
+            return;
+        }
+        let start = if resting_enabled {
+            match crate::scheduler::first_nonzero_frame(left, right, frames) {
+                None => {
+                    self.advance_silence(frames);
+                    #[cfg(test)]
+                    {
+                        self.rested_blocks += 1;
+                    }
+                    return;
+                }
+                Some(k) => {
+                    self.advance_silence(k);
+                    k
+                }
+            }
+        } else {
+            0
+        };
+        let step = (self.rate_hz / self.sample_rate).min(0.5);
+        for (left, right) in left[start..frames]
+            .iter_mut()
+            .zip(&mut right[start..frames])
+        {
             let modulation = self.depth * self.waveform(step);
             match self.kind {
                 StockModulationKind::Tremolo => {

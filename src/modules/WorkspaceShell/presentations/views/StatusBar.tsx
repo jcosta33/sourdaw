@@ -5,6 +5,7 @@ import { Row } from '#/components/layout';
 import { useHasTransportMeter } from '../hooks/useHasTransportMeter';
 import { useStatusBarMetricRefs } from '../hooks/useStatusBarMetricRefs';
 
+import { AppUpdateBadge } from './AppUpdateBadge';
 import { AudioStatus } from './AudioStatus';
 import { CvOutputStatusBadge } from './CvOutputStatusBadge';
 import { MidiStatusBadge } from './MidiStatusBadge';
@@ -66,6 +67,7 @@ export const StatusBar = (): ReactElement => {
                 {hasTransportMeter ? null : <StatusBarMasterOutput />}
                 <MonitorStatusBadge />
                 <CvOutputStatusBadge />
+                <AppUpdateBadge />
                 <NoticesButton />
                 <MidiStatusBadge />
                 <CollaborationButton />

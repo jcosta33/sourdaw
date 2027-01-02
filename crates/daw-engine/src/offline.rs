@@ -202,6 +202,16 @@ impl OfflineRenderer {
         self.sample_rate
     }
 
+    #[cfg(test)]
+    pub fn set_device_resting_enabled(&mut self, enabled: bool) {
+        self.scheduler.set_device_resting_enabled(enabled);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn scheduler(&self) -> &AudioScheduler {
+        &self.scheduler
+    }
+
     /// Free slots on the command ring.
     pub fn command_slots(&self) -> usize {
         self.command_tx.slots()

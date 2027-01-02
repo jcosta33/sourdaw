@@ -4,6 +4,7 @@ use crate::scheduler::devices::builtin_type::BuiltinEffectType;
 use crate::scheduler::devices::patch::precedence_first;
 use crate::timeline::BuiltinParamName;
 use daw_dsp::crust::engine::CrustEngine;
+use daw_dsp::crust::params::Algorithm;
 use daw_dsp::primitives::sanitize::sanitize_block;
 
 /// Frames one run of the Crust body renders, which is the render quantum the
@@ -76,6 +77,10 @@ pub(in crate::scheduler::devices) const CRUST_PATCH_PRECEDENCE: &[&str] = &["sty
 /// figure still travels the registry, so this body declares nothing.
 pub struct CrustBody {
     engine: CrustEngine,
+    algorithm_release_ms: f32,
+    release_ms: f32,
+    release_auto: bool,
+    lookahead_ms: f32,
 }
 
 impl CrustBody {
@@ -85,7 +90,23 @@ impl CrustBody {
     pub(in crate::scheduler::devices) fn new(sample_rate: f32) -> Self {
         Self {
             engine: CrustEngine::new(sample_rate),
+            algorithm_release_ms: Algorithm::Transparent.profile().release_ms,
+            release_ms: 0.0,
+            release_auto: true,
+            lookahead_ms: 2.0,
         }
+    }
+
+    pub(in crate::scheduler::devices) fn quiet_holdover_frames(&self, sample_rate: f32) -> usize {
+        let release_auto = self.release_auto || self.release_ms <= 0.0;
+        let effective_release_ms = if release_auto {
+            self.algorithm_release_ms
+        } else {
+            self.release_ms
+        };
+        let lookahead_secs = self.lookahead_ms * 0.001;
+        let holdover_secs = effective_release_ms * 0.001 * 18.0 + lookahead_secs + 0.15;
+        (holdover_secs * sample_rate.max(1.0)).ceil() as usize
     }
 
     /// Limit the block in place.
@@ -125,6 +146,22 @@ impl CrustBody {
     /// parameters and is forwarded like any other; the device's bypass is the
     /// graph's own [`GraphCommand::SetBypass`], as it is for every other body.
     pub(in crate::scheduler::devices) fn set_param(&mut self, name: &str, value: f32) {
+        if value.is_finite() {
+            match name {
+                "style" => {
+                    let profile = Algorithm::from_style_index(value.max(0.0) as u32).profile();
+                    self.algorithm_release_ms = profile.release_ms;
+                }
+                "algorithm" => {
+                    let profile = Algorithm::from_index(value.max(0.0) as u32).profile();
+                    self.algorithm_release_ms = profile.release_ms;
+                }
+                "release" => self.release_ms = value.clamp(0.0, 1_000.0),
+                "release_auto" => self.release_auto = value > 0.5,
+                "lookahead" => self.lookahead_ms = value.clamp(0.0, 10.0),
+                _ => {}
+            }
+        }
         self.engine.set_param(name, value);
     }
 

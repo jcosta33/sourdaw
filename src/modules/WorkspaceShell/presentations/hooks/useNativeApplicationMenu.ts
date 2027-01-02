@@ -32,6 +32,7 @@ import { stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { isDeviceEditorControlTarget } from '#/utils/UI/isDeviceEditorControlTarget';
 
+import { checkForAppUpdate } from '../../useCases/appUpdate/checkForAppUpdate';
 import { openAllProjectsDialog } from '../../useCases/dialogs/openAllProjectsDialog';
 import { openDiagnosticReportDialog } from '../../useCases/dialogs/openDiagnosticReportDialog';
 import { openExportDialog } from '../../useCases/dialogs/openExportDialog';
@@ -267,6 +268,9 @@ const SIMPLE_MENU_ACTIONS = {
     'view:zoom-out': () => zoomTimelineBy(-4),
     'edit:deselect-all': clearClipSelection,
     'help:show-tour': startOnboardingTour,
+    'help:check-for-updates': () => {
+        void checkForAppUpdate({ manual: true });
+    },
     'help:save-diagnostic-report': openDiagnosticReportDialog,
 } as const satisfies Partial<Record<NativeMenuIntent['action'], () => void>>;
 

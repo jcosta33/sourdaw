@@ -1,10 +1,16 @@
 import { mixerSnapshotProjectRevisionStore, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
-import { captureRootDocumentHeads, DOC_PREFIX_ROOT, subscribeToCrdtChanges } from '#/modules/CrdtDocument/useCases';
+import {
+    captureRootDocumentHeads,
+    DOC_PREFIX_ROOT,
+    rootHeadsMatchLiveIgnoringSaveWrites,
+    subscribeToCrdtChanges,
+} from '#/modules/CrdtDocument/useCases';
 import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
 
 import { markDirty } from './markDirty';
 
 const EXCLUDED_ROOT_SLOTS: ReadonlySet<string> = new Set(['actionHistory', 'commandBatchIdempotency', 'projectMeta']);
+const SAVE_SYNC_ROOT_SLOTS: ReadonlySet<string> = new Set([...EXCLUDED_ROOT_SLOTS, 'arrangements']);
 
 function headsEqual(left: readonly string[], right: readonly string[]): boolean {
     if (left.length !== right.length) {
@@ -42,6 +48,12 @@ export function initProjectDirtyTracking(
         }
         if (docId === DOC_PREFIX_ROOT && hint !== undefined) {
             if (!hint.localSlots.some((slot) => !EXCLUDED_ROOT_SLOTS.has(slot))) {
+                return;
+            }
+            if (
+                hint.localSlots.every((slot) => SAVE_SYNC_ROOT_SLOTS.has(slot)) &&
+                rootHeadsMatchLiveIgnoringSaveWrites(previousHeads)
+            ) {
                 return;
             }
         }

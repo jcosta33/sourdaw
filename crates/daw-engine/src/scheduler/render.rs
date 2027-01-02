@@ -122,6 +122,7 @@ impl AudioScheduler {
                 }
             }
             if wrote_builtin {
+                effect.rest_gate.wake();
                 moved_latency |= effect.refresh_declared_latency();
             }
             if effect.pending_params.is_empty() {
@@ -174,6 +175,7 @@ impl AudioScheduler {
             midi_rt_diagnostics,
             transport,
             sample_rate,
+            device_resting_enabled,
             loop_pass,
             ..
         } = self;
@@ -183,6 +185,7 @@ impl AudioScheduler {
             midi_rt_diagnostics,
             transport: *transport,
             sample_rate: *sample_rate,
+            device_resting_enabled: *device_resting_enabled,
         };
 
         timeline.render_on_pass(

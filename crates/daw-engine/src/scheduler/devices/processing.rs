@@ -75,6 +75,7 @@ impl PluginCore {
         events: &[MidiNoteEvent],
         transport: &TransportState,
         diagnostics: &mut ActiveMidiRtDiagnostics,
+        resting_enabled: bool,
     ) -> bool {
         let ports = PluginAudioPorts {
             detector,
@@ -86,27 +87,27 @@ impl PluginCore {
                 false
             }
             Self::StockEq(body) => {
-                body.process(left, right, frames);
+                body.process_with_resting(left, right, frames, resting_enabled);
                 false
             }
             Self::StockFilter(body) => {
-                body.process(left, right, frames);
+                body.process_with_resting(left, right, frames, resting_enabled);
                 false
             }
             Self::StockGain(body) => {
-                body.process(left, right, frames);
+                body.process_with_resting(left, right, frames, resting_enabled);
                 false
             }
             Self::StockDelay(body) => {
-                body.process(left, right, frames);
+                body.process_with_resting(left, right, frames, resting_enabled);
                 false
             }
             Self::StockBitcrusher(body) => {
-                body.process(left, right, frames);
+                body.process_with_resting(left, right, frames, resting_enabled);
                 false
             }
             Self::StockModulation(body) => {
-                body.process(left, right, frames);
+                body.process_with_resting(left, right, frames, resting_enabled);
                 false
             }
             Self::Knead(engine) => {
@@ -114,11 +115,25 @@ impl PluginCore {
                 false
             }
             Self::Fermenter(body) => {
-                body.process(left, right, frames, events, diagnostics);
+                body.process_with_resting(
+                    left,
+                    right,
+                    frames,
+                    events,
+                    diagnostics,
+                    resting_enabled,
+                );
                 true
             }
             Self::GrandBoule(body) => {
-                body.process(left, right, frames, events, diagnostics);
+                body.process_with_resting(
+                    left,
+                    right,
+                    frames,
+                    events,
+                    diagnostics,
+                    resting_enabled,
+                );
                 true
             }
             Self::Gluten(body) => {
@@ -150,7 +165,7 @@ impl PluginCore {
                 false
             }
             Self::Toaster(body) => {
-                body.process(left, right, frames, events);
+                body.process_with_resting(left, right, frames, events, resting_enabled);
                 true
             }
             Self::Levain(body) => {
