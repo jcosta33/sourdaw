@@ -37,15 +37,6 @@ vi.mock('#/modules/TimelineEditor/presentations/hooks/useMeterInput', () => ({
     useMeterInput: () => mockMeterInput(),
 }));
 
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ title, actions }: { title?: string; actions?: React.ReactNode }) => (
-        <div data-testid="header-band">
-            <span>{title}</span>
-            {actions ? <div data-testid="header-actions">{actions}</div> : null}
-        </div>
-    ),
-}));
-
 vi.mock('#/components/daw/DawMicroBadge', () => ({
     DawMicroBadge: ({ children, tone }: { children: React.ReactNode; tone?: string }) => (
         <span data-testid="micro-badge" data-tone={tone}>
@@ -64,22 +55,6 @@ vi.mock('#/components/ui/button', () => ({
         <button data-testid="button" data-variant={variant} {...props}>
             {children}
         </button>
-    ),
-}));
-
-vi.mock('../../../components/Inspector/ChoiceCard', () => ({
-    ChoiceCard: ({
-        children,
-        selected,
-        onClick,
-    }: {
-        children: React.ReactNode;
-        selected?: boolean;
-        onClick?: () => void;
-    }) => (
-        <div data-testid="choice-card" data-selected={selected} onClick={onClick}>
-            {children}
-        </div>
     ),
 }));
 
@@ -115,10 +90,10 @@ describe('TakesSection', () => {
             ],
         });
         render(<TakesSection trackId="track-1" />);
-        expect(screen.getByText('Takes (1)')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Takes 1' })).toBeInTheDocument();
     });
 
-    it('should display take count in header', () => {
+    it('should display take count in fold row', () => {
         mockUseStore.mockReturnValue({
             lanes: [
                 {
@@ -131,7 +106,7 @@ describe('TakesSection', () => {
             ],
         });
         render(<TakesSection trackId="track-1" />);
-        expect(screen.getByText('Takes (2)')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Takes 2' })).toBeInTheDocument();
     });
 
     it('should display take names', () => {

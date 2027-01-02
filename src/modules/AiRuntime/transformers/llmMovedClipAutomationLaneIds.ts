@@ -198,7 +198,6 @@ export const movedClipAutomationLaneIdsByActionType: MovedAutomationLaneLookup =
     toggleControlRoomDim: noMovedAutomationLanes,
     toggleControlRoomMono: noMovedAutomationLanes,
     toggleLoopRecord: noMovedAutomationLanes,
-    toggleNodeView: noMovedAutomationLanes,
     togglePunchRecording: noMovedAutomationLanes,
     toggleScratchPad: noMovedAutomationLanes,
     toggleUndoTree: noMovedAutomationLanes,

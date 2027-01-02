@@ -26,8 +26,7 @@ Filesystem names and mount points can contain spaces.
 - Otherwise use the primary's mount point. Never fall back to another drive,
   including `~/.agents/artifacts` on a different drive.
 
-See [checkpoint receipts](../.agents/skills/delivery-orchestration/references/lane-operations.md#checkpoint-receipts)
-for failed writes and [tracker rules](../.agents/skills/delivery-orchestration/references/lane-publication.md#issue-filing-and-reconciliation)
+See [tracker rules](../.agents/skills/delivery-orchestration/references/lane-publication.md#issue-filing-and-reconciliation)
 for public work records.
 
 ## Clean stale scratch

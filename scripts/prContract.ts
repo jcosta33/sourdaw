@@ -14,6 +14,7 @@ export {
 
 export {
     fail,
+    nativeGitWorktreePath,
     TRUSTED_PRIMARY_ROOT_ENV,
     TRUSTED_COMMON_DIR_ENV,
     TRUSTED_GIT_PATH_ENV,

@@ -59,12 +59,19 @@ test.describe('Proof device — add to chain', () => {
         await selector.getByRole('tab', { name: 'Chain', exact: true }).click();
         const chainControls = page.getByRole('region', { name: 'Chain controls', exact: true });
         const stages = chainControls.getByRole('button', { name: / module$/ });
-        await expect(stages).toHaveText(['EQ On', 'Dynamics On', 'Imager On', 'Exciter Off', 'Limiter On']);
+        const expectedPressed = ['true', 'true', 'true', 'false', 'true'] as const;
+        await expect(stages).toHaveText(['EQ', 'Dynamics', 'Imager', 'Exciter', 'Limiter']);
+        for (const [index, pressed] of expectedPressed.entries()) {
+            await expect(stages.nth(index)).toHaveAttribute('aria-pressed', pressed);
+        }
         await chainControls.getByRole('button', { name: 'Move Dynamics later in the chain' }).click();
         await expect(page.getByRole('status').filter({ hasText: 'Signal chain order:' })).toHaveText(
             'Signal chain order: EQ, Imager, Dynamics, Exciter, Limiter'
         );
-        await expect(stages).toHaveText(['EQ On', 'Imager On', 'Dynamics On', 'Exciter Off', 'Limiter On']);
+        await expect(stages).toHaveText(['EQ', 'Imager', 'Dynamics', 'Exciter', 'Limiter']);
+        for (const [index, pressed] of expectedPressed.entries()) {
+            await expect(stages.nth(index)).toHaveAttribute('aria-pressed', pressed);
+        }
         const dynamics = selector.getByRole('tab', { name: 'Dynamics', exact: true });
         await dynamics.click();
         await expect(dynamics).toHaveAttribute('aria-selected', 'true');

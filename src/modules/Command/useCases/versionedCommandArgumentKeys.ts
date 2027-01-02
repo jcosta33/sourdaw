@@ -9291,7 +9291,6 @@ const schemaIdByActionType = {
     toggleLoop: 135,
     toggleLoopRecord: 1067,
     toggleMetronome: 135,
-    toggleNodeView: 135,
     togglePlayback: 135,
     togglePreRoll: 958,
     togglePunch: 135,

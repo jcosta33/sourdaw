@@ -390,7 +390,6 @@ export const canonicalControlByActionType: { readonly [Type in AppActionType]: C
     elasticRemoveMarker: ownControl,
     elasticToggleMarkerLock: ownControl,
     elasticSetTool: ownControl,
-    toggleNodeView: ownControl,
     setClapAuxReturn: ownControl,
     setControlSurface: ownControl,
     addCvOutput: ownControl,

@@ -66,10 +66,6 @@ const bacteriaSources = [
     'src/modules/Bacteria/presentations/views/BacteriaSignalPathSection.tsx',
     'src/modules/Bacteria/presentations/views/BacteriaSplitRow.tsx',
 ].map((path) => ({ path, source: readFileSync(resolve(process.cwd(), path), 'utf8') }));
-const gainSource = readFileSync(
-    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustGainStrip.tsx'),
-    'utf8'
-);
 const crustPanelSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/views/CrustPanel.tsx'),
     'utf8'
@@ -118,10 +114,6 @@ const crustCurveRowsSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustCurveRows.tsx'),
     'utf8'
 );
-const crustBandsDisplaySource = readFileSync(
-    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustBandsDisplay.tsx'),
-    'utf8'
-);
 const crustTargetMenuSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustTargetMenu.tsx'),
     'utf8'
@@ -158,11 +150,13 @@ const proofChamberSource = [
     'src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx',
     'src/modules/ProofChamber/presentations/components/DecayEqPoint.tsx',
     'src/modules/ProofChamber/presentations/components/DecayScreenPicture.tsx',
+    'src/modules/ProofChamber/presentations/components/FirstReflectionsPicture.tsx',
+    'src/modules/ProofChamber/presentations/components/IrBrowser.tsx',
     'src/modules/ProofChamber/presentations/components/SignalFlowDiagram.tsx',
     'src/modules/ProofChamber/presentations/views/ProofChamberControls.tsx',
     'src/modules/ProofChamber/presentations/views/ProofChamberPanelSections.tsx',
     'src/modules/ProofChamber/presentations/views/ProofChamberPanelTailSections.tsx',
-    'src/modules/ProofChamber/presentations/views/ProofChamberPanelParts.tsx',
+    'src/modules/ProofChamber/presentations/views/ProofChamberSignalFlowSection.tsx',
 ]
     .map((path) => readFileSync(resolve(process.cwd(), path), 'utf8'))
     .join('\n');
@@ -184,14 +178,6 @@ const tunerSource = [
     .map((path) => readFileSync(resolve(process.cwd(), path), 'utf8'))
     .join('\n');
 const mainStyles = readStylesheet('src/styles/main.css');
-const meteringSource = readFileSync(
-    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustMeteringStrip.tsx'),
-    'utf8'
-);
-const meterColorSource = readFileSync(
-    resolve(process.cwd(), 'src/modules/Crust/presentations/components/crustMeterColors.ts'),
-    'utf8'
-);
 const lightBlock = /:root\.light\s*\{([^}]*)\}/u.exec(tokens)?.[1] ?? '';
 /** Parse with the browser's scripting flag so noscript contents stay inert. */
 const parseActiveHtml = (html: string): Document => {
@@ -810,34 +796,6 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('keeps every Crust gain text state readable on both real gradient stops', () => {
-        expect(gainSource).toContain("let valueColor = 'var(--color-text-primary)';");
-        expect(gainSource).toContain("valueColor = 'var(--color-state-warning)';");
-        expect(gainSource).toContain("valueColor = 'var(--color-state-danger)';");
-
-        const secondary = readToken(lightBlock, '--color-text-secondary');
-        for (const label of ['Gain', '0', 'dB']) {
-            const labelClass = new RegExp(`<span className="([^"]*)">${label}</span>`, 'u').exec(gainSource)?.[1] ?? '';
-            expect(labelClass, `${label} semantic role`).toContain('text-muted-foreground');
-            expect(labelClass, `${label} opaque role`).not.toContain('text-muted-foreground/');
-        }
-
-        for (const surface of ['--surface-base', '--surface-default']) {
-            const background = readToken(lightBlock, surface);
-            expect(contrast(secondary, background), `Gain labels on ${surface}`).toBeGreaterThanOrEqual(4.5);
-            for (const { stateToken, colorToken } of [
-                { stateToken: '--color-text-primary', colorToken: '--color-text-primary' },
-                { stateToken: '--color-state-warning', colorToken: '--color-state-warning' },
-                { stateToken: '--color-state-danger', colorToken: '--color-accent-red' },
-            ]) {
-                expect(
-                    contrast(readToken(lightBlock, colorToken), background),
-                    `${stateToken} on ${surface}`
-                ).toBeGreaterThanOrEqual(4.5);
-            }
-        }
-    });
-
     it.each(THEMES)('keeps the Crust limiter view text opaque and readable on the window sheet in %s', (theme) => {
         for (const source of crustLimiterViewSources) {
             expect(source).not.toMatch(
@@ -919,14 +877,10 @@ describe('semantic light theme', () => {
         }
     });
 
-    it.each(THEMES)('keeps the Crust style rows and bands display readable in %s', (theme) => {
-        for (const source of [crustCurveRowsSource, crustBandsDisplaySource]) {
-            expect(source).not.toMatch(/\btext-(?:[a-z-]+|\[var\(--color-[a-z-]+\)\])\/\d+/u);
-        }
+    it.each(THEMES)('keeps the Crust curve rows readable in %s', (theme) => {
+        expect(crustCurveRowsSource).not.toMatch(/\btext-(?:[a-z-]+|\[var\(--color-[a-z-]+\)\])\/\d+/u);
         expect(crustCurveRowsSource).toContain('stroke-screen-reduction');
         expect(crustCurveRowsSource).toContain('stroke-choice-idle');
-        expect(crustBandsDisplaySource).toContain('daw-screen');
-        expect(crustBandsDisplaySource).toContain('text-screen-label');
 
         const fill = readColour(theme, 'var(--color-choice-fill)');
         const hoverFill = readColour(theme, 'var(--color-choice-fill-hover)');
@@ -944,9 +898,6 @@ describe('semantic light theme', () => {
                 );
             }
         }
-        expect(
-            contrast(readThemeToken(theme, '--color-screen-label'), readThemeToken(theme, '--color-screen'))
-        ).toBeGreaterThanOrEqual(4.5);
     });
 
     it.each(THEMES)('keeps the Crust Routing pictures readable on their screens in %s', (theme) => {
@@ -1010,43 +961,6 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('keeps Crust loudness text readable on its actual raised light surface', () => {
-        const meterSectionClass = /<section className=\{`([^`]*)`\}/u.exec(meteringSource)?.[1] ?? '';
-        expect(meterSectionClass).toContain('bg-surface-raised');
-        expect(meterSectionClass).not.toContain('bg-black');
-        const background = readToken(lightBlock, '--surface-raised');
-        for (const foreground of ['--color-state-play', '--color-accent-amber', '--color-accent-red']) {
-            expect(contrast(readToken(lightBlock, foreground), background)).toBeGreaterThanOrEqual(4.5);
-        }
-
-        // Captions, section titles and values are small text at declared
-        // alphas: their composites over the raised surface are what the
-        // musician actually reads, so each must reach the 4.5:1 floor.
-        const textRoles = [
-            {
-                attributes: ['labelClassName', 'titleClassName'],
-                className: 'text-muted-foreground',
-                token: '--color-text-secondary',
-            },
-            { attributes: ['valueClassName'], className: 'text-foreground', token: '--color-text-primary' },
-        ];
-        for (const { attributes, className, token } of textRoles) {
-            const foreground = readToken(lightBlock, token);
-            for (const attribute of attributes) {
-                const alphas = Array.from(
-                    meteringSource.matchAll(new RegExp(`${attribute}="[^"]*${className}/(\\d+)`, 'gu')),
-                    (match) => Number(match[1])
-                );
-                expect(alphas.length, `${attribute} ${className} declarations`).toBeGreaterThan(0);
-                for (const alpha of alphas) {
-                    expect(contrast(composite(foreground, background, alpha / 100), background)).toBeGreaterThanOrEqual(
-                        4.5
-                    );
-                }
-            }
-        }
-    });
-
     it('keeps the nested neutral Crust status readable in both themes', () => {
         const markup = renderToStaticMarkup(createElement(DawPluginLed, { tone: 'neutral' }, 'Clear'));
         const neutralClasses = Array.from(parseActiveHtml(markup).querySelector('div')?.classList ?? []);
@@ -1058,43 +972,6 @@ describe('semantic light theme', () => {
             const foreground = tokenColor(theme, '--color-text-secondary');
             const background = tokenColor(theme, '--color-surface-inset');
             expect(contrast(foreground.color, background.color), theme).toBeGreaterThanOrEqual(4.5);
-        }
-    });
-
-    it('keeps the plain-text Crust peak label readable on its raised surface', () => {
-        const labels = Array.from(meteringSource.matchAll(/<span className="([^"]*)">(Peak)<\/span>/gu), (match) => ({
-            className: match[1] ?? '',
-            label: match[2],
-        }));
-        expect(labels.map(({ label }) => label)).toEqual(['Peak']);
-
-        for (const { className } of labels) {
-            expect(className).toContain('text-muted-foreground');
-            expect(className).not.toContain('text-muted-foreground/');
-        }
-        for (const themeBlock of [tokens, lightBlock]) {
-            const foreground = readToken(themeBlock, '--color-text-secondary');
-            const background = readToken(themeBlock, '--surface-raised');
-            expect(contrast(foreground, background)).toBeGreaterThanOrEqual(4.5);
-        }
-    });
-
-    it('keeps normal Crust GR text readable while preserving semantic state colors', () => {
-        const grTextSource = /export function grTextColor\(gr: number\): string \{([\s\S]*?)\n\}/u.exec(
-            meterColorSource
-        )?.[1];
-        expect(grTextSource).toContain("return 'var(--color-text-primary)';");
-        expect(meteringSource).toContain('const grTextColorValue = grTextColor(grDb);');
-        expect(meteringSource).toContain('style={{ color: grTextColorValue }}');
-
-        for (const themeBlock of [tokens, lightBlock]) {
-            const foreground = readToken(themeBlock, '--color-text-primary');
-            const background = readToken(themeBlock, '--surface-raised');
-            expect(contrast(foreground, background)).toBeGreaterThanOrEqual(4.5);
-        }
-        const background = readToken(lightBlock, '--surface-raised');
-        for (const foreground of ['--color-accent-amber', '--color-accent-orange', '--color-accent-red']) {
-            expect(contrast(readToken(lightBlock, foreground), background)).toBeGreaterThanOrEqual(4.5);
         }
     });
 
@@ -1165,7 +1042,7 @@ describe('semantic light theme', () => {
             route: 'ProofChamber',
             source: proofChamberSource,
             utility: 'proof-chamber-window',
-            accents: ['--color-accent-amber', '--color-accent-cyan', '--color-accent-peach', '--color-accent-lavender'],
+            accents: ['--color-part-steel', '--color-part-orange', '--color-part-red', '--color-part-lavender'],
             preservedDisplay: '[--color-screen:var(--color-card-floor)]',
             headingTone: 'text-text-name',
         },

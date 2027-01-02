@@ -200,7 +200,7 @@ export const PresetItem = ({
             <div
                 data-preset-control="preview"
                 className={cn(
-                    'absolute top-1 left-2 flex size-6 transition-opacity [&>button]:size-6',
+                    'absolute top-1 left-2 z-10 flex size-6 transition-opacity [&>button]:size-6',
                     HIDDEN_KEY_CLASS_NAME,
                     isPlaying && SHOWN_KEY_CLASS_NAME
                 )}

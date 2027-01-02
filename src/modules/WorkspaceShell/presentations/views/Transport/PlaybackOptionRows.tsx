@@ -105,7 +105,8 @@ const MetronomeVolumeRow = ({ volume }: { volume: number }): ReactElement => {
                 value={[percent]}
                 onValueChange={(values) => setMetronomeVolume((values[0] ?? 0) / 100)}
                 className="flex-1"
-                aria-label={`Metronome volume: ${percent}%`}
+                aria-label="Metronome volume"
+                aria-valuetext={`${percent}%`}
             />
             <span className="w-[30px] shrink-0 text-right text-xs tabular-nums">{percent}%</span>
         </ControlRow>

@@ -129,6 +129,7 @@ const DEVICE_EDITORS = {
     grandBoule: {
         label: 'Grand Boule',
         accent: DEVICE_ACCENTS.amber,
+        deviceColor: 'var(--color-device-grand-boule)',
         render: (id: string) => <GrandBoulePanel deviceId={id} />,
     },
 };

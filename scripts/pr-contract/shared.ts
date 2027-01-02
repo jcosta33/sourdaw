@@ -1,4 +1,10 @@
 /** Shared failure and trusted-launcher environment contract for the delivery-script contract owners. */
+import { sep } from 'node:path';
+
+export function nativeGitWorktreePath(path: string): string {
+    return path.replaceAll('/', sep);
+}
+
 export function fail(message: string): never {
     throw new Error(message);
 }

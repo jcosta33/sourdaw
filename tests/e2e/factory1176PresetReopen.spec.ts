@@ -87,7 +87,7 @@ async function expectPreset(page: Page, trackId: string, deviceId: string): Prom
     await expect(ratio).toBeVisible();
     await expect(ratio).toHaveAttribute('aria-valuenow', '20');
     await expect(threshold).toBeVisible();
-    await expect(threshold).toHaveAttribute('aria-valuenow', '-30');
+    await expect(threshold).toHaveAttribute('aria-valuetext', '-30.0 dB');
     await expect(attack).toBeVisible();
     await expect(inspector.getByText('1.00000 ms', { exact: true })).toBeVisible();
     await expect(release).toBeVisible();

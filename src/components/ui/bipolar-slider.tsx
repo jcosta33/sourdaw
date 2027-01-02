@@ -16,6 +16,7 @@ type BipolarSliderProps = ClosedProps<{
     /** Render the built-in value readout. Turn off when the caller shows the value itself. */
     showValue?: boolean;
     'aria-label'?: string;
+    'aria-valuetext'?: string;
     formatValue?: (val: number) => string;
 }>;
 
@@ -73,6 +74,7 @@ export const BipolarSlider = ({
     label,
     showValue = true,
     'aria-label': ariaLabel,
+    'aria-valuetext': ariaValueText,
     formatValue = (v) => v.toFixed(1),
 }: BipolarSliderProps): ReactElement => {
     const scale = positionScale(min, max);
@@ -126,6 +128,7 @@ export const BipolarSlider = ({
                     entryRef={entryRef}
                     typedText={domainTypedText({ step, scale })}
                     aria-label={ariaLabel ?? label ?? 'Bipolar value'}
+                    aria-valuetext={ariaValueText}
                     value={[normalized]}
                     onValueChange={scale.reportingValue(onValueChange)}
                     onValueCommit={onValueCommit ? scale.reportingValue(onValueCommit) : undefined}

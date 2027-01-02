@@ -381,6 +381,257 @@ describe('silent bake guard', () => {
         expect(trackStore.value?.tracks[0]?.freezeState.status).toBe('error');
     });
 
+    it('refuses a silent selection bounce even when the track fader sits at zero', async () => {
+        // `targetMixer: 'keepLive'` prints the selection at unity (`bakedFaderGain: 1`),
+        // so the track's zero fader is not baked into the samples and cannot excuse a silent render.
+        prepareSelectionProject();
+        const clip = createMidiClip();
+        seedTrack([clip], { gain: 0 });
+        givenNotesFor(clip.id);
+        givenRender(createSilentBuffer(), { scheduledNotes: 3 });
+        const before = publishedSelectionSource();
+
+        const didBounce = await bounceSelection('t1', 0, 8);
+
+        expect(renderTrackOffline).toHaveBeenCalledTimes(1);
+        expect(didBounce).toBe(false);
+        expect(trackStore.value?.tracks[0]?.clips).toEqual([clip]);
+        expect(publishedSelectionSource()).toEqual(before);
+        expect(projectedSelectionSource()).toEqual(before);
+        expect(notification.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Grand Piano'), 'error');
+    });
+
+    it('commits an audible selection bounce when the track fader sits at zero', async () => {
+        prepareSelectionProject();
+        const clip = createMidiClip();
+        seedTrack([clip], { gain: 0 });
+        givenNotesFor(clip.id);
+        givenRender(createAudibleBuffer(), { scheduledNotes: 3 });
+        const before = publishedSelectionSource();
+        expect(before.midi?.notesByClipId[clip.id]).toHaveLength(1);
+
+        const didBounce = await bounceSelection('t1', 0, 8);
+
+        expect(renderTrackOffline).toHaveBeenCalledTimes(1);
+        expect(didBounce).toBe(true);
+        const after = publishedSelectionSource();
+        expect(after).toEqual(projectedSelectionSource());
+        expect(after.clips).toHaveLength(1);
+        expect(after.clips?.[0]).toMatchObject({ type: 'audio', startBeat: 0, endBeat: 8 });
+        expect(after.midi?.notesByClipId[clip.id]).toBeUndefined();
+        expect(notification.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('refuses a silent selection bounce on an audio track carrying an unbaked gain automation lane', async () => {
+        prepareSelectionProject();
+        const clip = createMidiClip({ type: 'audio', audioBufferId: 'take-1' });
+        seedTrack([clip], { kind: 'audio' });
+        automationStore.set({
+            lanes: [
+                {
+                    id: 'lane-gain',
+                    trackId: 't1',
+                    parameterId: 'gain',
+                    parameterName: 'Gain',
+                    points: [{ id: 'p1', beat: 0, value: 0, curve: 'step', tension: 0 }],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0,
+                    maxValue: 1,
+                },
+            ],
+        });
+        givenRender(createSilentBuffer(), { scheduledBuffers: [createAudibleBuffer()] });
+
+        const didBounce = await bounceSelection('t1', 0, 8);
+
+        expect(didBounce).toBe(false);
+        expect(trackStore.value?.tracks[0]?.clips).toEqual([clip]);
+        expect(notification.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Grand Piano'), 'error');
+    });
+
+    it('refuses a silent selection bounce on an audio track carrying an unbaked builtin-gain insert lane', async () => {
+        prepareSelectionProject();
+        const clip = createMidiClip({ type: 'audio', audioBufferId: 'take-1' });
+        seedTrack([clip], {
+            kind: 'audio',
+            devices: [
+                {
+                    id: 'gain-1',
+                    name: 'Gain',
+                    type: 'builtin-gain',
+                    bypassed: false,
+                    parameterValues: { 'gain-level': -6 },
+                },
+            ],
+        });
+        automationStore.set({
+            lanes: [
+                {
+                    id: 'lane-insert',
+                    trackId: 't1',
+                    parameterId: 'gain-1:gain-level',
+                    parameterName: 'Gain',
+                    points: [{ id: 'p1', beat: 0, value: -60, curve: 'step', tension: 0 }],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: -60,
+                    maxValue: 24,
+                },
+            ],
+        });
+        givenRender(createSilentBuffer(), { scheduledBuffers: [createAudibleBuffer()] });
+
+        const didBounce = await bounceSelection('t1', 0, 8);
+
+        expect(didBounce).toBe(false);
+        expect(trackStore.value?.tracks[0]?.clips).toEqual([clip]);
+        expect(notification.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Grand Piano'), 'error');
+    });
+
+    it('refuses a silent selection bounce on a MIDI track carrying an unbaked gain automation lane', async () => {
+        prepareSelectionProject();
+        const clip = createMidiClip();
+        seedTrack([clip]);
+        givenNotesFor(clip.id);
+        automationStore.set({
+            lanes: [
+                {
+                    id: 'lane-midi-gain',
+                    trackId: 't1',
+                    parameterId: 'gain',
+                    parameterName: 'Gain',
+                    points: [{ id: 'p1', beat: 0, value: 0, curve: 'step', tension: 0 }],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0,
+                    maxValue: 1,
+                },
+            ],
+        });
+        givenRender(createSilentBuffer(), { scheduledNotes: 3 });
+
+        const didBounce = await bounceSelection('t1', 0, 8);
+
+        expect(didBounce).toBe(false);
+        expect(trackStore.value?.tracks[0]?.clips).toEqual([clip]);
+        expect(notification.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Grand Piano'), 'error');
+    });
+
+    it('refuses a silent selection bounce on a MIDI track carrying an unbaked builtin-gain insert lane', async () => {
+        prepareSelectionProject();
+        const clip = createMidiClip();
+        seedTrack([clip], {
+            devices: [
+                { id: 'synth-1', name: 'Synth', type: 'builtin-synth', bypassed: false, parameterValues: {} },
+                {
+                    id: 'gain-1',
+                    name: 'Gain',
+                    type: 'builtin-gain',
+                    bypassed: false,
+                    parameterValues: { 'gain-level': -6 },
+                },
+            ],
+        });
+        givenNotesFor(clip.id);
+        automationStore.set({
+            lanes: [
+                {
+                    id: 'lane-midi-insert',
+                    trackId: 't1',
+                    parameterId: 'gain-1:gain-level',
+                    parameterName: 'Gain',
+                    points: [{ id: 'p1', beat: 0, value: -60, curve: 'step', tension: 0 }],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: -60,
+                    maxValue: 24,
+                },
+            ],
+        });
+        givenRender(createSilentBuffer(), { scheduledNotes: 3 });
+
+        const didBounce = await bounceSelection('t1', 0, 8);
+
+        expect(didBounce).toBe(false);
+        expect(trackStore.value?.tracks[0]?.clips).toEqual([clip]);
+        expect(notification.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Grand Piano'), 'error');
+    });
+
+    it('refuses a silent selection bounce on a MIDI track with automationMode off', async () => {
+        prepareSelectionProject();
+        const clip = createMidiClip();
+        seedTrack([clip], {
+            automationMode: 'off',
+            devices: [{ id: 'synth-1', name: 'Synth', type: 'builtin-synth', bypassed: false, parameterValues: {} }],
+        });
+        givenNotesFor(clip.id);
+        automationStore.set({
+            lanes: [
+                {
+                    id: 'lane-synth-gain',
+                    trackId: 't1',
+                    parameterId: 'synth-1:gain',
+                    parameterName: 'Gain',
+                    points: [{ id: 'p1', beat: 0, value: 0, curve: 'step', tension: 0 }],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0,
+                    maxValue: 1,
+                },
+            ],
+        });
+        givenRender(createSilentBuffer(), { scheduledNotes: 3 });
+
+        const didBounce = await bounceSelection('t1', 0, 8);
+
+        expect(didBounce).toBe(false);
+        expect(trackStore.value?.tracks[0]?.clips).toEqual([clip]);
+        expect(notification.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Grand Piano'), 'error');
+    });
+
+    it('abstains on a silent selection bounce on a MIDI track carrying a baked instrument lane', async () => {
+        prepareSelectionProject();
+        const clip = createMidiClip();
+        seedTrack([clip], {
+            devices: [{ id: 'synth-1', name: 'Synth', type: 'builtin-synth', bypassed: false, parameterValues: {} }],
+        });
+        givenNotesFor(clip.id);
+        automationStore.set({
+            lanes: [
+                {
+                    id: 'lane-synth-gain',
+                    trackId: 't1',
+                    parameterId: 'synth-1:gain',
+                    parameterName: 'Gain',
+                    points: [{ id: 'p1', beat: 0, value: 0, curve: 'step', tension: 0 }],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0,
+                    maxValue: 1,
+                },
+            ],
+        });
+        givenRender(createSilentBuffer(), { scheduledNotes: 3 });
+
+        const didBounce = await bounceSelection('t1', 0, 8);
+
+        expect(didBounce).toBe(true);
+        expect(notification.notifyUser).not.toHaveBeenCalled();
+    });
+
     it('bounces a track whose fader the user parked at zero, without complaint', async () => {
         const clip = createMidiClip();
         seedTrack([clip], { gain: 0 });

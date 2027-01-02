@@ -35,15 +35,6 @@ vi.mock('#/components/daw/DawEmptyState', () => ({
     DawEmptyState: ({ title }: { title: string }) => <div data-testid="empty-state">{title}</div>,
 }));
 
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ title, actions }: { title?: string; actions?: React.ReactNode }) => (
-        <div data-testid="header-band">
-            <span>{title}</span>
-            {actions ? <div data-testid="header-actions">{actions}</div> : null}
-        </div>
-    ),
-}));
-
 vi.mock('#/components/daw/DawMenuParts', () => ({
     DawMenuSectionLabel: ({ children }: { children: React.ReactNode }) => (
         <div data-testid="menu-label">{children}</div>
@@ -63,10 +54,6 @@ vi.mock('#/components/ui/button', () => ({
             {children}
         </button>
     ),
-}));
-
-vi.mock('../../../components/Inspector/SurfaceCard', () => ({
-    SurfaceCard: ({ children }: { children: React.ReactNode }) => <div data-testid="surface-card">{children}</div>,
 }));
 
 const INSTANCE_ID = 'inst-console';

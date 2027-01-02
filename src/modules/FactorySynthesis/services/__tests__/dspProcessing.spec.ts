@@ -52,6 +52,47 @@ describe('renderEnvelope', () => {
             expect(env[i]).toBeLessThanOrEqual(1.001);
         }
     });
+
+    it('releases from attack peak under exp curve when decay and sustain are omitted', () => {
+        const aSamp = Math.floor(0.1 * SR);
+        const rSamp = Math.floor(0.2 * SR);
+        const env = renderEnvelope(0.5, { attack: 0.1, release: 0.2, curve: 'exp' }, SR);
+
+        expect(env[aSamp]).toBeCloseTo(1, 5);
+        expect(env[aSamp + Math.floor(rSamp / 2)]).toBeCloseTo(0.25, 5);
+        expect(env[aSamp + rSamp]).toBe(0);
+    });
+
+    it('releases from attack peak under linear curve when decay and sustain are omitted', () => {
+        const aSamp = Math.floor(0.1 * SR);
+        const rSamp = Math.floor(0.2 * SR);
+        const env = renderEnvelope(0.5, { attack: 0.1, release: 0.2, curve: 'linear' }, SR);
+
+        expect(env[aSamp]).toBeCloseTo(1, 5);
+        expect(env[aSamp + Math.floor(rSamp / 2)]).toBeCloseTo(0.5, 5);
+        expect(env[aSamp + rSamp]).toBe(0);
+    });
+
+    it('ramps decay to 0 and keeps release at 0 when decay > 0 and sustainLevel is omitted', () => {
+        const aSamp = Math.floor(0.05 * SR);
+        const dSamp = Math.floor(0.1 * SR);
+        const rSamp = Math.floor(0.1 * SR);
+        const env = renderEnvelope(0.3, { attack: 0.05, decay: 0.1, release: 0.1, curve: 'exp' }, SR);
+
+        expect(env[aSamp]).toBeCloseTo(1, 5);
+        expect(env[aSamp + Math.floor(dSamp / 2)]).toBeCloseTo(0.25, 5);
+        expect(env[aSamp + dSamp]).toBe(0);
+        expect(env[aSamp + dSamp + Math.floor(rSamp / 2)]).toBe(0);
+    });
+
+    it('starts release from 0 when sustainLevel: 0 is explicitly passed without decay or sustain', () => {
+        const aSamp = Math.floor(0.05 * SR);
+        const rSamp = Math.floor(0.1 * SR);
+        const env = renderEnvelope(0.2, { attack: 0.05, sustainLevel: 0, release: 0.1, curve: 'linear' }, SR);
+
+        expect(env[aSamp]).toBe(0);
+        expect(env[aSamp + Math.floor(rSamp / 2)]).toBe(0);
+    });
 });
 
 describe('applyEnvelope', () => {

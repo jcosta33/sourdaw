@@ -2,73 +2,22 @@ import { type ReactElement } from 'react';
 
 import { DawTabStrip } from '#/components/daw/DawTabStrip';
 import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
-import { DevicePresetMenu } from '#/components/daw/DevicePresetMenu';
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 
-import { type InstrumentId } from '../../models/LevainPatch';
+import { type LevainLoadFailure } from '../../models/LevainBankSummary';
+import { type InstrumentId, type MicPositionType } from '../../models/LevainPatch';
+import { LevainInstrumentList } from '../components/LevainInstrumentList';
+import { LEVAIN_SEATING_WEDGES } from '../helpers/levainSeatingPlanGeometry';
 
 export type LevainTab = 'Stage' | 'Playing';
 
 type LevainInstrument = { id: InstrumentId; name: string };
 
 /** Only instruments with recordings are offered, in the order the step keys walk. */
-const INSTRUMENT_GROUPS: readonly { category: string; presets: readonly LevainInstrument[] }[] = [
-    {
-        category: 'Strings',
-        presets: [
-            { id: 'violin-1', name: 'Solo Violin' },
-            { id: 'violin-2', name: 'Violins II' },
-            { id: 'viola', name: 'Violas' },
-            { id: 'cello', name: 'Cellos' },
-            { id: 'double-bass', name: 'Basses' },
-        ],
-    },
-    {
-        category: 'Brass',
-        presets: [
-            { id: 'trumpet', name: 'Trumpets' },
-            { id: 'horn', name: 'Horns' },
-            { id: 'trombone', name: 'Trombones' },
-            { id: 'tuba', name: 'Tuba' },
-        ],
-    },
-    {
-        category: 'Woodwinds',
-        presets: [
-            { id: 'flute', name: 'Flutes' },
-            { id: 'piccolo', name: 'Piccolo' },
-            { id: 'oboe', name: 'Oboes' },
-            { id: 'clarinet', name: 'Clarinets' },
-            { id: 'bassoon', name: 'Bassoons' },
-        ],
-    },
-    {
-        category: 'Percussion',
-        presets: [
-            { id: 'timpani', name: 'Timpani' },
-            { id: 'glockenspiel', name: 'Glockenspiel' },
-            { id: 'marimba', name: 'Marimba' },
-        ],
-    },
-];
-
-const INSTRUMENTS = INSTRUMENT_GROUPS.flatMap((group) => group.presets);
+const INSTRUMENTS: readonly LevainInstrument[] = LEVAIN_SEATING_WEDGES;
 
 /** A saved project can hold one of these, so it is still named, but it is neither listed nor stepped to. */
 const NAMES_WITHOUT_RECORDINGS: Partial<Record<InstrumentId, string>> = { harp: 'Harp' };
-
-const INSTRUMENT_LIST_WORDS = {
-    openKey: 'Instruments',
-    searchPlaceholder: 'Find an instrument',
-    searchLabel: 'Search Levain instruments',
-    one: 'instrument',
-    many: 'instruments',
-    empty: 'No instruments match.',
-    popoverLabel: 'Levain instruments',
-    categoriesLabel: 'Filter instruments by family',
-    rowsLabel: 'Instruments',
-    countWidth: 'w-24',
-};
 
 const TABS: readonly { id: LevainTab; label: string }[] = [
     { id: 'Stage', label: 'Stage' },
@@ -95,6 +44,9 @@ function steppedIndex(instrumentId: InstrumentId, offset: -1 | 1): number {
 type LevainPanelHeaderProps = {
     onChooseInstrument: (id: InstrumentId, name: string) => void;
     instrumentId: InstrumentId;
+    sampleLoadProgress: number | null;
+    loadedMicPositions: readonly (MicPositionType | null)[] | null;
+    loadFailure: LevainLoadFailure | null;
     tab: LevainTab;
     tabsId: string;
     panelId: string;
@@ -104,6 +56,9 @@ type LevainPanelHeaderProps = {
 export const LevainPanelHeader = ({
     onChooseInstrument,
     instrumentId,
+    sampleLoadProgress,
+    loadedMicPositions,
+    loadFailure,
     tab,
     tabsId,
     panelId,
@@ -131,12 +86,12 @@ export const LevainPanelHeader = ({
                             onNext={() => step(1)}
                         />
                     </div>
-                    <DevicePresetMenu
-                        deviceName="Levain"
-                        groups={INSTRUMENT_GROUPS}
-                        currentName={name}
-                        onChoose={(id) => choose(INSTRUMENTS.find((instrument) => instrument.id === id))}
-                        words={INSTRUMENT_LIST_WORDS}
+                    <LevainInstrumentList
+                        instrumentId={instrumentId}
+                        sampleLoadProgress={sampleLoadProgress}
+                        loadedMicPositions={loadedMicPositions}
+                        loadFailure={loadFailure}
+                        onChooseInstrument={onChooseInstrument}
                     />
                 </>
             }

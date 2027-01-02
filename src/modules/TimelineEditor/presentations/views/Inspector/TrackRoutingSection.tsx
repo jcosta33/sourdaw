@@ -1,10 +1,8 @@
 import { type ReactElement } from 'react';
 
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 
 import { type Track } from '../../../models/TrackViewTypes';
-import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
 import { useTracks } from '../../hooks/useTracks';
 
 import { InspectorFoldRow } from './InspectorFoldRow';
@@ -49,16 +47,18 @@ export const deriveTrackRouting = (track: Track, tracks: Track[]): TrackRouting 
 export const TrackRoutingSection = ({ track }: TrackRoutingSectionProps): ReactElement => {
     const { tracks } = useTracks();
     const { outputLabel, inputNames } = deriveTrackRouting(track, tracks);
+    const isBus = track.kind === 'bus';
+    const rowName = isBus ? 'Output' : 'Inputs and Output';
+    const rowValue = isBus ? outputLabel : [...inputNames, outputLabel].join(', ');
 
     return (
-        <InspectorFoldRow name="Inputs and Output" value={[...inputNames, outputLabel].join(', ')}>
-            <DawHeaderBand compact placement="inPanel" title="Routing" />
-            <SurfaceCard>
+        <InspectorFoldRow name={rowName} value={rowValue}>
+            <div className="flex flex-col gap-1">
                 <DawReadoutRow label="Output" value={outputLabel} />
                 {inputNames.length > 0 ? (
                     <DawReadoutRow label={inputNames.length === 1 ? 'Input' : 'Inputs'} value={inputNames.join(', ')} />
                 ) : null}
-            </SurfaceCard>
+            </div>
         </InspectorFoldRow>
     );
 };

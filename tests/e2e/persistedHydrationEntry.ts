@@ -13,4 +13,8 @@ export * as collaboration from '../../src/modules/Collaboration/useCases';
 export * as transport from '../../src/modules/Transport/stores';
 export * as collaborationStores from '../../src/modules/Collaboration/stores';
 export { resizeMidiNote } from '../../src/modules/MIDI/useCases';
-export { buildProjectData, applyImportedProjectData } from '../../src/modules/Project/useCases';
+export {
+    buildProjectData,
+    applyImportedProjectData,
+    getDurableProjectOwnerId,
+} from '../../src/modules/Project/useCases';

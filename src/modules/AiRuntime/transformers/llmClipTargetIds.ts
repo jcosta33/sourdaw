@@ -228,7 +228,6 @@ const clipTargetIdsByActionType: ClipTargetLookup = {
     toggleControlRoomDim: noClipTargets,
     toggleControlRoomMono: noClipTargets,
     toggleLoopRecord: noClipTargets,
-    toggleNodeView: noClipTargets,
     togglePunchRecording: noClipTargets,
     toggleScratchPad: noClipTargets,
     toggleUndoTree: noClipTargets,

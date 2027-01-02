@@ -799,10 +799,21 @@ describe('Proof cumulative disclosure in project truth', () => {
             'Limiter stage',
         ]);
         for (const stage of ['Exciter', 'Dynamics', 'Imager', 'EQ', 'Limiter']) {
-            const group = within(macros).getByRole('group', { name: `${stage} stage` });
-            expect(within(group).getByLabelText(`After ${stage} peak left`)).toBeVisible();
-            expect(within(group).getByLabelText(`After ${stage} peak right`)).toBeVisible();
+            expect(within(macros).getByLabelText(`After ${stage} peak left`)).toBeVisible();
+            expect(within(macros).getByLabelText(`After ${stage} peak right`)).toBeVisible();
         }
+        const orderedMeters = within(macros)
+            .getAllByRole('meter')
+            .filter((meter) => meter.getAttribute('aria-label')?.endsWith(' peak left'))
+            .map((meter) => meter.getAttribute('aria-label'));
+        expect(orderedMeters).toEqual([
+            'In peak left',
+            'After Exciter peak left',
+            'After Dynamics peak left',
+            'After Imager peak left',
+            'After EQ peak left',
+            'After Limiter peak left',
+        ]);
         for (const [stage, slider] of [
             ['Exciter', 'Exciter Drive'],
             ['Dynamics', 'Dynamics Threshold'],
@@ -815,7 +826,7 @@ describe('Proof cumulative disclosure in project truth', () => {
             );
             expect(within(group).getByRole('slider', { name: slider })).toBeVisible();
         }
-        expect(screen.getByText('Maximum true peak since reset')).toBeVisible();
+        expect(within(macros).getByText('dBTP peak')).toBeVisible();
         expect(screen.getByRole('slider', { name: 'Master limiter ceiling' })).toBeVisible();
     });
 
@@ -853,7 +864,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         );
         expect(getProofState('a').uiLevel).toBe(4);
         selectSection('EQ');
-        expect(screen.getByRole('slider', { name: 'EQ Low Cut frequency' })).toBeVisible();
+        expect(screen.getByRole('slider', { name: 'EQ Low-Mid frequency' })).toBeVisible();
     });
 
     it('resets section selection when replacing the device while retaining restored ceiling', async () => {
@@ -895,8 +906,10 @@ describe('Proof cumulative disclosure in project truth', () => {
         selectSection('EQ');
         act(() => proofStore.set({}));
         expect(getProofState('a').uiLevel).toBe(5);
+        expect(getProofState('a').patch.limCeiling).toBe(-1.1);
+        expect(screen.getByRole('slider', { name: 'EQ Low-Mid frequency' })).toBeVisible();
+        selectSection('Chain');
         expect(screen.getByRole('slider', { name: 'Master limiter ceiling' })).toHaveAttribute('aria-valuenow', '-1.1');
-        expect(screen.getByRole('slider', { name: 'EQ Low Cut frequency' })).toBeVisible();
         panel.unmount();
         const restored = render(<ProofPanel deviceId="b" />);
         expect(getProofState('b').uiLevel).toBe(2);
@@ -954,23 +967,17 @@ describe('Proof cumulative disclosure in project truth', () => {
         });
         const history = captureUndoHistory();
         render(<ProofPanel deviceId="a" />);
-        const desk = within(screen.getByRole('region', { name: 'Listening comparison' }));
+        selectSection('EQ');
+        const readings = within(screen.getByRole('contentinfo', { name: 'Readings' }));
         const compareGroup = screen.getByRole('radiogroup', { name: 'A/B compare' });
         expect(compareGroup).toBeVisible();
-        expect(desk.getByRole('slider', { name: 'Master limiter ceiling' })).toBeVisible();
-        expect(desk.getByText('Ceiling -1.0 dBTP')).toBeVisible();
-        expect(
-            desk.getByText('With Proof enabled: A dry at chain input, input and output gain bypassed · B wet')
-        ).toBeVisible();
-        expect(desk.getByText('400 ms · before input gain')).toBeVisible();
-        expect(desk.getByText('400 ms output')).toBeVisible();
-        expect(desk.getByText('Since reset · held in A')).toBeVisible();
-        expect(desk.getByText('Maximum true peak since reset')).toBeVisible();
-        expect(desk.getByText('In', { exact: true }).parentElement).toHaveTextContent('-18.0 LUFS');
-        expect(desk.getByText('Out', { exact: true }).parentElement).toHaveTextContent('-14.0 LUFS');
-        expect(desk.getByText('Integrated', { exact: true }).parentElement).toHaveTextContent('-15.0 LUFS');
-        expect(desk.getByText('Peak', { exact: true }).parentElement).toHaveTextContent('-2.0 dBTP');
-        expect(desk.getByText('LRA · since reset', { exact: true }).parentElement).toHaveTextContent('4.0 LU');
+        expect(readings.getByText('Input')).toHaveTextContent('Input−18.0 LUFS');
+        expect(readings.getByText('Output')).toHaveTextContent('Output−14.0 LUFS');
+        expect(readings.getByRole('button', { name: 'Integrated, target and reset' })).toHaveTextContent(
+            'Integrated−15.0 LUFS'
+        );
+        expect(readings.getByText('True peak')).toHaveTextContent('True peak−2.0 dBTP');
+        expect(readings.getByText('Range')).toHaveTextContent('Range4.0 LU');
         act(() =>
             updateProofMeters('a', {
                 ...getProofState('a'),
@@ -981,11 +988,13 @@ describe('Proof cumulative disclosure in project truth', () => {
                 lra: 5,
             })
         );
-        expect(desk.getByText('In', { exact: true }).parentElement).toHaveTextContent('-20.0 LUFS');
-        expect(desk.getByText('Out', { exact: true }).parentElement).toHaveTextContent('-16.0 LUFS');
-        expect(desk.getByText('Integrated', { exact: true }).parentElement).toHaveTextContent('-17.0 LUFS');
-        expect(desk.getByText('Peak', { exact: true }).parentElement).toHaveTextContent('-3.0 dBTP');
-        expect(desk.getByText('LRA · since reset', { exact: true }).parentElement).toHaveTextContent('5.0 LU');
+        expect(readings.getByText('Input')).toHaveTextContent('Input−20.0 LUFS');
+        expect(readings.getByText('Output')).toHaveTextContent('Output−16.0 LUFS');
+        expect(readings.getByRole('button', { name: 'Integrated, target and reset' })).toHaveTextContent(
+            'Integrated−17.0 LUFS'
+        );
+        expect(readings.getByText('True peak')).toHaveTextContent('True peak−3.0 dBTP');
+        expect(readings.getByText('Range')).toHaveTextContent('Range5.0 LU');
         const dry = within(compareGroup).getByRole('radio', { name: 'A dry' });
         const wet = within(compareGroup).getByRole('radio', { name: 'B wet' });
         fireEvent.click(dry);
@@ -997,12 +1006,13 @@ describe('Proof cumulative disclosure in project truth', () => {
             'ab_bypass',
             1,
         ]);
-        fireEvent.click(desk.getByRole('button', { name: 'Reset meters (Integrated, Peak and LRA)' }));
+        fireEvent.click(readings.getByRole('button', { name: 'Integrated, target and reset' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Reset loudness' }));
         expect(resetIntegrated).toHaveBeenCalledOnce();
         selectSection('Metering');
         fireEvent.click(
             within(screen.getByRole('region', { name: 'Metering controls' })).getByRole('button', {
-                name: 'Reset Integrated, Peak & LRA',
+                name: 'Reset loudness',
             })
         );
         expect(resetIntegrated).toHaveBeenCalledTimes(2);
@@ -1059,20 +1069,19 @@ describe('Proof cumulative disclosure in project truth', () => {
         ] as const;
         for (const module of modules) {
             selectSection(module.label);
-            const controls = screen.getByRole('region', { name: `${module.label} controls` });
-            const toggle = within(controls).getByRole('button', { name: `${module.label} module` });
+            const toggle = screen.getByRole('button', { name: `${module.label} module` });
             const initialPatch = getProofState('a').patch;
             const initialParameters = trackStore.value?.tracks[0]?.devices[0]?.parameterValues;
             expect(initialPatch[module.key]).toBe(module.initial);
             expect(toggle).toHaveAttribute('aria-pressed', String(!module.initial));
-            expect(toggle).toHaveTextContent(module.initial ? 'OFF' : 'ON');
+            expect(toggle).toHaveTextContent(module.label);
 
             const bypassed = !module.initial;
             fireEvent.click(toggle);
             await waitFor(() => {
                 expect(getProofState('a').patch[module.key]).toBe(bypassed);
                 expect(toggle).toHaveAttribute('aria-pressed', String(!bypassed));
-                expect(toggle).toHaveTextContent(bypassed ? 'OFF' : 'ON');
+                expect(toggle).toHaveTextContent(module.label);
                 expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues?.[module.parameter]).toBe(
                     bypassed ? 1 : 0
                 );
@@ -1090,7 +1099,7 @@ describe('Proof cumulative disclosure in project truth', () => {
             await waitFor(() => {
                 expect(getProofState('a').patch[module.key]).toBe(module.initial);
                 expect(toggle).toHaveAttribute('aria-pressed', String(!module.initial));
-                expect(toggle).toHaveTextContent(module.initial ? 'OFF' : 'ON');
+                expect(toggle).toHaveTextContent(module.label);
                 expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues?.[module.parameter]).toBe(
                     module.initial ? 1 : 0
                 );
@@ -1104,7 +1113,7 @@ describe('Proof cumulative disclosure in project truth', () => {
 
     it('updates the Build Dynamics Sub threshold and ratio controls independently', async () => {
         // Covers the first Dynamics-band threshold and ratio keyboard values
-        // through the real ProofDynSection.
+        // through the real ProofDynTab.
         render(<ProofPanel deviceId="a" />);
         selectSection('Dynamics');
 
@@ -1122,16 +1131,17 @@ describe('Proof cumulative disclosure in project truth', () => {
 
     it('updates the Build EQ Low Cut gain and frequency independently', async () => {
         // Covers the Low Cut gain and frequency keyboard values through the
-        // real ProofEqSection.
+        // real ProofEqTab.
         render(<ProofPanel deviceId="a" />);
         selectSection('EQ');
+        fireEvent.click(screen.getByRole('button', { name: 'Select 1 Low cut band' }));
 
         const initial = getProofState('a').patch;
-        await pressProofSlider('EQ Low Cut gain', 0, 0.5, 'eq_band0_gain');
+        await pressProofSlider('EQ Low cut gain', 0, 0.5, 'eq_band0_gain');
         expect(getProofState('a').patch.eqBands[0]?.gain).toBe(0.5);
         expect(projectParameter('b', 'eq_band0_gain')).toBeUndefined();
 
-        await pressProofSlider('EQ Low Cut frequency', 30, 31, 'eq_band0_freq');
+        await pressProofSlider('EQ Low cut frequency', 30, 31, 'eq_band0_freq');
         expect(getProofState('a').patch.eqBands[0]?.freq).toBe(31);
         expect(getProofState('a').patch.eqBands[0]?.gain).toBe(0.5);
         expect(getProofState('a').patch.eqBands[1]).toEqual(initial.eqBands[1]);
@@ -1180,8 +1190,8 @@ describe('Proof cumulative disclosure in project truth', () => {
         expect(before.past).toHaveLength(1);
         render(<ProofPanel deviceId="a" />);
         selectSection('Limiter');
-        const ceiling = screen.getByRole('slider', { name: /^Master limiter ceiling$/ });
-        const sliders = [ceiling, screen.getByRole('slider', { name: /^Limiter ceiling$/ })];
+        const ceiling = screen.getByRole('slider', { name: /^Limiter ceiling$/ });
+        const sliders = [ceiling];
         const assertDisplay = (value: number): void => {
             for (const slider of sliders) {
                 expect(Number(slider.getAttribute('aria-valuenow'))).toBeCloseTo(value, 12);
@@ -1326,14 +1336,18 @@ describe('Proof cumulative disclosure in project truth', () => {
         expect(registrationWrite).toEqual(previewWrite);
         expect(Number(ceiling.getAttribute('aria-valuenow'))).toBe(preview);
 
+        selectSection('Chain');
         await act(() => undo());
         expect(documentParameter('a', 'lim_ceiling')).toBeUndefined();
         expect(projectParameter('a', 'lim_ceiling')).toBeUndefined();
-        expect(ceiling).toHaveAttribute('aria-valuenow', '-1');
+        expect(screen.getByRole('slider', { name: 'Master limiter ceiling' })).toHaveAttribute('aria-valuenow', '-1');
         await act(() => redo());
         expect(documentParameter('a', 'lim_ceiling')).toBe(preview);
         expect(projectParameter('a', 'lim_ceiling')).toBe(preview);
-        expect(Number(ceiling.getAttribute('aria-valuenow'))).toBe(preview);
+        expect(screen.getByRole('slider', { name: 'Master limiter ceiling' })).toHaveAttribute(
+            'aria-valuenow',
+            String(preview)
+        );
     });
 
     it('retires an old ceiling drag when a registered Proof bridge is replaced', async () => {

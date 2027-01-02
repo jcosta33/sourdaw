@@ -447,7 +447,6 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
             'toggleSidebar',
             'toggleInspector',
             'toggleChatPanel',
-            'toggleNodeView',
             'toggleUndoTree',
             'toggleScratchPad',
         ],

@@ -76,7 +76,10 @@ test.describe('Instrument Panels — Synths & Samplers', () => {
         const browser = page.getByRole('complementary', { name: 'Browser panel' });
         await browser.getByRole('button', { name: /^Grand Boule\b/i }).click();
         const panel = page.getByRole('region', { name: 'Grand Boule controls' });
-        await panel.getByRole('button', { name: 'Warm Crumb', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Grand Boule', exact: true });
+        await dialog.getByRole('button', { name: 'Presets', exact: true }).click();
+        await page.getByRole('button', { name: 'Warm Crumb', exact: true }).click();
+        await page.keyboard.press('Escape');
 
         const checkAdjacency = async () => {
             for (const [role, name] of [

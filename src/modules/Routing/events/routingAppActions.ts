@@ -7,9 +7,10 @@ export type ClapAuxReturn = Readonly<{
     busId: string;
 }>;
 
-export type RoutingAppAction =
-    | { type: 'toggleNodeView'; payload?: undefined }
-    | { type: 'setClapAuxReturn'; payload: { route: ClapAuxReturn | null; expectedRoute: ClapAuxReturn | null } };
+export type RoutingAppAction = {
+    type: 'setClapAuxReturn';
+    payload: { route: ClapAuxReturn | null; expectedRoute: ClapAuxReturn | null };
+};
 
 declare module '#/utils/handlerContract' {
     // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration-merging target: a type alias cannot merge

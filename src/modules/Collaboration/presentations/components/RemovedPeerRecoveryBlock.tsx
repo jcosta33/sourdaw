@@ -1,14 +1,10 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, type ReactNode } from 'react';
 
-import { History, Loader2, X } from 'lucide-react';
-
-import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
 import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { type RemovedPeerRecovery } from '../../models/CollaborationTypes';
-
-import { CollaborationBlock } from './CollaborationBlock';
 
 type RemovedPeerRecoveryBlockProps = {
     recoveries: readonly RemovedPeerRecovery[];
@@ -24,6 +20,41 @@ type RemovedPeerRecoveryRowProps = {
     onDismiss: (peerId: string) => void;
 };
 
+const SVG_CLOSE_PATH = 'M4 4 12 12M12 4 4 12';
+
+const DismissButton = ({
+    peerName,
+    disabled,
+    onClick,
+}: {
+    peerName: string;
+    disabled?: boolean;
+    onClick: () => void;
+}): ReactElement => (
+    <button
+        type="button"
+        onClick={onClick}
+        disabled={disabled}
+        aria-label={`Dismiss pre-join recovery for ${peerName}`}
+        title={`Dismiss pre-join recovery for ${peerName}`}
+        className={cn(
+            'grid size-[22px] shrink-0 cursor-pointer place-items-center rounded-[4px] text-text-tertiary',
+            'hover:text-text-primary focus-visible:outline-1 focus-visible:outline-offset-2',
+            'focus-visible:outline-border-focus disabled:pointer-events-none disabled:opacity-50'
+        )}
+    >
+        <svg
+            className="block size-3.5 shrink-0 fill-none stroke-current"
+            viewBox="0 0 16 16"
+            strokeWidth={1.37}
+            strokeLinejoin="round"
+            aria-hidden="true"
+        >
+            <path d={SVG_CLOSE_PATH} />
+        </svg>
+    </button>
+);
+
 const RemovedPeerRecoveryRow = ({
     entry,
     openingPeerId,
@@ -33,59 +64,41 @@ const RemovedPeerRecoveryRow = ({
     const isOpening = openingPeerId === entry.peerId;
     if (entry.status === 'unavailable') {
         return (
-            <Row
-                gap={1.5}
-                align="start"
-                className="rounded-md border border-white/8 bg-black/20 px-2 py-1.5 text-[11px]"
-            >
-                <p className="min-w-0 flex-1 leading-4 text-muted-foreground">
+            <div className="flex items-start gap-2 text-[11px] leading-[15px]">
+                <p className="min-w-0 flex-1 text-pretty text-text-tertiary">
                     No pre-join snapshot was saved before {entry.peerName} joined ({entry.reason}).
                 </p>
-                <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={() => onDismiss(entry.peerId)}
-                    className="shrink-0"
-                    aria-label={`Dismiss pre-join recovery for ${entry.peerName}`}
-                >
-                    <X className="size-3" />
-                </Button>
-            </Row>
+                <DismissButton peerName={entry.peerName} onClick={() => onDismiss(entry.peerId)} />
+            </div>
         );
     }
 
+    let openLabel: ReactNode = 'Open Pre-Join Copy';
+    if (isOpening) {
+        openLabel = <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Opening...</span>;
+    }
+
     return (
-        <Stack gap={1.5} className="rounded-md border border-white/8 bg-black/20 px-2 py-1.5 text-[11px]">
-            <Row gap={1.5} align="center">
-                <span className="min-w-0 flex-1 truncate text-foreground/90">Before {entry.peerName} joined</span>
-                <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={() => onDismiss(entry.peerId)}
-                    disabled={isOpening}
-                    className="shrink-0"
-                    aria-label={`Dismiss pre-join recovery for ${entry.peerName}`}
-                >
-                    <X className="size-3" />
-                </Button>
-            </Row>
+        <div className="flex flex-col gap-1.5 text-xs">
+            <div className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate leading-4 text-text-secondary">
+                    Before {entry.peerName} joined
+                </span>
+                <DismissButton peerName={entry.peerName} disabled={isOpening} onClick={() => onDismiss(entry.peerId)} />
+            </div>
             <Button
                 variant="default"
-                size="xs"
+                size="sm"
+                fullWidth
                 onClick={() => onOpenPreJoinCopy(entry.peerId)}
                 disabled={openingPeerId !== null}
                 aria-label={`Open Pre-Join Copy before ${entry.peerName} joined`}
                 aria-busy={isOpening}
-                className="w-full gap-1"
+                className="h-[26px] text-xs font-medium"
             >
-                {isOpening ? <Loader2 className="size-3 animate-spin" /> : <History className="size-3" />}
-                {isOpening ? (
-                    <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Opening...</span>
-                ) : (
-                    'Open Pre-Join Copy'
-                )}
+                {openLabel}
             </Button>
-        </Stack>
+        </div>
     );
 };
 
@@ -100,21 +113,25 @@ export const RemovedPeerRecoveryBlock = ({
     }
 
     return (
-        <CollaborationBlock
-            title="Pre-join recovery"
-            description="Open a copy of the project from before a removed person joined. Your current project is saved first."
-        >
-            <Stack gap={1.5}>
-                {recoveries.map((entry) => (
-                    <RemovedPeerRecoveryRow
-                        key={entry.peerId}
-                        entry={entry}
-                        openingPeerId={openingPeerId}
-                        onOpenPreJoinCopy={onOpenPreJoinCopy}
-                        onDismiss={onDismiss}
-                    />
-                ))}
-            </Stack>
-        </CollaborationBlock>
+        <>
+            <div className="collab-hair" />
+            <div className="px-4 py-3">
+                <p className="text-sm leading-[18px] font-normal text-text-primary">Pre-join recovery</p>
+                <p className="mt-0.5 text-[11px] leading-[15px] text-pretty text-text-tertiary">
+                    Open a copy of the project from before a removed person joined. Your current project is saved first.
+                </p>
+                <div className="mt-2.5 flex flex-col gap-2.5">
+                    {recoveries.map((entry) => (
+                        <RemovedPeerRecoveryRow
+                            key={entry.peerId}
+                            entry={entry}
+                            openingPeerId={openingPeerId}
+                            onOpenPreJoinCopy={onOpenPreJoinCopy}
+                            onDismiss={onDismiss}
+                        />
+                    ))}
+                </div>
+            </div>
+        </>
     );
 };

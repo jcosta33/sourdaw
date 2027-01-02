@@ -250,7 +250,6 @@ const materializerByActionType: { readonly [Type in RuntimeActionType]: ActionMa
     previousSetlistItem: passThrough,
     addAdjustmentRegion: materializeAdjustmentRegion,
     quantizeTransients: passThrough,
-    toggleNodeView: passThrough,
     setControlSurface: passThrough,
     connectPush: passThrough,
     disconnectPush: passThrough,

@@ -139,4 +139,35 @@ describe('projectStripTrack — includeInserts device filtering', () => {
         expect(result.devices).toHaveLength(2);
         expect(result.devices.every((d) => d.type === 'levain' || d.type === 'fermenter')).toBe(true);
     });
+
+    it('includeInserts=false keeps devices matched by keepDevice while dropping unmatched inserts', () => {
+        const hostedInstrument = {
+            id: 'inst-1',
+            type: 'external-plugin',
+            name: 'Hosted Synth',
+            bypassed: false,
+            parameterValues: {},
+        };
+        const hostedEffect = {
+            id: 'fx-1',
+            type: 'external-plugin',
+            name: 'Hosted Reverb',
+            bypassed: false,
+            parameterValues: {},
+        };
+        const track = makeTrack({
+            devices: [hostedInstrument, hostedEffect],
+        });
+
+        const result = projectStripTrack({
+            track,
+            isTarget: true,
+            includeInserts: false,
+            includeAutomation: true,
+            targetMixer: 'keepLive',
+            keepDevice: (device) => device.id === 'inst-1',
+        });
+
+        expect(result.devices).toEqual([hostedInstrument]);
+    });
 });

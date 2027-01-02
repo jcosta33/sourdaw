@@ -3,7 +3,6 @@ import { type ReactElement, useEffect, useId, useRef, useState } from 'react';
 import { Power, Trash2, Settings2 } from 'lucide-react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { MixerStripValue } from '#/components/daw/MixerStripValue';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row, Stack } from '#/components/layout';
@@ -23,7 +22,6 @@ import {
 import { labelChainItems } from '#/utils/UI/labelChainItems';
 
 import { type MidiFx, type Track } from '../../../models/TrackViewTypes';
-import { ChoiceCard } from '../../components/Inspector/ChoiceCard';
 
 import { InspectorFoldRow } from './InspectorFoldRow';
 
@@ -344,32 +342,26 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
 
     return (
         <InspectorFoldRow name="MIDI Effects" value={String(midiFx.length)}>
-            <DawHeaderBand
-                compact
-                placement="inPanel"
-                title="MIDI FX"
-                actions={
-                    <Row align="stretch" gap={1}>
-                        <Button variant="ghost" size="xs" className="h-6 px-1.5 text-[9px]" onClick={handleAddArp}>
-                            + ARP
-                        </Button>
-                        <Button variant="ghost" size="xs" className="h-6 px-1.5 text-[9px]" onClick={handleAddVelocity}>
-                            + VEL
-                        </Button>
-                        <Button
-                            variant="ghost"
-                            size="xs"
-                            className="h-6 px-1.5 text-[9px]"
-                            onClick={handleAddProbability}
-                        >
-                            + PROB
-                        </Button>
-                    </Row>
-                }
-            />
+            <Row align="stretch" gap={1} className="mb-2">
+                <Button variant="ghost" size="xs" className="h-6 px-1.5 text-[9px]" onClick={handleAddArp}>
+                    + ARP
+                </Button>
+                <Button variant="ghost" size="xs" className="h-6 px-1.5 text-[9px]" onClick={handleAddVelocity}>
+                    + VEL
+                </Button>
+                <Button variant="ghost" size="xs" className="h-6 px-1.5 text-[9px]" onClick={handleAddProbability}>
+                    + PROB
+                </Button>
+            </Row>
             <Stack gap={2}>
                 {labelChainItems(midiFx, 'MIDI effect').map(({ item: fx, accessibleName: labelPrefix }, index) => (
-                    <ChoiceCard key={fx.id} className={cn('flex flex-col gap-2 p-2', fx.bypassed ? 'opacity-50' : '')}>
+                    <div
+                        key={fx.id}
+                        className={cn(
+                            'flex flex-col gap-2 border-t border-border-hairline pt-2 first:border-t-0 first:pt-0',
+                            fx.bypassed ? 'opacity-50' : ''
+                        )}
+                    >
                         <Row justify="between" className="w-full">
                             <Row gap={1.5}>
                                 <Settings2 className="size-3 text-accent-primary" />
@@ -573,7 +565,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                 </>
                             ) : null}
                         </Row>
-                    </ChoiceCard>
+                    </div>
                 ))}
             </Stack>
         </InspectorFoldRow>

@@ -113,6 +113,15 @@ try {
   process.exit(1);
 }
 import(pathToFileURL(path.join(context.workspace, 'scripts/runIsolatedUnitShard.ts')).href)
-  .then(module => { process.exitCode = module.runUnitPhase(context, process.argv[2], process.argv[3]); })
-  .catch(() => { console.error('unit isolation copied helper failed'); process.exitCode = 1; });
+  .then(module => {
+    try {
+      process.exitCode = module.runUnitPhase(context, process.argv[2], process.argv[3]);
+    } catch {
+      console.error('unit isolation copied helper phase failed');
+      process.exitCode = 1;
+    }
+  }, () => {
+    console.error('unit isolation copied helper import failed');
+    process.exitCode = 1;
+  });
 `;

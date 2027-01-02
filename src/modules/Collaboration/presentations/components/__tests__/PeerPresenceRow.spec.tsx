@@ -1,42 +1,78 @@
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 
 import { PeerPresenceRow } from '../PeerPresenceRow';
 
 describe('PeerPresenceRow', () => {
-    it('should render', () => {
-        render(<PeerPresenceRow name="Ada" color="#7fc8a0" isConnected isHost={false} syncHealth="converging" />);
-        expect(screen.getByText('Ada')).toBeInTheDocument();
-        expect(screen.getByText(/live/i)).toBeInTheDocument();
-    });
-
-    it('shows a host badge when isHost is true', () => {
-        render(<PeerPresenceRow name="Ada" color="#7fc8a0" isConnected isHost syncHealth="converging" />);
-        expect(screen.getByText('host')).toBeInTheDocument();
-    });
-
-    it('omits the host badge when isHost is false', () => {
-        render(<PeerPresenceRow name="Ada" color="#7fc8a0" isConnected isHost={false} syncHealth="converging" />);
-        expect(screen.queryByText('host')).not.toBeInTheDocument();
-    });
-
-    it('shows an idle indicator when not connected', () => {
-        render(
-            <PeerPresenceRow name="Bob" color="#7fc8a0" isConnected={false} isHost={false} syncHealth="converging" />
+    it('renders the name, subtitle, peer color variable, and Live status', () => {
+        const { container } = render(
+            <ul>
+                <PeerPresenceRow
+                    name="Theo"
+                    color="#ef4444"
+                    subtitle="Changes everything except branches"
+                    wireVariant="live"
+                    statusDot="live"
+                    statusLabel="Live"
+                />
+            </ul>
         );
-        expect(screen.getByText(/idle/i)).toBeInTheDocument();
+        expect(screen.getByText('Theo')).toBeInTheDocument();
+        expect(screen.getByText('Changes everything except branches')).toBeInTheDocument();
+        expect(screen.getByText('Live')).toHaveClass('collab-st', 'collab-st-live');
+        expect(container.querySelector('li')?.style.getPropertyValue('--peer-color')).toBe('#ef4444');
     });
 
-    it('shows both the idle indicator and the host badge together', () => {
-        render(<PeerPresenceRow name="Cy" color="#7fc8a0" isConnected={false} isHost syncHealth="converging" />);
-        expect(screen.getByText(/idle/i)).toBeInTheDocument();
-        expect(screen.getByText('host')).toBeInTheDocument();
+    it('renders the wait wire class and Away status when a peer drops out', () => {
+        const { container } = render(
+            <ul>
+                <PeerPresenceRow
+                    name="Theo"
+                    color="#ef4444"
+                    subtitle="May reconnect without help"
+                    wireVariant="wait"
+                    statusDot="work"
+                    statusLabel="Away"
+                />
+            </ul>
+        );
+        expect(container.querySelector('li')).toHaveClass('collab-wire-wait');
+        expect(screen.getByText('Away')).toHaveClass('collab-st-work');
     });
 
-    it('labels a connected diverged peer distinctly from a live peer', () => {
-        render(<PeerPresenceRow name="Dee" color="#7fc8a0" isConnected isHost={false} syncHealth="diverged" />);
+    it('renders the off wire class and Not in step status when diverged', () => {
+        const { container } = render(
+            <ul>
+                <PeerPresenceRow
+                    name="Mirela"
+                    color="#22c55e"
+                    subtitle="Has to leave and join again"
+                    wireVariant="off"
+                    statusDot="bad"
+                    statusLabel="Not in step"
+                />
+            </ul>
+        );
+        expect(container.querySelector('li')).toHaveClass('collab-wire-off');
+        expect(screen.getByText('Not in step')).toHaveClass('collab-st-bad');
+    });
 
-        expect(screen.getByText(/diverged/i)).toBeInTheDocument();
-        expect(screen.queryByText(/^live$/i)).not.toBeInTheDocument();
+    it('renders the remove button when onRemove is provided and invokes it on click', () => {
+        const onRemove = vi.fn();
+        render(
+            <ul>
+                <PeerPresenceRow
+                    name="Ada"
+                    color="#ef4444"
+                    subtitle="Changes everything except branches"
+                    wireVariant="live"
+                    statusDot="live"
+                    statusLabel="Live"
+                    onRemove={onRemove}
+                />
+            </ul>
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Remove Ada' }));
+        expect(onRemove).toHaveBeenCalledTimes(1);
     });
 });

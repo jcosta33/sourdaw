@@ -1,6 +1,7 @@
 import { test, expect } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 import { choosePianoRollSnap, withPianoRollZoomSlider } from './helpers/pianoRollToolbar';
+import { expectNewMidiClip } from './helpers/timelineClips';
 
 async function openPianoRoll(page: import('@playwright/test').Page): Promise<void> {
     const emptyStateMidiButton = page.locator('button').filter({ hasText: 'MIDI' }).filter({ hasText: 'Keys' });
@@ -11,7 +12,7 @@ async function openPianoRoll(page: import('@playwright/test').Page): Promise<voi
     const canvas = page.getByLabel('Timeline editor surface');
     await canvas.click({ button: 'right', position: { x: 300, y: 30 } });
     await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
-    await expect(page.getByText(/New midi clip/i).first()).toBeVisible();
+    await expectNewMidiClip(page, 'MIDI 1');
     await canvas.dblclick({ position: { x: 300, y: 30 } });
     await expect(page.locator('[aria-label="Piano roll editor"]')).toBeVisible();
 }

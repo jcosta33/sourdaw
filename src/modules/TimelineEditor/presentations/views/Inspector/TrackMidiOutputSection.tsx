@@ -2,8 +2,7 @@ import { type ReactElement } from 'react';
 
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
-import { Row } from '#/components/layout';
+import { Row, Stack } from '#/components/layout';
 import { toggleChordTrackFollow } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import {
@@ -13,7 +12,6 @@ import {
 } from '#/utils/midiOutputRouting';
 
 import { type Track } from '../../../models/TrackViewTypes';
-import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
 
 import { InspectorFoldRow } from './InspectorFoldRow';
 
@@ -83,9 +81,8 @@ export const TrackMidiOutputSection = ({ track, allTracks }: TrackMidiOutputSect
 
     return (
         <InspectorFoldRow name="MIDI Output" value={describeDestination(selectedId, isRoutingUnavailable, allTracks)}>
-            <DawHeaderBand compact placement="inPanel" title="MIDI Output" />
-            <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
-                <SurfaceCard>
+            <Stack gap={2.5}>
+                <div>
                     <DawCompactSelect
                         className="w-full"
                         value={selectedId}
@@ -118,9 +115,9 @@ export const TrackMidiOutputSection = ({ track, allTracks }: TrackMidiOutputSect
                         ))}
                     </DawCompactSelect>
                     {renderRoutingNotice(selectedId, isRoutingUnavailable)}
-                </SurfaceCard>
+                </div>
 
-                <SurfaceCard>
+                <div>
                     <Row as="label" gap={2} className="cursor-pointer">
                         <DawCompactCheckbox
                             checked={track.followChordTrack}
@@ -133,8 +130,8 @@ export const TrackMidiOutputSection = ({ track, allTracks }: TrackMidiOutputSect
                         Transpose MIDI notes in real-time based on the chord track. Notes are mapped relative to the
                         chord at each clip's start position.
                     </p>
-                </SurfaceCard>
-            </div>
+                </div>
+            </Stack>
         </InspectorFoldRow>
     );
 };

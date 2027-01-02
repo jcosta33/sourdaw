@@ -40,7 +40,7 @@ describe('trackCommands', () => {
         vi.clearAllMocks();
     });
 
-    it('dispatches a fresh createBus action for every add-bus invocation', () => {
+    it('dispatches a fresh nameless bus action for every add-bus invocation', () => {
         const command = trackCommands.find((candidate) => candidate.id === 'add-bus');
 
         runAction(command);
@@ -49,11 +49,11 @@ describe('trackCommands', () => {
         expect(executeUserAppAction).toHaveBeenCalledTimes(2);
         const firstAction = vi.mocked(executeUserAppAction).mock.calls[0]?.[0];
         const secondAction = vi.mocked(executeUserAppAction).mock.calls[1]?.[0];
-        expect(firstAction).toEqual({ type: 'createBus', payload: { name: 'Bus' } });
-        expect(secondAction).toEqual({ type: 'createBus', payload: { name: 'Bus' } });
+        expect(firstAction).toEqual({ type: 'addTrack', payload: { kind: 'bus' } });
+        expect(secondAction).toEqual({ type: 'addTrack', payload: { kind: 'bus' } });
         expect(firstAction).not.toBe(secondAction);
-        if (firstAction?.type !== 'createBus' || secondAction?.type !== 'createBus') {
-            throw new Error('Expected createBus actions');
+        if (firstAction?.type !== 'addTrack' || secondAction?.type !== 'addTrack') {
+            throw new Error('Expected addTrack actions');
         }
         expect(firstAction.payload).not.toBe(secondAction.payload);
     });

@@ -317,6 +317,23 @@ describe('BipolarSlider', () => {
         expect(screen.getByRole('slider', { name: 'Output gain' })).toBeInTheDocument();
     });
 
+    it('exposes domain value text on the thumb while keeping the position normalized', () => {
+        render(
+            <BipolarSlider
+                value={-30}
+                onValueChange={vi.fn()}
+                min={-60}
+                max={0}
+                aria-label="Threshold"
+                aria-valuetext="-30.0 dB"
+            />
+        );
+
+        const thumb = screen.getByRole('slider', { name: 'Threshold' });
+        expect(thumb).toHaveAttribute('aria-valuenow', '50');
+        expect(thumb).toHaveAttribute('aria-valuetext', '-30.0 dB');
+    });
+
     it('should show label and formatted value when label is set', () => {
         const onValueChange = vi.fn();
         render(

@@ -235,6 +235,23 @@ describe('TrackInspector', () => {
             ],
         ],
         [
+            'bus' as const,
+            [
+                'track-header-section',
+                'track-level-section',
+                'track-devices-section',
+                'sends-editor',
+                'signal-flow-section',
+                'track-automation-section',
+                'track-routing-section',
+                'track-vca-section',
+                'track-freeze-section',
+                'track-latency-section',
+                'track-color-section',
+                'track-notes-section',
+            ],
+        ],
+        [
             'vca' as const,
             [
                 'track-header-section',
@@ -319,6 +336,41 @@ describe('TrackInspector', () => {
                 onSelectDevice={mockOnSelectDevice}
             />
         );
+        expect(screen.queryByTestId('master-visualizations-section')).not.toBeInTheDocument();
+    });
+
+    it('renders bus-specific sections and omits clip, take, midi, role, and master sections for a bus track', () => {
+        const busTrack = { ...mockTrack, id: 'bus-1', name: 'Drum Bus', kind: 'bus' as const };
+        render(
+            <TrackInspector
+                signalFlowExpanded={false}
+                onSignalFlowExpandedChange={vi.fn()}
+                track={busTrack}
+                allTracks={[busTrack]}
+                onSelectClip={mockOnSelectClip}
+                onSelectDevice={mockOnSelectDevice}
+            />
+        );
+
+        expect(screen.getByTestId('track-header-section')).toBeInTheDocument();
+        expect(screen.getByTestId('track-level-section')).toBeInTheDocument();
+        expect(screen.getByTestId('track-devices-section')).toBeInTheDocument();
+        expect(screen.getByTestId('sends-editor')).toBeInTheDocument();
+        expect(screen.getByTestId('signal-flow-section')).toBeInTheDocument();
+        expect(screen.getByTestId('track-automation-section')).toBeInTheDocument();
+        expect(screen.getByTestId('track-routing-section')).toBeInTheDocument();
+        expect(screen.getByTestId('track-vca-section')).toBeInTheDocument();
+        expect(screen.getByTestId('track-freeze-section')).toBeInTheDocument();
+        expect(screen.getByTestId('track-latency-section')).toBeInTheDocument();
+        expect(screen.getByTestId('track-color-section')).toBeInTheDocument();
+        expect(screen.getByTestId('track-notes-section')).toBeInTheDocument();
+
+        expect(screen.queryByRole('combobox', { name: 'Track role' })).not.toBeInTheDocument();
+        expect(screen.queryByTestId('track-midi-fx-section')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('track-midi-output-section')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('track-clips-section')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('takes-section')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('track-alternatives-section')).not.toBeInTheDocument();
         expect(screen.queryByTestId('master-visualizations-section')).not.toBeInTheDocument();
     });
 

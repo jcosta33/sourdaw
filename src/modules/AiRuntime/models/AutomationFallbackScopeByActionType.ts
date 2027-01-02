@@ -399,7 +399,6 @@ export const automationFallbackScopeByActionType: { readonly [Type in AppActionT
     elasticRemoveMarker: noFallbackScope,
     elasticToggleMarkerLock: noFallbackScope,
     elasticSetTool: noFallbackScope,
-    toggleNodeView: noFallbackScope,
     setClapAuxReturn: noFallbackScope,
     setControlSurface: noFallbackScope,
     addCvOutput: noFallbackScope,

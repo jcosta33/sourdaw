@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -267,6 +268,25 @@ describe('findRustSizeCeilingViolations and live checks', () => {
         expect(findings.some((f) => f.includes('duplicate key'))).toBe(true);
         expect(findings.some((f) => f.includes('ceiling keys must be sorted'))).toBe(true);
         expect(() => parseRustSizeCeilingsText('[]')).toThrow('must be one flat object');
+    });
+});
+
+describe('isolated unit helper imports', () => {
+    it('imports the helper when argv[1] is context JSON', () => {
+        const helper = pathToFileURL(join(repositoryRoot, 'scripts/runIsolatedUnitShard.ts')).href;
+        const result = spawnSync(
+            process.execPath,
+            [
+                '-e',
+                'import(process.argv[2]).then(module => console.log(typeof module.runUnitPhase));',
+                '{"uid":12345}',
+                helper,
+            ],
+            { cwd: repositoryRoot, encoding: 'utf8', timeout: CHILD_TIMEOUT_MS }
+        );
+        expect(result.error).toBeUndefined();
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout.trim()).toBe('function');
     });
 });
 

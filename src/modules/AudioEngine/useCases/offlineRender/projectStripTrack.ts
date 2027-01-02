@@ -39,6 +39,7 @@ export type ProjectStripTrackInput = {
     includeInserts: boolean;
     includeAutomation: boolean;
     targetMixer: TargetMixerDisposition;
+    keepDevice?: (device: Track['devices'][number]) => boolean;
 };
 
 /**
@@ -52,6 +53,7 @@ export function projectStripTrack({
     includeInserts,
     includeAutomation,
     targetMixer,
+    keepDevice,
 }: ProjectStripTrackInput): Track {
     if (!isTarget) {
         return track;
@@ -59,7 +61,9 @@ export function projectStripTrack({
 
     let devices = track.devices;
     if (!includeInserts) {
-        devices = track.devices.filter((device) => isOfflineInstrumentDevice(device.type));
+        devices = track.devices.filter(
+            (device) => isOfflineInstrumentDevice(device.type) || (keepDevice?.(device) ?? false)
+        );
     }
 
     if (targetMixer === 'keepLive' || !includeAutomation) {

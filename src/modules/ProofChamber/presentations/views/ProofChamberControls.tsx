@@ -14,7 +14,10 @@ const DIMMED_RING_COLOUR = 'var(--color-knob-track)';
 /** Each group's colour, which the rings of its knobs take. */
 const GROUP_COLOUR_CLASS_NAME = {
     'First reflections': '[--part-color:var(--color-part-steel)]',
+    Start: '[--part-color:var(--color-part-steel)]',
     Tail: '[--part-color:var(--color-part-orange)]',
+    Diffusers: '[--part-color:var(--color-part-orange)]',
+    Feedback: '[--part-color:var(--color-part-orange)]',
     Character: '[--part-color:var(--color-part-red)]',
     Output: '[--part-color:var(--color-part-lavender)]',
 } as const;
