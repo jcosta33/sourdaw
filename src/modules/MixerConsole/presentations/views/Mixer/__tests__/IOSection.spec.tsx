@@ -693,28 +693,24 @@ describe('IOSection', () => {
                 externalInstanceId: 'loaded-vst3',
             };
             const bus = createTrack({ id: 'bus-1', name: 'Bus', kind: 'bus' });
-            const scannedPlugins = format
-                ? [
-                      {
-                          id: 'vst3-harness',
-                          name: 'VST3 Harness',
-                          vendor: 'Fixture',
-                          format,
-                          category: 'Instrument',
-                          path: '/plugins/harness.vst3',
-                          version: '1.0',
-                          descriptor_id: 'vst3-harness-desc',
-                          num_inputs: 0,
-                          num_outputs: 4,
-                          num_parameters: 0,
-                          has_custom_ui: false,
-                      },
-                  ]
-                : [];
-            pluginScanStore.set({
-                ...defaultPluginScanState,
-                scannedPlugins,
-            });
+            const scannedPlugins: typeof defaultPluginScanState.scannedPlugins = [];
+            if (format) {
+                scannedPlugins.push({
+                    id: 'vst3-harness',
+                    name: 'VST3 Harness',
+                    vendor: 'Fixture',
+                    format,
+                    category: 'Instrument',
+                    path: '/plugins/harness.vst3',
+                    version: '1.0',
+                    descriptor_id: 'vst3-harness-desc',
+                    num_inputs: 0,
+                    num_outputs: 4,
+                    num_parameters: 0,
+                    has_custom_ui: false,
+                });
+            }
+            pluginScanStore.set({ ...defaultPluginScanState, scannedPlugins });
             const tracks = [{ ...source, devices: [device] }, bus];
             mocks.tracks = tracks;
             trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
