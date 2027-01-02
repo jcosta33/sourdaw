@@ -13,6 +13,7 @@ import { type CarriedExternalPluginState } from './carriedExternalPluginStates';
  */
 export type ExternalPluginActivationResult =
     | { status: 'active'; attachment?: 'pending' }
+    | { status: 'disabled'; message: string }
     | { status: 'failed'; stage: 'load' | 'attach' | 'restore'; reason: string };
 
 /** A loaded instance not yet published, with the id it was asked for by, its scanned portable id and how it was found. */

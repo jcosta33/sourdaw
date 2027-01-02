@@ -1,0 +1,299 @@
+import {
+    closeSync,
+    fsyncSync,
+    mkdirSync,
+    openSync,
+    readFileSync,
+    renameSync,
+    unlinkSync,
+    writeSync,
+} from 'node:fs';
+import { dirname } from 'node:path';
+
+export type SafeStartPluginEntry = {
+    readonly instanceId: string;
+    readonly pluginId: string;
+    readonly pluginName: string;
+};
+
+export type SafeStartMarker = {
+    readonly version: 1;
+    readonly startedAtMs: number;
+    readonly projectOpen: boolean;
+    readonly projectId?: string;
+    readonly projectName?: string;
+    readonly loadingPlugins: readonly SafeStartPluginEntry[];
+};
+
+export type SafeStartLaunchState = {
+    readonly crashMarker: SafeStartMarker | null;
+    readonly requestedByLaunch: boolean;
+};
+
+export type SafeStartProjectOpenInput = {
+    readonly projectId?: string;
+    readonly projectName?: string;
+};
+
+export type SafeStartMarkerStore = {
+    readonly getLaunchState: () => SafeStartLaunchState;
+    readonly noteLaunchSafeStartRequested: () => void;
+    readonly dismissLaunchState: () => void;
+    readonly beginProjectOpen: (input?: SafeStartProjectOpenInput) => void;
+    readonly endProjectOpen: () => void;
+    readonly beginPluginLoad: (entry: SafeStartPluginEntry) => void;
+    readonly endPluginLoad: (instanceId: string) => void;
+};
+
+export type CreateSafeStartMarkerStoreInput = {
+    readonly markerPath: string;
+    readonly requestedByLaunch?: boolean;
+    readonly now?: () => number;
+};
+
+let nextTempId = 0;
+
+const errorCode = (error: unknown): string | undefined => {
+    if (typeof error === 'object' && error !== null && 'code' in error) {
+        const code: unknown = Reflect.get(error, 'code');
+        return typeof code === 'string' ? code : undefined;
+    }
+    return undefined;
+};
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const normalizeOptionalString = (value: unknown): string | undefined =>
+    typeof value === 'string' && value.length > 0 ? value : undefined;
+
+const normalizePluginEntry = (value: unknown): SafeStartPluginEntry | undefined => {
+    if (!isPlainRecord(value)) {
+        return undefined;
+    }
+    const instanceId = normalizeOptionalString(Reflect.get(value, 'instanceId'));
+    const pluginId = normalizeOptionalString(Reflect.get(value, 'pluginId'));
+    const pluginName = normalizeOptionalString(Reflect.get(value, 'pluginName'));
+    if (instanceId === undefined || pluginId === undefined || pluginName === undefined) {
+        return undefined;
+    }
+    return { instanceId, pluginId, pluginName };
+};
+
+const fallbackCrashMarker = (now: () => number): SafeStartMarker => ({
+    version: 1,
+    startedAtMs: now(),
+    projectOpen: true,
+    loadingPlugins: [],
+});
+
+const normalizeMarker = (parsed: unknown, now: () => number): SafeStartMarker => {
+    if (!isPlainRecord(parsed) || Reflect.get(parsed, 'version') !== 1) {
+        return fallbackCrashMarker(now);
+    }
+    const rawStartedAt: unknown = Reflect.get(parsed, 'startedAtMs');
+    const startedAtMs =
+        typeof rawStartedAt === 'number' && Number.isFinite(rawStartedAt) && rawStartedAt >= 0
+            ? rawStartedAt
+            : now();
+    const rawProjectOpen: unknown = Reflect.get(parsed, 'projectOpen');
+    const projectOpen = typeof rawProjectOpen === 'boolean' ? rawProjectOpen : true;
+    const projectId = normalizeOptionalString(Reflect.get(parsed, 'projectId'));
+    const projectName = normalizeOptionalString(Reflect.get(parsed, 'projectName'));
+    const rawPlugins: unknown = Reflect.get(parsed, 'loadingPlugins');
+    const loadingPlugins = Array.isArray(rawPlugins)
+        ? rawPlugins.flatMap((entry) => {
+              const normalized = normalizePluginEntry(entry);
+              return normalized === undefined ? [] : [normalized];
+          })
+        : [];
+
+    return {
+        version: 1,
+        startedAtMs,
+        projectOpen,
+        ...(projectId !== undefined ? { projectId } : {}),
+        ...(projectName !== undefined ? { projectName } : {}),
+        loadingPlugins,
+    };
+};
+
+const readExistingMarker = (markerPath: string, now: () => number): SafeStartMarker | null => {
+    let raw: string;
+    try {
+        raw = readFileSync(markerPath, 'utf8');
+    } catch (error) {
+        if (errorCode(error) === 'ENOENT') {
+            return null;
+        }
+        return fallbackCrashMarker(now);
+    }
+
+    try {
+        return normalizeMarker(JSON.parse(raw), now);
+    } catch {
+        return fallbackCrashMarker(now);
+    }
+};
+
+const writeBufferAll = (fd: number, data: Buffer): void => {
+    let offset = 0;
+    while (offset < data.length) {
+        offset += writeSync(fd, data, offset, data.length - offset);
+    }
+};
+
+const fsyncDirectoryBestEffort = (dir: string): void => {
+    let dirFd: number | undefined;
+    try {
+        dirFd = openSync(dir, 'r');
+        fsyncSync(dirFd);
+    } catch (error) {
+        const code = errorCode(error);
+        // Platforms and filesystems differ on whether directory descriptors may be opened or fsynced.
+        if (code !== 'EINVAL' && code !== 'EPERM' && code !== 'EISDIR' && code !== 'EBADF') {
+            throw error;
+        }
+    } finally {
+        if (dirFd !== undefined) {
+            try {
+                closeSync(dirFd);
+            } catch {
+                // Best-effort descriptor cleanup after directory fsync.
+            }
+        }
+    }
+};
+
+const writeFileAtomicSync = (targetPath: string, contents: string): void => {
+    const dir = dirname(targetPath);
+    mkdirSync(dir, { recursive: true });
+    const tempPath = `${targetPath}.tmp.${String(process.pid)}.${String(nextTempId)}`;
+    nextTempId += 1;
+
+    const payload = Buffer.from(contents, 'utf8');
+    const fd = openSync(tempPath, 'w', 0o600);
+    try {
+        try {
+            writeBufferAll(fd, payload);
+            fsyncSync(fd);
+        } finally {
+            closeSync(fd);
+        }
+        renameSync(tempPath, targetPath);
+    } catch (error) {
+        try {
+            unlinkSync(tempPath);
+        } catch {
+            // Preserve the primary write or rename failure.
+        }
+        throw error;
+    }
+
+    fsyncDirectoryBestEffort(dir);
+};
+
+const unlinkMarkerIfExists = (markerPath: string): void => {
+    try {
+        unlinkSync(markerPath);
+    } catch (error) {
+        if (errorCode(error) !== 'ENOENT') {
+            throw error;
+        }
+    }
+};
+
+export const createSafeStartMarkerStore = ({
+    markerPath,
+    requestedByLaunch = false,
+    now = () => Date.now(),
+}: CreateSafeStartMarkerStoreInput): SafeStartMarkerStore => {
+    let pendingCrashMarker = readExistingMarker(markerPath, now);
+    let pendingRequestedByLaunch = requestedByLaunch;
+    let launchDismissed = false;
+    let hasProjectOpenStarted = false;
+    let projectOpen = false;
+    let activeStartedAtMs: number | undefined;
+    let lastProjectId: string | undefined;
+    let lastProjectName: string | undefined;
+    const loadingPlugins = new Map<string, SafeStartPluginEntry>();
+
+    const persistActiveMarker = (): void => {
+        activeStartedAtMs ??= now();
+        const marker: SafeStartMarker = {
+            version: 1,
+            startedAtMs: activeStartedAtMs,
+            projectOpen,
+            ...(lastProjectId !== undefined ? { projectId: lastProjectId } : {}),
+            ...(lastProjectName !== undefined ? { projectName: lastProjectName } : {}),
+            loadingPlugins: [...loadingPlugins.values()],
+        };
+        writeFileAtomicSync(markerPath, JSON.stringify(marker));
+    };
+
+    return {
+        getLaunchState: () => ({
+            crashMarker: pendingCrashMarker,
+            requestedByLaunch: pendingRequestedByLaunch,
+        }),
+
+        noteLaunchSafeStartRequested: () => {
+            if (launchDismissed || hasProjectOpenStarted) {
+                return;
+            }
+            pendingRequestedByLaunch = true;
+        },
+
+        dismissLaunchState: () => {
+            launchDismissed = true;
+            pendingCrashMarker = null;
+            pendingRequestedByLaunch = false;
+            if (!projectOpen && loadingPlugins.size === 0) {
+                unlinkMarkerIfExists(markerPath);
+            }
+        },
+
+        beginProjectOpen: (input) => {
+            hasProjectOpenStarted = true;
+            launchDismissed = true;
+            pendingCrashMarker = null;
+            pendingRequestedByLaunch = false;
+            projectOpen = true;
+            lastProjectId = normalizeOptionalString(input?.projectId);
+            lastProjectName = normalizeOptionalString(input?.projectName);
+            activeStartedAtMs ??= now();
+            persistActiveMarker();
+        },
+
+        endProjectOpen: () => {
+            projectOpen = false;
+            if (loadingPlugins.size === 0) {
+                activeStartedAtMs = undefined;
+                unlinkMarkerIfExists(markerPath);
+                return;
+            }
+            persistActiveMarker();
+        },
+
+        beginPluginLoad: (entry) => {
+            loadingPlugins.set(entry.instanceId, {
+                instanceId: entry.instanceId,
+                pluginId: entry.pluginId,
+                pluginName: entry.pluginName,
+            });
+            persistActiveMarker();
+        },
+
+        endPluginLoad: (instanceId) => {
+            if (!loadingPlugins.delete(instanceId)) {
+                return;
+            }
+            if (!projectOpen && loadingPlugins.size === 0) {
+                activeStartedAtMs = undefined;
+                unlinkMarkerIfExists(markerPath);
+                return;
+            }
+            persistActiveMarker();
+        },
+    };
+};

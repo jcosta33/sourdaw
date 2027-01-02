@@ -52,6 +52,7 @@ import { requireMatchingHeldAdoption } from './requireMatchingHeldAdoption';
 import { resolveDevicePluginLoad, type DevicePluginLoad } from './resolveDevicePluginLoad';
 import { restoreCarriedForActivation } from './restoreCarriedForActivation';
 import { restorePluginState } from './restorePluginState';
+import { runWithSafeStartPluginLoadMarker } from './runWithSafeStartPluginLoadMarker';
 import { pluginLifecycleScheduler } from './serializePluginLifecycle';
 import { setExternalPluginEditorTouchActivation } from './setExternalPluginEditorTouchActivation';
 import { settleActivationTask } from './settleActivationTask';
@@ -60,6 +61,7 @@ import { SUPERSEDED_LOAD, SUPERSEDED_RESTORE } from './supersededActivationOutco
 import { tailRevisionsDuringLoad } from './tailRevisionsDuringLoad';
 import { takeCarriedState } from './takeCarriedState';
 import { toExternalPluginParameters } from './toExternalPluginParameters';
+import { trySkipExternalPluginForSafeStart } from './trySkipExternalPluginForSafeStart';
 import { watchExternalPluginLatency } from './watchExternalPluginLatency';
 import { watchExternalPluginParameterEvents } from './watchExternalPluginParameterEvents';
 import { watchExternalPluginParameterRescan } from './watchExternalPluginParameterRescan';
@@ -526,7 +528,8 @@ function startActivation(
         holdsInstance,
         leftOnInstance: { left: 'published' },
     };
-    const activationTask = runActivation(input, previous, attempt).then((outcome) => {
+    const activationTask = runWithSafeStartPluginLoadMarker(input, () => runActivation(input, previous, attempt)).then(
+        (outcome) => {
         settleActivationTask(instanceId, epoch, outcome, activationTask);
         rememberOvertakenTask(instanceId, outcome, activationTask, attempt.leftOnInstance);
         if (attempt.restoredCarry !== undefined) {
@@ -564,6 +567,10 @@ export function activateExternalPlugin({
 }: ActivateExternalPluginInput): Promise<ExternalPluginActivationResult> {
     if (reloadIdentity && !reloadIdentity.isCurrent()) {
         return Promise.resolve(SUPERSEDED_LOAD);
+    }
+    const skipped = trySkipExternalPluginForSafeStart({ instanceId, pluginId });
+    if (skipped) {
+        return Promise.resolve(skipped);
     }
     const input = { pluginId, portableId, pluginName, instanceId, stateChunk, reloadIdentity, onLatencyMs };
     const rebuildCompletion = pluginLifecycleScheduler.currentRebuildCompletion();

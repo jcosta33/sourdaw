@@ -19,14 +19,17 @@ import { isOnboardingCompleted, startOnboardingTour } from '#/modules/Onboarding
 import { PreferencesDialog } from '#/modules/Preferences/presentations/views';
 import { AllProjectsDialog } from '#/modules/Project/presentations/views';
 
+import { type SafeStartPromptState } from '../../../models/SafeStartPrompt';
 import { dismissAlphaNotice } from '../../../useCases/dismissAlphaNotice';
 import { closeBranchManager } from '../../../useCases/togglePanel/panelToggles/closeBranchManager';
 import { AlphaNoticeDialog } from '../../components/AlphaNoticeDialog';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { ProjectLoadFailureOverlay } from '../../components/ProjectLoadFailureOverlay';
 import { ProjectLoadingOverlay } from '../../components/ProjectLoadingOverlay';
+import { SafeStartDialog } from '../../components/SafeStartDialog';
 import { useAppEventHandlers } from '../../hooks/useAppEventHandlers';
 import { useProjectLoadFailureRecovery } from '../../hooks/useProjectLoadFailureRecovery';
+import { type SafeStartChoiceHandlers } from '../../hooks/useSafeStartChoice';
 import { LaunchScreen } from '../LaunchScreen';
 import { ShortcutHelp } from '../ShortcutHelp';
 import { UnlitTitleStrip } from '../Transport/UnlitTitleStrip';
@@ -142,6 +145,7 @@ type ShellDialogsInput = {
     showLaunch: boolean;
     onboardingActive: boolean;
     hasLoadFailure: boolean;
+    hasSafeStartPrompt?: boolean;
 };
 
 export type ShellDialogs = {
@@ -193,6 +197,7 @@ export const useShellDialogs = (input: ShellDialogsInput): ShellDialogs => {
         input.showLaunch,
         input.onboardingActive,
         input.hasLoadFailure,
+        input.hasSafeStartPrompt === true,
     ].some((open) => open);
 
     return {
@@ -215,6 +220,8 @@ type AppShellDialogsProps = {
     showLaunch: boolean;
     launchExiting: boolean;
     branchManagerOpen: boolean;
+    safeStartPrompt?: SafeStartPromptState | null;
+    safeStartChoice?: SafeStartChoiceHandlers;
 };
 
 export const AppShellDialogs = ({
@@ -223,6 +230,8 @@ export const AppShellDialogs = ({
     showLaunch,
     launchExiting,
     branchManagerOpen,
+    safeStartPrompt = null,
+    safeStartChoice,
 }: AppShellDialogsProps): ReactElement => (
     <>
         {branchManagerOpen ? (
@@ -262,6 +271,16 @@ export const AppShellDialogs = ({
 
         {/* Launch screen overlay — shown for new users, fades out when project initializes */}
         {showLaunch ? <LaunchScreen exiting={launchExiting} /> : null}
+
+        {safeStartPrompt && safeStartChoice ? (
+            <SafeStartDialog
+                prompt={safeStartPrompt}
+                onOpenWithoutPlugins={safeStartChoice.onOpenWithoutPlugins}
+                onOpenWithoutCrashingPlugins={safeStartChoice.onOpenWithoutCrashingPlugins}
+                onOpenNormally={safeStartChoice.onOpenNormally}
+                onGoToStartScreen={safeStartChoice.onGoToStartScreen}
+            />
+        ) : null}
     </>
 );
 

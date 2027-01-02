@@ -10,3 +10,6 @@ export { undoHistoryFocusRequestStore } from './undoHistoryFocusRequestStore';
 export { alphaNoticeStore } from './alphaNoticeStore';
 
 export { engineFallbackNoticeStore } from './engineFallbackNoticeStore';
+
+export { safeStartPromptStore } from './safeStartStore';
+export type { SafeStartPluginSummary, SafeStartPromptState } from './safeStartStore';

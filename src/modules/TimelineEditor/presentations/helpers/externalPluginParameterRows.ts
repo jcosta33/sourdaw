@@ -151,7 +151,7 @@ export type ExternalPluginParameterStatus =
     | { kind: 'empty'; message: string }
     | { kind: 'list' };
 
-type ActivationFact = { status: 'loading' | 'active' | 'error'; message?: string } | undefined;
+type ActivationFact = { status: 'loading' | 'active' | 'error' | 'disabled'; message?: string } | undefined;
 
 /** Why a device's parameters can or cannot be listed, from the facts the inspector already holds. */
 export function resolveExternalPluginParameterStatus(input: {
@@ -172,6 +172,12 @@ export function resolveExternalPluginParameterStatus(input: {
     if (activation?.status === 'error') {
         const reason = activation.message ? `: ${activation.message}` : '.';
         return { kind: 'failed', message: `${device.name} could not be started${reason}` };
+    }
+    if (activation?.status === 'disabled') {
+        return {
+            kind: 'not-loaded',
+            message: activation.message ?? 'Switched off for safe start — settings and automation are preserved.',
+        };
     }
     if (!pluginSupported || !activation) {
         return notLoaded;

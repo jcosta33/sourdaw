@@ -17,6 +17,7 @@ import {
     registerNativeMenuChannels,
     registerPathChannels,
     registerPluginFolderChannels,
+    registerSafeStartChannels,
     registerSystemChannels,
     registerWindowControlChannels,
 } from './appIpc.js';
@@ -83,7 +84,7 @@ const rendererSessionQuiescer = createRendererSessionQuiescer(
     RENDERER_SESSION_QUIESCE_CANCEL_CHANNEL
 );
 
-const createAndActivateWindow = (): BrowserWindow => {
+const createAndActivateWindow = (onShiftAtBoot?: () => void): BrowserWindow => {
     // A new renderer session begins here, before anything can load into the
     // window: every retrospective arm the previous renderer left in flight is
     // stale from this moment, so it can never land over its successor's startup
@@ -111,6 +112,7 @@ const createAndActivateWindow = (): BrowserWindow => {
         isAllowedNavigation,
         isDevShell,
         probeExitMs,
+        onShiftAtBoot,
     });
     mainWindow = window;
     hostedPluginDocument.beginWindow(window);
@@ -294,6 +296,7 @@ if (isPrimaryApplicationInstance) {
         registerSystemChannels,
         registerWindowControlChannels,
         registerNativeMenuChannels,
+        registerSafeStartChannels,
     });
     void startup.catch((error: unknown) => {
         if (runtimeScope === undefined) {

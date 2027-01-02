@@ -18,6 +18,7 @@ import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { compileReorderDevicesAction, getPluginById, projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { enableSafeStartExternalPlugin } from '#/modules/PluginHost/useCases';
 import { showDevicePanelForType } from '#/modules/WorkspaceShell/useCases';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
@@ -105,13 +106,21 @@ const DevicePowerKey = ({
     device,
     accessibleName,
     unavailable,
+    safeStartDisabled,
 }: {
     device: Device;
     accessibleName: string;
     unavailable: boolean;
+    safeStartDisabled: boolean;
 }): ReactElement => {
-    const lit = !device.bypassed && !unavailable;
+    const off = unavailable || safeStartDisabled;
+    const lit = !device.bypassed && !off;
     const switchLabel = `${device.bypassed ? 'Enable' : 'Bypass'} ${accessibleName}`;
+    const powerLabel = safeStartDisabled
+        ? `${accessibleName} switched off for safe start`
+        : unavailable
+          ? `${accessibleName} unavailable`
+          : switchLabel;
 
     return (
         <Button
@@ -119,9 +128,9 @@ const DevicePowerKey = ({
             size="bare"
             // The drawn key is 20px wide; the pseudo element keeps 24px to hit.
             className="relative h-[26px] w-5 rounded-micro disabled:opacity-100 after:absolute after:-inset-x-0.5 after:inset-y-0 after:content-['']"
-            aria-label={unavailable ? `${accessibleName} unavailable` : switchLabel}
+            aria-label={powerLabel}
             aria-pressed={device.bypassed}
-            disabled={unavailable}
+            disabled={off}
             data-testid={`device-bypass-${device.id}`}
             onClick={() => {
                 void executeUserAppAction({
@@ -153,7 +162,7 @@ type DeviceOpenKeyProps = {
 
 const DeviceOpenKey = ({ device, accessibleName, slot, onSelectDevice }: DeviceOpenKeyProps): ReactElement => {
     const { Icon, label } = describeDeviceKind(device, slot.pluginFormat);
-    const quiet = device.bypassed || slot.unavailable;
+    const quiet = device.bypassed || slot.unavailable || slot.safeStartDisabled;
     const editorOpen = slot.editor?.isOpen === true;
     const kindId = `device-kind-${device.id}`;
 
@@ -264,28 +273,51 @@ const DeviceCardStatus = ({
     slot,
     onReplaceState,
 }: DeviceCardStatusProps): ReactElement | null => {
-    const { unavailable, activationMessage, canReplaceState } = slot;
-    if (!unavailable && !activationMessage && !canReplaceState) {
+    const { unavailable, safeStartDisabled, activationMessage, canReplaceState } = slot;
+    if (!unavailable && !safeStartDisabled && !activationMessage && !canReplaceState) {
         return null;
     }
     const messageId = `device-activation-message-${device.id}`;
 
     return (
-        <div className="flex items-start pr-2.5 pb-2 pl-[34px]">
+        <div className="flex items-start gap-2 pr-2.5 pb-2 pl-[34px]">
             <div className="min-w-0 flex-1">
-                {unavailable ? (
+                {safeStartDisabled ? (
+                    <span className="block text-[11px] leading-[14px] text-text-secondary">Off (safe start)</span>
+                ) : unavailable ? (
                     <span className="block text-[11px] leading-[14px] text-text-secondary">Unavailable</span>
                 ) : null}
                 {activationMessage ? (
                     <span
                         id={messageId}
-                        className="block break-words text-[length:var(--text-nano)] leading-tight text-[var(--color-state-warning)]"
+                        className={cn(
+                            'block break-words text-[length:var(--text-nano)] leading-tight',
+                            safeStartDisabled ? 'text-text-secondary' : 'text-[var(--color-state-warning)]'
+                        )}
                         data-testid={messageId}
                     >
                         {activationMessage}
                     </span>
                 ) : null}
             </div>
+            {safeStartDisabled && device.externalInstanceId ? (
+                <Button
+                    variant="default"
+                    size="sm"
+                    type="button"
+                    aria-label={`Turn on ${accessibleName}`}
+                    aria-describedby={activationMessage ? messageId : undefined}
+                    onClick={() => {
+                        if (!device.externalInstanceId) {
+                            return;
+                        }
+                        enableSafeStartExternalPlugin(device.externalInstanceId);
+                        projectTrackToLiveStrip({ trackId, activateDormantExternalPlugins: true });
+                    }}
+                >
+                    Turn on
+                </Button>
+            ) : null}
             {unavailable && device.externalInstanceId ? (
                 <Tooltip>
                     <TooltipTrigger asChild>
@@ -404,7 +436,12 @@ export const DeviceCard = ({
                 }}
             >
                 <div className="flex h-[38px] items-center gap-2 pr-2.5 pl-1.5">
-                    <DevicePowerKey device={device} accessibleName={accessibleName} unavailable={slot.unavailable} />
+                    <DevicePowerKey
+                        device={device}
+                        accessibleName={accessibleName}
+                        unavailable={slot.unavailable}
+                        safeStartDisabled={slot.safeStartDisabled}
+                    />
                     <div className="relative flex h-full min-w-0 flex-1 items-center">
                         <DeviceOpenKey
                             device={device}

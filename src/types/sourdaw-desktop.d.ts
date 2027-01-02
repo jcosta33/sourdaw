@@ -36,6 +36,31 @@ type SourdawPluginFolderAddResult =
     | { readonly status: 'granted'; readonly path: string }
     | { readonly status: 'refused'; readonly reason: string };
 
+type SourdawSafeStartPluginEntry = {
+    readonly instanceId: string;
+    readonly pluginId: string;
+    readonly pluginName: string;
+};
+
+type SourdawSafeStartMarker = {
+    readonly version: 1;
+    readonly startedAtMs: number;
+    readonly projectOpen: boolean;
+    readonly projectId?: string;
+    readonly projectName?: string;
+    readonly loadingPlugins: readonly SourdawSafeStartPluginEntry[];
+};
+
+type SourdawSafeStartLaunchState = {
+    readonly crashMarker: SourdawSafeStartMarker | null;
+    readonly requestedByLaunch: boolean;
+};
+
+type SourdawSafeStartProjectOpenInput = {
+    readonly projectId?: string;
+    readonly projectName?: string;
+};
+
 type SourdawNativeMenuAction =
     | 'project:new'
     | 'project:import-project'
@@ -159,5 +184,13 @@ type SourdawDesktopBridge = {
             readonly outcome: 'success' | 'rejected' | 'terminal';
         }) => Promise<void>;
         readonly sessionQuiesceStarted: (requestId: number) => Promise<boolean>;
+    };
+    safeStart: {
+        readonly getLaunchState: () => Promise<SourdawSafeStartLaunchState>;
+        readonly dismiss: () => Promise<void>;
+        readonly beginProjectOpen: (input?: SourdawSafeStartProjectOpenInput) => Promise<void>;
+        readonly endProjectOpen: () => Promise<void>;
+        readonly beginPluginLoad: (input: SourdawSafeStartPluginEntry) => Promise<void>;
+        readonly endPluginLoad: (instanceId: string) => Promise<void>;
     };
 };

@@ -1,7 +1,7 @@
 import { createStore } from '#/infra/store/createStore';
 
 export type ExternalPluginActivationStatus = {
-    status: 'loading' | 'active' | 'error';
+    status: 'loading' | 'active' | 'error' | 'disabled';
     message?: string;
 };
 

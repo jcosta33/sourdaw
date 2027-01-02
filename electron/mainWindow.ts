@@ -38,6 +38,7 @@ type MainWindowInput = {
     readonly isAllowedNavigation: (url: string) => boolean;
     readonly isDevShell: boolean;
     readonly probeExitMs: number;
+    readonly onShiftAtBoot?: () => void;
 };
 
 const windowOptionsFor = (contentRoots: ContentRoots): BrowserWindowConstructorOptions => {
@@ -172,6 +173,7 @@ export const createMainWindow = (input: MainWindowInput): BrowserWindow => {
         isAllowedNavigation,
         isDevShell,
         probeExitMs,
+        onShiftAtBoot,
     } = input;
 
     windowCloseCoordinator.resetForWindow();
@@ -192,6 +194,13 @@ export const createMainWindow = (input: MainWindowInput): BrowserWindow => {
     });
     attachWindowCloseHandler(window, input);
     attachWebContentsPolicy(window, { isAllowedNavigation, isDevShell, probeExitMs });
+    if (onShiftAtBoot !== undefined) {
+        window.webContents.on('before-input-event', (_event, inputEvent) => {
+            if (inputEvent.type === 'keyDown' && (inputEvent.key === 'Shift' || inputEvent.shift)) {
+                onShiftAtBoot();
+            }
+        });
+    }
     // A reload replaces this window's renderer without replacing the window,
     // so the session begun at creation does not cover it. The bump belongs at
     // the commit of the replacing navigation: module evaluation — dynamic
