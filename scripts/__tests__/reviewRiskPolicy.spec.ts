@@ -342,12 +342,15 @@ describe('planReviewRisk', () => {
         expect([...GOVERNANCE_TRANSITION_PATHS].sort()).toEqual(closurePaths);
     });
 
-    it.each(['supersedePullRequest', 'supersedePullRequestGh', 'findingLineage'])('requires native-security review for supersession closure member %s', (name) => {
-        const result = reviewPlan([handwritten(`scripts/${name}.ts`, 1, 1)]);
+    it.each(['supersedePullRequest', 'supersedePullRequestGh', 'findingLineage'])(
+        'requires native-security review for supersession closure member %s',
+        (name) => {
+            const result = reviewPlan([handwritten(`scripts/${name}.ts`, 1, 1)]);
 
-        expect(result.riskClasses).toEqual(['native-security']);
-        expect(result.requiredStances).toEqual(['correctness', 'security-platform', 'test-validity']);
-    });
+            expect(result.riskClasses).toEqual(['native-security']);
+            expect(result.requiredStances).toEqual(['correctness', 'security-platform', 'test-validity']);
+        }
+    );
 
     it('should classify every trusted GitHub-write closure path native-security, proving the wiring', () => {
         const closurePaths = [...new Set(Object.values(trustedDependencyGraphs).flat())].sort();
@@ -763,16 +766,13 @@ describe('planReviewRisk', () => {
         'scripts/prepareReviewEntry.ts',
         '.github/CODEOWNERS',
         '.github/dependabot.yml',
-    ])(
-        'should plan the dependency, toolchain, review-tooling surface %s alone native-security',
-        (path) => {
-            const result = planNumstat([`5\t5\t${path}`]);
+    ])('should plan the dependency, toolchain, review-tooling surface %s alone native-security', (path) => {
+        const result = planNumstat([`5\t5\t${path}`]);
 
-            expect(result.riskClasses).toEqual(['native-security']);
-            expect(result.triggers).toEqual([`native-security:${path}`]);
-            expect(reviewStanceFloor(result)).toBe(3);
-        }
-    );
+        expect(result.riskClasses).toEqual(['native-security']);
+        expect(result.triggers).toEqual([`native-security:${path}`]);
+        expect(reviewStanceFloor(result)).toBe(3);
+    });
 
     it('classifies the shared WASM builder for audio and security review', () => {
         const result = planNumstat(['5\t5\tscripts/buildWasmPackage.ts']);
