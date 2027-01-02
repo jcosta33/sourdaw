@@ -28,6 +28,7 @@ import {
 import { initialEmissionRetirements } from './initialEmissionRetirements';
 import { nativeRecordingEntry } from './nativeRecordingEntry';
 import { opensPunchIn } from './opensPunchIn';
+import { punchAudioPrearm } from './prearmPunchAudioInputs';
 import { reconcileRetiredPunchWindow } from './reconcileRetiredPunchWindow';
 import { schedulerSession } from './schedulerSession';
 import {
@@ -271,6 +272,7 @@ function createAudioPunchAdmission(
         captureClock.bind(recClip.id);
     }
     const captureAnchor = audioCaptureAnchorFor({ runtime, tick, recClip, nativeEntry, mixLatencySeconds });
+    const alreadyNotifiedPrearmFailure = punchAudioPrearm.wasAlreadyNotifiedFailure(track.id, track.inputId ?? null);
     return {
         trackId: track.id,
         inputId: track.inputId,
@@ -280,6 +282,7 @@ function createAudioPunchAdmission(
         captureClock,
         captureAnchor,
         recordingStopsAtAdmission: recordingLifecycle.recordingStopCount,
+        alreadyNotifiedPrearmFailure,
     };
 }
 
@@ -295,8 +298,12 @@ function handleAudioAdmissionSettled(
     // would be left with no buffer and no history entry (#4265).
     punchSession.captureClocks.remove(admission.trackId);
     admission.retireCommit();
+    const stoppedByMusician = recordingLifecycle.recordingStopCount !== admission.recordingStopsAtAdmission;
     initialEmissionRetirements.defer(() => {
         if (ownsAudioCapture(punchSession.captureClocks, admission.captureClock)) {
+            if (!stoppedByMusician && !admission.alreadyNotifiedPrearmFailure) {
+                notifyUser('Audio input was not ready in time for the punch-in — no audio was captured.', 'warning');
+            }
             retireUnstartedPunchCapture(admission.recClip);
         }
     });
@@ -311,7 +318,7 @@ function handleAudioAdmissionFailed(punchSession: PunchSession, admission: Audio
         if (!ownsAudioCapture(punchSession.captureClocks, admission.captureClock)) {
             return;
         }
-        if (!stoppedByMusician) {
+        if (!stoppedByMusician && !admission.alreadyNotifiedPrearmFailure) {
             notifyUser('Punch-in recording failed to start — the take was discarded.', 'error');
         }
         retireUnstartedPunchCapture(admission.recClip);
@@ -325,20 +332,40 @@ function normalizeRecoveryTrackName(trackName: string | null | undefined): strin
 function admitAudioPunchTrack(phase: RecordingPhase, punchSession: PunchSession, track: AudioRecordingTrack): void {
     const { tick, emission } = phase;
     const admission = createAudioPunchAdmission(phase, punchSession, track);
+    punchAudioPrearm.consumeTrack(admission.trackId);
     if (tick.initial && tick.browserCapture && admission.captureAnchor) {
         emission.initialRecordingAnchors.push(admission.captureAnchor);
+    }
+    let startFrame: number | undefined;
+    const sampleRate = phase.runtime.ctx.sampleRate;
+    if (!tick.initial && Number.isFinite(sampleRate) && sampleRate > 0) {
+        const secondsToAnchor = secondsBetweenBeats(
+            tick.changes,
+            tick.publishedBeat,
+            punchSession.punchAnchorBeat,
+            tick.current.tempo
+        );
+        startFrame = Math.max(0, Math.round((tick.now + secondsToAnchor + admission.latencySeconds) * sampleRate));
+    }
+    const recoveryMetadata = {
+        projectId: getSettledProjectId() ?? null,
+        trackName: normalizeRecoveryTrackName(track.name),
+        startBeat: admission.recClip?.startBeat ?? punchSession.punchAnchorBeat,
+        latencySeconds: admission.latencySeconds,
+    };
+    const observerMetadata: {
+        recoveryMetadata: typeof recoveryMetadata;
+        startFrame?: number;
+        allowLateStart?: true;
+    } = { recoveryMetadata };
+    if (startFrame !== undefined) {
+        observerMetadata.startFrame = startFrame;
+        observerMetadata.allowLateStart = true;
     }
     const captureClockObserver = Object.assign(
         (readStart: Parameters<NonNullable<Parameters<typeof startAudioRecording>[3]>>[0]) =>
             admission.captureClock.setReader(readStart),
-        {
-            recoveryMetadata: {
-                projectId: getSettledProjectId() ?? null,
-                trackName: normalizeRecoveryTrackName(track.name),
-                startBeat: admission.recClip?.startBeat ?? punchSession.punchAnchorBeat,
-                latencySeconds: admission.latencySeconds,
-            },
-        }
+        observerMetadata
     );
     const admissionPromise = Promise.resolve(
         startAudioRecording(
@@ -400,6 +427,7 @@ function emitRecordingAndPunch(
         tick,
         emission: { recordingAdmissions: [], initialRecordingAnchors: [], openedRecording: false },
     };
+    punchAudioPrearm.reconcile(runtime, tick);
     const punchSession = startPunchCapture(phase);
     if (punchSession) {
         admitPunchTrackInputs(phase, punchSession);

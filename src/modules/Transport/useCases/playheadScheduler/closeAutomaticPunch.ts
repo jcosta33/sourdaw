@@ -5,6 +5,7 @@ import { updateTransportState } from '../../repositories/transport/updateTranspo
 import { finalizeAutomaticRecording } from '../transportControls/finalizeAutomaticRecording';
 import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
+import { punchAudioPrearm } from './prearmPunchAudioInputs';
 import { schedulerSession, type AutomaticPunchCapture } from './schedulerSession';
 
 export async function closeAutomaticPunch(punch: AutomaticPunchCapture, isCurrent: () => boolean): Promise<void> {
@@ -15,6 +16,9 @@ export async function closeAutomaticPunch(punch: AutomaticPunchCapture, isCurren
     const settlement = Promise.withResolvers<void>();
     try {
         recordingLifecycle.trackClosing(settlement.promise);
+        // Prepare the next loop pass before stopping the current one so the
+        // shared media stream ref-count stays above zero across loop passes.
+        punchAudioPrearm.prepareNextLoopPass();
         // Finalization must precede the flush, whose terminal commits the take.
         finalizeAutomaticRecording(punch.outBeat, bound.ending);
         await Promise.resolve(stopAudioRecording()).catch((error: unknown) => {

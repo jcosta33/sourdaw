@@ -82,6 +82,7 @@ describe('punch audio capture loop placement', () => {
             caseName: 'a first frame early by the latency advance',
             zeroFrameSeconds: 50,
             latency: { base: 0.02, output: 0.03, track: 0.05 },
+            expectedStartBeat: 10,
             expectedOffsetBeats: 0.2,
             expectedEndBeat: 13.8,
             expectedSourceSeconds: 0.1,
@@ -92,26 +93,29 @@ describe('punch audio capture loop placement', () => {
             caseName: 'a first frame late beyond the latency advance',
             zeroFrameSeconds: 50.2,
             latency: { base: 0.02, output: 0.03, track: 0.05 },
-            expectedOffsetBeats: -0.2,
+            expectedStartBeat: 10.2,
+            expectedOffsetBeats: undefined,
             expectedEndBeat: 13.8,
             expectedSourceSeconds: 0,
-            expectedLeadingSilenceSeconds: 0.1,
+            expectedLeadingSilenceSeconds: 0,
             expectedDurationSeconds: 1.8,
         },
         {
             caseName: 'a first frame late with zero latency advance',
             zeroFrameSeconds: 50.2,
             latency: { base: 0, output: 0, track: 0 },
-            expectedOffsetBeats: -0.4,
+            expectedStartBeat: 10.4,
+            expectedOffsetBeats: undefined,
             expectedEndBeat: 14,
             expectedSourceSeconds: 0,
-            expectedLeadingSilenceSeconds: 0.2,
+            expectedLeadingSilenceSeconds: 0,
             expectedDurationSeconds: 1.8,
         },
         {
             caseName: 'a first frame before the boundary beyond the latency advance',
             zeroFrameSeconds: 49.9,
             latency: { base: 0.02, output: 0.03, track: 0.05 },
+            expectedStartBeat: 10,
             expectedOffsetBeats: 0.4,
             expectedEndBeat: 13.8,
             expectedSourceSeconds: 0.2,
@@ -139,9 +143,10 @@ describe('punch audio capture loop placement', () => {
         await stopPlayback();
 
         const clip = recordedClips()[0]!;
-        expect(clip.startBeat).toBeCloseTo(10, 10);
+        expect(clip.startBeat).toBeCloseTo(scenario.expectedStartBeat, 10);
         expect(clip.endBeat).toBeCloseTo(scenario.expectedEndBeat, 10);
-        expect(clip.audioOffsetBeats).toBeCloseTo(scenario.expectedOffsetBeats, 10);
+        expect(clip.audioOffsetBeats !== undefined).toBe(scenario.expectedOffsetBeats !== undefined);
+        expect(clip.audioOffsetBeats ?? 0).toBeCloseTo(scenario.expectedOffsetBeats ?? 0, 10);
         expect(transportStore.value?.punchInBeat).toBe(10);
         expect(transportStore.value?.punchOutBeat).toBe(14);
 
@@ -181,17 +186,17 @@ describe('punch audio capture loop placement', () => {
         startPlayheadScheduler();
         await tick(0);
         await vi.waitFor(() => expect(hardware.starts).toBe(1), { interval: 1 });
-        hardware.zeroFrame = Math.round(50.2 * hardware.sampleRate);
+        hardware.zeroFrame = Math.round(50.0 * hardware.sampleRate);
         await advanceUntil(() => hardware.now >= 54);
         await stopPlayback();
 
         const clip = recordedClips()[0]!;
         expect(clip.startBeat).toBeCloseTo(10, 10);
         expect(clip.endBeat).toBeCloseTo(13.9, 10);
-        // −0.2 s of boundary-minus-capture displacement plus the 0.1 s latency
-        // advance leaves a −0.1 beat seek: the flat 60 BPM at beat 10, not the
+        // +0.0 s of boundary-minus-capture displacement plus the 0.1 s latency
+        // advance leaves a +0.1 beat seek: the flat 60 BPM at beat 10, not the
         // 120 BPM base or an integral across the map.
-        expect(clip.audioOffsetBeats).toBeCloseTo(-0.1, 10);
+        expect(clip.audioOffsetBeats).toBeCloseTo(0.1, 10);
         expect(transportStore.value?.punchInBeat).toBe(10);
         expect(transportStore.value?.punchOutBeat).toBe(14);
 
@@ -204,9 +209,9 @@ describe('punch audio capture loop placement', () => {
             isLooping: false,
         });
         expect(hardware.sourceStarts).toHaveLength(1);
-        expect(hardware.sourceStarts[0]!.sourceSeconds).toBeCloseTo(0, 10);
-        expect(hardware.sourceStarts[0]!.contextSeconds).toBeCloseTo(hardware.now + 0.1, 10);
-        expect(hardware.sourceStarts[0]!.durationSeconds).toBeCloseTo(3.8, 10);
+        expect(hardware.sourceStarts[0]!.sourceSeconds).toBeCloseTo(0.1, 10);
+        expect(hardware.sourceStarts[0]!.contextSeconds).toBeCloseTo(hardware.now, 10);
+        expect(hardware.sourceStarts[0]!.durationSeconds).toBeCloseTo(3.9, 10);
         expectProjectProjection();
     });
     it.each([

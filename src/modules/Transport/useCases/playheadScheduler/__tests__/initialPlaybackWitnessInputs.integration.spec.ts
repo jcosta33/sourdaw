@@ -157,6 +157,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getCompensationDelay: vi.fn(() => 0),
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: mocks.stopAudioRecording,
+    prepareAudioRecording: vi.fn(() => Promise.resolve(true)),
+    armPreparedAudioRecordingStart: vi.fn(() => true),
+    releasePreparedAudioRecording: vi.fn(),
     readNativeEnginePlayheadSeconds: () => null,
     AudioEngineToken: {
         context: mocks.audioClock,

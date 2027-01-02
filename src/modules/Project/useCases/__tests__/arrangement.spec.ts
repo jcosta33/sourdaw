@@ -46,6 +46,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         hostsPadOutputs: actual.hostsPadOutputs,
         findMidiTransformDevice: actual.findMidiTransformDevice,
         isMidiTransformDevice: actual.isMidiTransformDevice,
+        prepareAudioRecording: vi.fn(() => Promise.resolve(true)),
+        armPreparedAudioRecordingStart: vi.fn(() => true),
+        releasePreparedAudioRecording: vi.fn(),
         commitPitchEdit: vi.fn(),
         captureOfflineRenderSessionSource: vi.fn(() => {
             throw new Error('Unexpected selection render capture in this fixture');

@@ -234,6 +234,9 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     cancelTrackAutomationRamps: vi.fn(),
     startAudioRecording: harness.start_audio_recording,
     stopAudioRecording: harness.stop_audio_recording,
+    prepareAudioRecording: vi.fn(() => Promise.resolve(true)),
+    armPreparedAudioRecordingStart: vi.fn(() => true),
+    releasePreparedAudioRecording: vi.fn(),
     getAudioContext: vi.fn(() => ({
         get currentTime() {
             return harness.clock;

@@ -728,6 +728,116 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         send(proc, { type: 'stop' });
         expect(proc.port.postMessage).toHaveBeenCalledWith({ type: 'stopped', publishedSampleCount: 0 });
     });
+
+    it('allowLateStart captures from exact startFrame when reached on time and preserves sample-zero frame', () => {
+        const { sab, control, ring } = makeSab(512);
+        send(proc, { type: 'init', sab });
+        send(proc, { type: 'start', startFrame: 200, allowLateStart: true });
+
+        vi.stubGlobal('currentFrame', 0);
+        expect(proc.process([[new Float32Array(128).fill(0.1)]])).toBe(true);
+        expect(publishedCount(control)).toBe(0);
+        expect(publishedSampleZeroFrame(control)).toBeNull();
+
+        const block = new Float32Array(128);
+        for (let i = 0; i < 128; i++) {
+            block[i] = i;
+        }
+        vi.stubGlobal('currentFrame', 128);
+        expect(proc.process([[block]])).toBe(true);
+
+        expect(publishedSampleZeroFrame(control)).toBe(200);
+        expect(publishedCount(control)).toBe(56);
+        expect(ring[0]).toBe(72);
+        expect(ring[55]).toBe(127);
+    });
+
+    it('allowLateStart begins at blockStart when startFrame was already missed and still enforces later continuity', () => {
+        const { sab, control, ring } = makeSab(512);
+        send(proc, { type: 'init', sab });
+        send(proc, { type: 'start', startFrame: 100, allowLateStart: true });
+
+        vi.stubGlobal('currentFrame', 256);
+        expect(proc.process([[new Float32Array(128).fill(0.25)]])).toBe(true);
+        expect(publishedSampleZeroFrame(control)).toBe(256);
+        expect(publishedCount(control)).toBe(128);
+        expect(ring[0]).toBeCloseTo(0.25, 6);
+
+        // Subsequent continuity gap still abandons the take.
+        vi.stubGlobal('currentFrame', 512);
+        expect(proc.process([[new Float32Array(128).fill(0.5)]])).toBe(false);
+        expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+    });
+
+    it('omitting allowLateStart rejects a missed startFrame as a continuity error', () => {
+        const { sab, control } = makeSab(512);
+        send(proc, { type: 'init', sab });
+        send(proc, { type: 'start', startFrame: 100 });
+
+        vi.stubGlobal('currentFrame', 256);
+        expect(proc.process([[new Float32Array(128).fill(0.25)]])).toBe(false);
+        expect(readRecordingPublication(control)).toEqual({ status: 'protocol-error' });
+    });
+
+    it('computes exact prefixFrameCount on Stop with prefixEndFrame when startFrame was armed', () => {
+        const { sab, control } = makeSab(512);
+        send(proc, { type: 'init', sab, trackStopPrefix: true });
+        send(proc, { type: 'start', startFrame: 200, allowLateStart: true });
+
+        vi.stubGlobal('currentFrame', 128);
+        expect(proc.process([[new Float32Array(128).fill(0.2)]])).toBe(true);
+        vi.stubGlobal('currentFrame', 256);
+        expect(proc.process([[new Float32Array(128).fill(0.4)]])).toBe(true);
+
+        send(proc, { type: 'stop', prefixEndFrame: 310 });
+        expect(publishedCount(control)).toBe(184);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: 'stopped',
+            publishedSampleCount: 184,
+            prefixEndFrame: 310,
+            prefixFrameCount: 110,
+            sampleZeroContextFrame: 200,
+        });
+    });
+
+    it('shifts the capture start frame when a revised start message arrives before any frame is published', () => {
+        const { sab, control } = makeSab(512);
+        send(proc, { type: 'init', sab });
+        send(proc, { type: 'start', startFrame: 200, allowLateStart: true });
+        // Before frame 200 arrives, shift startFrame to 300.
+        vi.stubGlobal('currentFrame', 0);
+        expect(proc.process([[new Float32Array(128).fill(0.1)]])).toBe(true);
+        send(proc, { type: 'start', startFrame: 300, allowLateStart: true });
+
+        vi.stubGlobal('currentFrame', 128);
+        expect(proc.process([[new Float32Array(128).fill(0.2)]])).toBe(true);
+        expect(publishedCount(control)).toBe(0);
+
+        vi.stubGlobal('currentFrame', 256);
+        expect(proc.process([[new Float32Array(128).fill(0.3)]])).toBe(true);
+        expect(publishedSampleZeroFrame(control)).toBe(300);
+        expect(publishedCount(control)).toBe(84);
+    });
+
+    it('ignores a second start message after frames have already been published', () => {
+        const { sab, control } = makeSab(512);
+        send(proc, { type: 'init', sab });
+        send(proc, { type: 'start', startFrame: 200, allowLateStart: true });
+
+        vi.stubGlobal('currentFrame', 128);
+        expect(proc.process([[new Float32Array(128).fill(0.25)]])).toBe(true);
+        expect(publishedSampleZeroFrame(control)).toBe(200);
+        expect(publishedCount(control)).toBe(56);
+
+        // Sending a late start with a shifted frame must be ignored instead of
+        // overwriting _startFrame or triggering a continuity protocol-error.
+        send(proc, { type: 'start', startFrame: 400, allowLateStart: true });
+        vi.stubGlobal('currentFrame', 256);
+        expect(proc.process([[new Float32Array(128).fill(0.5)]])).toBe(true);
+        expect(publishedSampleZeroFrame(control)).toBe(200);
+        expect(publishedCount(control)).toBe(184);
+        expect(readRecordingPublication(control)).toMatchObject({ status: 'stable', sampleCount: 184 });
+    });
 });
 
 describe('writeRingRelease (SPSC release/acquire fence)', () => {

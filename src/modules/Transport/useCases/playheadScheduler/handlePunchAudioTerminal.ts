@@ -4,7 +4,7 @@ import { commitRecording, discardRecording, type startRecording } from '#/module
 import { cacheAudioBuffer, openCachedAudioBufferHold, type startAudioRecording } from '#/modules/AudioEngine/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { beatAtSecondsFromAnchor, type TempoChange } from '../../models/TempoMap';
+import { beatAtSecondsFromAnchor, secondsBetweenBeats, type TempoChange } from '../../models/TempoMap';
 import { recoveredRecordingsScanState } from '../../stores/recoveredRecordingsStore';
 import { commitRecoveredAudioRecording } from '../transportControls/commitRecoveredAudioRecording';
 import { formatPartialRecordingNotice } from '../transportControls/formatPartialRecordingNotice';
@@ -36,6 +36,7 @@ export type PunchAudioTrackAdmission = {
         latencySeconds: number;
     } | null;
     recordingStopsAtAdmission: number;
+    alreadyNotifiedPrearmFailure?: boolean;
 };
 
 function ownsAudioCapture(
@@ -97,14 +98,148 @@ function resolvePunchedEndBeat(
     finalizedClip: RecordingClip,
     lastGoodEndBeat: number,
     partial: PartialInfo | undefined
-): number {
+): number | undefined {
+    const existingEndBeat: number | undefined = finalizedClip.endBeat;
     if (!partial) {
-        return finalizedClip.endBeat;
+        return existingEndBeat;
     }
-    if (finalizedClip.endBeat > finalizedClip.startBeat) {
-        return Math.min(finalizedClip.endBeat, lastGoodEndBeat);
+    if (typeof existingEndBeat === 'number' && existingEndBeat > finalizedClip.startBeat) {
+        return Math.min(existingEndBeat, lastGoodEndBeat);
     }
     return lastGoodEndBeat;
+}
+
+function resolvePunchedStartBeat(input: {
+    effectiveChanges: readonly TempoChange[];
+    effectiveTempo: number;
+    finalizedClip: RecordingClip;
+    mediaOriginSeconds: number;
+    endBeat: number | undefined;
+    admission: PunchAudioTrackAdmission;
+    takeHold?: ReturnType<typeof openCachedAudioBufferHold>;
+    partial?: PartialInfo;
+}): number | null {
+    const {
+        effectiveChanges,
+        effectiveTempo,
+        finalizedClip,
+        mediaOriginSeconds,
+        endBeat,
+        admission,
+        takeHold,
+        partial,
+    } = input;
+    if (typeof endBeat !== 'number' || endBeat <= finalizedClip.startBeat) {
+        return finalizedClip.startBeat;
+    }
+    const expectedStartSeconds = secondsBetweenBeats(effectiveChanges, 0, finalizedClip.startBeat, effectiveTempo);
+    if (!Number.isFinite(mediaOriginSeconds) || mediaOriginSeconds - expectedStartSeconds <= 0.01) {
+        return finalizedClip.startBeat;
+    }
+    const audioStartBeat = beatAtSecondsFromAnchor(effectiveChanges, 0, mediaOriginSeconds, effectiveTempo);
+    if (audioStartBeat >= endBeat) {
+        if (partial) {
+            void partial.finalizeTempFile('committed');
+        }
+        takeHold?.release();
+        admission.retireCommit();
+        notifyUser('Audio input was not ready in time for the punch-in — no audio was captured.', 'warning');
+        discardRecording(finalizedClip.id);
+        return null;
+    }
+    notifyUser('Audio input opened late — the take starts where audio capture began.', 'warning');
+    return audioStartBeat;
+}
+
+function dispatchPunchedAudioCommit(input: {
+    recordedClip: RecordingClip & { audioBufferId: string };
+    captureEvidence: {
+        provisionalStartBeat: number;
+        sourceContextOriginSeconds: number;
+        mediaOriginSeconds: number;
+        sourceDurationSeconds: number;
+    };
+    bufferId: string;
+    endBeat: number;
+    durationSeconds: number;
+    ownsCapture: () => boolean;
+    takeHold?: ReturnType<typeof openCachedAudioBufferHold>;
+    partial?: PartialInfo;
+}): void {
+    const { recordedClip, captureEvidence, bufferId, endBeat, durationSeconds, ownsCapture, takeHold, partial } = input;
+    if (partial) {
+        const commitPromise = commitPartialPunchedTake({
+            recordedClip,
+            captureEvidence,
+            bufferId,
+            reason: partial.reason,
+            endBeat,
+            durationSeconds,
+            ownsCapture,
+            finalizeTempFile: partial.finalizeTempFile,
+        });
+        recordingLifecycle.trackCommit(takeHold ? commitPromise.finally(takeHold.release) : commitPromise);
+        return;
+    }
+    recordingLifecycle.trackCommit(
+        commitRecording(recordedClip, captureEvidence, { shouldExecute: ownsCapture }).catch((error: unknown) => {
+            handlePunchedCommitFailure(error, recordedClip.id, ownsCapture);
+        })
+    );
+}
+
+function buildRecordedPunchedClip(
+    finalizedClip: RecordingClip,
+    bufferId: string,
+    startBeat: number,
+    endBeat: number | undefined
+): RecordingClip & { audioBufferId: string } {
+    const recordedClip: RecordingClip & { audioBufferId: string } = {
+        ...finalizedClip,
+        audioBufferId: bufferId,
+    };
+    if (startBeat !== finalizedClip.startBeat) {
+        recordedClip.startBeat = startBeat;
+    }
+    if (endBeat !== undefined) {
+        recordedClip.endBeat = endBeat;
+    }
+    return recordedClip;
+}
+
+function computePunchedTimingContext(input: {
+    changes: readonly TempoChange[];
+    tempo: number;
+    admission: PunchAudioTrackAdmission;
+    recClip: RecordingClip;
+    occurrence: { songSeconds: number; contextSeconds: number };
+    bufferDuration: number;
+    sampleZeroContextSeconds: number;
+    partial?: PartialInfo;
+}): {
+    finalizedClip: RecordingClip;
+    effectiveChanges: readonly TempoChange[];
+    effectiveTempo: number;
+    mediaOriginSeconds: number;
+    lastGoodEndBeat: number;
+    endBeat: number | undefined;
+} {
+    const { recClip, admission, occurrence, changes, tempo, bufferDuration, sampleZeroContextSeconds, partial } = input;
+    const liveClip = trackStore.value?.tracks.flatMap((time) => time.clips).find((clip) => clip.id === recClip.id);
+    const finalizedClip = liveClip ?? recClip;
+    const tempoSnapshot = admission.captureClock.relocation?.tempoSnapshot;
+    const effectiveChanges = tempoSnapshot?.changes ?? changes;
+    const effectiveTempo = tempoSnapshot?.defaultTempo ?? tempo;
+    const mediaOriginSeconds =
+        occurrence.songSeconds + sampleZeroContextSeconds - occurrence.contextSeconds - admission.latencySeconds;
+    const lastGoodEndBeat = beatAtSecondsFromAnchor(
+        effectiveChanges,
+        0,
+        mediaOriginSeconds + bufferDuration,
+        effectiveTempo
+    );
+    const endBeat = resolvePunchedEndBeat(finalizedClip, lastGoodEndBeat, partial);
+    return { finalizedClip, effectiveChanges, effectiveTempo, mediaOriginSeconds, lastGoodEndBeat, endBeat };
 }
 
 function finalizePunchedAudioClip(input: {
@@ -131,8 +266,6 @@ function finalizePunchedAudioClip(input: {
         takeHold,
         partial,
     } = input;
-    const liveClip = trackStore.value?.tracks.flatMap((time) => time.clips).find((clip) => clip.id === recClip.id);
-    const finalizedClip = liveClip ?? recClip;
     const occurrence = admission.captureClock.relocation ?? admission.captureAnchor;
     function ownsCapture(): boolean {
         return ownsAudioCapture(captureClocks, admission.captureClock);
@@ -141,11 +274,31 @@ function finalizePunchedAudioClip(input: {
         commitUndatedPunchTake({ recClip, bufferId, buffer, changes, tempo, ownsCapture, takeHold, partial });
         return;
     }
-    const mediaOriginSeconds =
-        occurrence.songSeconds + sampleZeroContextSeconds - occurrence.contextSeconds - admission.latencySeconds;
-    const lastGoodEndBeat = beatAtSecondsFromAnchor(changes, 0, mediaOriginSeconds + buffer.duration, tempo);
-    const endBeat = resolvePunchedEndBeat(finalizedClip, lastGoodEndBeat, partial);
-    const recordedClip = { ...finalizedClip, audioBufferId: bufferId, endBeat };
+    const { finalizedClip, effectiveChanges, effectiveTempo, mediaOriginSeconds, lastGoodEndBeat, endBeat } =
+        computePunchedTimingContext({
+            changes,
+            tempo,
+            admission,
+            recClip,
+            occurrence,
+            bufferDuration: buffer.duration,
+            sampleZeroContextSeconds,
+            partial,
+        });
+    const startBeat = resolvePunchedStartBeat({
+        effectiveChanges,
+        effectiveTempo,
+        finalizedClip,
+        mediaOriginSeconds,
+        endBeat,
+        admission,
+        takeHold,
+        partial,
+    });
+    if (startBeat === null) {
+        return;
+    }
+    const recordedClip = buildRecordedPunchedClip(finalizedClip, bufferId, startBeat, endBeat);
     const capture = {
         provisionalStartBeat: admission.captureAnchor
             ? admission.captureAnchor.provisionalStartBeat
@@ -153,29 +306,16 @@ function finalizePunchedAudioClip(input: {
         sourceContextOriginSeconds: sampleZeroContextSeconds - admission.latencySeconds,
         mediaOriginSeconds,
     };
-    if (partial) {
-        const commitPromise = commitPartialPunchedTake({
-            recordedClip,
-            captureEvidence: { ...capture, sourceDurationSeconds: buffer.duration },
-            bufferId,
-            reason: partial.reason,
-            endBeat,
-            durationSeconds: buffer.duration,
-            ownsCapture,
-            finalizeTempFile: partial.finalizeTempFile,
-        });
-        recordingLifecycle.trackCommit(takeHold ? commitPromise.finally(takeHold.release) : commitPromise);
-        return;
-    }
-    recordingLifecycle.trackCommit(
-        commitRecording(
-            recordedClip,
-            { ...capture, sourceDurationSeconds: buffer.duration },
-            { shouldExecute: ownsCapture }
-        ).catch((error: unknown) => {
-            handlePunchedCommitFailure(error, recordedClip.id, ownsCapture);
-        })
-    );
+    dispatchPunchedAudioCommit({
+        recordedClip,
+        captureEvidence: { ...capture, sourceDurationSeconds: buffer.duration },
+        bufferId,
+        endBeat: endBeat ?? lastGoodEndBeat,
+        durationSeconds: buffer.duration,
+        ownsCapture,
+        takeHold,
+        partial,
+    });
 }
 
 function preserveMissingClipPartial(

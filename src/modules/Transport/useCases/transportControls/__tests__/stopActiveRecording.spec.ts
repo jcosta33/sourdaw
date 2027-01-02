@@ -46,6 +46,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     getMixLatencySeconds: vi.fn(() => 0),
     getAudioContext: vi.fn(() => ({ currentTime: 0.2 })),
     stopAudioRecording: vi.fn(),
+    releasePreparedAudioRecording: vi.fn(),
 }));
 vi.mock('../../../repositories/transport/getTransportState', () => ({
     getTransportState: vi.fn(),

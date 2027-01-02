@@ -12,6 +12,7 @@ import { resetMetronomeBeat } from '../scheduling/resetMetronomeBeat';
 
 import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinuityEpoch';
 import { initialEmissionRetirements } from './initialEmissionRetirements';
+import { punchAudioPrearm } from './prearmPunchAudioInputs';
 import { schedulerSession, stopActiveSources } from './schedulerSession';
 
 /**
@@ -31,6 +32,7 @@ export function disposePlayheadScheduler(): void {
     schedulerSession.automaticPunch = null;
     releasePlayheadClockHold(schedulerSession.generation);
     schedulerSession.generation += 1;
+    punchAudioPrearm.clear();
     clearAppliedAutomationBases();
     clearAppliedModulationValues();
     schedulerSession.loopAudioSchedule?.reset();

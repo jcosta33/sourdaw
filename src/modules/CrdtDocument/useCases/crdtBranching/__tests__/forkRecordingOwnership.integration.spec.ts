@@ -131,6 +131,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
         read: () => ({ carrier: 'browser' as const }),
     }),
     stopNativeLiveGraphSession: () => Promise.resolve({ outcome: 'declined', reason: 'browser fixture' }),
+    prepareAudioRecording: vi.fn(() => Promise.resolve(true)),
+    armPreparedAudioRecordingStart: vi.fn(() => true),
+    releasePreparedAudioRecording: vi.fn(),
     startAudioRecording: vi.fn(
         (
             _trackId: string,

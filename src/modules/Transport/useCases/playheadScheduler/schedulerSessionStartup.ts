@@ -22,6 +22,7 @@ import { createNativeRecordingPassClock } from './createNativeRecordingPassClock
 import { getOwnedRecordingClipIds } from './getOwnedRecordingClipIds';
 import { initialEmissionRetirements } from './initialEmissionRetirements';
 import { loopSignatureOf } from './loopSignatureOf';
+import { punchAudioPrearm } from './prearmPunchAudioInputs';
 import { type PreparedInitialBrowserPlayback } from './prepareInitialBrowserPlayback';
 import { INITIAL_HIGH_WATER_OFFSET_BEATS } from './projectLoopSeamWindow';
 import { schedulerSession, stopActiveSources } from './schedulerSession';
@@ -104,6 +105,7 @@ function initializeSchedulerSessionState(
     // whole new session — while the old frozen source keeps playing out of
     // sync with the restarted playhead. For every caller that came through a
     // full teardown (stop/dispose already cleared these) this is a no-op.
+    punchAudioPrearm.clear();
     schedulerSession.clearScheduledAudioClips();
     schedulerSession.scheduledFrozenTracks.clear();
     schedulerSession.lastLoopSeamAudioTime = null;
