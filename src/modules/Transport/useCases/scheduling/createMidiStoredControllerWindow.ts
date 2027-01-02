@@ -104,7 +104,8 @@ function shouldWithholdTrackMidi(
 }
 
 function withholdTrackUnit(state: StoredWindowState, track: SchedulerTrack): boolean {
-    if (!shouldWithholdTrackMidi(track, state.busTrackIds, state.withheldPadTrackIds, state.preFaderSidechainSourceIds)) {
+    const { busTrackIds, withheldPadTrackIds, preFaderSidechainSourceIds } = state;
+    if (!shouldWithholdTrackMidi(track, busTrackIds, withheldPadTrackIds, preFaderSidechainSourceIds)) {
         return false;
     }
     noteStoredControllersTrackMuteWithheld(track.id);

@@ -62,7 +62,10 @@ export function resolveRoutedStoredControllerClips(input: {
     ccByClipId: MidiStoreState['ccByClipId'];
 }) {
     const { instrumentTrack, tracks, busTrackIds, preFaderSidechainSourceIds, ccByClipId } = input;
-    if (isTrackWithheld(instrumentTrack, busTrackIds, preFaderSidechainSourceIds) || frozenBufferIdOf(instrumentTrack)) {
+    if (isTrackWithheld(instrumentTrack, busTrackIds, preFaderSidechainSourceIds)) {
+        return [];
+    }
+    if (frozenBufferIdOf(instrumentTrack)) {
         return [];
     }
     const clips = [];
