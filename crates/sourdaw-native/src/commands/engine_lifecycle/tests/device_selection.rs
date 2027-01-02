@@ -389,6 +389,9 @@ fn audio_device_status_surfaces_granted_devices_fallback_notice_and_clock_warnin
                 input_device_name: Some("USB Mic".to_string()),
                 aggregate_device_hint: expected_hint,
             }),
+            requested_sample_rate: None,
+            granted_sample_rate: Some(48_000),
+            supported_sample_rates: Vec::new(),
         }
     );
 
@@ -473,6 +476,9 @@ fn audio_device_status_surfaces_granted_devices_fallback_notice_and_clock_warnin
             output_fallback_notice: Some(persisted_notice),
             requested_input_device: None,
             clock_drift_warning: None,
+            requested_sample_rate: None,
+            granted_sample_rate: None,
+            supported_sample_rates: Vec::new(),
         }
     );
 

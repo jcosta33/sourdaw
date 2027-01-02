@@ -122,6 +122,7 @@ pub(crate) struct AudioThreadOpenConfig {
     pub force_default_buffer: bool,
     pub requested_output_device: Option<RequestedAudioDevice>,
     pub requested_input_device: Option<RequestedAudioDevice>,
+    pub preferred_sample_rate: Option<u32>,
 }
 
 /// Everything an input open still needs once the output stream is running.
@@ -487,6 +488,7 @@ pub(super) fn build_audio_stream(
         force_default_buffer,
         requested_output_device,
         requested_input_device,
+        preferred_sample_rate,
     } = device_config;
     let (open, negotiated) = open_negotiated_output::<PlatformOutputBackend>(
         DeviceOpenRequest {
@@ -498,6 +500,7 @@ pub(super) fn build_audio_stream(
             // here and nowhere else.
             exclusive: false,
             requested_output_device,
+            preferred_sample_rate,
         },
         negotiated_out,
     )?;

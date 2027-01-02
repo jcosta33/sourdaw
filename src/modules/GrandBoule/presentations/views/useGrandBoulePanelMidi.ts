@@ -18,11 +18,29 @@ export type GrandBouleLastNoteState = {
     note: GrandBouleLastNote | null;
 };
 
+export type GrandBouleVelocityEvent = {
+    deviceId: string;
+    velocity: number;
+    sequence: number;
+};
+
+export function createVelocityEvent(
+    previous: GrandBouleVelocityEvent | null,
+    deviceId: string,
+    velocity: number
+): GrandBouleVelocityEvent {
+    let sequence = 1;
+    if (previous !== null) {
+        sequence = previous.sequence + 1;
+    }
+    return { deviceId, velocity, sequence };
+}
+
 export type GrandBoulePanelMidiOptions = {
     deviceId: string;
     storeRef: { current: ReturnType<typeof createGrandBouleStore> };
     setExternalNotes: Dispatch<SetStateAction<ReadonlyMap<number, number>>>;
-    setLastVelocity: Dispatch<SetStateAction<number>>;
+    setLastVelocityEvent: Dispatch<SetStateAction<GrandBouleVelocityEvent | null>>;
     setLastNote: Dispatch<SetStateAction<GrandBouleLastNoteState>>;
 };
 
@@ -30,7 +48,7 @@ export function useGrandBoulePanelMidi({
     deviceId,
     storeRef,
     setExternalNotes,
-    setLastVelocity,
+    setLastVelocityEvent,
     setLastNote,
 }: GrandBoulePanelMidiOptions): void {
     // Subscribe to external MIDI note events so the visual keyboard reflects
@@ -43,7 +61,7 @@ export function useGrandBoulePanelMidi({
                     return;
                 }
                 const roundedVelocity = Math.round(velocity * 127);
-                setLastVelocity(roundedVelocity);
+                setLastVelocityEvent((previous) => createVelocityEvent(previous, deviceId, roundedVelocity));
                 if (midiToPianoKey(midiNote) !== null) {
                     setLastNote({ deviceId, note: { midiNote, velocity: roundedVelocity } });
                 }
@@ -94,6 +112,7 @@ export function useGrandBoulePanelMidi({
             }
             setExternalNotes(new Map());
             setLastNote({ deviceId: '', note: null });
+            setLastVelocityEvent(null);
         };
-    }, [deviceId, storeRef, setExternalNotes, setLastVelocity, setLastNote]);
+    }, [deviceId, storeRef, setExternalNotes, setLastVelocityEvent, setLastNote]);
 }

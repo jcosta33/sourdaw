@@ -141,9 +141,14 @@ fn open_cpal_output_device(
         eprintln!("[Engine] Exclusive device access is a Windows-only mode; opening shared");
     }
 
-    let config = device
+    let default_config = device
         .default_output_config()
         .map_err(CpalOutputError::DefaultConfig)?;
+    let (config, supported_sample_rates) = super::cpal_rate::select_cpal_output_config(
+        &device,
+        default_config,
+        request.preferred_sample_rate,
+    );
 
     let channels = config.channels() as usize;
     let sample_rate = config.sample_rate() as f32;
@@ -177,6 +182,7 @@ fn open_cpal_output_device(
             device_id,
             device_name,
             fallback_notice: None,
+            supported_sample_rates,
         },
     })
 }
@@ -451,10 +457,11 @@ fn expected_period_frames(
 }
 
 #[cfg(not(windows))]
-fn open_cpal_input_device(device: cpal::Device) -> Result<CpalOpenInput, InputOpenRefusal> {
-    let config = device
-        .default_input_config()
-        .map_err(|error| InputOpenRefusal::Backend(StreamErrorKind::from(&error)))?;
+fn open_cpal_input_device(
+    device: cpal::Device,
+    engine_sample_rate: f32,
+) -> Result<CpalOpenInput, InputOpenRefusal> {
+    let config = super::cpal_rate::select_cpal_input_config(&device, engine_sample_rate)?;
 
     // We strictly use f32 streams, on the capture side for the same
     // reason as on the render side: a format ladder here would be a
@@ -493,17 +500,17 @@ fn open_cpal_input_device(device: cpal::Device) -> Result<CpalOpenInput, InputOp
 impl InputBackend for CpalInputBackend {
     type Open = CpalOpenInput;
 
-    fn open_default_input(_request: InputOpenRequest) -> Result<CpalOpenInput, InputOpenRefusal> {
+    fn open_default_input(request: InputOpenRequest) -> Result<CpalOpenInput, InputOpenRefusal> {
         let host = cpal::default_host();
         let device = host
             .default_input_device()
             .ok_or(InputOpenRefusal::NoDefaultInputDevice)?;
-        open_cpal_input_device(device)
+        open_cpal_input_device(device, request.engine_sample_rate)
     }
 
     fn open_input_by_id(
         device_id: &str,
-        _request: InputOpenRequest,
+        request: InputOpenRequest,
     ) -> Result<CpalOpenInput, InputOpenRefusal> {
         let parsed = device_id
             .parse::<cpal::DeviceId>()
@@ -512,7 +519,7 @@ impl InputBackend for CpalInputBackend {
         let device = host
             .device_by_id(&parsed)
             .ok_or(InputOpenRefusal::RequestedDeviceNotFound)?;
-        open_cpal_input_device(device)
+        open_cpal_input_device(device, request.engine_sample_rate)
     }
 
     fn enumerate_inputs() -> Vec<AudioDeviceDescriptor> {

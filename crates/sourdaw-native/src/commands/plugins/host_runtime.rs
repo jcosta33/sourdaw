@@ -114,8 +114,18 @@ pub(crate) fn native_activation_sample_rate(state: &AppState) -> Result<f64, Plu
             .as_ref()
             .map(|engine| f64::from(engine.sample_rate()))
     };
+    let preferred_rate = if engine_rate.is_none() {
+        (*state
+            .preferred_sample_rate
+            .lock()
+            .map_err(PluginCommandError::lock("preferred_sample_rate"))?)
+        .filter(|&rate| rate > 0)
+        .map(f64::from)
+    } else {
+        None
+    };
     Ok(resolve_activation_sample_rate(
-        engine_rate,
+        engine_rate.or(preferred_rate),
         default_output_sample_rate,
     ))
 }

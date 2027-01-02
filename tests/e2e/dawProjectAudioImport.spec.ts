@@ -99,15 +99,20 @@ async function readImportedClip(page: Page) {
             return { ...clipState, source: null };
         }
 
-        const firstMismatchingFrames = Array.from({ length: buffer.numberOfChannels }, (_, channel) => {
+        const firstMismatches = Array.from({ length: buffer.numberOfChannels }, (_, channel) => {
             const pattern = expectedPcm.at(channel);
             if (!pattern) {
-                return 0;
+                return { frame: 0, received: null, expected: null };
             }
-            return buffer.getChannelData(channel).findIndex((sample, frame) => {
+            const samples = buffer.getChannelData(channel);
+            for (let frame = 0; frame < samples.length; frame += 1) {
+                const received = samples[frame];
                 const expected = frame < transitionFrame ? pattern.before : pattern.after;
-                return sample !== expected;
-            });
+                if (received !== expected) {
+                    return { frame, received, expected };
+                }
+            }
+            return null;
         });
         return {
             ...clipState,
@@ -115,7 +120,7 @@ async function readImportedClip(page: Page) {
                 channels: buffer.numberOfChannels,
                 sampleRate: buffer.sampleRate,
                 frames: buffer.length,
-                firstMismatchingFrames,
+                firstMismatches,
             },
         };
     }, input);
@@ -154,7 +159,7 @@ for (const withAudio of [true, false]) {
                 channels: 2,
                 sampleRate: SAMPLE_RATE,
                 frames: FRAMES,
-                firstMismatchingFrames: [-1, -1],
+                firstMismatches: [null, null],
             });
         } else {
             expect(imported.bufferId).toBeNull();
