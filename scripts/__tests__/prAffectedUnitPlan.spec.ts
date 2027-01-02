@@ -2324,18 +2324,10 @@ describe('affected unit path triggers', () => {
             });
             expect(content.outcome, e2ePath).toBe('affected');
             expect(content.selectedSpecs, e2ePath).toEqual(e2eSpecs);
-            expect(content.reasons, e2ePath).not.toContainEqual(
-                expect.objectContaining({ code: 'outside-v1-scope' })
-            );
-            expect(content.reasons, e2ePath).not.toContainEqual(
-                expect.objectContaining({ code: 'no-covering-spec' })
-            );
+            expect(content.reasons, e2ePath).not.toContainEqual(expect.objectContaining({ code: 'outside-v1-scope' }));
+            expect(content.reasons, e2ePath).not.toContainEqual(expect.objectContaining({ code: 'no-covering-spec' }));
             for (const spec of e2eSpecs) {
-                expect(content.reasons, e2ePath).toContainEqual({
-                    code: 'path-trigger',
-                    path: e2ePath,
-                    detail: spec,
-                });
+                expect(content.reasons, e2ePath).toContainEqual({ code: 'path-trigger', path: e2ePath, detail: spec });
             }
         }
     });

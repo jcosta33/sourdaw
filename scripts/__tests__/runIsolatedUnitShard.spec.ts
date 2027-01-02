@@ -16,7 +16,7 @@ import { delimiter, dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ISOLATED_ACCOUNT_UNIT_SPECS } from '../isolatedUnitSpecs';
+import { ISOLATED_ACCOUNT_UNIT_SPECS, isIsolatedAccountUnitSpec } from '../isolatedUnitSpecs';
 import {
     launchMonitoredUnitPhase,
     launchUnitPhase,
@@ -694,7 +694,7 @@ describe('isolated unit account', () => {
             sharded.push(...selected);
         }
         expect(isolated).toEqual(sequentialGuardSpecs);
-        expect(sharded.sort()).toEqual(control.filter((path) => !sequentialGuardSpecs.includes(path)));
+        expect(sharded.sort()).toEqual(control.filter((path) => !isIsolatedAccountUnitSpec(path)));
         expect([...isolated, ...sharded].sort()).toEqual(control);
     }, 120_000);
 
@@ -909,9 +909,8 @@ describe('isolated unit account', () => {
             const workspaceContext: UnitIsolationContext = { ...context, workspace: tempCheckout };
             ports.env.GITHUB_WORKSPACE = tempCheckout;
 
-            expect(
-                runUnitPhase(workspaceContext, 'affected-specs', [guardA, regularA, guardB, regularB].join(','), ports)
-            ).toBe(0);
+            const mixedSpecs = [guardA, regularA, guardB, regularB].join(',');
+            expect(runUnitPhase(workspaceContext, 'affected-specs', mixedSpecs, ports)).toBe(0);
             expect(run.mock.calls).toEqual([
                 [
                     workspaceContext.pnpm,
@@ -932,9 +931,8 @@ describe('isolated unit account', () => {
 
             run.mockClear();
             run.mockReturnValueOnce({ status: 5, stdout: '', stderr: '' });
-            expect(
-                runUnitPhase(workspaceContext, 'affected-specs', [guardA, guardB, regularA].join(','), ports)
-            ).toBe(5);
+            const failingSpecs = [guardA, guardB, regularA].join(',');
+            expect(runUnitPhase(workspaceContext, 'affected-specs', failingSpecs, ports)).toBe(5);
             expect(run).toHaveBeenCalledTimes(1);
 
             run.mockClear();

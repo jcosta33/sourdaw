@@ -225,7 +225,7 @@ function parseAffectedSpecs(shard: string | undefined): string[] {
         throw new Error('unit affected-specs requires non-empty specs');
     }
     const specs = shard.split(',');
-    if (specs.some((spec) => spec === '')) {
+    if (specs.includes('')) {
         throw new Error('unit affected-specs requires valid comma-separated specs');
     }
     return specs;
@@ -332,7 +332,12 @@ export function runUnitPhase(
     console.info(
         `unit isolation admitted: uid=${context.uid} gid=${context.gid} groups=empty caps=empty no-new-privs=1 phase=${phase}${shard === undefined ? '' : ` shard=${shard}`}`
     );
-    let args = ['run', 'test:run', `--shard=${shard}`, ...ISOLATED_ACCOUNT_UNIT_SPECS.map((spec) => `--exclude=${spec}`)];
+    let args = [
+        'run',
+        'test:run',
+        `--shard=${shard}`,
+        ...ISOLATED_ACCOUNT_UNIT_SPECS.map((spec) => `--exclude=${spec}`),
+    ];
     if (reportsCoverage) {
         args.push(
             '--coverage',
@@ -385,6 +390,14 @@ function argument(args: string[], key: string): string {
     return value;
 }
 
+function flagValue(args: string[], flag: string): string | undefined {
+    const inline = args.find((value) => value.startsWith(`${flag}=`));
+    if (inline !== undefined) {
+        return inline.slice(flag.length + 1);
+    }
+    return args.includes(flag) ? argument(args, flag) : undefined;
+}
+
 async function main(args: string[], ports: MonitoredUnitIsolationPorts): Promise<number> {
     const mode = args[0];
     if (mode === 'prepare') {
@@ -410,12 +423,8 @@ async function main(args: string[], ports: MonitoredUnitIsolationPorts): Promise
         ownCheckoutDirectories({ workspace: privateRoot, uid: context.uid, gid: context.gid });
         return 0;
     }
-    const shard =
-        args.find((value) => value.startsWith('--shard='))?.slice('--shard='.length) ??
-        (args.includes('--shard') ? argument(args, '--shard') : undefined);
-    const specs =
-        args.find((value) => value.startsWith('--specs='))?.slice('--specs='.length) ??
-        (args.includes('--specs') ? argument(args, '--specs') : undefined);
+    const shard = flagValue(args, '--shard');
+    const specs = flagValue(args, '--specs');
     if (mode === 'execute') {
         const phase = argument(args, '--phase');
         return runUnitPhase(
