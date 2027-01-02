@@ -52,14 +52,7 @@ const TIMELINE_CONTENT_TAGS = new Set([
     'Video',
     'Points',
 ]);
-const POINT_TAGS = new Set([
-    'Point',
-    'RealPoint',
-    'EnumPoint',
-    'BoolPoint',
-    'IntegerPoint',
-    'TimeSignaturePoint',
-]);
+const POINT_TAGS = new Set(['Point', 'RealPoint', 'EnumPoint', 'BoolPoint', 'IntegerPoint', 'TimeSignaturePoint']);
 
 type ValidationState = {
     errors: string[];
@@ -152,13 +145,7 @@ function checkOrderedUniqueChildren(
 }
 
 function validateRealParameter(element: Element, path: string, state: ValidationState): void {
-    checkAttributes(
-        element,
-        new Set([...PARAMETER_ATTRS, 'min', 'max', 'unit', 'value']),
-        ['unit'],
-        path,
-        state
-    );
+    checkAttributes(element, new Set([...PARAMETER_ATTRS, 'min', 'max', 'unit', 'value']), ['unit'], path, state);
     const unit = element.getAttribute('unit');
     if (unit !== null && !VALID_UNITS.has(unit)) {
         state.errors.push(`${path}: invalid unit "${unit}"`);
@@ -242,21 +229,18 @@ function validateChannel(element: Element, path: string, state: ValidationState)
     if (element.hasAttribute('audioChannels') && !isIntegerString(element.getAttribute('audioChannels'))) {
         state.errors.push(`${path}: audioChannels must be an integer`);
     }
-    const children = checkOrderedUniqueChildren(
-        element,
-        ['Devices', 'Mute', 'Pan', 'Sends', 'Volume'],
-        path,
-        state
-    );
+    const children = checkOrderedUniqueChildren(element, ['Devices', 'Mute', 'Pan', 'Sends', 'Volume'], path, state);
     for (const devices of children.get('Devices') ?? []) {
         checkAttributes(devices, new Set(), [], `${path}/Devices`, state);
-        Array.from(devices.children).forEach((dev, index) => {
+        let index = 0;
+        for (const dev of Array.from(devices.children)) {
             if (!DEVICE_TAGS.has(dev.tagName)) {
                 state.errors.push(`${path}/Devices[${String(index)}]: unexpected element <${dev.tagName}>`);
-                return;
+            } else {
+                validateDevice(dev, `${path}/Devices/${dev.tagName}[${String(index)}]`, state);
             }
-            validateDevice(dev, `${path}/Devices/${dev.tagName}[${String(index)}]`, state);
-        });
+            index += 1;
+        }
     }
     for (const mute of children.get('Mute') ?? []) {
         validateBoolParameter(mute, `${path}/Mute`, state);
@@ -287,12 +271,19 @@ function validateTrack(element: Element, path: string, state: ValidationState): 
     for (const channel of children.get('Channel') ?? []) {
         validateChannel(channel, `${path}/Channel`, state);
     }
-    (children.get('Track') ?? []).forEach((childTrack, index) => {
-        validateTrack(childTrack, `${path}/Track[${String(index)}]`, state);
-    });
+    let trackIndex = 0;
+    for (const childTrack of children.get('Track') ?? []) {
+        validateTrack(childTrack, `${path}/Track[${String(trackIndex)}]`, state);
+        trackIndex += 1;
+    }
 }
 
-function validateTimelineAttributes(element: Element, path: string, state: ValidationState, extra: string[] = []): void {
+function validateTimelineAttributes(
+    element: Element,
+    path: string,
+    state: ValidationState,
+    extra: string[] = []
+): void {
     checkAttributes(element, new Set([...TIMELINE_ATTRS, ...extra]), [], path, state);
     const timeUnit = element.getAttribute('timeUnit');
     if (timeUnit !== null && !VALID_TIME_UNITS.has(timeUnit)) {
@@ -360,13 +351,15 @@ function validateNote(element: Element, path: string, state: ValidationState): v
 
 function validateNotes(element: Element, path: string, state: ValidationState): void {
     validateTimelineAttributes(element, path, state);
-    Array.from(element.children).forEach((child, index) => {
+    let index = 0;
+    for (const child of Array.from(element.children)) {
         if (child.tagName !== 'Note') {
             state.errors.push(`${path}: unexpected child <${child.tagName}>`);
-            return;
+        } else {
+            validateNote(child, `${path}/Note[${String(index)}]`, state);
         }
-        validateNote(child, `${path}/Note[${String(index)}]`, state);
-    });
+        index += 1;
+    }
 }
 
 function validateClip(element: Element, path: string, state: ValidationState): void {
@@ -443,7 +436,13 @@ function validatePoints(element: Element, path: string, state: ValidationState):
             continue;
         }
         if (pt.tagName === 'RealPoint') {
-            checkAttributes(pt, new Set(['time', 'value', 'interpolation']), ['time', 'value'], `${path}/RealPoint[${String(i)}]`, state);
+            checkAttributes(
+                pt,
+                new Set(['time', 'value', 'interpolation']),
+                ['time', 'value'],
+                `${path}/RealPoint[${String(i)}]`,
+                state
+            );
             const interp = pt.getAttribute('interpolation');
             if (interp !== null && !VALID_INTERPOLATIONS.has(interp)) {
                 state.errors.push(`${path}/RealPoint[${String(i)}]: invalid interpolation "${interp}"`);
@@ -465,26 +464,28 @@ function validatePoints(element: Element, path: string, state: ValidationState):
 
 function validateLanes(element: Element, path: string, state: ValidationState): void {
     validateTimelineAttributes(element, path, state);
-    Array.from(element.children).forEach((child, index) => {
+    let index = 0;
+    for (const child of Array.from(element.children)) {
         if (!TIMELINE_CONTENT_TAGS.has(child.tagName)) {
             state.errors.push(`${path}: unexpected child <${child.tagName}>`);
-            return;
-        }
-        if (child.tagName === 'Clips') {
+        } else if (child.tagName === 'Clips') {
             validateTimelineAttributes(child, `${path}/Clips[${String(index)}]`, state);
-            Array.from(child.children).forEach((clip, clipIdx) => {
+            let clipIdx = 0;
+            for (const clip of Array.from(child.children)) {
                 if (clip.tagName !== 'Clip') {
                     state.errors.push(`${path}/Clips[${String(index)}]: unexpected child <${clip.tagName}>`);
-                    return;
+                } else {
+                    validateClip(clip, `${path}/Clips[${String(index)}]/Clip[${String(clipIdx)}]`, state);
                 }
-                validateClip(clip, `${path}/Clips[${String(index)}]/Clip[${String(clipIdx)}]`, state);
-            });
+                clipIdx += 1;
+            }
         } else if (child.tagName === 'Points') {
             validatePoints(child, `${path}/Points[${String(index)}]`, state);
         } else if (child.tagName === 'Lanes') {
             validateLanes(child, `${path}/Lanes[${String(index)}]`, state);
         }
-    });
+        index += 1;
+    }
 }
 
 function validateMarkers(element: Element, path: string, state: ValidationState): void {
@@ -493,19 +494,27 @@ function validateMarkers(element: Element, path: string, state: ValidationState)
     if (children.length === 0) {
         state.errors.push(`${path}: <Markers> must contain at least one <Marker>`);
     }
-    children.forEach((child, index) => {
+    let index = 0;
+    for (const child of children) {
         if (child.tagName !== 'Marker') {
             state.errors.push(`${path}: unexpected child <${child.tagName}>`);
-            return;
+        } else {
+            checkAttributes(
+                child,
+                new Set([...NAMEABLE_ATTRS, 'time']),
+                ['time'],
+                `${path}/Marker[${String(index)}]`,
+                state
+            );
+            if (!isFiniteNumberString(child.getAttribute('time'))) {
+                state.errors.push(`${path}/Marker[${String(index)}]: time must be numeric`);
+            }
+            if (child.children.length > 0) {
+                state.errors.push(`${path}/Marker[${String(index)}]: expected no children`);
+            }
         }
-        checkAttributes(child, new Set([...NAMEABLE_ATTRS, 'time']), ['time'], `${path}/Marker[${String(index)}]`, state);
-        if (!isFiniteNumberString(child.getAttribute('time'))) {
-            state.errors.push(`${path}/Marker[${String(index)}]: time must be numeric`);
-        }
-        if (child.children.length > 0) {
-            state.errors.push(`${path}/Marker[${String(index)}]: expected no children`);
-        }
-    });
+        index += 1;
+    }
 }
 
 function validateProjectXmlAgainstXsd(xml: string): string[] {
@@ -513,8 +522,8 @@ function validateProjectXmlAgainstXsd(xml: string): string[] {
     const root = doc.documentElement;
     const state: ValidationState = { errors: [], ids: new Set(), idRefs: [] };
 
-    if (!root || root.tagName !== 'Project') {
-        return [`Expected root <Project>, got <${root?.tagName ?? 'null'}>`];
+    if (root.tagName !== 'Project') {
+        return [`Expected root <Project>, got <${root.tagName}>`];
     }
     checkAttributes(root, new Set(['version']), ['version'], 'Project', state);
     const rootChildren = checkOrderedUniqueChildren(
@@ -535,7 +544,12 @@ function validateProjectXmlAgainstXsd(xml: string): string[] {
 
     for (const transport of rootChildren.get('Transport') ?? []) {
         checkAttributes(transport, new Set(), [], 'Project/Transport', state);
-        const tChildren = checkOrderedUniqueChildren(transport, ['Tempo', 'TimeSignature'], 'Project/Transport', state);
+        const tChildren = checkOrderedUniqueChildren(
+            transport,
+            ['Tempo', 'TimeSignature'],
+            'Project/Transport',
+            state
+        );
         for (const tempo of tChildren.get('Tempo') ?? []) {
             validateRealParameter(tempo, 'Project/Transport/Tempo', state);
         }
@@ -546,7 +560,8 @@ function validateProjectXmlAgainstXsd(xml: string): string[] {
 
     for (const structure of rootChildren.get('Structure') ?? []) {
         checkAttributes(structure, new Set(), [], 'Project/Structure', state);
-        Array.from(structure.children).forEach((child, index) => {
+        let index = 0;
+        for (const child of Array.from(structure.children)) {
             if (child.tagName === 'Track') {
                 validateTrack(child, `Project/Structure/Track[${String(index)}]`, state);
             } else if (child.tagName === 'Channel') {
@@ -554,7 +569,8 @@ function validateProjectXmlAgainstXsd(xml: string): string[] {
             } else {
                 state.errors.push(`Project/Structure: unexpected child <${child.tagName}>`);
             }
-        });
+            index += 1;
+        }
     }
 
     for (const arrangement of rootChildren.get('Arrangement') ?? []) {
@@ -766,7 +782,13 @@ function buildRichProjectFixture(): ProjectData {
                         },
                     ],
                     devices: [
-                        { id: 'dev-comp', type: 'builtin-compressor', name: 'Glue', bypassed: true, parameterValues: {} },
+                        {
+                            id: 'dev-comp',
+                            type: 'builtin-compressor',
+                            name: 'Glue',
+                            bypassed: true,
+                            parameterValues: {},
+                        },
                         { id: 'dev-meter', type: 'analyzer', name: 'Scope', bypassed: false, parameterValues: {} },
                     ],
                     sends: [],
@@ -818,7 +840,13 @@ function buildRichProjectFixture(): ProjectData {
                         },
                     ],
                     devices: [
-                        { id: 'dev-synth', type: 'builtin-synth', name: 'Lead Synth', bypassed: false, parameterValues: {} },
+                        {
+                            id: 'dev-synth',
+                            type: 'builtin-synth',
+                            name: 'Lead Synth',
+                            bypassed: false,
+                            parameterValues: {},
+                        },
                     ],
                     sends: [],
                     midiFx: [],
@@ -890,9 +918,7 @@ describe('serializeProjectXml — Bitwig Project.xsd schema conformance', () => 
                 ['buf-kick', 'audio/kick.wav'],
                 ['buf-no-meta', 'audio/nometa.wav'],
             ]),
-            audioMetadataByBufferId: new Map([
-                ['buf-kick', { channels: 2, sampleRate: 48_000, duration: 1.935484 }],
-            ]),
+            audioMetadataByBufferId: new Map([['buf-kick', { channels: 2, sampleRate: 48_000, duration: 1.935484 }]]),
         });
 
         expect(validateProjectXmlAgainstXsd(xml)).toEqual([]);
@@ -919,7 +945,7 @@ describe('serializeProjectXml — Bitwig Project.xsd schema conformance', () => 
         expect(validateProjectXmlAgainstXsd(xml)).toEqual([]);
     });
 
-    it('allocates unique valid xs:NCName IDs when track IDs collide with generated channel IDs or start with digits', () => {
+    it('allocates unique xs:NCName IDs for colliding or digit-prefixed track IDs', () => {
         const base = buildRichProjectFixture();
         const templateTrack = base.arrangement.tracks[3]!;
         const midiTrack = base.arrangement.tracks[4]!;
@@ -961,11 +987,12 @@ describe('serializeProjectXml — Bitwig Project.xsd schema conformance', () => 
         expect(xml).toContain('<Clips track="id_123-track"');
     });
 
-    it('emits valid xs:int values for fractional pitches and time signatures, and handles empty tracks, empty notes, and playStart', () => {
+    it('formats xs:int pitches and time signatures and handles empty tracks, empty notes, and playStart', () => {
         const emptyTracksProject = buildRichProjectFixture();
         emptyTracksProject.arrangement.tracks = [];
         emptyTracksProject.markers = [];
-        expect(validateProjectXmlAgainstXsd(serializeProjectXml({ project: emptyTracksProject, audioPathByBufferId: new Map() }))).toEqual([]);
+        const emptyXml = serializeProjectXml({ project: emptyTracksProject, audioPathByBufferId: new Map() });
+        expect(validateProjectXmlAgainstXsd(emptyXml)).toEqual([]);
 
         const project = buildRichProjectFixture();
         const audioTrack = project.arrangement.tracks[3]!;
@@ -1017,14 +1044,21 @@ describe('serializeProjectXml — Bitwig Project.xsd schema conformance', () => 
         {
             label: 'Solo child element',
             mutate: (xml) =>
-                xml.replace('<Volume value="1" unit="linear"/>', '<Volume value="1" unit="linear"/><Solo value="false"/>'),
+                xml.replace(
+                    '<Volume value="1" unit="linear"/>',
+                    '<Volume value="1" unit="linear"/><Solo value="false"/>'
+                ),
         },
         {
             label: 'Channel child order',
             mutate: (xml) =>
                 xml.replace(
-                    '<Mute value="false"/>\n                <Pan value="0.5" unit="normalized"/>\n                <Volume value="1" unit="linear"/>',
-                    '<Volume value="1" unit="linear"/>\n                <Pan value="0.5" unit="normalized"/>\n                <Mute value="false"/>'
+                    '<Mute value="false"/>\n' +
+                        '                <Pan value="0.5" unit="normalized"/>\n' +
+                        '                <Volume value="1" unit="linear"/>',
+                    '<Volume value="1" unit="linear"/>\n' +
+                        '                <Pan value="0.5" unit="normalized"/>\n' +
+                        '                <Mute value="false"/>'
                 ),
         },
         {
@@ -1050,7 +1084,10 @@ describe('serializeProjectXml — Bitwig Project.xsd schema conformance', () => 
         {
             label: 'Track contentType mix',
             mutate: (xml) =>
-                xml.replace('id="master-1" name="Master" contentType="audio"', 'id="master-1" name="Master" contentType="mix"'),
+                xml.replace(
+                    'id="master-1" name="Master" contentType="audio"',
+                    'id="master-1" name="Master" contentType="mix"'
+                ),
         },
         {
             label: 'missing Target in TempoAutomation',
@@ -1061,7 +1098,8 @@ describe('serializeProjectXml — Bitwig Project.xsd schema conformance', () => 
             mutate: (xml) =>
                 xml.replace(
                     '</Lanes>',
-                    '    <Points target="tempo" timeUnit="beats"><RealPoint time="0" value="124"/></Points>\n        </Lanes>'
+                    '    <Points target="tempo" timeUnit="beats"><RealPoint time="0" value="124"/></Points>\n' +
+                        '        </Lanes>'
                 ),
         },
         {

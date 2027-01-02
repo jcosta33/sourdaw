@@ -4,16 +4,22 @@ import { formatContentAddressedWavPath, hashBytesSha256 } from '#/infra/archive/
 
 type BuiltClip = {
     bufferId?: string;
+    fadeInBeats: number;
+    fadeOutBeats: number;
+    gain: number;
 };
 
 type BuiltTrack = {
     clips: BuiltClip[];
+    devices: [];
+    sends: [];
 };
 
 type BuiltProjectData = {
     data: {
         meta: { name: string };
         arrangement: { tracks: BuiltTrack[] };
+        automation: { lanes: [] };
     };
     missingBufferCount: number;
 };
@@ -118,10 +124,16 @@ function create_built_project_data(): BuiltProjectData {
             arrangement: {
                 tracks: [
                     {
-                        clips: [{ bufferId: 'drum loop/1?' }, { bufferId: 'missing:buffer' }],
+                        clips: [
+                            { bufferId: 'drum loop/1?', fadeInBeats: 0, fadeOutBeats: 0, gain: 1 },
+                            { bufferId: 'missing:buffer', fadeInBeats: 0, fadeOutBeats: 0, gain: 1 },
+                        ],
+                        devices: [],
+                        sends: [],
                     },
                 ],
             },
+            automation: { lanes: [] },
         },
         missingBufferCount: 0,
     };

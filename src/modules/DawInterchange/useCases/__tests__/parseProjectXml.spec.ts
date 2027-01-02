@@ -170,15 +170,19 @@ describe('parseProjectXml — channel info parsing', () => {
         expect(result.tracks[0]).toMatchObject({ volume: 0.8, pan: 0, mute: false, solo: false, deviceTypes: [] });
     });
 
-    it('maps pan 0.5→0 (centre) and 1.0→1 (right), and reads mute/solo from both attribute and legacy element', () => {
+    it('reads pan, mute, and solo from both Channel@solo and legacy <Solo>', () => {
         const legacyChannel =
             '<Channel><Volume value="0.5"/><Pan value="1.0"/><Mute value="true"/><Solo value="true"/></Channel>';
-        const legacyResult = parseProjectXml(project(`<Structure><Track id="t0">${legacyChannel}</Track></Structure>`));
+        const legacyResult = parseProjectXml(
+            project(`<Structure><Track id="t0">${legacyChannel}</Track></Structure>`)
+        );
         expect(legacyResult.tracks[0]).toMatchObject({ volume: 0.5, pan: 1, mute: true, solo: true });
 
         const schemaChannel =
             '<Channel role="regular" solo="true"><Mute value="false"/><Pan value="0.5" unit="normalized"/><Volume value="0.75" unit="linear"/></Channel>';
-        const schemaResult = parseProjectXml(project(`<Structure><Track id="t1">${schemaChannel}</Track></Structure>`));
+        const schemaResult = parseProjectXml(
+            project(`<Structure><Track id="t1">${schemaChannel}</Track></Structure>`)
+        );
         expect(schemaResult.tracks[0]).toMatchObject({ volume: 0.75, pan: 0, mute: false, solo: true });
         expect(schemaResult.warnings).toEqual([]);
     });
@@ -604,11 +608,17 @@ describe('parseProjectXml — master-track automation', () => {
                 context: 'Arrangement',
                 handling: 'dropped',
             },
-            { kind: 'unsupported-automation', sourceType: 'Points', name: 'Cutoff', context: 'Lead', handling: 'dropped' },
+            {
+                kind: 'unsupported-automation',
+                sourceType: 'Points',
+                name: 'Cutoff',
+                context: 'Lead',
+                handling: 'dropped',
+            },
         ]);
     });
 
-    it('parses top-level TempoAutomation and TimeSignatureAutomation directly under Arrangement even without Lanes', () => {
+    it('parses top-level TempoAutomation and TimeSignatureAutomation without Lanes', () => {
         const xml =
             '<Structure/>' +
             '<Arrangement>' +

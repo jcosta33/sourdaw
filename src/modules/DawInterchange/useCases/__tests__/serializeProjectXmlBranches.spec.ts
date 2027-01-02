@@ -182,7 +182,9 @@ describe('serializeProjectXml — channel gain/pan clamping', () => {
     it('clamps gain above the fader ceiling down to it', () => {
         const project = buildProject([buildTrack({ gain: 5 })]);
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
-        expect(xml).toContain(`<Volume value="${String(Math.round(FADER_MAX_GAIN * 1_000_000) / 1_000_000)}" unit="linear"/>`);
+        expect(xml).toContain(
+            `<Volume value="${String(Math.round(FADER_MAX_GAIN * 1_000_000) / 1_000_000)}" unit="linear"/>`
+        );
     });
 
     it('carries a gain above unity through unflattened', () => {

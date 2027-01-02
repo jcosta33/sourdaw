@@ -392,7 +392,9 @@ describe('serializeProjectXml — markers + devices + escaping', () => {
         track.gain = 5; // clamps to the fader's +6 dB ceiling, not to unity
         track.pan = -2; // clamps to -1 → normalised (−1+1)/2 = 0
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
-        expect(xml).toContain(`<Volume value="${String(Math.round(FADER_MAX_GAIN * 1_000_000) / 1_000_000)}" unit="linear"/>`);
+        expect(xml).toContain(
+            `<Volume value="${String(Math.round(FADER_MAX_GAIN * 1_000_000) / 1_000_000)}" unit="linear"/>`
+        );
         expect(xml).toContain('<Pan value="0" unit="normalized"/>');
     });
 

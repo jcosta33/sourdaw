@@ -114,15 +114,19 @@ function readChannelVolume(channel: XmlQuery): number {
     return volumeNode.attrNumber('value', 0.8);
 }
 
+function readChannelSolo(channel: XmlQuery): boolean {
+    const soloAttr = channel.attr('solo');
+    if (soloAttr !== null) {
+        return channel.attrBool('solo', false);
+    }
+    return channel.child(SOLO)?.attrBool('value', false) ?? false;
+}
+
 function readChannelMixer(channel: XmlQuery): { volume: number; pan: number; mute: boolean; solo: boolean } {
     const volume = readChannelVolume(channel);
     const pan = channel.child(PAN)?.attrNumber('value', 0.5) ?? 0.5;
     const mute = channel.child(MUTE)?.attrBool('value', false) ?? false;
-    const soloAttr = channel.attr('solo');
-    const solo =
-        soloAttr !== null
-            ? channel.attrBool('solo', false)
-            : (channel.child(SOLO)?.attrBool('value', false) ?? false);
+    const solo = readChannelSolo(channel);
     return { volume, pan, mute, solo };
 }
 

@@ -102,7 +102,7 @@ function buildCleanProject(): ProjectData {
 }
 
 describe('collectDawProjectExportOmissions', () => {
-    it('returns an empty list for a clean project with empty automation lanes, gain 1, and empty device parameters', () => {
+    it('returns [] for a clean project with empty automation lanes, gain 1, and empty device parameters', () => {
         const project = buildCleanProject();
         project.automation.lanes = [
             {
