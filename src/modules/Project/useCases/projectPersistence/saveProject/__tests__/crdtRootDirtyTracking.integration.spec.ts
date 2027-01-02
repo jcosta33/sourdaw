@@ -58,7 +58,9 @@ import { setActiveYeastDevice, yeastStore } from '#/modules/Yeast/stores';
 
 import { createProjectId } from '../../../../models/ProjectData';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
+import { arrangementStore } from '../../../../stores/arrangementStore';
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
+import { buildProjectData } from '../../fileIO/buildProjectData';
 import { runProjectLoadTransaction } from '../../helpers/runProjectLoadTransaction';
 import { savedProjectWitness } from '../../helpers/savedProjectWitness';
 import { stopActiveAutoSave } from '../../helpers/stopActiveAutoSave';
@@ -653,5 +655,42 @@ describe('CRDT root dirty tracking integration', () => {
         expect(await loadProject({ transaction: runProjectLoadTransaction() })).toBe(true);
         expect(projectStore.value?.projectId).toBe(projectId);
         expect(projectStore.value?.dirty).toBe(false);
+    });
+
+    it('keeps clean projects clean across active-arrangement sync while marking durable arrangement edits dirty', async () => {
+        localStorage.clear();
+        installMultiDatabaseIndexedDb();
+
+        try {
+            expect(await newProject('Arrangement Sync Song')).toBe(true);
+            flushAutomergeStorageWrites();
+            expect(projectStore.value?.dirty).toBe(false);
+
+            createCrdtDoc('branch_sync_check');
+            expect(projectStore.value?.dirty).toBe(false);
+
+            const built = await buildProjectData();
+            expect(built).not.toBeNull();
+            flushAutomergeStorageWrites();
+            expect(projectStore.value?.dirty).toBe(false);
+
+            const currentArrangements = arrangementStore.value;
+            if (!currentArrangements) {
+                throw new Error('Expected arrangementStore state');
+            }
+            arrangementStore.set({
+                ...currentArrangements,
+                arrangements: currentArrangements.arrangements.map((entry) =>
+                    entry.id === currentArrangements.activeArrangementId
+                        ? { ...entry, name: 'Verse Arrangement' }
+                        : entry
+                ),
+            });
+            flushAutomergeStorageWrites();
+            expect(projectStore.value?.dirty).toBe(true);
+        } finally {
+            stopActiveAutoSave();
+            removeCrdtDoc('branch_sync_check');
+        }
     });
 });

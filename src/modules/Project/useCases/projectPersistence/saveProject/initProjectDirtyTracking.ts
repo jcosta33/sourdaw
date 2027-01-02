@@ -1,10 +1,17 @@
 import { mixerSnapshotProjectRevisionStore, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
-import { captureRootDocumentHeads, DOC_PREFIX_ROOT, subscribeToCrdtChanges } from '#/modules/CrdtDocument/useCases';
+import {
+    captureProjectRevision,
+    captureRootDocumentHeads,
+    DOC_PREFIX_ROOT,
+    projectRevisionMatchesLiveIgnoringSaveWrites,
+    subscribeToCrdtChanges,
+} from '#/modules/CrdtDocument/useCases';
 import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
 
 import { markDirty } from './markDirty';
 
 const EXCLUDED_ROOT_SLOTS: ReadonlySet<string> = new Set(['actionHistory', 'commandBatchIdempotency', 'projectMeta']);
+const SAVE_SYNC_ROOT_SLOTS: ReadonlySet<string> = new Set([...EXCLUDED_ROOT_SLOTS, 'arrangements']);
 
 function headsEqual(left: readonly string[], right: readonly string[]): boolean {
     if (left.length !== right.length) {
@@ -30,18 +37,28 @@ export function initProjectDirtyTracking(
     subscribeSetlistEdits?: (onCommit: () => void) => () => void
 ): () => void {
     let lastRootHeads = captureRootDocumentHeads();
+    let lastProjectRevision = captureProjectRevision();
     const unsubscribeCrdt = subscribeToCrdtChanges((docId, hint) => {
         if (docId !== undefined && docId !== DOC_PREFIX_ROOT) {
+            lastProjectRevision = captureProjectRevision();
             return;
         }
         const previousHeads = lastRootHeads;
         const currentHeads = captureRootDocumentHeads();
         lastRootHeads = currentHeads;
+        const previousRevision = lastProjectRevision;
+        lastProjectRevision = captureProjectRevision();
         if (previousHeads.length > 0 && currentHeads.length > 0 && headsEqual(previousHeads, currentHeads)) {
             return;
         }
         if (docId === DOC_PREFIX_ROOT && hint !== undefined) {
             if (!hint.localSlots.some((slot) => !EXCLUDED_ROOT_SLOTS.has(slot))) {
+                return;
+            }
+            if (
+                hint.localSlots.every((slot) => SAVE_SYNC_ROOT_SLOTS.has(slot)) &&
+                projectRevisionMatchesLiveIgnoringSaveWrites(previousRevision)
+            ) {
                 return;
             }
         }
