@@ -305,8 +305,17 @@ export async function prepareProjectDirectoryRead(
             freezeProjectId: entry.freezeProjectId,
         };
     }
+    let branchState: unknown;
+    if (content.branches !== undefined) {
+        try {
+            branchState = JSON.parse(content.branches);
+        } catch (error) {
+            throw new Error('Project directory branch list is invalid', { cause: error });
+        }
+    }
     const preparedDocument = await prepareExternalProjectDocument(content.document, binding.projectId, {
         maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION,
+        ...(branchState !== undefined ? { branchState } : {}),
     });
     if (!shouldContinue()) {
         throw new Error('Project directory document validation was superseded');

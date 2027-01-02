@@ -32,6 +32,7 @@ type ProjectDirectoryGeneration<Pcm> = {
     manifest: ProjectDirectoryManifest;
     document: Uint8Array;
     snapshot: string;
+    branches?: string;
     media: Map<string, Uint8Array>;
     pcm: Pcm;
 };
@@ -63,6 +64,7 @@ type WriteProjectDirectoryInput = {
     projectId: string;
     document: Uint8Array;
     snapshot: string;
+    branches?: string;
     media: ReadonlyMap<string, Blob>;
     unavailableOriginals: readonly string[];
     pcm: ReadonlyMap<string, AudioBuffer>;
@@ -280,6 +282,11 @@ async function readDirectoryGeneration<Pcm>(
             const document = await readVerifiedFile(directory, manifest.document, checkCurrent);
             const snapshotBytes = await readVerifiedFile(directory, manifest.snapshot, checkCurrent);
             const snapshot = new TextDecoder('utf-8', { fatal: true }).decode(snapshotBytes);
+            let branches: string | undefined;
+            if (manifest.branches) {
+                const branchesBytes = await readVerifiedFile(directory, manifest.branches, checkCurrent);
+                branches = new TextDecoder('utf-8', { fatal: true }).decode(branchesBytes);
+            }
             const media = new Map<string, Uint8Array>();
             for (const entry of manifest.media) {
                 const bytes = await readMedia(entry);
@@ -290,7 +297,14 @@ async function readDirectoryGeneration<Pcm>(
             checkCurrent();
             const pcm = await readPcm(manifest.pcm, snapshot);
             checkCurrent();
-            return { manifest, document, snapshot, media, pcm };
+            return {
+                manifest,
+                document,
+                snapshot,
+                ...(branches !== undefined ? { branches } : {}),
+                media,
+                pcm,
+            };
         } catch (error) {
             checkCurrent();
             if (error instanceof ProjectPcmDestinationError || isProjectVersionTooNewError(error)) {
@@ -418,6 +432,7 @@ async function writeProjectDirectory({
     projectId,
     document,
     snapshot,
+    branches,
     media,
     unavailableOriginals,
     pcm,
@@ -445,6 +460,18 @@ async function writeProjectDirectory({
     await writeContentFile(directory, documentEntry.path, document, isCurrent);
     await writeContentFile(directory, snapshotEntry.path, snapshotBytes, isCurrent);
 
+    let branchesEntry: StoredFile | undefined;
+    if (branches !== undefined) {
+        const branchesBytes = encoder.encode(branches);
+        const branchesHash = await hashBytes(branchesBytes);
+        branchesEntry = {
+            path: fileNameForHash('branches', branchesHash, 'json'),
+            sha256: branchesHash,
+            byteLength: branchesBytes.byteLength,
+        };
+        await writeContentFile(directory, branchesEntry.path, branchesBytes, isCurrent);
+    }
+
     const mediaEntries = await projectOriginalMedia.write(directory, media, checkCurrent, fileNameForHash);
     const pcmEntries = await writePcmFiles(directory, pcm, freezeProjectIdByBufferId, isCurrent);
 
@@ -458,6 +485,7 @@ async function writeProjectDirectory({
         generation: crypto.randomUUID(),
         document: documentEntry,
         snapshot: snapshotEntry,
+        ...(branchesEntry !== undefined ? { branches: branchesEntry } : {}),
         media: mediaEntries,
         unavailableOriginals: [...unavailableOriginals],
         pcm: pcmEntries,

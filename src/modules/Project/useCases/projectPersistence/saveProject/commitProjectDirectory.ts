@@ -1,4 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
+import { branchStore } from '#/modules/CrdtDocument/stores';
 import { exportSdawFile } from '#/modules/CrdtDocument/useCases';
 
 import { projectOriginalMediaPort } from '../../../ports/projectOriginalMediaPort';
@@ -115,7 +116,9 @@ export async function commitProjectDirectory({
     assertSnapshotContinuation();
     const pcm = await collectProjectDirectoryPcm(built.requiredAudioBufferIds, isCurrent);
     assertSnapshotContinuation();
-    const document = new Uint8Array(await exportSdawFile().arrayBuffer());
+    const branchState = branchStore.value;
+    const documentBlob = exportSdawFile();
+    const document = new Uint8Array(await documentBlob.arrayBuffer());
     assertSnapshotContinuation();
     await runFolderStep(root.name, () =>
         projectDirectory.write({
@@ -123,6 +126,7 @@ export async function commitProjectDirectory({
             projectId,
             document,
             snapshot: JSON.stringify(built.data),
+            branches: branchState ? JSON.stringify(branchState) : undefined,
             media: originals.media,
             unavailableOriginals: originals.unavailable,
             pcm,

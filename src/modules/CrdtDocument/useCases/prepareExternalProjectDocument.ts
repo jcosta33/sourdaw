@@ -10,18 +10,21 @@ import { resetActionReplayAuthority } from '#/modules/Command/useCases';
 import { createNewerDocumentVersionError } from '../errors/NewerDocumentVersionError';
 import { createSdawFormatError } from '../errors/SdawFormatError';
 import { type DocumentBundle } from '../models/CrdtDocumentTypes';
-import { DEFAULT_CRDT_ROOT_LINEAGE } from '../models/CrdtRootLineage';
 import { automergeRepository, type DecodedBundle } from '../repositories/automergeRepository';
 import { branchStateAuthority, type BranchResetHandle } from '../repositories/branchStateAuthority';
 import { advancePersistenceAuthority } from '../repositories/crdtPersistence/advancePersistenceAuthority';
+import { compareIncrementalKeys } from '../repositories/crdtPersistence/compareIncrementalKeys';
+import { concatPersistenceBytes } from '../repositories/crdtPersistence/concatPersistenceBytes';
+import { loadPersistenceSnapshotFromIdb } from '../repositories/crdtPersistence/loadPersistenceSnapshotFromIdb';
 import { type CrdtPersistenceAuthority } from '../repositories/crdtPersistence/persistenceAuthorityModel';
 import { agentProjectRepairStateStore } from '../stores/agentProjectRepairStateStore';
-import { branchStore, createDefaultBranchStoreState, type BranchStoreState } from '../stores/branchStore';
+import { branchStore, readBranchStoreStateRecord, type BranchStoreState } from '../stores/branchStore';
 
 import { beginPersistenceReplacement } from './beginPersistenceReplacement';
 import { committedPersistenceAuthority } from './committedPersistenceAuthority';
 import { DOC_PREFIX_ROOT } from './crdtDocumentTypes';
 import { readDurablePersistenceAuthority } from './readDurablePersistenceAuthority';
+import { reconcileExternalBranchState } from './reconcileExternalBranchState';
 import { type CrdtProjectResetResult } from './resetCrdtProject';
 import { decodeSdawFile } from './sdawFileFormat/decodeSdawFile';
 
@@ -97,24 +100,67 @@ function installPreparedDirectoryBundle(
 ): void {
     // Drain writes owned by the outgoing repository and install the incoming
     // decoded bundle in one synchronous turn after `beginReset` so branch
-    // hydrations never project Main over a live outgoing project.
+    // hydrations never project a stale branch list over the replacement.
     flushAutomergeStorageWrites();
     automergeRepository.installPrepared(decoded, () => {
         switchState.installed = true;
-        beginPersistenceReplacement({ epoch, old });
+        beginPersistenceReplacement({ epoch, old, rootLineage: branchState.activeBranchId });
         resetAutomergeStorageProjections(DOC_PREFIX_ROOT);
         agentProjectRepairStateStore.set(null);
         reportAuthorityReplaced();
         resetActionReplayAuthority();
-        // The directory bundle's root is its saved active project. Branch
-        // metadata is stored separately and may still name the outgoing
-        // project, so project the default Main list recorded in the reset.
         branchStore.set(branchState);
     });
 }
 
+async function readSameProjectStoredBranchState(projectId: string): Promise<BranchStoreState | null> {
+    let snapshot;
+    try {
+        snapshot = await loadPersistenceSnapshotFromIdb();
+    } catch {
+        return null;
+    }
+
+    const rootBytes = snapshot?.bundle?.get(DOC_PREFIX_ROOT);
+    if (!snapshot?.bundle || !rootBytes) {
+        return null;
+    }
+
+    const incrementalPrefix = `${DOC_PREFIX_ROOT}:incremental:`;
+    const incrementalKeys: string[] = [];
+    for (const key of snapshot.bundle.keys()) {
+        if (key.startsWith(incrementalPrefix)) {
+            incrementalKeys.push(key);
+        }
+    }
+    incrementalKeys.sort(compareIncrementalKeys);
+    const incrementalChunks: Uint8Array[] = [];
+    for (const key of incrementalKeys) {
+        const chunk = snapshot.bundle.get(key);
+        if (chunk) {
+            incrementalChunks.push(chunk);
+        }
+    }
+
+    let doc: unknown;
+    try {
+        doc = load(concatPersistenceBytes(rootBytes, incrementalChunks));
+    } catch {
+        return null;
+    }
+
+    if (!isRecord(doc) || !isRecord(doc.projectMeta) || doc.projectMeta.projectId !== projectId) {
+        return null;
+    }
+
+    await branchStateAuthority.whenSettled();
+    return branchStateAuthority.readStoredState();
+}
+
 async function commitExternalProjectBundle(
     bundle: DocumentBundle,
+    projectId: string,
+    folderBranchState: BranchStoreState | null,
     { onAuthorityReplaced, isQuietAtSwitch }: CommitExternalProjectDocumentInput = {}
 ): Promise<CrdtProjectResetResult> {
     // Decode before recording the durable branch reset marker so the outgoing
@@ -140,13 +186,20 @@ async function commitExternalProjectBundle(
         return { status: 'refused', reason: 'authority-unavailable' };
     }
 
+    const sameProjectStoredBranchState =
+        folderBranchState === null ? await readSameProjectStoredBranchState(projectId) : null;
+    const branchState = reconcileExternalBranchState({
+        bundle,
+        folderBranchState,
+        sameProjectStoredBranchState,
+    });
+
     const epoch = crypto.randomUUID();
     // The exact authority the replacement's first full save will commit:
     // the compare-and-swap claims `old`, so the record can name its
     // result before the save runs, and that is what makes a crash
     // classifiable and prevents cross-project merges.
-    const target = advancePersistenceAuthority(old, epoch, DEFAULT_CRDT_ROOT_LINEAGE);
-    const branchState = createDefaultBranchStoreState();
+    const target = advancePersistenceAuthority(old, epoch, branchState.activeBranchId);
 
     const begun = await branchStateAuthority.beginReset({ old, target, intended: branchState });
     if (begun.status === 'refused') {
@@ -193,7 +246,7 @@ async function commitExternalProjectBundle(
 export async function prepareExternalProjectDocument(
     bytes: Uint8Array,
     projectId: string,
-    options?: { maxSupportedDocumentVersion?: number }
+    options?: { maxSupportedDocumentVersion?: number; branchState?: unknown }
 ): Promise<{
     commit: (input?: CommitExternalProjectDocumentInput) => Promise<CrdtProjectResetResult>;
     rootMediaSlots: { tracks: unknown; arrangements: unknown; loopStation?: unknown };
@@ -208,12 +261,20 @@ export async function prepareExternalProjectDocument(
     }
     const root = readProjectRoot(rootBytes, projectId, options?.maxSupportedDocumentVersion);
 
+    let folderBranchState: BranchStoreState | null = null;
+    if (options?.branchState !== undefined) {
+        folderBranchState = readBranchStoreStateRecord(options.branchState);
+        if (folderBranchState === null) {
+            throw new Error('Project directory branch list is invalid');
+        }
+    }
+
     return {
         rootMediaSlots: {
             tracks: root.tracks ?? null,
             arrangements: root.arrangements ?? null,
             loopStation: root.loopStation,
         },
-        commit: (input) => commitExternalProjectBundle(bundle, input),
+        commit: (input) => commitExternalProjectBundle(bundle, projectId, folderBranchState, input),
     };
 }

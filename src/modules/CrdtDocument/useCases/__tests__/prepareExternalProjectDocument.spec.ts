@@ -1,4 +1,4 @@
-import { change, getAllChanges, getHeads, init, save } from '@automerge/automerge';
+import { change, clone, getAllChanges, getHeads, init, save } from '@automerge/automerge';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,6 +10,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 
+import { fillAgentProjectInspectionPort } from '../../__tests__/fillRegisteredPorts';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStateAuthority } from '../../repositories/branchStateAuthority';
 import { branchStateEnvelopeStorage } from '../../repositories/branchStateEnvelopeStorage';
@@ -20,9 +21,14 @@ import { branchStore, createDefaultBranchStoreState } from '../../stores/branchS
 import { beginPersistenceReplacement } from '../beginPersistenceReplacement';
 import { captureProjectRootIdentity } from '../captureProjectRootIdentity';
 import { compactProject } from '../compactProject';
+import { branchSwitchTransport } from '../crdtBranching/branchSwitchTransport';
+import { forkProjectBranch } from '../crdtBranching/forkProjectBranch';
+import { switchBranch } from '../crdtBranching/switchBranch';
 import { DOC_PREFIX_ROOT } from '../crdtDocumentTypes';
 import { isNewerDocumentVersionError } from '../isNewerDocumentVersionError';
 import { prepareExternalProjectDocument } from '../prepareExternalProjectDocument';
+import { kernelSlotProjections, projectSlotProjectionRegistry } from '../projection/projectSlotProjections';
+import { registerCrdtStorageRuntime } from '../registerCrdtStorageRuntime';
 import { encodeSdawFile } from '../sdawFileFormat/encodeSdawFile';
 import { sessionUndoWitnessStampPort } from '../sessionUndoWitnessStampPort';
 import { whenBranchStateSettled } from '../whenBranchStateSettled';
@@ -34,6 +40,25 @@ class UnavailableWorker {
 }
 
 const projectId = '00000000-0000-4000-8000-000000000001';
+
+const testBranchSwitchTransport = {
+    isIdle: () => true,
+    stop: () => Promise.resolve(),
+    hasActiveRecording: () => false,
+    stopRecording: () => Promise.resolve(),
+};
+
+const testProjectSlotProjections = [
+    kernelSlotProjections.actionHistory,
+    kernelSlotProjections.commandBatchIdempotency,
+] as const;
+
+function configureRealBranchingPorts(): void {
+    registerCrdtStorageRuntime();
+    fillAgentProjectInspectionPort();
+    branchSwitchTransport.configure(testBranchSwitchTransport);
+    projectSlotProjectionRegistry.configure(testProjectSlotProjections);
+}
 
 describe('external project document preflight and commit', () => {
     beforeEach(() => {
@@ -55,6 +80,7 @@ describe('external project document preflight and commit', () => {
     });
 
     afterEach(() => {
+        configureAutomergeStoragePort(null);
         vi.restoreAllMocks();
         automergeRepository.reset();
         beginPersistenceReplacement({ epoch: crypto.randomUUID(), old: null });
@@ -630,5 +656,256 @@ describe('external project document preflight and commit', () => {
             });
             expect(prepared.commit).toEqual(expect.any(Function));
         }
+    });
+
+    it('preserves same-project fork list and active branch without branchState and keeps branch_main untouched on subsequent forks', async () => {
+        configureRealBranchingPorts();
+        await whenBranchStateSettled();
+        branchStateAuthority.hydrateFromDurableState();
+
+        automergeRepository.changeDoc('root', (root: Record<string, unknown>) => {
+            root.projectMeta = { projectId };
+            root.mainMarker = 'original-main';
+        });
+        await compactProject();
+
+        const dubId = await forkProjectBranch('Dub');
+        automergeRepository.changeDoc('root', (root: Record<string, unknown>) => {
+            root.dubMarker = 'dub-edit';
+        });
+        await compactProject();
+
+        const folderBytes = encodeSdawFile(automergeRepository.saveAll());
+        const prepared = await prepareExternalProjectDocument(folderBytes, projectId);
+        const committed = await prepared.commit({ isQuietAtSwitch: () => true });
+        if (committed.status !== 'replaced') {
+            throw new Error(`Expected replaced status, got ${committed.status}`);
+        }
+
+        expect(branchStore.value?.activeBranchId).toBe(dubId);
+        expect(branchStore.value?.branches.map((branch) => [branch.branchId, branch.name])).toEqual([
+            ['main', 'Main'],
+            [dubId, 'Dub'],
+        ]);
+        expect(branchStateEnvelopeStorage.read()?.reset?.target.rootLineage).toBe(dubId);
+
+        await compactProject();
+        await expect(committed.finalize()).resolves.toBe('finalized');
+
+        const snapshotAfterFinalize = await loadPersistenceSnapshotFromIdb();
+        expect(snapshotAfterFinalize?.authority.rootLineage).toBe(dubId);
+        const envelopeAfterFinalize = branchStateEnvelopeStorage.read();
+        expect(envelopeAfterFinalize?.reset).toBeNull();
+        expect(envelopeAfterFinalize?.current.activeBranchId).toBe(dubId);
+        expect(envelopeAfterFinalize?.current.branches.map((branch) => [branch.branchId, branch.name])).toEqual([
+            ['main', 'Main'],
+            [dubId, 'Dub'],
+        ]);
+
+        const tripletId = await forkProjectBranch('Triplet');
+        expect(branchStore.value?.activeBranchId).toBe(tripletId);
+        expect(automergeRepository.getDoc<Record<string, unknown>>('branch_main')?.mainMarker).toBe('original-main');
+        expect(automergeRepository.getDoc<Record<string, unknown>>('branch_main')?.dubMarker).toBeUndefined();
+    });
+
+    it('does not inherit the outgoing branch list when loading a different projectId', async () => {
+        configureRealBranchingPorts();
+        await whenBranchStateSettled();
+        branchStateAuthority.hydrateFromDurableState();
+
+        await compactProject();
+        const outgoingBranchId = await forkProjectBranch('Outgoing Dub');
+        expect(branchStore.value?.activeBranchId).toBe(outgoingBranchId);
+
+        automergeRepository.createProject('incoming-different-project');
+        automergeRepository.changeDoc('root', (root: Record<string, unknown>) => {
+            root.projectMeta = { projectId };
+        });
+        const incomingBytes = encodeSdawFile(automergeRepository.saveAll());
+
+        const prepared = await prepareExternalProjectDocument(incomingBytes, projectId);
+        const committed = await prepared.commit({ isQuietAtSwitch: () => true });
+        expect(committed.status).toBe('replaced');
+        expect(branchStore.value?.activeBranchId).toBe('main');
+        expect(branchStore.value?.branches.map((branch) => branch.branchId)).toEqual(['main']);
+    });
+
+    it('drops stored branches missing from a same-project bundle and falls back activeBranchId to Main when the active fork doc is missing', async () => {
+        configureRealBranchingPorts();
+        await whenBranchStateSettled();
+        branchStateAuthority.hydrateFromDurableState();
+
+        automergeRepository.changeDoc('root', (root: Record<string, unknown>) => {
+            root.projectMeta = { projectId };
+        });
+        await compactProject();
+
+        const keptId = await forkProjectBranch('Kept');
+        await switchBranch('main');
+        await compactProject();
+        const olderFolderBytes = encodeSdawFile(automergeRepository.saveAll());
+
+        const missingActiveId = await forkProjectBranch('Missing Active');
+        expect(branchStore.value?.activeBranchId).toBe(missingActiveId);
+
+        const prepared = await prepareExternalProjectDocument(olderFolderBytes, projectId);
+        const committed = await prepared.commit({ isQuietAtSwitch: () => true });
+        expect(committed.status).toBe('replaced');
+
+        expect(branchStore.value?.activeBranchId).toBe('main');
+        expect(branchStore.value?.branches.map((branch) => [branch.branchId, branch.name])).toEqual([
+            ['main', 'Main'],
+            [keptId, 'Kept'],
+        ]);
+    });
+
+    it('restores folder branch names and active branch from options.branchState across projects and rejects invalid branchState', async () => {
+        configureRealBranchingPorts();
+        await whenBranchStateSettled();
+        branchStateAuthority.hydrateFromDurableState();
+
+        await compactProject();
+        await forkProjectBranch('Outgoing Branch');
+
+        const incomingMain = change(init<Record<string, unknown>>(), (draft) => {
+            draft.projectMeta = { projectId };
+            draft.branchName = 'main';
+        });
+        const incomingDub = change(clone(incomingMain), (draft) => {
+            draft.branchName = 'dub';
+        });
+        const incomingBytes = encodeSdawFile(
+            new Map([
+                [DOC_PREFIX_ROOT, save(incomingDub)],
+                ['branch_main', save(incomingMain)],
+                ['branch_dub', save(incomingDub)],
+            ])
+        );
+
+        const beforeInvalid = captureProjectRootIdentity();
+        await expect(
+            prepareExternalProjectDocument(incomingBytes, projectId, { branchState: 'not-a-branch-list' })
+        ).rejects.toThrow('Project directory branch list is invalid');
+        await expect(
+            prepareExternalProjectDocument(incomingBytes, projectId, { branchState: null })
+        ).rejects.toThrow('Project directory branch list is invalid');
+        expect(captureProjectRootIdentity()).toBe(beforeInvalid);
+
+        const folderBranchState = {
+            activeBranchId: 'dub',
+            branches: [
+                {
+                    branchId: 'main',
+                    name: 'Main',
+                    rootDocId: 'branch_main',
+                    sourceBranchId: null,
+                    createdAt: 10,
+                    createdFromHeads: [],
+                    note: '',
+                },
+                {
+                    branchId: 'dub',
+                    name: 'Folder Dub',
+                    rootDocId: 'branch_dub',
+                    sourceBranchId: 'main',
+                    createdAt: 20,
+                    createdFromHeads: [],
+                    note: 'from folder',
+                },
+            ],
+        };
+
+        const prepared = await prepareExternalProjectDocument(incomingBytes, projectId, {
+            branchState: folderBranchState,
+        });
+        const committed = await prepared.commit({ isQuietAtSwitch: () => true });
+        if (committed.status !== 'replaced') {
+            throw new Error(`Expected replaced status, got ${committed.status}`);
+        }
+
+        expect(branchStore.value?.activeBranchId).toBe('dub');
+        expect(branchStore.value?.branches.map((branch) => [branch.branchId, branch.name])).toEqual([
+            ['main', 'Main'],
+            ['dub', 'Folder Dub'],
+        ]);
+
+        await compactProject();
+        await expect(committed.finalize()).resolves.toBe('finalized');
+        expect((await loadPersistenceSnapshotFromIdb())?.authority.rootLineage).toBe('dub');
+        expect(branchStateEnvelopeStorage.read()?.current.activeBranchId).toBe('dub');
+    });
+
+    it('recovers unlisted branch_* docs as Recovered branch and Recovered branch 2 both without and alongside branchState', async () => {
+        await whenBranchStateSettled();
+        branchStateAuthority.hydrateFromDurableState();
+
+        const rootDoc = change(init<Record<string, unknown>>(), (draft) => {
+            draft.projectMeta = { projectId };
+        });
+        const alphaDoc = clone(rootDoc);
+        const betaDoc = clone(rootDoc);
+
+        const withoutStateBytes = encodeSdawFile(
+            new Map([
+                [DOC_PREFIX_ROOT, save(rootDoc)],
+                ['branch_beta', save(betaDoc)],
+                ['branch_alpha', save(alphaDoc)],
+            ])
+        );
+        const preparedWithoutState = await prepareExternalProjectDocument(withoutStateBytes, projectId);
+        expect(await preparedWithoutState.commit({ isQuietAtSwitch: () => true })).toMatchObject({
+            status: 'replaced',
+        });
+        expect(branchStore.value?.activeBranchId).toBe('main');
+        expect(branchStore.value?.branches.map((branch) => [branch.branchId, branch.name, branch.rootDocId])).toEqual([
+            ['main', 'Main', 'root'],
+            ['alpha', 'Recovered branch', 'branch_alpha'],
+            ['beta', 'Recovered branch 2', 'branch_beta'],
+        ]);
+
+        const withStateBytes = encodeSdawFile(
+            new Map([
+                [DOC_PREFIX_ROOT, save(alphaDoc)],
+                ['branch_main', save(rootDoc)],
+                ['branch_known', save(alphaDoc)],
+                ['branch_unlisted2', save(betaDoc)],
+                ['branch_unlisted1', save(betaDoc)],
+            ])
+        );
+        const preparedWithState = await prepareExternalProjectDocument(withStateBytes, projectId, {
+            branchState: {
+                activeBranchId: 'known',
+                branches: [
+                    {
+                        branchId: 'main',
+                        name: 'Main',
+                        rootDocId: 'branch_main',
+                        sourceBranchId: null,
+                        createdAt: 1,
+                        createdFromHeads: [],
+                        note: '',
+                    },
+                    {
+                        branchId: 'known',
+                        name: 'Known',
+                        rootDocId: 'branch_known',
+                        sourceBranchId: 'main',
+                        createdAt: 2,
+                        createdFromHeads: [],
+                        note: '',
+                    },
+                ],
+            },
+        });
+        expect(await preparedWithState.commit({ isQuietAtSwitch: () => true })).toMatchObject({
+            status: 'replaced',
+        });
+        expect(branchStore.value?.activeBranchId).toBe('known');
+        expect(branchStore.value?.branches.map((branch) => [branch.branchId, branch.name, branch.rootDocId])).toEqual([
+            ['main', 'Main', 'branch_main'],
+            ['known', 'Known', 'branch_known'],
+            ['unlisted1', 'Recovered branch', 'branch_unlisted1'],
+            ['unlisted2', 'Recovered branch 2', 'branch_unlisted2'],
+        ]);
     });
 });

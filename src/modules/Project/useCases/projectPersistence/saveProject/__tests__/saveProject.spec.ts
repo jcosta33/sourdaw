@@ -110,6 +110,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
 vi.mock('#/modules/CrdtDocument/stores', () => ({
     agentProjectRepairStateStore: mocks.repairState,
     actionHistoryStore: mocks.actionHistory,
+    branchStore: { value: null },
     captureProjectIdentity: vi.fn(() => 'project-identity'),
     captureProjectRootIdentity: vi.fn(() => 'project-root-identity'),
 }));
