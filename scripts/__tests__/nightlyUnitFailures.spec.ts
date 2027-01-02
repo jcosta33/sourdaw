@@ -364,6 +364,28 @@ describe('findPreviousUnitFailureBaseline', () => {
         const olderBundle = makeArtifactZip(olderSummary);
         const incompleteBundle = makeArtifactZip(makeSummary({ runId: 498, headSha: PREV_SHA, complete: false }));
 
+        const listRunArtifacts = vi.fn<NightlyReportPort['listRunArtifacts']>((runId) => {
+            if (runId === 498) {
+                return Promise.resolve([
+                    makeArtifact({
+                        id: 801,
+                        workflowRunId: 498,
+                        workflowRunHeadSha: PREV_SHA,
+                        sizeInBytes: incompleteBundle.zip.length,
+                        digest: incompleteBundle.digest,
+                    }),
+                ]);
+            }
+            return Promise.resolve([
+                makeArtifact({
+                    id: 802,
+                    workflowRunId: 495,
+                    workflowRunHeadSha: OLDER_SHA,
+                    sizeInBytes: olderBundle.zip.length,
+                    digest: olderBundle.digest,
+                }),
+            ]);
+        });
         const port: NightlyReportPort = {
             listScheduledRuns: () =>
                 Promise.resolve([
@@ -374,28 +396,7 @@ describe('findPreviousUnitFailureBaseline', () => {
                     makeRun({ id: 496, headBranch: 'feature' }),
                     makeRun({ id: 495, headSha: OLDER_SHA, conclusion: 'success' }),
                 ]),
-            listRunArtifacts: (runId) => {
-                if (runId === 498) {
-                    return Promise.resolve([
-                        makeArtifact({
-                            id: 801,
-                            workflowRunId: 498,
-                            workflowRunHeadSha: PREV_SHA,
-                            sizeInBytes: incompleteBundle.zip.length,
-                            digest: incompleteBundle.digest,
-                        }),
-                    ]);
-                }
-                return Promise.resolve([
-                    makeArtifact({
-                        id: 802,
-                        workflowRunId: 495,
-                        workflowRunHeadSha: OLDER_SHA,
-                        sizeInBytes: olderBundle.zip.length,
-                        digest: olderBundle.digest,
-                    }),
-                ]);
-            },
+            listRunArtifacts,
             downloadArtifact: (artifactId) =>
                 Promise.resolve(artifactId === 801 ? incompleteBundle.zip : olderBundle.zip),
         };
@@ -406,6 +407,7 @@ describe('findPreviousUnitFailureBaseline', () => {
             headSha: OLDER_SHA,
             summary: olderSummary,
         });
+        expect(listRunArtifacts.mock.calls.map(([id]) => id)).toEqual([498, 495]);
     });
 
     it('returns unavailable when artifact is missing, expired, has invalid/mismatched digest, size, or attempt', async () => {
@@ -429,9 +431,8 @@ describe('findPreviousUnitFailureBaseline', () => {
             reason: 'unit failure artifact expired on run #499',
         });
 
-        const { zip, digest } = makeArtifactZip(
-            makeSummary({ runId: 499, attempt: 1, headSha: PREV_SHA, complete: true })
-        );
+        const summaryAttempt1 = makeSummary({ runId: 499, attempt: 1, headSha: PREV_SHA, complete: true });
+        const { zip, digest } = makeArtifactZip(summaryAttempt1);
         const makeRun499Port = (
             artifactOverrides: Partial<NightlyRunArtifact>,
             runOverrides: Partial<NightlyWorkflowRun> = {}
@@ -461,6 +462,22 @@ describe('findPreviousUnitFailureBaseline', () => {
             reason: 'unit failure artifact size mismatch on run #499',
         });
         expect(await findPreviousUnitFailureBaseline(500, makeRun499Port({}, { runAttempt: 2 }))).toEqual({
+            kind: 'available',
+            runId: 499,
+            headSha: PREV_SHA,
+            summary: summaryAttempt1,
+        });
+
+        const futureBundle = makeArtifactZip(
+            makeSummary({ runId: 499, attempt: 2, headSha: PREV_SHA, complete: true })
+        );
+        const futureAttemptPort: NightlyReportPort = {
+            listScheduledRuns: () => Promise.resolve([makeRun({ id: 499, runAttempt: 1 })]),
+            listRunArtifacts: () =>
+                Promise.resolve([makeArtifact({ sizeInBytes: futureBundle.zip.length, digest: futureBundle.digest })]),
+            downloadArtifact: () => Promise.resolve(futureBundle.zip),
+        };
+        expect(await findPreviousUnitFailureBaseline(500, futureAttemptPort)).toEqual({
             kind: 'unavailable',
             reason: 'unit failure summary invalid on run #499',
         });

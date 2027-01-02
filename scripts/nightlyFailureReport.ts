@@ -122,7 +122,7 @@ async function readBaselineArtifact(
     if (
         summary === undefined ||
         summary.runId !== run.id ||
-        summary.attempt !== run.runAttempt ||
+        summary.attempt > run.runAttempt ||
         summary.headSha !== run.headSha
     ) {
         return { unavailableReason: `unit failure summary invalid on run #${run.id}` };
