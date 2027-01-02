@@ -29,7 +29,11 @@ function inventory(root: string) {
 }
 
 export function prepareDeliveredLane(root: string, snapshot: PullRequestSnapshot): DeliveredLane | undefined {
-    if (snapshot.isCrossRepository !== false || !isLaneBranch(snapshot.headRefName) || !/^[0-9a-f]{40}$/.test(snapshot.headRefOid)) {
+    if (
+        snapshot.isCrossRepository !== false ||
+        !isLaneBranch(snapshot.headRefName) ||
+        !/^[0-9a-f]{40}$/.test(snapshot.headRefOid)
+    ) {
         return undefined;
     }
     const worktrees = inventory(root);
@@ -38,15 +42,25 @@ export function prepareDeliveredLane(root: string, snapshot: PullRequestSnapshot
     if (lanes.length === 0) {
         return undefined;
     }
-    if (lanes.length !== 1 || lane === undefined || lane.head !== snapshot.headRefOid ||
-        lane.bare || lane.detached || lane.prunable || !lane.locked || lane.lockReason !== AUTHOR_LOCK_REASON) {
+    if (
+        lanes.length !== 1 ||
+        lane === undefined ||
+        lane.head !== snapshot.headRefOid ||
+        lane.bare ||
+        lane.detached ||
+        lane.prunable ||
+        !lane.locked ||
+        lane.lockReason !== AUTHOR_LOCK_REASON
+    ) {
         throw new CleanupRefusal('matching worktree is changed or lacks its author lock');
     }
     const customLaneId = readCustomLaneId(root, lane.path);
     const managedRoot = join(realpathSync(root), '.agents', 'worktrees');
-    if (lane.path === realpathSync(root) || hasNestedWorktree(lane.path, worktrees) ||
-        (customLaneId === undefined ? dirname(lane.path) !== managedRoot :
-            !isCustomCleanupPath(root, lane.path, customLaneId))) {
+    let managed = dirname(lane.path) === managedRoot;
+    if (customLaneId !== undefined) {
+        managed = isCustomCleanupPath(root, lane.path, customLaneId);
+    }
+    if (lane.path === realpathSync(root) || hasNestedWorktree(lane.path, worktrees) || !managed) {
         throw new CleanupRefusal('matching worktree is outside the managed lane or contains another worktree');
     }
     const shell = gitPort(root);
@@ -66,9 +80,16 @@ export function removeDeliveredLane(root: string, expected: DeliveredLane): void
         const lanes = inventory(root);
         const matches = lanes.filter((lane) => lane.path === expected.path);
         const [lane] = matches;
-        if (matches.length !== 1 || lane === undefined || lane.locked !== locked ||
-            (locked && lane.lockReason !== AUTHOR_LOCK_REASON) || lane.bare || lane.detached || lane.prunable ||
-            hasNestedWorktree(lane.path, lanes)) {
+        if (
+            matches.length !== 1 ||
+            lane === undefined ||
+            lane.locked !== locked ||
+            (locked && lane.lockReason !== AUTHOR_LOCK_REASON) ||
+            lane.bare ||
+            lane.detached ||
+            lane.prunable ||
+            hasNestedWorktree(lane.path, lanes)
+        ) {
             throw new CleanupRefusal('worktree registration or author lock changed');
         }
         const id = readCustomLaneId(root, lane.path);
@@ -83,9 +104,11 @@ export function removeDeliveredLane(root: string, expected: DeliveredLane): void
         if (indexFlags.split('\0').some((entry) => /^[a-zS] /.test(entry))) {
             throw new CleanupRefusal('worktree index hides tracked changes; local branch retained');
         }
-        if (runningOperation(lane.path, shell, root) !== undefined ||
+        if (
+            runningOperation(lane.path, shell, root) !== undefined ||
             shell.capture('git', ['-C', lane.path, 'status', '--porcelain=v1', '--untracked-files=all']) !== '' ||
-            listIgnored(lane.path, shell).some((path) => !disposableIgnored(path))) {
+            listIgnored(lane.path, shell).some((path) => !disposableIgnored(path))
+        ) {
             throw new CleanupRefusal('worktree has changes, protected ignored data, or an in-progress Git operation');
         }
     }
@@ -148,8 +171,10 @@ export function removeDeliveredLane(root: string, expected: DeliveredLane): void
         if (lstatSync(expected.path, { throwIfNoEntry: false }) === undefined) {
             throw new CleanupRefusal('worktree folder is missing; registration and local branch retained');
         }
-        if (!survivor.locked &&
-            sameLaneIdentity(expected, laneIdentity(survivor, readCustomLaneId(root, survivor.path)))) {
+        if (
+            !survivor.locked &&
+            sameLaneIdentity(expected, laneIdentity(survivor, readCustomLaneId(root, survivor.path)))
+        ) {
             shell.capture('git', ['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, expected.path]);
         }
         if (error instanceof CleanupRefusal) {
@@ -157,8 +182,10 @@ export function removeDeliveredLane(root: string, expected: DeliveredLane): void
         }
         throw new CleanupRefusal('Git refused worktree removal; inspect the retained worktree and local branch');
     }
-    if (lstatSync(expected.path, { throwIfNoEntry: false }) !== undefined ||
-        inventory(root).some((lane) => lane.path === expected.path || lane.branch === branch)) {
+    if (
+        lstatSync(expected.path, { throwIfNoEntry: false }) !== undefined ||
+        inventory(root).some((lane) => lane.path === expected.path || lane.branch === branch)
+    ) {
         throw new CleanupRefusal('worktree removal incomplete; local branch retained');
     }
     assertNoStackChildren();

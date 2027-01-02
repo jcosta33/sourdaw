@@ -734,8 +734,11 @@ async function coordinateMovedDeliveryHead(
         completeIssue: () => expect.fail('there is no closing issue'),
         deliver: deliverPullRequest,
         prepareCleanup: (_root, snapshot) => ({
-            path: '/fixture', head: snapshot.headRefOid, branch: snapshot.headRefName,
-            detached: false, directory: { dev: 1, ino: 1, birthtimeMs: 1 },
+            path: '/fixture',
+            head: snapshot.headRefOid,
+            branch: snapshot.headRefName,
+            detached: false,
+            directory: { dev: 1, ino: 1, birthtimeMs: 1 },
         }),
         cleanupAfterDelivery: (_root, lane) => {
             queuedHeads.push(lane.head);

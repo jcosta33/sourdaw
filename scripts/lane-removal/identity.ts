@@ -7,7 +7,13 @@ import {
     type CustomLaneBinding,
 } from '../customLanePath.ts';
 import { AUTHOR_LOCK_REASON, removalLockPid } from '../githubAppIdentity.ts';
-import { folderIsAbsent, isCanonicalDirectory, laneIdentity, sameLaneIdentity, type LaneIdentity } from '../laneOperationProbe.ts';
+import {
+    folderIsAbsent,
+    isCanonicalDirectory,
+    laneIdentity,
+    sameLaneIdentity,
+    type LaneIdentity,
+} from '../laneOperationProbe.ts';
 
 import { type LaneRemovalPort, type Worktree, fail, refuse } from './contracts.ts';
 import { disposableIgnored } from './disposable.ts';
@@ -100,8 +106,8 @@ export function identifyLane(target: string, port: LaneRemovalPort): LocatedLane
 }
 
 /**
- * Stranding has no ownership to prove â€” an unproven head or a missing branch is exactly why a lane
- * ends up stranded â€” so this admits what `identifyLane` refuses: detached and branchless lanes.
+ * Stranding has no ownership to prove — an unproven head or a missing branch is exactly why a lane
+ * ends up stranded — so this admits what `identifyLane` refuses: detached and branchless lanes.
  */
 export function identifyStrandLane(target: string, port: LaneRemovalPort): LocatedLane {
     const lane = locateAgentWorktree(target, 'strand', port);

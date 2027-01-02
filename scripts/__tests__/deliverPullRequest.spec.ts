@@ -12032,29 +12032,47 @@ describe('delivery author authentication', () => {
                 };
                 dependencies.reportCleanupFailure = (message) => events.push(message);
                 if (scenario === 'failed') {
-                    dependencies.deliver = () => { throw new Error('delivery refused'); };
-                    await expect(coordinateDelivery(PR_NUMBER, dependencies)).rejects.toThrow('delivery refused');
-                } else {
-                    await expect(coordinateDelivery(PR_NUMBER, dependencies)).resolves.toBeUndefined();
+                    dependencies.deliver = () => {
+                        throw new Error('delivery refused');
+                    };
                 }
+                const outcome = await coordinateDelivery(PR_NUMBER, dependencies).then(
+                    () => 'fulfilled',
+                    (error: unknown) => {
+                        if (error instanceof Error) {
+                            return error.message;
+                        }
+                        return 'unknown failure';
+                    }
+                );
+                const expectedEvents: Record<typeof scenario, string[]> = {
+                    fresh: ['prepared', 'released', 'cleaned'],
+                    'already merged': ['released'],
+                    failed: ['released'],
+                    'cleanup failed': [
+                        'prepared',
+                        'released',
+                        'cleaned',
+                        'Delivery completed; local cleanup stopped for /fixture: Git or filesystem operation failed. Inspect the lane and branch before manual cleanup.',
+                    ],
+                    'cleanup refused': [
+                        'prepared',
+                        'released',
+                        'cleaned',
+                        'Delivery completed; local cleanup stopped for /fixture: worktree has changes. Inspect the lane and branch before manual cleanup.',
+                    ],
+                };
                 const fresh = scenario !== 'already merged' && scenario !== 'failed';
-                expect(events.filter((event) => event === 'cleaned')).toHaveLength(fresh ? 1 : 0);
-                expect(events.filter((event) => event === 'prepared')).toHaveLength(fresh ? 1 : 0);
+                const expectedOutcomes: Record<typeof scenario, string> = {
+                    fresh: 'fulfilled',
+                    'already merged': 'fulfilled',
+                    failed: 'delivery refused',
+                    'cleanup failed': 'fulfilled',
+                    'cleanup refused': 'fulfilled',
+                };
+                expect(outcome).toBe(expectedOutcomes[scenario]);
+                expect(events).toEqual(expectedEvents[scenario]);
                 expect(cleanups).toEqual(fresh ? [{ locked: false, previous: 'released', head: headSha }] : []);
-                if (fresh) {
-                    expect(events.indexOf('prepared')).toBeLessThan(events.indexOf('released'));
-                    expect(events.indexOf('released')).toBeLessThan(events.indexOf('cleaned'));
-                }
-                if (scenario === 'fresh') {
-                    expect(events).toEqual(['prepared', 'released', 'cleaned']);
-                }
-                if (scenario === 'cleanup failed') {
-                    expect(events.at(-1)).toContain('Git or filesystem operation failed');
-                    expect(events.join('\n')).not.toContain('private diagnostic');
-                }
-                if (scenario === 'cleanup refused') {
-                    expect(events.at(-1)).toContain('worktree has changes');
-                }
             } finally {
                 rmSync(root, { recursive: true, force: true });
             }
@@ -16966,7 +16984,16 @@ describe('delivery while main moves', () => {
 });
 
 describe('delivered local lane cleanup', () => {
-    it.each(['clean', 'dirty', 'ignored', 'changed lock', 'assume unchanged', 'skip worktree', 'detached operation', 'ambient Git config'] as const)(
+    it.each([
+        'clean',
+        'dirty',
+        'ignored',
+        'changed lock',
+        'assume unchanged',
+        'skip worktree',
+        'detached operation',
+        'ambient Git config',
+    ] as const)(
         'preserves unrelated work and handles a %s lane',
         (state) => {
             const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-delivered-lane-')));
@@ -16992,9 +17019,14 @@ describe('delivered local lane cleanup', () => {
                     vi.stubEnv('GIT_CONFIG_KEY_0', 'credential.helper');
                     vi.stubEnv('GIT_CONFIG_VALUE_0', 'fixture-helper');
                 }
-                const expected = prepareDeliveredLane(root, pullRequest({
-                    headRefName: 'fix/example', headRefOid: head, isCrossRepository: false,
-                }));
+                const expected = prepareDeliveredLane(
+                    root,
+                    pullRequest({
+                        headRefName: 'fix/example',
+                        headRefOid: head,
+                        isCrossRepository: false,
+                    })
+                );
                 if (expected === undefined) {
                     throw new Error('fixture lane not identified');
                 }
@@ -17019,16 +17051,19 @@ describe('delivered local lane cleanup', () => {
                     git('worktree', 'unlock', lane);
                     git('worktree', 'lock', '--reason', 'foreign', lane);
                 }
-                if (state === 'clean' || state === 'ambient Git config') {
+                let result = 'removed';
+                try {
                     removeDeliveredLane(root, expected);
+                } catch (error) {
+                    result = error instanceof CleanupRefusal ? 'refused' : 'unexpected failure';
+                } finally {
                     vi.unstubAllEnvs();
-                    expect(existsSync(lane)).toBe(false);
-                    expect(git('for-each-ref', '--format=%(refname)', 'refs/heads/fix/example')).toBe('');
-                } else {
-                    expect(() => removeDeliveredLane(root, expected)).toThrow(CleanupRefusal);
-                    expect(existsSync(lane)).toBe(true);
-                    expect(git('rev-parse', 'refs/heads/fix/example')).toBe(head);
                 }
+                const removedStates = new Set(['clean', 'ambient Git config']);
+                const removed = removedStates.has(state);
+                expect(result).toBe(removed ? 'removed' : 'refused');
+                expect(existsSync(lane)).toBe(!removed);
+                expect(git('for-each-ref', '--format=%(objectname)', 'refs/heads/fix/example')).toBe(removed ? '' : head);
                 expect(existsSync(other)).toBe(true);
                 expect(git('rev-parse', 'refs/heads/fix/other')).toBe(head);
             } finally {

@@ -162,7 +162,7 @@
             "count": 1
         },
         "vitest/no-conditional-expect": {
-            "count": 35
+            "count": 29
         }
     },
     "scripts/__tests__/dependencyLicenseInputProjection.spec.ts": {

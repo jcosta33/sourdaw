@@ -1,6 +1,6 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -35,9 +35,16 @@ function fixture() {
             });
             return options?.preserveStdout ? output : output.trim();
         },
-        run: (command, args) => { execFileSync(command, args, { cwd: root, env }); },
+        run: (command, args) => {
+            execFileSync(command, args, { cwd: root, env });
+        },
     };
-    return { root, lane, shell, dispose: () => rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }) };
+    return {
+        root,
+        lane,
+        shell,
+        dispose: () => rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }),
+    };
 }
 
 describe.skipIf(process.platform === 'win32')('complete lane activity proof', () => {

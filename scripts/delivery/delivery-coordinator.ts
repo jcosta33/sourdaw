@@ -32,7 +32,12 @@ import { type PullRequestRemoteMutationBoundary, withPullRequestMutationLock } f
 import { shellPort as trackerIssueShellPort } from '../reconcileTrackerIssue.ts';
 import { completeTrackerIssue, type ReconcileTrackerIssuePort } from '../trackerIssueReconciliation.ts';
 
-import { type DeliveredLane, type DeliveryAuthentication, type DeliveryCoordinatorDependencies, type ShellRunner } from './contracts.ts';
+import {
+    type DeliveredLane,
+    type DeliveryAuthentication,
+    type DeliveryCoordinatorDependencies,
+    type ShellRunner,
+} from './contracts.ts';
 import { deliverPullRequest } from './delivery-flow.ts';
 import { shellPort } from './shell-port.ts';
 
@@ -225,7 +230,9 @@ export async function coordinateDelivery(
                                     dependencies.reportCleanupFailure?.(`Delivery continuing; local cleanup unavailable: ${reason}.`);
                                 }
                             },
-                            completed: () => { cleanupLane = preparedLane; },
+                            completed: () => {
+                                cleanupLane = preparedLane;
+                            },
                         }
                     );
                 } catch (error) {
