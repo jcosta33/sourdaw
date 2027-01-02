@@ -5,9 +5,8 @@ import { useDiagnosticReportDialog } from '../useDiagnosticReportDialog';
 
 const mocks = vi.hoisted(() => ({
     buildDiagnosticReport: vi.fn<() => Promise<string>>(),
-    saveDiagnosticReport: vi.fn<
-        (content: string, defaultFileName?: string) => Promise<SourdawDiagnosticReportSaveResult>
-    >(),
+    saveDiagnosticReport:
+        vi.fn<(content: string, defaultFileName?: string) => Promise<SourdawDiagnosticReportSaveResult>>(),
 }));
 
 vi.mock('../../../useCases/diagnosticReport/buildDiagnosticReport', () => ({

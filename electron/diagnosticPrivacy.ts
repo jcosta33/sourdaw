@@ -67,4 +67,3 @@ export const redactDiagnosticText = (text: string, options?: { readonly homeDir?
 
     return redacted;
 };
-

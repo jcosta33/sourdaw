@@ -72,11 +72,7 @@ const ViewMenuGenerateEntries = ({ isPanelOpen }: { isPanelOpen: boolean }): Rea
     <>
         <DropdownMenuSeparator />
         {/* Ticked while the panel is open, which choosing it again closes. */}
-        <DropdownMenuCheckboxItem
-            checked={isPanelOpen}
-            onCheckedChange={toggleAiPanel}
-            data-testid="toggle-generate"
-        >
+        <DropdownMenuCheckboxItem checked={isPanelOpen} onCheckedChange={toggleAiPanel} data-testid="toggle-generate">
             Generate…
         </DropdownMenuCheckboxItem>
         <DropdownMenuItem onSelect={openBrowserMacrosTab}>Macros…</DropdownMenuItem>

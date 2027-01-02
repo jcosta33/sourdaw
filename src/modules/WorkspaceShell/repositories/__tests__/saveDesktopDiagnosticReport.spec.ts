@@ -55,7 +55,7 @@ describe('saveDesktopDiagnosticReport', () => {
     it('triggers a UTF-8 Blob download and revokes the object URL in web mode', async () => {
         vi.useFakeTimers();
         mocks.isDesktopRuntime.mockReturnValue(false);
-        const createObjectURL = vi.fn(() => 'blob:sourdaw-report');
+        const createObjectURL = vi.fn<(obj: Blob | MediaSource) => string>(() => 'blob:sourdaw-report');
         const revokeObjectURL = vi.fn();
         Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL });
         Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL });
