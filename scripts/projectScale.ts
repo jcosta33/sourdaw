@@ -249,9 +249,9 @@ async function runMeasureSubcommand(args: CliArgs): Promise<number> {
     const machine = detectMachineProfile({ sharedMachineOverride: args.sharedMachineOverride });
     const records: ScaleRunRecord[] = [];
     const comparisons: ScaleComparisonResult[] = [];
-    let hasFailure = false;
 
-    await withScaleBuilder(async (builder) => {
+    const hasFailure = await withScaleBuilder(async (builder) => {
+        let failed = false;
         for (const trackCount of args.tracks) {
             const built = await builder.buildScaleProject({
                 trackCount,
@@ -303,13 +303,14 @@ async function runMeasureSubcommand(args: CliArgs): Promise<number> {
                 const comparison = compareScaleRuns(baseline, record, { tolerance: args.tolerance });
                 comparisons.push(comparison);
                 if (!comparison.ok) {
-                    hasFailure = true;
+                    failed = true;
                 }
             }
             if (args.seriesDir !== null) {
                 appendMachineSeriesEntry(args.seriesDir, record);
             }
         }
+        return failed;
     });
 
     console.log(JSON.stringify({ subcommand: 'measure', machine, records, comparisons }, null, 2));
