@@ -194,15 +194,29 @@ function resolveMeasurementRange(): MixMeasurementRange | null {
     };
 }
 
-export async function analyzeMix(signal?: AbortSignal): Promise<AnalyzeMixOutput> {
-    signal?.throwIfAborted();
+type MasterScopeMeasurement =
+    | { status: 'insufficient'; reason: InsufficientReason }
+    | {
+          status: 'measured';
+          masterLevels: AnalyzeMixOutput['overallLevel'];
+          frequencyBalance: FrequencyBands;
+      };
 
-    const range = resolveMeasurementRange();
-    if (range === null) {
-        return buildInsufficientResult('no-clips', null);
-    }
+type SingleTrackMeasurement =
+    | { status: 'insufficient'; reason: InsufficientReason }
+    | { status: 'measured'; summary: AnalyzeMixOutput['trackLevels'][number] };
 
-    const sourceRevision = captureProjectRevision();
+type TrackLevelsMeasurement =
+    | { status: 'insufficient'; reason: InsufficientReason }
+    | { status: 'measured'; trackLevels: AnalyzeMixOutput['trackLevels'] };
+
+type ContentTrack = { id: string; name: string; muted: boolean; soloed: boolean; disabled: boolean };
+
+async function measureMasterScope(
+    range: MixMeasurementRange,
+    sourceRevision: string,
+    signal?: AbortSignal
+): Promise<MasterScopeMeasurement> {
     const masterRender = await renderAgentMeasurementScope({
         scope: { kind: 'master' },
         startBeat: range.startBeat,
@@ -215,12 +229,12 @@ export async function analyzeMix(signal?: AbortSignal): Promise<AnalyzeMixOutput
         abortWithSignal(signal);
     }
     if (masterRender.status === 'refused') {
-        return buildInsufficientResult(mapRefusalReason(masterRender.code), range);
+        return { status: 'insufficient', reason: mapRefusalReason(masterRender.code) };
     }
 
     const masterTarget = masterRender.targets[0];
     if (!masterTarget) {
-        return buildInsufficientResult('no-signal', range);
+        return { status: 'insufficient', reason: 'no-signal' };
     }
 
     const masterMeasured = measureAgentScopeRender(masterTarget.buffer, [
@@ -231,63 +245,62 @@ export async function analyzeMix(signal?: AbortSignal): Promise<AnalyzeMixOutput
     ]);
     const truePeakDb = readNumericMetric(masterMeasured.truePeak);
     if (truePeakDb === null) {
-        return buildInsufficientResult('no-signal', range);
+        return { status: 'insufficient', reason: 'no-signal' };
     }
 
     const rmsDb = readNumericMetric(masterMeasured.rms) ?? SILENCE_FLOOR_DB;
     const loudnessLufs = readNumericMetric(masterMeasured.integratedLoudness);
     const bandEnergy = readBandEnergyMetric(masterMeasured.frequencyBandEnergy);
     const masterLevels = { peakDb: truePeakDb, rmsDb, loudnessLufs };
-    const frequencyBalance = computePinkNormalizedBands(bandEnergy, masterLevels.rmsDb);
 
-    const tracks = getTrackStoreState()?.tracks ?? [];
-    const trackLevels: AnalyzeMixOutput['trackLevels'] = [];
+    return {
+        status: 'measured',
+        masterLevels,
+        frequencyBalance: computePinkNormalizedBands(bandEnergy, masterLevels.rmsDb),
+    };
+}
 
-    for (const track of tracks) {
-        signal?.throwIfAborted();
-        if (!getTrackEligibility(track.kind).rendersTrackContent) {
-            continue;
+async function measureSingleTrack(
+    track: ContentTrack,
+    range: MixMeasurementRange,
+    sourceRevision: string,
+    signal?: AbortSignal
+): Promise<SingleTrackMeasurement> {
+    if (track.muted || track.disabled) {
+        return { status: 'measured', summary: silentTrackSummary(track) };
+    }
+
+    const trackRender = await renderAgentMeasurementScope({
+        scope: { kind: 'tracks', ids: [track.id] },
+        startBeat: range.startBeat,
+        endBeat: range.endBeat,
+        sourceRevision,
+        signal,
+    });
+
+    if (trackRender.status === 'cancelled') {
+        abortWithSignal(signal);
+    }
+    if (trackRender.status === 'refused') {
+        if (SILENT_TRACK_REFUSAL_CODES.has(trackRender.code)) {
+            return { status: 'measured', summary: silentTrackSummary(track) };
         }
-        if (track.muted || track.disabled) {
-            trackLevels.push(silentTrackSummary(track));
-            continue;
-        }
+        return { status: 'insufficient', reason: mapRefusalReason(trackRender.code) };
+    }
 
-        const trackRender = await renderAgentMeasurementScope({
-            scope: { kind: 'tracks', ids: [track.id] },
-            startBeat: range.startBeat,
-            endBeat: range.endBeat,
-            sourceRevision,
-            signal,
-        });
+    const trackTarget = trackRender.targets[0];
+    if (!trackTarget || trackTarget.liveAudibility === 'solo-suppressed') {
+        return { status: 'measured', summary: silentTrackSummary(track) };
+    }
 
-        if (trackRender.status === 'cancelled') {
-            abortWithSignal(signal);
-        }
-        if (trackRender.status === 'refused') {
-            if (SILENT_TRACK_REFUSAL_CODES.has(trackRender.code)) {
-                trackLevels.push(silentTrackSummary(track));
-                continue;
-            }
-            return buildInsufficientResult(mapRefusalReason(trackRender.code), range);
-        }
+    const trackMeasured = measureAgentScopeRender(trackTarget.buffer, ['truePeak', 'rms', 'integratedLoudness']);
+    const peakDb = readNumericMetric(trackMeasured.truePeak) ?? SILENCE_FLOOR_DB;
+    const trackRmsDb = readNumericMetric(trackMeasured.rms) ?? SILENCE_FLOOR_DB;
+    const trackLoudnessLufs = readNumericMetric(trackMeasured.integratedLoudness);
 
-        const trackTarget = trackRender.targets[0];
-        if (!trackTarget || trackTarget.liveAudibility === 'solo-suppressed') {
-            trackLevels.push(silentTrackSummary(track));
-            continue;
-        }
-
-        const trackMeasured = measureAgentScopeRender(trackTarget.buffer, [
-            'truePeak',
-            'rms',
-            'integratedLoudness',
-        ]);
-        const peakDb = readNumericMetric(trackMeasured.truePeak) ?? SILENCE_FLOOR_DB;
-        const trackRmsDb = readNumericMetric(trackMeasured.rms) ?? SILENCE_FLOOR_DB;
-        const trackLoudnessLufs = readNumericMetric(trackMeasured.integratedLoudness);
-
-        trackLevels.push({
+    return {
+        status: 'measured',
+        summary: {
             trackId: track.id,
             trackName: track.name,
             peakDb,
@@ -296,9 +309,54 @@ export async function analyzeMix(signal?: AbortSignal): Promise<AnalyzeMixOutput
             isMuted: track.muted,
             isSoloed: track.soloed,
             isClipping: peakDb > CLIP_THRESHOLD_DBTP,
-        });
+        },
+    };
+}
+
+async function measureTrackLevels(
+    range: MixMeasurementRange,
+    sourceRevision: string,
+    signal?: AbortSignal
+): Promise<TrackLevelsMeasurement> {
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    const trackLevels: AnalyzeMixOutput['trackLevels'] = [];
+
+    for (const track of tracks) {
+        signal?.throwIfAborted();
+        if (!getTrackEligibility(track.kind).rendersTrackContent) {
+            continue;
+        }
+        const measured = await measureSingleTrack(track, range, sourceRevision, signal);
+        if (measured.status === 'insufficient') {
+            return measured;
+        }
+        trackLevels.push(measured.summary);
     }
 
+    return { status: 'measured', trackLevels };
+}
+
+export async function analyzeMix(signal?: AbortSignal): Promise<AnalyzeMixOutput> {
+    signal?.throwIfAborted();
+
+    const range = resolveMeasurementRange();
+    if (range === null) {
+        return buildInsufficientResult('no-clips', null);
+    }
+
+    const sourceRevision = captureProjectRevision();
+    const master = await measureMasterScope(range, sourceRevision, signal);
+    if (master.status === 'insufficient') {
+        return buildInsufficientResult(master.reason, range);
+    }
+
+    const tracks = await measureTrackLevels(range, sourceRevision, signal);
+    if (tracks.status === 'insufficient') {
+        return buildInsufficientResult(tracks.reason, range);
+    }
+
+    const { masterLevels, frequencyBalance } = master;
+    const { trackLevels } = tracks;
     const status: MixEvidenceStatus = { availability: 'measured', provenance: 'offline-render', range };
     const issues = detectIssues({ masterLevels, bands: frequencyBalance, trackLevels, status });
     if (range.truncated) {

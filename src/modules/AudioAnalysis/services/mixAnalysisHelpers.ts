@@ -177,13 +177,11 @@ export function detectIssues({ masterLevels, bands, trackLevels, status }: Detec
         });
     }
 
-    const lowBands = [bands.sub, bands.bass];
-    const highBands = [bands.mid, bands.high];
     // A band comparison only runs when every band it compares was resolvable;
     // null means "not measured", and advice on unmeasured bands is invented.
-    if (lowBands.every((band) => band !== null) && highBands.every((band) => band !== null)) {
-        const lowEnergy = powerAverageDb(bands.sub!, bands.bass!);
-        const highEnergy = powerAverageDb(bands.mid!, bands.high!);
+    if (bands.sub !== null && bands.bass !== null && bands.mid !== null && bands.high !== null) {
+        const lowEnergy = powerAverageDb(bands.sub, bands.bass);
+        const highEnergy = powerAverageDb(bands.mid, bands.high);
         if (lowEnergy - highEnergy > 6) {
             issues.push({
                 severity: 'warning',
