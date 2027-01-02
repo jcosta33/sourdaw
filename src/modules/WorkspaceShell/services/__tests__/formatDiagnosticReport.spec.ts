@@ -145,6 +145,8 @@ describe('formatDiagnosticReport', () => {
                         ['q=https://api.example.com/search?k', 'ey', '=', querySecret, '&v=1'].join(''),
                         ['{"Author', 'ization":"Ba', 'sic ', basicSecret, '"}'].join(''),
                         'path=/users/anna/song',
+                        'winSlash=C:/Users/jose/Documents/report.txt',
+                        'file:/Users/alice/song.wav',
                     ].join(' '),
                 },
             ],
@@ -159,12 +161,17 @@ describe('formatDiagnosticReport', () => {
         expect(report).not.toContain('/Users/Jane Doe');
         expect(report).not.toContain('C:\\\\Users\\\\alice');
         expect(report).not.toContain('/Users/alice');
+        expect(report).not.toContain('C:~');
+        expect(report).not.toContain('C:/Users/jose');
+        expect(report).not.toContain('fil~');
         expect(report).toContain('~/Library/Audio/Plug-Ins/CLAP/Bad.clap');
         expect(report).toContain('~\\\\song.sdaw');
         expect(report).toContain('https://[REDACTED]:[REDACTED]@relay.example.com/upload');
         expect(report).toContain('?key=[REDACTED]&v=1');
         expect(report).toContain('"Authorization":"[REDACTED]"');
         expect(report).toContain('~/song');
+        expect(report).toContain('winSlash=~/Documents/report.txt');
+        expect(report).toContain('file:~/song.wav');
     });
 
     it('renders web runtime fallback when shellSnapshot is null', () => {
