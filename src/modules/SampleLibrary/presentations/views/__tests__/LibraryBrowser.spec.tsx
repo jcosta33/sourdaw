@@ -1,6 +1,7 @@
 import '../../../__tests__/libraryBrowserMocks';
 
-
+import { act, fireEvent, screen } from '@testing-library/react';
+import { describe, beforeEach, it, expect, vi } from 'vitest';
 
 import {
     mocks,
@@ -8,9 +9,6 @@ import {
     createLibraryState,
     resetLibraryBrowserFixtures,
 } from '../../../__tests__/libraryBrowserFixtures';
-
-import { act, fireEvent, screen } from '@testing-library/react';
-import { describe, beforeEach, it, expect, vi } from 'vitest';
 import { setEmbedding } from '../../../stores/embeddingStore';
 import { libraryStore } from '../../../stores/libraryStore';
 import { LibraryBrowser } from '../LibraryBrowser';

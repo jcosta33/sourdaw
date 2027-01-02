@@ -1,6 +1,9 @@
 import '../../../__tests__/libraryBrowserMocks';
 
+import { useLayoutEffect } from 'react';
 
+import { fireEvent, screen } from '@testing-library/react';
+import { describe, beforeEach, it, expect, vi } from 'vitest';
 
 import {
     mocks,
@@ -8,10 +11,6 @@ import {
     createLibraryState,
     resetLibraryBrowserFixtures,
 } from '../../../__tests__/libraryBrowserFixtures';
-
-import { useLayoutEffect } from 'react';
-import { fireEvent, screen } from '@testing-library/react';
-import { describe, beforeEach, it, expect, vi } from 'vitest';
 import { LibraryBrowser } from '../LibraryBrowser';
 
 function LayoutStopProbe({ onLayout }: { onLayout: () => void }): null {
