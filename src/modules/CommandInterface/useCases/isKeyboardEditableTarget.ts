@@ -1,3 +1,5 @@
+import { isHtmlElement, isHtmlInputElement, isHtmlTextAreaElement } from '#/utils/UI/domRealm';
+
 /**
  * Focus classifier for surfaces that consume typed characters: text fields and
  * contenteditable. A canvas editor is deliberately not one; it claims the keys
@@ -5,8 +7,8 @@
  */
 export function isKeyboardEditableTarget(target: Element | null): boolean {
     return (
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        (target instanceof HTMLElement && target.isContentEditable === true)
+        isHtmlInputElement(target) ||
+        isHtmlTextAreaElement(target) ||
+        (isHtmlElement(target) && target.isContentEditable === true)
     );
 }

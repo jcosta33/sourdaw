@@ -16,6 +16,7 @@ import { CURSOR_LIST_SELECTED_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Stack } from '#/components/layout';
 import { formatMidiNoteName } from '#/utils/noteNames';
 import { cn } from '#/utils/Styles/cn';
+import { isDomElement } from '#/utils/UI/domRealm';
 
 import type { MidiNote } from '../../../models/MidiNoteViewTypes';
 
@@ -307,7 +308,7 @@ function useNoteListbox({ id, entries, selectedNoteIds, setSelectedNoteIds, onEs
     }
 
     function handleClick(event: MouseEvent<HTMLDivElement>): void {
-        const row = event.target instanceof Element ? event.target.closest('[role="option"]') : null;
+        const row = isDomElement(event.target) ? event.target.closest('[role="option"]') : null;
         const offset = visible.findIndex(({ key }) => row?.id === optionId(key));
         const entry = visible[offset];
         if (entry) {
@@ -335,7 +336,7 @@ function useFocusedNoteListbox(activeId: string | undefined, firstIndex: number)
     }, []);
     useLayoutEffect(() => {
         const list = listboxRef.current;
-        const option = activeId ? document.getElementById(activeId) : null;
+        const option = activeId && list ? list.ownerDocument.getElementById(activeId) : null;
         if (!list || !option) {
             return undefined;
         }

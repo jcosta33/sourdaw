@@ -1,3 +1,5 @@
+import { isDomElement, isHtmlElement, isHtmlInputElement } from './domRealm';
+
 export const DEVICE_EDITOR_SELECTOR = '[role="dialog"][data-device-editor][aria-modal="false"]';
 
 const DEVICE_EDITOR_POPOVER_SELECTOR = '[role="dialog"][data-device-editor-popover]:not([aria-modal="true"])';
@@ -5,7 +7,7 @@ const DEVICE_EDITOR_SURFACE_SELECTOR = `${DEVICE_EDITOR_SELECTOR}, ${DEVICE_EDIT
 
 /** Identifies a non-text floating device window or popover control, yielding to text entry and nested surfaces. */
 export function isDeviceEditorControlTarget(target: EventTarget | null): boolean {
-    if (!(target instanceof Element) || (target instanceof HTMLElement && target.isContentEditable)) {
+    if (!isDomElement(target) || (isHtmlElement(target) && target.isContentEditable)) {
         return false;
     }
     if (
@@ -17,7 +19,7 @@ export function isDeviceEditorControlTarget(target: EventTarget | null): boolean
     }
     // A value field marks itself while nothing is being typed in it: Undo then belongs to the device.
     if (
-        target instanceof HTMLInputElement &&
+        isHtmlInputElement(target) &&
         !target.hasAttribute('data-value-field') &&
         !['range', 'checkbox', 'radio', 'button'].includes(target.type)
     ) {

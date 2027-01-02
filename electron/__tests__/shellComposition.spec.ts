@@ -121,6 +121,56 @@ describe('Electron shell composition policies', () => {
         expect(editTarget.copy).not.toHaveBeenCalled();
     });
 
+    it('routes detached-panel-focused Edit actions through that child webContents and renderer intent', () => {
+        const mainEditTarget = {
+            undo: vi.fn(),
+            redo: vi.fn(),
+            cut: vi.fn(),
+            copy: vi.fn(),
+            paste: vi.fn(),
+            selectAll: vi.fn(),
+        };
+        const detachedEditTarget = {
+            undo: vi.fn(),
+            redo: vi.fn(),
+            cut: vi.fn(),
+            copy: vi.fn(),
+            paste: vi.fn(),
+            selectAll: vi.fn(),
+        };
+        const mainWindow = { isDestroyed: () => false, webContents: mainEditTarget };
+        const detachedWindow = {};
+        const dispatchMenuIntent = vi.fn();
+        const responder = vi.fn();
+
+        const composition = createProductionShellComposition({
+            isMac: true,
+            buildMenu: vi.fn(() => ({ menu: true })),
+            setMenu: vi.fn(),
+            getMainWindow: () => mainWindow,
+            getFocusedWindow: () => detachedWindow,
+            isDetachedPanelWindow: (window) => window === detachedWindow,
+            getDetachedPanelTarget: (window) => (window === detachedWindow ? detachedEditTarget : undefined),
+            sendToFirstResponder: responder,
+            menuDispatcher: { dispatch: dispatchMenuIntent },
+            runShutdown: vi.fn(async () => ({ status: 'completed' as const, report: undefined })),
+            closeCoordinator: { requestClose: vi.fn(async () => true) },
+            quit: {
+                quiesceBeforeQuit: vi.fn(async () => 'success' as const),
+                exit: vi.fn(),
+                report: vi.fn(),
+            },
+            lifecycle: createRendererSessionLifecycle(),
+        });
+
+        composition.sendMenuIntent({ action: 'edit:copy' });
+
+        expect(detachedEditTarget.copy).toHaveBeenCalledOnce();
+        expect(mainEditTarget.copy).not.toHaveBeenCalled();
+        expect(dispatchMenuIntent).toHaveBeenCalledWith({ action: 'edit:copy' });
+        expect(responder).not.toHaveBeenCalled();
+    });
+
     it('dispatches non-Edit actions without applying native text editing', () => {
         const { composition, dispatchMenuIntent, editTarget, responder } = productionComposition();
 

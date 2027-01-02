@@ -12,6 +12,7 @@
  * embedded frame, a page reached through a navigation bug — is denied even when
  * it asks for a permission the app itself is allowed.
  */
+import { parseDetachedPanelFrameName, type DetachedPanelId } from './detachedPanelBounds.js';
 import { APP_HOST } from './protocol.js';
 
 import type { Session, WebContents } from 'electron';
@@ -326,13 +327,25 @@ export const isLegalWindowOpenDocument = (value: string): value is LegalWindowOp
  * inside Electron's window-open path propagates rather than denying, so an
  * unparseable target is treated as hostile here instead of thrown on.
  */
-export type WindowOpenDecision = {
-    readonly action: 'deny';
-    readonly openExternally: boolean;
-    readonly legalDocument?: LegalWindowOpenDocument;
-};
+export type WindowOpenDecision =
+    | {
+          readonly action: 'deny';
+          readonly openExternally: boolean;
+          readonly legalDocument?: LegalWindowOpenDocument;
+      }
+    | {
+          readonly action: 'allow';
+          readonly openExternally: false;
+          readonly detachedPanelId: DetachedPanelId;
+      };
 
-export const decideWindowOpen = (url: string): WindowOpenDecision => {
+export const decideWindowOpen = (url: string, frameName?: string): WindowOpenDecision => {
+    if (url === 'about:blank' && frameName !== undefined) {
+        const detachedPanelId = parseDetachedPanelFrameName(frameName);
+        if (detachedPanelId !== null) {
+            return { action: 'allow', openExternally: false, detachedPanelId };
+        }
+    }
     try {
         const target = new URL(url);
         if (

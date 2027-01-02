@@ -112,16 +112,21 @@ export const StepSettingsCard = ({ pad, anchor, ...rows }: StepSettingsCardProps
     // just opened. Nothing in the card has the focus once another kit has taken the focused sound away.
     useEffect(() => {
         const card = cardRef.current;
-        if (card && (document.activeElement === card || !card.contains(document.activeElement))) {
+        if (!card) {
+            return;
+        }
+        const ownerDoc = card.ownerDocument;
+        if (ownerDoc.activeElement === card || !card.contains(ownerDoc.activeElement)) {
             focusFirstStepChoice(card);
         }
     }, [cardRef, soundCount]);
 
     // The card stands where it was measured to fit, which a resized window no longer promises.
     useEffect(() => {
-        window.addEventListener('resize', onClose);
-        return () => window.removeEventListener('resize', onClose);
-    }, [onClose]);
+        const ownerWin = cardRef.current?.ownerDocument.defaultView ?? window;
+        ownerWin.addEventListener('resize', onClose);
+        return () => ownerWin.removeEventListener('resize', onClose);
+    }, [cardRef, onClose]);
 
     return (
         <DawContextMenuSurface

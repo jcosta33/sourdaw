@@ -10,6 +10,7 @@ import {
     ipcMain,
     Menu,
     net,
+    screen,
     session,
     shell,
     type WebContents,
@@ -25,6 +26,7 @@ import { applyPermissionPolicy } from './security.js';
 
 import type {
     registerAppUpdateChannels,
+    registerDetachedPanelChannels,
     registerDiagnosticReportChannels,
     registerDialogChannels,
     registerNativeMenuChannels,
@@ -35,6 +37,7 @@ import type {
     registerWindowControlChannels,
 } from './appIpc.js';
 import type { DiagnosticReportCrashContext, DiagnosticReportShellSnapshot } from './channels.js';
+import type { DetachedPanelWindowManager } from './detachedPanelWindows.js';
 import type { DiagnosticLogBuffer } from './diagnosticLog.js';
 import type { createNativeMenuActionDispatcher } from './nativeMenuActionDispatcher.js';
 import type { createNativeMenuProjectStateController } from './nativeMenuProjectState.js';
@@ -64,6 +67,8 @@ export type StartShellReadyInput = {
     readonly registerSafeStartChannels: typeof registerSafeStartChannels;
     readonly registerDiagnosticReportChannels?: typeof registerDiagnosticReportChannels;
     readonly registerAppUpdateChannels?: typeof registerAppUpdateChannels;
+    readonly registerDetachedPanelChannels?: typeof registerDetachedPanelChannels;
+    readonly detachedPanelWindows?: DetachedPanelWindowManager | (() => DetachedPanelWindowManager | undefined);
     readonly diagnosticLog?: DiagnosticLogBuffer;
     readonly onSafeStartCrashPromoterReady?: (promote: () => void) => void;
     readonly onShellReadyForExternalFiles?: () => void;
@@ -184,10 +189,40 @@ const registerShellAppUpdateChannels = (input: StartShellReadyInput): void => {
     });
 };
 
+const registerShellSupportChannels = (
+    input: StartShellReadyInput,
+    safeStartStore: SafeStartMarkerStore,
+    crashReporterEnabled: boolean,
+    detachedPanelWindows: DetachedPanelWindowManager | undefined
+): void => {
+    const { isAllowedFrameUrl, registerSafeStartChannels, registerDiagnosticReportChannels } = input;
+    registerSafeStartChannels({
+        ipcMain,
+        isTrustedFrameUrl: isAllowedFrameUrl,
+        store: safeStartStore,
+    });
+    registerDiagnosticReportChannels?.({
+        ipcMain,
+        isTrustedFrameUrl: isAllowedFrameUrl,
+        collectSnapshot: () => collectDiagnosticSnapshot(input, safeStartStore, crashReporterEnabled),
+        dialogs: dialog,
+        writeTextFile: (filePath, content) => writeFile(filePath, content, 'utf8'),
+    });
+    if (detachedPanelWindows !== undefined) {
+        input.registerDetachedPanelChannels?.({
+            ipcMain,
+            isTrustedFrameUrl: isAllowedFrameUrl,
+            detachedPanelWindows,
+        });
+    }
+    registerShellAppUpdateChannels(input);
+};
+
 const registerShellIpcChannels = (
     input: StartShellReadyInput,
     safeStartStore: SafeStartMarkerStore,
-    crashReporterEnabled: boolean
+    crashReporterEnabled: boolean,
+    detachedPanelWindows: DetachedPanelWindowManager | undefined
 ): void => {
     const {
         getMainWindow,
@@ -204,8 +239,6 @@ const registerShellIpcChannels = (
         registerSystemChannels,
         registerWindowControlChannels,
         registerNativeMenuChannels,
-        registerSafeStartChannels,
-        registerDiagnosticReportChannels,
     } = input;
 
     registerDialogChannels({
@@ -267,19 +300,7 @@ const registerShellIpcChannels = (
             return senderWindow !== null && rendererSessionQuiescer.start(senderWindow, requestId);
         },
     });
-    registerSafeStartChannels({
-        ipcMain,
-        isTrustedFrameUrl: isAllowedFrameUrl,
-        store: safeStartStore,
-    });
-    registerDiagnosticReportChannels?.({
-        ipcMain,
-        isTrustedFrameUrl: isAllowedFrameUrl,
-        collectSnapshot: () => collectDiagnosticSnapshot(input, safeStartStore, crashReporterEnabled),
-        dialogs: dialog,
-        writeTextFile: (filePath, content) => writeFile(filePath, content, 'utf8'),
-    });
-    registerShellAppUpdateChannels(input);
+    registerShellSupportChannels(input, safeStartStore, crashReporterEnabled, detachedPanelWindows);
 };
 
 export const startShellReady = (input: StartShellReadyInput): Promise<void> => {
@@ -319,7 +340,21 @@ export const startShellReady = (input: StartShellReadyInput): Promise<void> => {
         });
         input.onSafeStartCrashPromoterReady?.(() => safeStartStore.promoteActiveMarkerOnRendererCrash());
 
-        registerShellIpcChannels(input, safeStartStore, crashReporterEnabled);
+        let detachedPanelWindows: DetachedPanelWindowManager | undefined;
+        if (typeof input.detachedPanelWindows === 'function') {
+            detachedPanelWindows = input.detachedPanelWindows();
+        } else {
+            detachedPanelWindows = input.detachedPanelWindows;
+        }
+        if (detachedPanelWindows !== undefined) {
+            const reclampDetachedPanels = (): void => {
+                detachedPanelWindows.reclampAllToVisibleDisplays();
+            };
+            screen.on('display-removed', reclampDetachedPanels);
+            screen.on('display-metrics-changed', reclampDetachedPanels);
+        }
+
+        registerShellIpcChannels(input, safeStartStore, crashReporterEnabled, detachedPanelWindows);
         startNativeSurface();
 
         createAndActivateWindow(() => safeStartStore.noteLaunchSafeStartRequested());

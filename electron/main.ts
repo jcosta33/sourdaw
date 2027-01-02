@@ -11,11 +11,13 @@
  * below.
  */
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 
-import { BaseWindow, BrowserWindow, app, dialog, Menu, powerSaveBlocker } from 'electron';
+import { BaseWindow, BrowserWindow, app, dialog, Menu, powerSaveBlocker, screen } from 'electron';
 
 import {
     registerAppUpdateChannels,
+    registerDetachedPanelChannels,
     registerDiagnosticReportChannels,
     registerDialogChannels,
     registerNativeMenuChannels,
@@ -25,12 +27,14 @@ import {
     registerSystemChannels,
     registerWindowControlChannels,
 } from './appIpc.js';
-import { createApplicationMenuTemplate, type NativeMenuIntent } from './applicationMenu.js';
+import { createApplicationMenuTemplate, type NativeMenuIntent, type NativeTextEditTarget } from './applicationMenu.js';
 import {
     NATIVE_MENU_ACTION_CHANNEL,
     RENDERER_SESSION_QUIESCE_CANCEL_CHANNEL,
     RENDERER_SESSION_QUIESCE_CHANNEL,
 } from './channels.js';
+import { createDetachedPanelBoundsStore } from './detachedPanelBounds.js';
+import { createDetachedPanelWindowManager, type DetachedPanelWindowManager } from './detachedPanelWindows.js';
 import { createDiagnosticLogBuffer } from './diagnosticLog.js';
 import { createExternalFileOpenCoordinator } from './externalFileOpen.js';
 import { createHostedPluginDocument } from './hostedPluginDocument.js';
@@ -62,6 +66,32 @@ import type { ScanSupervisor } from './scan.js';
 let mainWindow: BrowserWindow | undefined;
 let nativeHost: NativeHost | undefined;
 let diagnosticLog: ReturnType<typeof createDiagnosticLogBuffer> | undefined;
+let detachedPanelWindows: DetachedPanelWindowManager | undefined;
+
+const ensureDetachedPanelWindows = (): DetachedPanelWindowManager => {
+    if (detachedPanelWindows === undefined) {
+        const getPath: unknown = Reflect.get(app, 'getPath');
+        const userDataDir = typeof getPath === 'function' ? String(Reflect.apply(getPath, app, ['userData'])) : '';
+        detachedPanelWindows = createDetachedPanelWindowManager({
+            getDisplays: () =>
+                typeof Reflect.get(screen, 'getAllDisplays') === 'function' ? screen.getAllDisplays() : [],
+            boundsStore: createDetachedPanelBoundsStore({
+                filePath: userDataDir.length > 0 ? join(userDataDir, 'detached-panel-bounds.json') : '',
+            }),
+        });
+    }
+    return detachedPanelWindows;
+};
+
+const isNativeTextEditTarget = (candidate: unknown): candidate is NativeTextEditTarget =>
+    typeof candidate === 'object' &&
+    candidate !== null &&
+    typeof Reflect.get(candidate, 'undo') === 'function' &&
+    typeof Reflect.get(candidate, 'redo') === 'function' &&
+    typeof Reflect.get(candidate, 'cut') === 'function' &&
+    typeof Reflect.get(candidate, 'copy') === 'function' &&
+    typeof Reflect.get(candidate, 'paste') === 'function' &&
+    typeof Reflect.get(candidate, 'selectAll') === 'function';
 
 const focusMainWindow = (): void => {
     const window = mainWindow;
@@ -155,6 +185,7 @@ const createAndActivateWindow = (onShiftAtBoot?: () => void): BrowserWindow => {
         isDevShell,
         probeExitMs,
         onShiftAtBoot,
+        detachedPanelWindows: ensureDetachedPanelWindows(),
     });
     mainWindow = window;
     hostedPluginDocument.beginWindow(window);
@@ -277,6 +308,11 @@ shellComposition = createProductionShellComposition({
     setMenu: (menu) => Menu.setApplicationMenu(menu),
     getMainWindow: () => mainWindow,
     getFocusedWindow: () => BaseWindow.getFocusedWindow(),
+    isDetachedPanelWindow: (window) => detachedPanelWindows?.isDetachedWindow(window) ?? false,
+    getDetachedPanelTarget: (window) => {
+        const wc = detachedPanelWindows?.getDetachedWebContents(window);
+        return isNativeTextEditTarget(wc) ? wc : undefined;
+    },
     sendToFirstResponder: (action) => Menu.sendActionToFirstResponder(action),
     menuDispatcher: nativeMenuActionDispatcher,
     runShutdown: (): Promise<ShutdownOutcome> =>
@@ -346,6 +382,8 @@ if (isPrimaryApplicationInstance) {
         registerSafeStartChannels,
         registerDiagnosticReportChannels,
         registerAppUpdateChannels,
+        registerDetachedPanelChannels,
+        detachedPanelWindows: ensureDetachedPanelWindows,
         diagnosticLog,
         onSafeStartCrashPromoterReady: (promote) => {
             promoteSafeStartOnRendererCrash = promote;
@@ -419,6 +457,7 @@ app.on('render-process-gone', (_event, contents, details) => {
         return;
     }
 
+    detachedPanelWindows?.closeAll();
     promoteSafeStartOnRendererCrash?.();
 
     // Captured before the replacement window rebinds teardown to itself:

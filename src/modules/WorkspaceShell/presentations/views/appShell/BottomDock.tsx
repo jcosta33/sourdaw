@@ -10,10 +10,13 @@ import {
     useState,
 } from 'react';
 
+import { ExternalLink } from 'lucide-react';
+
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawMoreTabStrip } from '#/components/daw/DawMoreTabStrip';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { getDawTabId, type DawTabStripItem } from '#/components/daw/DawTabStrip';
+import { Button } from '#/components/ui/button';
 import { DragResizeHandle } from '#/components/ui/DragResizeHandle';
 import { TakeLanesView } from '#/modules/Arrangement/presentations/views';
 import { trackStore } from '#/modules/Arrangement/stores';
@@ -40,8 +43,10 @@ import { useDockPressOrigin } from '../../hooks/useDockPressOrigin';
 import { AgentWorkspace } from '../AgentWorkspace';
 import { VirtualKeyboard } from '../VirtualKeyboard';
 
+import { DetachedPanelPlaceholder } from './DetachedPanelWindow';
 import { SHELL_ROW_HANDLE_CLASS_NAME } from './shellResizeHandle';
 
+import type { DetachedPanelId } from '../../../models/DetachedPanel';
 import type { WorkspaceState } from '../../../models/WorkspaceState';
 import type { useBottomDockResize } from '../../hooks/useBottomDockResize';
 
@@ -273,11 +278,48 @@ const renderBottomTabContent: RenderTabContent = (activeBottomTab, requestedAgen
     return renderTab(requestedAgentRun);
 };
 
+type BottomDockActionsProps = {
+    activeBottomTab: BottomTabValue;
+    detachableTabId: 'mixer' | 'editor' | null;
+    isActiveTabDetached: boolean;
+    onDetachPanel?: (panelId: DetachedPanelId) => void;
+};
+
+function BottomDockActions({
+    activeBottomTab,
+    detachableTabId,
+    isActiveTabDetached,
+    onDetachPanel,
+}: BottomDockActionsProps): ReactElement {
+    const label = detachableTabId === 'mixer' ? 'Open Mixer in separate window' : 'Open Editor in separate window';
+    return (
+        <>
+            {activeBottomTab === 'mixer' && !isActiveTabDetached ? <MixerDockActions /> : null}
+            {detachableTabId !== null && !isActiveTabDetached && onDetachPanel !== undefined ? (
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-transport"
+                    aria-label={label}
+                    title={label}
+                    data-testid={`detach-panel-${detachableTabId}`}
+                    onClick={() => onDetachPanel(detachableTabId)}
+                >
+                    <ExternalLink className="size-3.5" aria-hidden="true" />
+                </Button>
+            ) : null}
+        </>
+    );
+}
+
 type BottomDockProps = {
     workspaceState: WorkspaceState;
     bottomTabs: BottomDockTabs;
     bottomDock: ReturnType<typeof useBottomDockResize>;
     separatorRef: RefObject<HTMLDivElement | null>;
+    detachedPanels?: ReadonlySet<DetachedPanelId>;
+    onDetachPanel?: (panelId: DetachedPanelId) => void;
+    onRedockPanel?: (panelId: DetachedPanelId) => void;
 };
 
 export const BottomDock = ({
@@ -285,6 +327,9 @@ export const BottomDock = ({
     bottomTabs,
     bottomDock,
     separatorRef,
+    detachedPanels,
+    onDetachPanel,
+    onRedockPanel,
 }: BottomDockProps): ReactElement | null => {
     const surfaceRef = useRef<HTMLDivElement>(null);
     useDockPressOrigin(surfaceRef);
@@ -292,6 +337,8 @@ export const BottomDock = ({
         return null;
     }
     const { activeBottomTab, visibleBottomTabs, setBottomTab, requestedAgentRun } = bottomTabs;
+    const detachableTabId = activeBottomTab === 'mixer' || activeBottomTab === 'editor' ? activeBottomTab : null;
+    const isActiveTabDetached = detachableTabId !== null && detachedPanels?.has(detachableTabId) === true;
     return (
         <>
             <DragResizeHandle
@@ -306,7 +353,6 @@ export const BottomDock = ({
                 className="shrink contain-strict overflow-hidden"
                 style={bottomDock.style}
             >
-                {/* Bottom panel tab bar */}
                 <DawHeaderBand
                     compact
                     className="flex h-(--spacing-dock-tab-row) items-center gap-2 px-1.5 py-0"
@@ -321,10 +367,13 @@ export const BottomDock = ({
                         onChange={setBottomTab}
                         className="flex-1"
                     />
-
-                    {activeBottomTab === 'mixer' ? <MixerDockActions /> : null}
+                    <BottomDockActions
+                        activeBottomTab={activeBottomTab}
+                        detachableTabId={detachableTabId}
+                        isActiveTabDetached={isActiveTabDetached}
+                        onDetachPanel={onDetachPanel}
+                    />
                 </DawHeaderBand>
-                {/* Panel content */}
                 <div
                     role="tabpanel"
                     id={BOTTOM_TABPANEL_ID}
@@ -333,7 +382,16 @@ export const BottomDock = ({
                     className="flex-1 overflow-hidden"
                 >
                     <ErrorBoundary variant="inline">
-                        {renderBottomTabContent(activeBottomTab, requestedAgentRun)}
+                        {detachableTabId !== null && isActiveTabDetached ? (
+                            <DetachedPanelPlaceholder
+                                panelId={detachableTabId}
+                                onRedock={() => {
+                                    onRedockPanel?.(detachableTabId);
+                                }}
+                            />
+                        ) : (
+                            renderBottomTabContent(activeBottomTab, requestedAgentRun)
+                        )}
                     </ErrorBoundary>
                 </div>
             </DawPanelSurface>

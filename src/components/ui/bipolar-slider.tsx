@@ -3,6 +3,7 @@ import { type ReactElement, type PointerEvent, useRef } from 'react';
 import { type ClosedProps } from '#/components/closedProps';
 import { Row } from '#/components/layout';
 import { asksForMenu, Slider, type SliderEntryHandle } from '#/components/ui/slider';
+import { isHtmlInputElement } from '#/utils/UI/domRealm';
 
 type BipolarSliderProps = ClosedProps<{
     value: number;
@@ -87,7 +88,7 @@ export const BipolarSlider = ({
     // A modifier click resets to the default as one complete edit.
     const handleResetPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
         // A press inside the typed-value box belongs to the text there.
-        if ((!event.metaKey && !event.ctrlKey) || event.target instanceof HTMLInputElement) {
+        if ((!event.metaKey && !event.ctrlKey) || isHtmlInputElement(event.target)) {
             return;
         }
         event.preventDefault();

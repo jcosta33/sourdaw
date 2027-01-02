@@ -23,7 +23,9 @@ type SliderGestureProps = Pick<
     | 'onLostPointerCapture'
     | 'onBlur'
     | 'onKeyDownCapture'
->;
+> & {
+    elementRef?: RefObject<HTMLElement | null>;
+};
 
 type PendingGesture = {
     value: number[];
@@ -74,26 +76,32 @@ const markKeyStep = (state: GestureState, key: string): void => {
 };
 
 /** Settles the gesture when the window loses focus, the tab hides, or the slider unmounts. */
-const useSettleWhenPageOrSliderGoes = (stateRef: RefObject<GestureState>, enabled: boolean): void => {
+const useSettleWhenPageOrSliderGoes = (
+    stateRef: RefObject<GestureState>,
+    elementRef: RefObject<HTMLElement | null> | undefined,
+    enabled: boolean
+): void => {
     useEffect(() => {
         if (!enabled) {
             return undefined;
         }
+        const ownerDoc = elementRef?.current?.ownerDocument ?? document;
+        const ownerWin = ownerDoc.defaultView ?? window;
         const state = stateRef.current;
         const settle = (): void => settleGesture(state);
         const settleWhenHidden = (): void => {
-            if (document.visibilityState === 'hidden') {
+            if (ownerDoc.visibilityState === 'hidden') {
                 settle();
             }
         };
-        window.addEventListener('blur', settle);
-        document.addEventListener('visibilitychange', settleWhenHidden);
+        ownerWin.addEventListener('blur', settle);
+        ownerDoc.addEventListener('visibilitychange', settleWhenHidden);
         return () => {
-            window.removeEventListener('blur', settle);
-            document.removeEventListener('visibilitychange', settleWhenHidden);
+            ownerWin.removeEventListener('blur', settle);
+            ownerDoc.removeEventListener('visibilitychange', settleWhenHidden);
             settle();
         };
-    }, [stateRef, enabled]);
+    }, [stateRef, elementRef, enabled]);
 };
 
 /**
@@ -112,6 +120,7 @@ const useSettleWhenPageOrSliderGoes = (stateRef: RefObject<GestureState>, enable
  * swaps its target mid-drag still writes the level to the target it previewed.
  */
 export function useSliderGesture({
+    elementRef,
     onValueChange,
     onValueCommit,
     onPointerDown,
@@ -121,7 +130,7 @@ export function useSliderGesture({
     onKeyDownCapture,
 }: SliderGestureProps) {
     const stateRef = useRef<GestureState>({ pending: null, pointerId: null, settled: null, keyStep: false });
-    useSettleWhenPageOrSliderGoes(stateRef, onValueCommit !== undefined);
+    useSettleWhenPageOrSliderGoes(stateRef, elementRef, onValueCommit !== undefined);
 
     const handleValueChange = (value: number[]): void => {
         const state = stateRef.current;

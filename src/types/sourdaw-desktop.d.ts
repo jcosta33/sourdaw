@@ -131,6 +131,8 @@ type SourdawAppUpdateCheckResult =
     | { readonly status: 'throttled' }
     | { readonly status: 'unavailable' };
 
+type SourdawDetachedPanelId = 'mixer' | 'editor' | 'device';
+
 type SourdawNativeMenuAction =
     | 'project:new'
     | 'project:import-project'
@@ -279,5 +281,10 @@ type SourdawDesktopBridge = {
     appUpdate: {
         readonly check: (options?: SourdawAppUpdateCheckOptions) => Promise<SourdawAppUpdateCheckResult>;
         readonly openReleasePage: (url: string) => Promise<boolean>;
+    };
+    detachedPanels: {
+        readonly focus: (panelId: SourdawDetachedPanelId) => Promise<boolean>;
+        readonly close: (panelId: SourdawDetachedPanelId) => Promise<boolean>;
+        readonly setTitle: (panelId: SourdawDetachedPanelId, title: string) => Promise<boolean>;
     };
 };

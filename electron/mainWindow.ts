@@ -14,6 +14,7 @@ import { attachWebContentsPolicy } from './windowContentPolicy.js';
 import { reportWindowFullScreen } from './windowFullScreen.js';
 import { reportWindowVisibility } from './windowVisibility.js';
 
+import type { DetachedPanelWindowManager } from './detachedPanelWindows.js';
 import type { createHostedPluginDocument } from './hostedPluginDocument.js';
 import type { NativeHost } from './native.js';
 import type { createNativeMenuActionDispatcher } from './nativeMenuActionDispatcher.js';
@@ -39,6 +40,7 @@ type MainWindowInput = {
     readonly isDevShell: boolean;
     readonly probeExitMs: number;
     readonly onShiftAtBoot?: () => void;
+    readonly detachedPanelWindows?: DetachedPanelWindowManager;
 };
 
 const windowOptionsFor = (contentRoots: ContentRoots): BrowserWindowConstructorOptions => {
@@ -174,6 +176,7 @@ export const createMainWindow = (input: MainWindowInput): BrowserWindow => {
         isDevShell,
         probeExitMs,
         onShiftAtBoot,
+        detachedPanelWindows,
     } = input;
 
     windowCloseCoordinator.resetForWindow();
@@ -183,6 +186,7 @@ export const createMainWindow = (input: MainWindowInput): BrowserWindow => {
     window.once('closed', () => {
         hostedPluginDocument.endWindow(window);
         rendererSessionQuiescer.finalize(window);
+        detachedPanelWindows?.closeAll();
     });
     // The frameless chrome's maximize button mirrors the native state; each
     // window reports its own transitions so a recreated window is wired fresh.
@@ -193,7 +197,7 @@ export const createMainWindow = (input: MainWindowInput): BrowserWindow => {
         window.webContents.send(WINDOW_HIDDEN_CHANGED_CHANNEL, hidden);
     });
     attachWindowCloseHandler(window, input);
-    attachWebContentsPolicy(window, { isAllowedNavigation, isDevShell, probeExitMs });
+    attachWebContentsPolicy(window, { isAllowedNavigation, isDevShell, probeExitMs, detachedPanelWindows });
     if (onShiftAtBoot !== undefined) {
         window.webContents.on('before-input-event', (_event, inputEvent) => {
             if (inputEvent.type === 'keyDown' && (inputEvent.key === 'Shift' || inputEvent.shift)) {

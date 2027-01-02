@@ -1,12 +1,15 @@
 import { type RefObject, useEffect } from 'react';
 
+import { isDomNode } from './domRealm';
+
 /**
  * Closes a context menu when the user clicks outside it or presses Escape.
  */
 export const useContextMenuDismiss = (ref: RefObject<HTMLDivElement | null>, onClose: () => void): void => {
     useEffect(() => {
+        const targetDoc = ref.current?.ownerDocument ?? document;
         const handleClickOutside = (e: MouseEvent) => {
-            if (ref.current && !ref.current.contains(e.target as Node)) {
+            if (ref.current && isDomNode(e.target) && !ref.current.contains(e.target)) {
                 onClose();
             }
         };
@@ -15,11 +18,11 @@ export const useContextMenuDismiss = (ref: RefObject<HTMLDivElement | null>, onC
                 onClose();
             }
         };
-        document.addEventListener('mousedown', handleClickOutside);
-        document.addEventListener('keydown', handleEscape);
+        targetDoc.addEventListener('mousedown', handleClickOutside);
+        targetDoc.addEventListener('keydown', handleEscape);
         return () => {
-            document.removeEventListener('mousedown', handleClickOutside);
-            document.removeEventListener('keydown', handleEscape);
+            targetDoc.removeEventListener('mousedown', handleClickOutside);
+            targetDoc.removeEventListener('keydown', handleEscape);
         };
     }, [ref, onClose]);
 };

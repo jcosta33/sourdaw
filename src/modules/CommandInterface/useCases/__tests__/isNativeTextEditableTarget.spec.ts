@@ -37,4 +37,21 @@ describe('isNativeTextEditableTarget', () => {
     ] as const)('classifies %s as %s', (_label, create, expected) => {
         expect(isNativeTextEditableTarget(create())).toBe(expected);
     });
+
+    it('recognizes a foreign-realm HTMLInputElement across window boundaries', () => {
+        class ForeignHTMLElement {}
+        class ForeignHTMLInputElement extends ForeignHTMLElement {}
+        class ForeignHTMLTextAreaElement extends ForeignHTMLElement {}
+        const foreignWindow = {
+            HTMLElement: ForeignHTMLElement,
+            HTMLInputElement: ForeignHTMLInputElement,
+            HTMLTextAreaElement: ForeignHTMLTextAreaElement,
+        };
+        const foreignInput = Object.assign(new ForeignHTMLInputElement(), {
+            ownerDocument: { defaultView: foreignWindow },
+        });
+
+        expect(foreignInput instanceof HTMLInputElement).toBe(false);
+        expect(Reflect.apply(isNativeTextEditableTarget, undefined, [foreignInput])).toBe(true);
+    });
 });

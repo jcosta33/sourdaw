@@ -10,6 +10,7 @@ import {
 } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
+import { isDomNode } from '#/utils/UI/domRealm';
 
 const BOX_WIDTH = 48;
 
@@ -83,7 +84,7 @@ function useSingleEnding({
 
 /** Whether the box's own slider answers a press, as does the area round it that resets it on a modified press. */
 function isAnsweredBySlider(box: HTMLElement, { target, metaKey, ctrlKey }: PointerEvent): boolean {
-    if (!(target instanceof Node)) {
+    if (!isDomNode(target)) {
         return false;
     }
     if (box.closest('[data-slot="slider"]')?.contains(target) === true) {
@@ -182,7 +183,7 @@ function SliderValueEntry({
             onPointerUp={(pointerEvent) => pointerEvent.stopPropagation()}
             onBlur={(focusEvent) => {
                 // A window or tab that loses focus leaves the box as the focused element: typing goes on.
-                if (document.activeElement !== focusEvent.currentTarget) {
+                if (focusEvent.currentTarget.ownerDocument.activeElement !== focusEvent.currentTarget) {
                     takeAndClose();
                 }
             }}

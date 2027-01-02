@@ -12,6 +12,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { cn } from '#/utils/Styles/cn';
 import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 import { menuBtnClass, menuSepClass } from '#/utils/UI/contextMenuStyles';
+import { isDomNode } from '#/utils/UI/domRealm';
 
 import { type WaveformMenu, type WaveformMenuPosition } from './waveformModel';
 
@@ -67,8 +68,9 @@ export const useWaveformContextMenu = (): {
         if (!menu) {
             return undefined;
         }
+        const targetDoc = menuRef.current?.ownerDocument ?? document;
         const dismiss = (event: globalThis.MouseEvent) => {
-            if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+            if (menuRef.current && isDomNode(event.target) && !menuRef.current.contains(event.target)) {
                 setMenu(null);
             }
         };
@@ -78,11 +80,11 @@ export const useWaveformContextMenu = (): {
             }
         };
         // Not mousedown: a press that keeps the focus where it is sends none.
-        document.addEventListener('pointerdown', dismiss);
-        document.addEventListener('keydown', esc);
+        targetDoc.addEventListener('pointerdown', dismiss);
+        targetDoc.addEventListener('keydown', esc);
         return () => {
-            document.removeEventListener('pointerdown', dismiss);
-            document.removeEventListener('keydown', esc);
+            targetDoc.removeEventListener('pointerdown', dismiss);
+            targetDoc.removeEventListener('keydown', esc);
         };
     }, [menu]);
     const openContextMenu = (event: MouseEvent<HTMLElement>): void => {

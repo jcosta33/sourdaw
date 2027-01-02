@@ -112,6 +112,8 @@ export const createProductionShellComposition = <Menu>({
     setMenu,
     getMainWindow,
     getFocusedWindow,
+    isDetachedPanelWindow,
+    getDetachedPanelTarget,
     sendToFirstResponder,
     menuDispatcher,
     runShutdown,
@@ -124,6 +126,8 @@ export const createProductionShellComposition = <Menu>({
     readonly setMenu: (menu: Menu) => void;
     readonly getMainWindow: () => ProductionShellWindow | undefined;
     readonly getFocusedWindow: () => unknown;
+    readonly isDetachedPanelWindow?: (window: unknown) => boolean;
+    readonly getDetachedPanelTarget?: (window: unknown) => NativeTextEditTarget | undefined;
     readonly sendToFirstResponder: (action: NativeResponderEditAction) => void;
     readonly menuDispatcher: { readonly dispatch: (intent: NativeMenuIntent) => void };
     readonly runShutdown: () => Promise<ShutdownOutcome>;
@@ -154,12 +158,20 @@ export const createProductionShellComposition = <Menu>({
         buildMenu,
         setMenu,
         getMainTarget: () => {
+            const focused = getFocusedWindow();
+            if (isDetachedPanelWindow?.(focused) === true) {
+                return getDetachedPanelTarget?.(focused);
+            }
             const window = getMainWindow();
             return window === undefined || window.isDestroyed() ? undefined : window.webContents;
         },
         isMainTargetFocused: () => {
+            const focused = getFocusedWindow();
+            if (isDetachedPanelWindow?.(focused) === true) {
+                return true;
+            }
             const window = getMainWindow();
-            return window !== undefined && !window.isDestroyed() && getFocusedWindow() === window;
+            return window !== undefined && !window.isDestroyed() && focused === window;
         },
         sendToNativeResponder: isMac ? sendToFirstResponder : undefined,
         dispatchMenuIntent: (intent) => menuDispatcher.dispatch(intent),

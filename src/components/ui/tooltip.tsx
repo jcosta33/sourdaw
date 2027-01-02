@@ -5,6 +5,7 @@ import { type ComponentProps, createContext, use, useState } from 'react';
 import { Tooltip as TooltipPrimitive } from 'radix-ui';
 
 import { type ClosedProps } from '#/components/closedProps';
+import { usePortalContainer } from '#/components/ui/portalContainer';
 
 /** Space between the bottom edge of a bar and a tooltip that hangs under it. */
 const BELOW_BAR_GAP = 4;
@@ -66,14 +67,18 @@ function TooltipTrigger({ onPointerEnter, onFocus, ...props }: ComponentProps<ty
 function TooltipContent({
     side,
     sideOffset = 6,
+    container,
     ...props
-}: ClosedProps<ComponentProps<typeof TooltipPrimitive.Content>>) {
+}: ClosedProps<ComponentProps<typeof TooltipPrimitive.Content>> & {
+    container?: ComponentProps<typeof TooltipPrimitive.Portal>['container'];
+}) {
     const barOffset = use(BarClearanceContext)?.offset ?? null;
+    const portalContainer = usePortalContainer();
 
     // A tip's trigger can stand on any layer the app draws, the start screen and the notices included, so the
     // tip paints above all of them.
     return (
-        <TooltipPrimitive.Portal>
+        <TooltipPrimitive.Portal container={container ?? portalContainer ?? undefined}>
             <TooltipPrimitive.Content
                 data-slot="tooltip-content"
                 side={barOffset === null ? side : 'bottom'}

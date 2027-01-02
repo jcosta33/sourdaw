@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, type RefObject, useRef } from 'react';
+import { type ReactElement, type ReactNode, type RefObject, useRef, useState } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
@@ -6,11 +6,12 @@ import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { aiStore } from '#/modules/AiGeneration/stores';
 import { clipSelectionStore, defaultClipSelectionState } from '#/modules/Arrangement/stores';
 import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
+import { MixerDockActions, MixerPanel } from '#/modules/MixerConsole/presentations/views';
 import { defaultOnboardingState, onboardingStore } from '#/modules/Onboarding/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { defaultPreferences } from '#/modules/Preferences/useCases';
 import { exportProjectFile, repairProjectData, unlockProjectScopedBrief } from '#/modules/Project/useCases';
-import { useArrangementMinimumHeight } from '#/modules/TimelineEditor/presentations/views';
+import { ClipView, useArrangementMinimumHeight } from '#/modules/TimelineEditor/presentations/views';
 import { MIN_ARRANGE_COLUMN_WIDTH } from '#/utils/Layout/allocateMainFirstWidths';
 import { cn } from '#/utils/Styles/cn';
 import { SURFACE_FOCUS_CLASS_NAME } from '#/utils/UI/focusOutline';
@@ -42,6 +43,7 @@ import {
     useShellDialogs,
 } from './appShell/AppShellDialogs';
 import { BottomDock, VirtualKeyboardDock, useBottomDockTabs } from './appShell/BottomDock';
+import { DetachedPanelWindow } from './appShell/DetachedPanelWindow';
 import { ActiveDeviceEditor } from './appShell/deviceEditors';
 import { ShellSidePanels } from './appShell/ShellSidePanels';
 import { useLaunchOverlay } from './appShell/useLaunchOverlay';
@@ -49,9 +51,49 @@ import { useShellViewportWidth } from './appShell/useShellViewportWidth';
 import { StatusBar } from './StatusBar';
 import { TransportBar } from './TransportBar';
 
+import type { DetachedPanelId } from '../../models/DetachedPanel';
+
 type AppShellProps = {
     children: ReactNode;
 };
+
+function useDetachedPanelsState(hasActiveDevicePanel: boolean) {
+    const [detachedPanels, setDetachedPanels] = useState<ReadonlySet<DetachedPanelId>>(() => new Set());
+    const [prevHasPanel, setPrevHasPanel] = useState(hasActiveDevicePanel);
+
+    if (hasActiveDevicePanel !== prevHasPanel) {
+        setPrevHasPanel(hasActiveDevicePanel);
+        if (!hasActiveDevicePanel && detachedPanels.has('device')) {
+            const next = new Set(detachedPanels);
+            next.delete('device');
+            setDetachedPanels(next);
+        }
+    }
+
+    function detachPanel(panelId: DetachedPanelId): void {
+        setDetachedPanels((current) => {
+            if (current.has(panelId)) {
+                return current;
+            }
+            const next = new Set(current);
+            next.add(panelId);
+            return next;
+        });
+    }
+
+    function redockPanel(panelId: DetachedPanelId): void {
+        setDetachedPanels((current) => {
+            if (!current.has(panelId)) {
+                return current;
+            }
+            const next = new Set(current);
+            next.delete(panelId);
+            return next;
+        });
+    }
+
+    return { detachedPanels, detachPanel, redockPanel };
+}
 
 /**
  * The shell proper. `MobileGate` sits *above* this component, in the root route, so on
@@ -79,6 +121,7 @@ const useShellState = (selectedClipId: string | null) => {
     const showAlphaNotice = project.initialized && !alphaDismissed;
     const onboarding = useStore(onboardingStore, defaultOnboardingState);
     const { activePanel, closeActivePanel } = useActiveDevicePanel();
+    const { detachedPanels, detachPanel, redockPanel } = useDetachedPanelsState(activePanel !== null);
 
     useAppInitialization();
     useAppUpdateCheck();
@@ -121,6 +164,9 @@ const useShellState = (selectedClipId: string | null) => {
         onboarding,
         activePanel,
         closeActivePanel,
+        detachedPanels,
+        detachPanel,
+        redockPanel,
         launch,
         viewportWidth,
         bottomTabs,
@@ -169,6 +215,9 @@ const ShellCenterColumn = ({
             bottomTabs={shell.bottomTabs}
             bottomDock={bottomDock}
             separatorRef={bottomDockSeparatorRef}
+            detachedPanels={shell.detachedPanels}
+            onDetachPanel={shell.detachPanel}
+            onRedockPanel={shell.redockPanel}
         />
         <VirtualKeyboardDock workspaceState={shell.workspaceState} separatorRef={keyboardSeparatorRef} />
     </Stack>
@@ -188,6 +237,34 @@ const isShellInert = (shell: ShellState): boolean =>
     shell.projectLoadFailure !== null ||
     shell.dialogs.cheatSheetOpen ||
     shell.onboarding.active;
+
+function DetachedDockWindows({
+    detachedPanels,
+    onRedock,
+}: {
+    detachedPanels: ReadonlySet<DetachedPanelId>;
+    onRedock: (panelId: DetachedPanelId) => void;
+}): ReactElement {
+    return (
+        <>
+            {detachedPanels.has('mixer') ? (
+                <DetachedPanelWindow
+                    panelId="mixer"
+                    title="Sourdaw — Mixer"
+                    headerActions={<MixerDockActions />}
+                    onRedock={() => onRedock('mixer')}
+                >
+                    <MixerPanel style={{ height: '100%' }} />
+                </DetachedPanelWindow>
+            ) : null}
+            {detachedPanels.has('editor') ? (
+                <DetachedPanelWindow panelId="editor" title="Sourdaw — Editor" onRedock={() => onRedock('editor')}>
+                    <ClipView />
+                </DetachedPanelWindow>
+            ) : null}
+        </>
+    );
+}
 
 /**
  * The plates and the gaps between them: a margin round the window, and the same gap between the bars,
@@ -248,7 +325,14 @@ const ShellPlates = ({
                     {children}
                 </ShellCenterColumn>
                 <ShellSidePanels side="right" {...sidePanels} />
-                <ActiveDeviceEditor panel={shell.activePanel} onClose={shell.closeActivePanel} />
+                <ActiveDeviceEditor
+                    panel={shell.activePanel}
+                    onClose={shell.closeActivePanel}
+                    detached={shell.detachedPanels.has('device')}
+                    onDetach={() => shell.detachPanel('device')}
+                    onRedock={() => shell.redockPanel('device')}
+                />
+                <DetachedDockWindows detachedPanels={shell.detachedPanels} onRedock={shell.redockPanel} />
                 <ShellCollaborationPanel open={shell.workspaceState.collaborationPanelOpen} />
             </Row>
 

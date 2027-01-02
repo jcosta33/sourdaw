@@ -156,7 +156,11 @@ function useFocusHandOff({ layout, optionsRef, rowRef }: FocusHandOff): RowFocus
 
     useLayoutEffect(() => {
         const lastFocused = lastFocusedRef.current;
-        const lost = lastFocused && !lastFocused.isConnected && document.activeElement === document.body;
+        if (!lastFocused) {
+            return;
+        }
+        const ownerDoc = lastFocused.ownerDocument;
+        const lost = !lastFocused.isConnected && ownerDoc.activeElement === ownerDoc.body;
         if (!lost || byPointerRef.current) {
             return;
         }

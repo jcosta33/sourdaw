@@ -306,12 +306,13 @@ const useTabFocusRecovery = (scrollRef: RefObject<HTMLDivElement | null>, itemKe
 
     useLayoutEffect(() => {
         const focusedTab = focusedTabRef.current;
-        const activeElement = document.activeElement;
+        const ownerDoc = scrollRef.current?.ownerDocument ?? focusedTab?.ownerDocument ?? document;
+        const activeElement = ownerDoc.activeElement;
         if (!focusedTab || focusedTab.isConnected) {
             return;
         }
         focusedTabRef.current = null;
-        if (activeElement !== document.body && activeElement !== document.documentElement) {
+        if (activeElement !== ownerDoc.body && activeElement !== ownerDoc.documentElement) {
             return;
         }
         scrollRef.current?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]')?.focus();
@@ -336,10 +337,11 @@ const useTabFocusRecovery = (scrollRef: RefObject<HTMLDivElement | null>, itemKe
         // useRecoverTabFocus has already used the ref, whereas an intentional blur
         // to the page leaves the tab connected and clears the ref.
         queueMicrotask(() => {
+            const ownerDoc = blurredTab.ownerDocument;
             if (
                 focusedTabRef.current === blurredTab &&
                 blurredTab.isConnected &&
-                document.activeElement !== blurredTab
+                ownerDoc.activeElement !== blurredTab
             ) {
                 focusedTabRef.current = null;
             }
@@ -381,7 +383,9 @@ const ScrollEdgeButton = ({ direction, visible, scrollRef, fadePx }: ScrollEdgeB
     const scrollStepPx = direction === 'left' ? -SCROLL_STEP_PX : SCROLL_STEP_PX;
 
     useEffect(() => {
-        if (visible || document.activeElement !== buttonRef.current) {
+        const button = buttonRef.current;
+        const ownerDoc = button?.ownerDocument ?? scrollRef.current?.ownerDocument ?? document;
+        if (visible || ownerDoc.activeElement !== button) {
             return;
         }
         const scroller = scrollRef.current;

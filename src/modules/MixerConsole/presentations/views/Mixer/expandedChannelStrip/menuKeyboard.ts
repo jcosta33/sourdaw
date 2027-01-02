@@ -57,7 +57,8 @@ export function handleMenuArrowKeys(event: KeyboardEvent<HTMLDivElement>): void 
         return;
     }
     const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(MENU_ITEM_SELECTOR));
-    const current = items.findIndex((item) => item === document.activeElement);
+    const ownerDoc = event.currentTarget.ownerDocument;
+    const current = items.findIndex((item) => item === ownerDoc.activeElement);
     let next: number;
     if (event.key === 'Home' || (current < 0 && event.key === 'ArrowDown')) {
         next = 0;

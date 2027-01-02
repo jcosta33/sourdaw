@@ -3,6 +3,7 @@ import { type ComponentPropsWithoutRef, type ElementRef, type Ref } from 'react'
 import { Popover as PopoverPrimitive } from 'radix-ui';
 
 import { leaveEscapeToPendingEdit } from '#/components/ui/pending-edit-escape';
+import { usePortalContainer } from '#/components/ui/portalContainer';
 import { cn } from '#/utils/Styles/cn';
 
 const Popover = PopoverPrimitive.Root;
@@ -11,18 +12,22 @@ const PopoverTrigger = PopoverPrimitive.Trigger;
 
 type PopoverContentProps = ComponentPropsWithoutRef<typeof PopoverPrimitive.Content> & {
     ref?: Ref<ElementRef<typeof PopoverPrimitive.Content>>;
+    container?: ComponentPropsWithoutRef<typeof PopoverPrimitive.Portal>['container'];
 };
 
 function PopoverContent({
     className,
     align = 'center',
     sideOffset = 6,
+    container,
     ref,
     onEscapeKeyDown,
     ...props
 }: PopoverContentProps) {
+    const portalContainer = usePortalContainer();
+
     return (
-        <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Portal container={container ?? portalContainer ?? undefined}>
             <PopoverPrimitive.Content
                 ref={ref}
                 align={align}
