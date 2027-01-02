@@ -20,6 +20,9 @@ const VALID_DEVICE_ROLES = new Set(['instrument', 'noteFX', 'audioFX', 'analyzer
 const VALID_MIXER_ROLES = new Set(['regular', 'master', 'effect', 'submix', 'vca']);
 const VALID_CONTENT_TYPES = new Set(['audio', 'automation', 'notes', 'video', 'markers', 'tracks']);
 const VALID_INTERPOLATIONS = new Set(['hold', 'linear']);
+const XS_NCNAME_PATTERN = /^[A-Za-z_][A-Za-z0-9._-]*$/;
+const XS_INT_MIN = -2_147_483_648;
+const XS_INT_MAX = 2_147_483_647;
 
 const NAMEABLE_ATTRS = ['name', 'color', 'comment'];
 const REFERENCEABLE_ATTRS = [...NAMEABLE_ATTRS, 'id'];
@@ -69,7 +72,11 @@ function isFiniteNumberString(raw: string | null): boolean {
 }
 
 function isIntegerString(raw: string | null): boolean {
-    return raw !== null && raw.trim() !== '' && Number.isInteger(Number(raw));
+    if (raw === null || !/^-?\d+$/.test(raw)) {
+        return false;
+    }
+    const parsed = Number(raw);
+    return Number.isSafeInteger(parsed) && parsed >= XS_INT_MIN && parsed <= XS_INT_MAX;
 }
 
 function isBooleanString(raw: string | null): boolean {
@@ -88,8 +95,8 @@ function checkAttributes(
             state.errors.push(`${path}: unexpected attribute "${attr.name}"`);
         }
         if (attr.name === 'id') {
-            if (!attr.value.trim()) {
-                state.errors.push(`${path}: empty id attribute`);
+            if (!XS_NCNAME_PATTERN.test(attr.value)) {
+                state.errors.push(`${path}: id "${attr.value}" is not a valid xs:NCName`);
             } else if (state.ids.has(attr.value)) {
                 state.errors.push(`${path}: duplicate id "${attr.value}"`);
             } else {
@@ -97,13 +104,16 @@ function checkAttributes(
             }
         }
         if (
-            (attr.name === 'track' ||
-                attr.name === 'destination' ||
-                attr.name === 'reference' ||
-                attr.name === 'parameter') &&
-            attr.value !== ''
+            attr.name === 'track' ||
+            attr.name === 'destination' ||
+            attr.name === 'reference' ||
+            attr.name === 'parameter'
         ) {
-            state.idRefs.push({ path: `${path}@${attr.name}`, value: attr.value });
+            if (!XS_NCNAME_PATTERN.test(attr.value)) {
+                state.errors.push(`${path}@${attr.name}: "${attr.value}" is not a valid xs:NCName IDREF`);
+            } else {
+                state.idRefs.push({ path: `${path}@${attr.name}`, value: attr.value });
+            }
         }
     }
     for (const req of required) {
@@ -909,6 +919,100 @@ describe('serializeProjectXml — Bitwig Project.xsd schema conformance', () => 
         expect(validateProjectXmlAgainstXsd(xml)).toEqual([]);
     });
 
+    it('allocates unique valid xs:NCName IDs when track IDs collide with generated channel IDs or start with digits', () => {
+        const base = buildRichProjectFixture();
+        const templateTrack = base.arrangement.tracks[3]!;
+        const midiTrack = base.arrangement.tracks[4]!;
+        base.arrangement.tracks = [
+            {
+                ...templateTrack,
+                id: 't1',
+                name: 'T1',
+                parentId: null,
+                clips: [{ ...templateTrack.clips[0]!, id: 'c-t1', trackId: 't1' }],
+            },
+            {
+                ...templateTrack,
+                id: 't1-channel',
+                name: 'T1 Channel Track',
+                parentId: null,
+                clips: [{ ...templateTrack.clips[0]!, id: 'c-t1-ch', trackId: 't1-channel' }],
+            },
+            {
+                ...midiTrack,
+                id: '123-track',
+                name: 'Digit Prefixed',
+                parentId: null,
+                clips: [{ ...midiTrack.clips[0]!, id: 'c-123', trackId: '123-track' }],
+            },
+        ];
+
+        const xml = serializeProjectXml({
+            project: base,
+            audioPathByBufferId: new Map([['buf-kick', 'audio/kick.wav']]),
+            audioMetadataByBufferId: new Map([['buf-kick', { channels: 2, sampleRate: 48_000, duration: 2 }]]),
+        });
+
+        expect(validateProjectXmlAgainstXsd(xml)).toEqual([]);
+        expect(xml).toContain('<Track id="t1"');
+        expect(xml).toContain('<Channel id="t1-channel_2"');
+        expect(xml).toContain('<Track id="t1-channel"');
+        expect(xml).toContain('<Track id="id_123-track"');
+        expect(xml).toContain('<Clips track="id_123-track"');
+    });
+
+    it('emits valid xs:int values for fractional pitches and time signatures, and handles empty tracks, empty notes, and playStart', () => {
+        const emptyTracksProject = buildRichProjectFixture();
+        emptyTracksProject.arrangement.tracks = [];
+        emptyTracksProject.markers = [];
+        expect(validateProjectXmlAgainstXsd(serializeProjectXml({ project: emptyTracksProject, audioPathByBufferId: new Map() }))).toEqual([]);
+
+        const project = buildRichProjectFixture();
+        const audioTrack = project.arrangement.tracks[3]!;
+        const midiTrack = project.arrangement.tracks[4]!;
+        audioTrack.parentId = null;
+        audioTrack.clips = [{ ...audioTrack.clips[0]!, sampleStartBeat: 2 }];
+        midiTrack.clips = [
+            { ...midiTrack.clips[0]!, id: 'clip-empty-notes', midiOffsetBeats: -1 },
+            { ...midiTrack.clips[0]!, id: 'clip-fractional-note' },
+        ];
+        project.midi.notesByClipId = {
+            'clip-empty-notes': [],
+            'clip-fractional-note': [
+                {
+                    id: 'n-frac',
+                    pitch: 60.6,
+                    startBeat: 0,
+                    duration: 1,
+                    velocity: 100,
+                    probability: 100,
+                    pressure: 0,
+                    slide: 0,
+                    pitchBend: 0,
+                },
+            ],
+        };
+        project.transport.timeSignatureNumerator = 3.4;
+        project.transport.timeSignatureDenominator = 4.2;
+        project.timeSignatureMap = {
+            changes: [{ beat: 0, numerator: 6.7, denominator: 8.1 }],
+        };
+        project.arrangement.tracks = [audioTrack, midiTrack];
+
+        const xml = serializeProjectXml({
+            project,
+            audioPathByBufferId: new Map([['buf-kick', 'audio/kick.wav']]),
+            audioMetadataByBufferId: new Map([['buf-kick', { channels: 2, sampleRate: 48_000, duration: 2 }]]),
+        });
+
+        expect(validateProjectXmlAgainstXsd(xml)).toEqual([]);
+        expect(xml).toContain('playStart="2"');
+        expect(xml).toContain('playStart="-1"');
+        expect(xml).toContain('key="61"');
+        expect(xml).toContain('<TimeSignature numerator="3" denominator="4"/>');
+        expect(xml).toContain('<TimeSignaturePoint time="0" numerator="7" denominator="8"/>');
+    });
+
     const negativeMutations: Array<{ label: string; mutate: (xml: string) => string }> = [
         {
             label: 'Solo child element',
@@ -959,6 +1063,14 @@ describe('serializeProjectXml — Bitwig Project.xsd schema conformance', () => 
                     '</Lanes>',
                     '    <Points target="tempo" timeUnit="beats"><RealPoint time="0" value="124"/></Points>\n        </Lanes>'
                 ),
+        },
+        {
+            label: 'digit-prefixed Track id (invalid xs:NCName)',
+            mutate: (xml) => xml.replace('id="master-1"', 'id="123-master"'),
+        },
+        {
+            label: 'empty Clips track IDREF',
+            mutate: (xml) => xml.replace('<Clips track="audio-1"', '<Clips track=""'),
         },
     ];
 

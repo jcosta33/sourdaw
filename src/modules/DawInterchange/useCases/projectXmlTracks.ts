@@ -19,11 +19,7 @@ function pickFallbackColor(index: number): string {
     return '#ef4444';
 }
 
-function classifyTrackKind(track: XmlQuery, context: ParseContext, trackName: string): DawProjectParsedTrack['kind'] {
-    // An explicit channel role wins over `contentType`. A bus carries
-    // contentType="audio" — that is what audio flows through it — so reading
-    // contentType first classified every bus as a plain audio track and lost
-    // the role on every round-trip (audit M-261).
+function classifyExplicitTrackKind(track: XmlQuery): DawProjectParsedTrack['kind'] | null {
     const groupType = track.attr('type');
     const channelRole = track.child(CHANNEL)?.attr('role');
     if (groupType === 'masterChannel' || track.attr('master') === 'true' || channelRole === 'master') {
@@ -31,6 +27,18 @@ function classifyTrackKind(track: XmlQuery, context: ParseContext, trackName: st
     }
     if (groupType === 'bus' || channelRole === 'submix' || channelRole === 'effect') {
         return 'bus';
+    }
+    return null;
+}
+
+function classifyTrackKind(track: XmlQuery, context: ParseContext, trackName: string): DawProjectParsedTrack['kind'] {
+    // An explicit channel role wins over `contentType`. A bus carries
+    // contentType="audio" — that is what audio flows through it — so reading
+    // contentType first classified every bus as a plain audio track and lost
+    // the role on every round-trip (audit M-261).
+    const explicitKind = classifyExplicitTrackKind(track);
+    if (explicitKind !== null) {
+        return explicitKind;
     }
     const role = track.attr('contentType') ?? '';
     const loweredRole = role.toLowerCase();
@@ -44,6 +52,7 @@ function classifyTrackKind(track: XmlQuery, context: ParseContext, trackName: st
     if (hasChildTrack) {
         return 'folder';
     }
+    const groupType = track.attr('type');
     if (groupType || role) {
         projectXmlWarnings.warn(context, track, {
             kind: 'unsupported-track-type',
@@ -93,6 +102,9 @@ function readChannelVolume(channel: XmlQuery): number {
             return 0.8;
         }
         const trimmed = rawAttr.trim().toLowerCase();
+        if (trimmed === '') {
+            return 0.8;
+        }
         if (trimmed === '-inf' || trimmed === '-infinity') {
             return 0;
         }

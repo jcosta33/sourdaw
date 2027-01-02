@@ -626,6 +626,24 @@ describe('parseProjectXml — master-track automation', () => {
         ]);
         expect(result.warnings).toEqual([]);
     });
+
+    it('warns with parameter unit when TempoAutomation declares a unit other than bpm', () => {
+        const xml =
+            '<Structure/>' +
+            '<Arrangement>' +
+            '<TempoAutomation timeUnit="beats" unit="percent"><Target/><RealPoint time="0" value="140"/></TempoAutomation>' +
+            '</Arrangement>';
+        const result = parseProjectXml(project(xml));
+        expect(result.warnings).toMatchObject([
+            {
+                kind: 'unsupported-automation',
+                sourceType: 'TempoAutomation',
+                context: 'Arrangement',
+                handling: 'partial',
+                details: ['parameter unit'],
+            },
+        ]);
+    });
 });
 
 describe('parseProjectXml — markers', () => {
@@ -3387,19 +3405,21 @@ describe('DAWproject diagnostic accounting', () => {
         expect(parsed.tracks[0]).toMatchObject({ volume: 25, pan: 49 });
     });
 
-    it('converts decibel Volume units (including -inf) cleanly and warns only when outside the fader range', () => {
+    it('converts decibel Volume units (including -inf) cleanly and warns for blank or out-of-range values', () => {
         const parsed = parseProjectXml(
             project(
                 '<Structure>' +
                     '<Track id="a" name="Track A" contentType="audio"><Channel><Volume unit="decibel" value="-6"/></Channel></Track>' +
                     '<Track id="b" name="Track B" contentType="audio"><Channel><Volume unit="decibel" value="-inf"/></Channel></Track>' +
                     '<Track id="c" name="Track C" contentType="audio"><Channel><Volume unit="decibel" value="12"/></Channel></Track>' +
+                    '<Track id="d" name="Track D" contentType="audio"><Channel><Volume unit="decibel" value=""/></Channel></Track>' +
                     '</Structure>'
             )
         );
         expect(parsed.tracks[0]?.volume).toBeCloseTo(dbToGain(-6), 10);
         expect(parsed.tracks[1]?.volume).toBe(0);
         expect(parsed.tracks[2]?.volume).toBeCloseTo(dbToGain(12), 10);
+        expect(parsed.tracks[3]?.volume).toBe(0.8);
         expect(parsed.warnings).toMatchObject([
             {
                 sourceType: 'Volume',
@@ -3407,6 +3427,13 @@ describe('DAWproject diagnostic accounting', () => {
                 context: 'Track C',
                 handling: 'partial',
                 details: ['volume range'],
+            },
+            {
+                sourceType: 'Volume',
+                name: 'Volume',
+                context: 'Track D',
+                handling: 'partial',
+                details: ['invalid parameter value'],
             },
         ]);
     });

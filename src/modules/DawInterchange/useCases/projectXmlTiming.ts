@@ -350,6 +350,16 @@ function visitTempoAutomation(
             details: ['automation scope'],
         });
     }
+    const unitAttr = child.attr('unit');
+    if (unitAttr && unitAttr !== 'bpm') {
+        projectXmlWarnings.warn(context, child, {
+            kind: 'unsupported-automation',
+            name,
+            owner: 'Arrangement',
+            handling: 'partial',
+            details: ['parameter unit'],
+        });
+    }
     appendTempoAutomationPoints(context, state, child, unit);
     const allowed = allowPoints ? [REAL_POINT, POINTS, TARGET] : [REAL_POINT, TARGET];
     warnUnexpectedAutomationChildren(context, child, name, allowed);

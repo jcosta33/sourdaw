@@ -144,6 +144,36 @@ describe('collectDawProjectExportOmissions', () => {
         expect(collectDawProjectExportOmissions(project)).toEqual(['automation']);
     });
 
+    it('reports automation when an automation lane has points inside automation objects', () => {
+        const project = buildCleanProject();
+        project.automation.lanes = [
+            {
+                id: 'lane-1',
+                trackId: 't1',
+                parameterId: 'gain',
+                parameterName: 'Volume',
+                points: [],
+                objects: [
+                    {
+                        id: 'obj-1',
+                        laneId: 'lane-1',
+                        startBeat: 0,
+                        endBeat: 4,
+                        name: 'Fade',
+                        points: [{ beat: 0, value: 0.5, curve: 'linear', tension: 0 }],
+                    },
+                ],
+                visible: true,
+                enabled: true,
+                collapsed: false,
+                minValue: 0,
+                maxValue: 2,
+            },
+        ];
+
+        expect(collectDawProjectExportOmissions(project)).toEqual(['automation']);
+    });
+
     it('reports sends when any track has sends', () => {
         const project = buildCleanProject();
         project.arrangement.tracks[0]!.sends = [{ busId: 'bus-1', level: 0.5, preFader: false }];

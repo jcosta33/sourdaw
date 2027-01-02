@@ -61,6 +61,9 @@ export type SerializeProjectXmlInput = {
 
 const VALID_DEVICE_ROLES = new Set(['instrument', 'noteFX', 'audioFX', 'analyzer']);
 
+const XS_INT_MIN = -2_147_483_648;
+const XS_INT_MAX = 2_147_483_647;
+
 function escapeXml(value: string): string {
     return value
         .replaceAll('&', '&amp;')
@@ -68,6 +71,54 @@ function escapeXml(value: string): string {
         .replaceAll('>', '&gt;')
         .replaceAll('"', '&quot;')
         .replaceAll("'", '&apos;');
+}
+
+function toNcName(raw: string, fallback: string): string {
+    const sanitized = raw.replaceAll(/[^A-Za-z0-9._-]/g, '_');
+    if (!sanitized || !/^[A-Za-z_]/.test(sanitized)) {
+        return `id_${sanitized || fallback}`;
+    }
+    return sanitized;
+}
+
+function allocateUniqueXmlId(base: string, usedIds: Set<string>): string {
+    if (!usedIds.has(base)) {
+        usedIds.add(base);
+        return base;
+    }
+    let suffix = 2;
+    while (usedIds.has(`${base}_${String(suffix)}`)) {
+        suffix += 1;
+    }
+    const candidate = `${base}_${String(suffix)}`;
+    usedIds.add(candidate);
+    return candidate;
+}
+
+function allocateTrackAndChannelXmlIds(tracks: ReadonlyArray<ProjectTrack>): {
+    trackXmlIdByTrackId: Map<string, string>;
+    channelXmlIdByTrackId: Map<string, string>;
+} {
+    const usedIds = new Set<string>();
+    const trackXmlIdByTrackId = new Map<string, string>();
+    const channelXmlIdByTrackId = new Map<string, string>();
+    for (const track of tracks) {
+        trackXmlIdByTrackId.set(track.id, allocateUniqueXmlId(toNcName(track.id, 'track'), usedIds));
+    }
+    for (const track of tracks) {
+        const trackXmlId = trackXmlIdByTrackId.get(track.id) ?? 'track';
+        channelXmlIdByTrackId.set(track.id, allocateUniqueXmlId(`${trackXmlId}-channel`, usedIds));
+    }
+    return { trackXmlIdByTrackId, channelXmlIdByTrackId };
+}
+
+function formatInt(value: number, fallback: number): string {
+    if (!Number.isFinite(value)) {
+        return String(fallback);
+    }
+    const rounded = Math.round(value);
+    const clamped = Math.max(XS_INT_MIN, Math.min(XS_INT_MAX, rounded));
+    return String(clamped);
 }
 
 function contentTypeForKind(kind: ProjectTrack['kind']): string {
@@ -148,13 +199,13 @@ function renderDevicesXml(devices: ProjectTrack['devices'], indent: string): str
  * interchange loses up to 6 dB per track. Nothing in the interchange schema
  * requires a volume of at most 1; `mapToProjectData` reads the same range back.
  */
-function renderChannelXml(track: ProjectTrack, indent: string): string {
+function renderChannelXml(track: ProjectTrack, channelXmlId: string, indent: string): string {
     const volume = clampFaderGain(track.gain);
     const pan = Math.max(-1, Math.min(1, track.pan));
     const normalizedPan = (pan + 1) / 2;
     const parts: string[] = [];
     parts.push(
-        `${indent}<${CHANNEL} id="${escapeXml(`${track.id}-channel`)}" role="${channelRoleForKind(track.kind)}" solo="${String(track.soloed)}">`
+        `${indent}<${CHANNEL} id="${escapeXml(channelXmlId)}" role="${channelRoleForKind(track.kind)}" solo="${String(track.soloed)}">`
     );
     const devicesXml = renderDevicesXml(track.devices, `${indent}    `);
     if (devicesXml) {
@@ -179,9 +230,13 @@ function buildTrackTree(tracks: ReadonlyArray<ProjectTrack>): TrackTreeNode[] {
     }
     const roots: TrackTreeNode[] = [];
     for (const track of tracks) {
-        const node = nodes.get(track.id)!;
-        if (track.parentId && nodes.has(track.parentId)) {
-            nodes.get(track.parentId)!.children.push(node);
+        const node = nodes.get(track.id);
+        if (!node) {
+            continue;
+        }
+        const parentNode = track.parentId ? nodes.get(track.parentId) : undefined;
+        if (parentNode) {
+            parentNode.children.push(node);
         } else {
             roots.push(node);
         }
@@ -189,20 +244,37 @@ function buildTrackTree(tracks: ReadonlyArray<ProjectTrack>): TrackTreeNode[] {
     return roots;
 }
 
-function renderTrackNode(node: TrackTreeNode, indent: string, ancestors: Set<TrackTreeNode> = new Set()): string {
+type RenderTrackNodeInput = {
+    node: TrackTreeNode;
+    trackXmlIdByTrackId: ReadonlyMap<string, string>;
+    channelXmlIdByTrackId: ReadonlyMap<string, string>;
+    indent: string;
+    ancestors?: Set<TrackTreeNode>;
+};
+
+function renderTrackNode(input: RenderTrackNodeInput): string {
+    const { node, trackXmlIdByTrackId, channelXmlIdByTrackId, indent, ancestors = new Set() } = input;
     if (ancestors.has(node)) {
         return '';
     }
     ancestors.add(node);
     try {
         const { track, children } = node;
+        const trackXmlId = trackXmlIdByTrackId.get(track.id) ?? toNcName(track.id, 'track');
+        const channelXmlId = channelXmlIdByTrackId.get(track.id) ?? `${trackXmlId}-channel`;
         const parts: string[] = [];
         parts.push(
-            `${indent}<${TRACK} id="${escapeXml(track.id)}" name="${escapeXml(track.name)}" contentType="${contentTypeForKind(track.kind)}" color="${escapeXml(dawProjectTrackColor.serialize(track.color))}">`
+            `${indent}<${TRACK} id="${escapeXml(trackXmlId)}" name="${escapeXml(track.name)}" contentType="${contentTypeForKind(track.kind)}" color="${escapeXml(dawProjectTrackColor.serialize(track.color))}">`
         );
-        parts.push(renderChannelXml(track, `${indent}    `));
+        parts.push(renderChannelXml(track, channelXmlId, `${indent}    `));
         for (const child of children) {
-            const childXml = renderTrackNode(child, `${indent}    `, ancestors);
+            const childXml = renderTrackNode({
+                node: child,
+                trackXmlIdByTrackId,
+                channelXmlIdByTrackId,
+                indent: `${indent}    `,
+                ancestors,
+            });
             if (childXml) {
                 parts.push(childXml);
             }
@@ -223,7 +295,7 @@ function renderNotesXml(notes: ProjectMidiNote[], indent: string): string {
     for (const note of notes) {
         const vel = Math.max(0, Math.min(1, note.velocity / 127));
         lines.push(
-            `${indent}    <${NOTE} time="${formatNumber(note.startBeat)}" duration="${formatNumber(note.duration)}" channel="0" key="${String(note.pitch)}" vel="${formatNumber(vel)}"/>`
+            `${indent}    <${NOTE} time="${formatNumber(note.startBeat)}" duration="${formatNumber(note.duration)}" channel="0" key="${formatInt(note.pitch, 60)}" vel="${formatNumber(vel)}"/>`
         );
     }
     lines.push(`${indent}</${NOTES}>`);
@@ -292,6 +364,7 @@ function renderClipXml(input: RenderClipXmlInput): string {
 
 type RenderClipsLaneInput = {
     track: ProjectTrack;
+    trackXmlId: string;
     notesByClipId: Record<string, ProjectMidiNote[]>;
     audioPathByBufferId: Map<string, string>;
     audioMetadataByBufferId: Map<string, DawProjectAudioMetadata> | undefined;
@@ -300,12 +373,13 @@ type RenderClipsLaneInput = {
 };
 
 function renderClipsLane(input: RenderClipsLaneInput): string {
-    const { track, notesByClipId, audioPathByBufferId, audioMetadataByBufferId, transportTempo, indent } = input;
+    const { track, trackXmlId, notesByClipId, audioPathByBufferId, audioMetadataByBufferId, transportTempo, indent } =
+        input;
     if (track.clips.length === 0) {
         return '';
     }
     const lines: string[] = [];
-    lines.push(`${indent}<${CLIPS} track="${escapeXml(track.id)}" timeUnit="beats">`);
+    lines.push(`${indent}<${CLIPS} track="${escapeXml(trackXmlId)}" timeUnit="beats">`);
     for (const clip of track.clips) {
         lines.push(
             renderClipXml({
@@ -350,12 +424,12 @@ function renderTimeSignatureAutomation(project: ProjectData, indent: string): st
     lines.push(`${indent}    <${TARGET}/>`);
     if (changes.length === 0) {
         lines.push(
-            `${indent}    <${TIME_SIGNATURE_POINT} time="0" numerator="${String(project.transport.timeSignatureNumerator)}" denominator="${String(project.transport.timeSignatureDenominator)}"/>`
+            `${indent}    <${TIME_SIGNATURE_POINT} time="0" numerator="${formatInt(project.transport.timeSignatureNumerator, 4)}" denominator="${formatInt(project.transport.timeSignatureDenominator, 4)}"/>`
         );
     } else {
         for (const change of changes) {
             lines.push(
-                `${indent}    <${TIME_SIGNATURE_POINT} time="${formatNumber(change.beat)}" numerator="${String(change.numerator)}" denominator="${String(change.denominator)}"/>`
+                `${indent}    <${TIME_SIGNATURE_POINT} time="${formatNumber(change.beat)}" numerator="${formatInt(change.numerator, 4)}" denominator="${formatInt(change.denominator, 4)}"/>`
             );
         }
     }
@@ -379,15 +453,27 @@ function renderMarkersXml(project: ProjectData, indent: string): string {
 export function serializeProjectXml(input: SerializeProjectXmlInput): string {
     const { project, audioPathByBufferId, audioMetadataByBufferId } = input;
     const tracks = breakTrackParentCycles(deduplicateTrackIds(project.arrangement.tracks));
+    const { trackXmlIdByTrackId, channelXmlIdByTrackId } = allocateTrackAndChannelXmlIds(tracks);
     const notesByClipId = project.midi.notesByClipId;
 
     const structureTree = buildTrackTree(tracks);
-    const structureXml = structureTree.map((node) => renderTrackNode(node, '        ')).join('\n');
+    const structureXml = structureTree
+        .map((node) =>
+            renderTrackNode({
+                node,
+                trackXmlIdByTrackId,
+                channelXmlIdByTrackId,
+                indent: '        ',
+            })
+        )
+        .join('\n');
 
     const clipLaneBlocks: string[] = [];
     for (const track of tracks) {
+        const trackXmlId = trackXmlIdByTrackId.get(track.id) ?? toNcName(track.id, 'track');
         const lane = renderClipsLane({
             track,
+            trackXmlId,
             notesByClipId,
             audioPathByBufferId,
             audioMetadataByBufferId,
@@ -416,7 +502,7 @@ export function serializeProjectXml(input: SerializeProjectXmlInput): string {
     <${APPLICATION} name="Sourdaw" version="${DAWPROJECT_APPLICATION_VERSION}"/>
     <${TRANSPORT}>
         <${TEMPO} value="${formatNumber(project.transport.tempo)}" unit="bpm"/>
-        <${TIME_SIGNATURE} numerator="${String(project.transport.timeSignatureNumerator)}" denominator="${String(project.transport.timeSignatureDenominator)}"/>
+        <${TIME_SIGNATURE} numerator="${formatInt(project.transport.timeSignatureNumerator, 4)}" denominator="${formatInt(project.transport.timeSignatureDenominator, 4)}"/>
     </${TRANSPORT}>
     <${STRUCTURE}>
 ${structureXml}

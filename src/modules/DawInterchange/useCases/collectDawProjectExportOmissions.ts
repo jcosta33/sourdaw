@@ -2,7 +2,7 @@ import { type ProjectData, type ProjectTrack } from './projectDataContract';
 
 function hasAutomationPoints(project: ProjectData): boolean {
     const lanes = project.automation?.lanes ?? [];
-    return lanes.some((lane) => lane.points.length > 0);
+    return lanes.some((lane) => lane.points.length > 0 || (lane.objects ?? []).some((obj) => obj.points.length > 0));
 }
 
 function hasTrackSends(tracks: readonly ProjectTrack[]): boolean {
