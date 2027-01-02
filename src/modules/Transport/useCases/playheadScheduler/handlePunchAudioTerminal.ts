@@ -141,14 +141,22 @@ function finalizePunchedAudioClip(input: {
         commitUndatedPunchTake({ recClip, bufferId, buffer, changes, tempo, ownsCapture, takeHold, partial });
         return;
     }
+    const tempoSnapshot = admission.captureClock.relocation?.tempoSnapshot;
+    const effectiveChanges = tempoSnapshot?.changes ?? changes;
+    const effectiveTempo = tempoSnapshot?.defaultTempo ?? tempo;
     const mediaOriginSeconds =
         occurrence.songSeconds + sampleZeroContextSeconds - occurrence.contextSeconds - admission.latencySeconds;
-    const lastGoodEndBeat = beatAtSecondsFromAnchor(changes, 0, mediaOriginSeconds + buffer.duration, tempo);
+    const lastGoodEndBeat = beatAtSecondsFromAnchor(
+        effectiveChanges,
+        0,
+        mediaOriginSeconds + buffer.duration,
+        effectiveTempo
+    );
     const endBeat = resolvePunchedEndBeat(finalizedClip, lastGoodEndBeat, partial);
-    const expectedStartSeconds = secondsBetweenBeats(changes, 0, finalizedClip.startBeat, tempo);
+    const expectedStartSeconds = secondsBetweenBeats(effectiveChanges, 0, finalizedClip.startBeat, effectiveTempo);
     let startBeat = finalizedClip.startBeat;
     if (mediaOriginSeconds - expectedStartSeconds > 0.01) {
-        const audioStartBeat = beatAtSecondsFromAnchor(changes, 0, mediaOriginSeconds, tempo);
+        const audioStartBeat = beatAtSecondsFromAnchor(effectiveChanges, 0, mediaOriginSeconds, effectiveTempo);
         if (audioStartBeat >= endBeat) {
             if (partial) {
                 void partial.finalizeTempFile('committed');

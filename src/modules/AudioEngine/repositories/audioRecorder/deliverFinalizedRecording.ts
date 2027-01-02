@@ -41,13 +41,17 @@ function isFinalizedRecording(
     );
 }
 
-async function deliverValidatedRecording(
-    session: RecordingSession,
-    { receipt, prefix }: { receipt: FinalizedRecording; prefix: NonNullable<RecordingSession['manualStop']>['prefix'] },
-    ctx: AudioContext,
-    ownsSession: () => boolean,
-    log: typeof logger
-): Promise<void> {
+type DeliverValidatedInput = {
+    session: RecordingSession;
+    receipt: FinalizedRecording;
+    prefix: NonNullable<RecordingSession['manualStop']>['prefix'];
+    ctx: AudioContext;
+    ownsSession: () => boolean;
+    log: typeof logger;
+};
+
+async function deliverValidatedRecording(input: DeliverValidatedInput): Promise<void> {
+    const { session, receipt, prefix, ctx, ownsSession, log } = input;
     const { trackId } = session;
     try {
         const buffer = await readRecordingPcm(
@@ -106,5 +110,5 @@ export async function deliverFinalizedRecording(
         return;
     }
 
-    await deliverValidatedRecording(session, { receipt, prefix }, ctx, ownsSession, log);
+    await deliverValidatedRecording({ session, receipt, prefix, ctx, ownsSession, log });
 }

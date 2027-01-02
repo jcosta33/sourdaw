@@ -93,6 +93,7 @@ export type PreparedRecordingSession = {
     readyPromise: Promise<PreparedRecordingSession | null>;
     error: Error | null;
     claimed?: boolean;
+    claimedStartGeneration?: number;
     resolveReady?: (session: PreparedRecordingSession | null) => void;
 };
 

@@ -55,6 +55,19 @@ function createCaptureClockObserver(input: {
         allowLateObserver,
         stopsAtAdmission,
     } = input;
+    const observerMetadata: {
+        hasBrowserStopClock: () => boolean;
+        recoveryMetadata: RecoveryMetadata;
+        startFrame?: number;
+        allowLateStart?: true;
+    } = {
+        hasBrowserStopClock,
+        recoveryMetadata,
+    };
+    if (startFrame !== undefined) {
+        observerMetadata.startFrame = startFrame;
+        observerMetadata.allowLateStart = allowLateStart ?? true;
+    }
     return Object.assign(
         (readStart: ReadStartFn) => {
             const canObserve =
@@ -66,11 +79,7 @@ function createCaptureClockObserver(input: {
                 captureClock.setReader(readStart);
             }
         },
-        {
-            hasBrowserStopClock,
-            recoveryMetadata,
-            ...(startFrame !== undefined ? { startFrame, allowLateStart: allowLateStart ?? (true as const) } : {}),
-        }
+        observerMetadata
     );
 }
 

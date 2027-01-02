@@ -344,18 +344,25 @@ function admitAudioPunchTrack(phase: RecordingPhase, punchSession: PunchSession,
             Math.round((tick.now + secondsToAnchor + admission.latencySeconds) * sampleRate)
         );
     }
+    const recoveryMetadata = {
+        projectId: getSettledProjectId() ?? null,
+        trackName: normalizeRecoveryTrackName(track.name),
+        startBeat: admission.recClip?.startBeat ?? punchSession.punchAnchorBeat,
+        latencySeconds: admission.latencySeconds,
+    };
+    const observerMetadata: {
+        recoveryMetadata: typeof recoveryMetadata;
+        startFrame?: number;
+        allowLateStart?: true;
+    } = { recoveryMetadata };
+    if (startFrame !== undefined) {
+        observerMetadata.startFrame = startFrame;
+        observerMetadata.allowLateStart = true;
+    }
     const captureClockObserver = Object.assign(
         (readStart: Parameters<NonNullable<Parameters<typeof startAudioRecording>[3]>>[0]) =>
             admission.captureClock.setReader(readStart),
-        {
-            recoveryMetadata: {
-                projectId: getSettledProjectId() ?? null,
-                trackName: normalizeRecoveryTrackName(track.name),
-                startBeat: admission.recClip?.startBeat ?? punchSession.punchAnchorBeat,
-                latencySeconds: admission.latencySeconds,
-            },
-            ...(startFrame !== undefined ? { startFrame, allowLateStart: true as const } : {}),
-        }
+        observerMetadata
     );
     const admissionPromise = Promise.resolve(
         startAudioRecording(

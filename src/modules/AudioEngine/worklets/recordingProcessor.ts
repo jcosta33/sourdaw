@@ -121,6 +121,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
     _nextContextFrame: number | null = null;
     _startFrame: number | undefined;
     private _allowLateStart = false;
+    private _closed = false;
     _endFrame: number | undefined;
     _stopped = { type: 'stopped', publishedSampleCount: 0 };
     private stopPrefixEnabled = false;
@@ -151,6 +152,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
                     this._nextContextFrame = null;
                     this._startFrame = undefined;
                     this._allowLateStart = false;
+                    this._closed = false;
                     this._endFrame = undefined;
                     Atomics.store(control, 0, 0);
                     storeRecordingSampleCount(control, 0);
@@ -159,6 +161,9 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
                     break;
                 }
                 case 'start':
+                    if (this._publishedSampleCount > 0 || this._nextContextFrame !== null || this._closed) {
+                        break;
+                    }
                     this._startFrame = data.startFrame;
                     this._allowLateStart = data.allowLateStart === true;
                     this._active = true;
@@ -245,6 +250,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
             this._range.until = lastFrameExclusive;
             this.recordRejection(target, rejection, inputBus, left);
             this._active = false;
+            this._closed = true;
             publishInvalidRecordingInput(target.control);
             return false;
         }
@@ -361,11 +367,13 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         message.sampleZeroContextFrame = sampleZeroContextFrame;
         message.publishedSampleCount = this._publishedSampleCount;
         this._active = false;
+        this._closed = true;
         this.port.postMessage(message);
     }
 
     private acknowledgeStop(): void {
         this._active = false;
+        this._closed = true;
         this._stopped.publishedSampleCount = this._publishedSampleCount;
         this.port.postMessage(this._stopped);
     }

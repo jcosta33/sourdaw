@@ -94,7 +94,10 @@ export function wireRecordingSessionHandlers(input: WireSessionInput): void {
                     : { type: 'start' }
             );
             readyRecordingWorker.postMessage({ type: 'start' });
-            audioRecordingStore.set({ ...audioRecordingStore.value!, isRecording: true });
+            const current = audioRecordingStore.value;
+            if (current) {
+                audioRecordingStore.set({ ...current, isRecording: true });
+            }
         } else if (msg.type === 'finalized') {
             void deliverFinalizedRecording(session, msg, ctx, log);
         } else if (msg.type === 'partial') {

@@ -818,6 +818,26 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         expect(publishedSampleZeroFrame(control)).toBe(300);
         expect(publishedCount(control)).toBe(84);
     });
+
+    it('ignores a second start message after frames have already been published', () => {
+        const { sab, control } = makeSab(512);
+        send(proc, { type: 'init', sab });
+        send(proc, { type: 'start', startFrame: 200, allowLateStart: true });
+
+        vi.stubGlobal('currentFrame', 128);
+        expect(proc.process([[new Float32Array(128).fill(0.25)]])).toBe(true);
+        expect(publishedSampleZeroFrame(control)).toBe(200);
+        expect(publishedCount(control)).toBe(56);
+
+        // Sending a late start with a shifted frame must be ignored instead of
+        // overwriting _startFrame or triggering a continuity protocol-error.
+        send(proc, { type: 'start', startFrame: 400, allowLateStart: true });
+        vi.stubGlobal('currentFrame', 256);
+        expect(proc.process([[new Float32Array(128).fill(0.5)]])).toBe(true);
+        expect(publishedSampleZeroFrame(control)).toBe(200);
+        expect(publishedCount(control)).toBe(184);
+        expect(readRecordingPublication(control)).toMatchObject({ status: 'stable', sampleCount: 184 });
+    });
 });
 
 describe('writeRingRelease (SPSC release/acquire fence)', () => {

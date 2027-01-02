@@ -1,4 +1,4 @@
-import { stopAudioRecording } from '#/modules/AudioEngine/useCases';
+import { releasePreparedAudioRecording, stopAudioRecording } from '#/modules/AudioEngine/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { hasArmedTakeTarget } from './hasArmedTakeTarget';
@@ -17,6 +17,7 @@ export async function releaseStartWithoutTakeTarget(detachReaders: () => void): 
         return false;
     }
     detachReaders();
+    releasePreparedAudioRecording();
     await stopAudioRecording();
     notifyUser(noTakeTargetMessage(), 'warning');
     return true;

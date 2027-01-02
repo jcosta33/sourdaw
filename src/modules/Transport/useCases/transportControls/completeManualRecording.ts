@@ -275,6 +275,36 @@ function commitPreparedManualTake({
     recordingLifecycle.trackCommit(commitPromise.finally(takeHold.release));
 }
 
+function maybeNotifyLateCountInStart(input: {
+    transportHold: ManualTransportHold;
+    preparedStartBeat: number;
+    recClipStartBeat: number;
+    rollLeadBeats: number;
+    rawOriginSeconds: number;
+    tempoChanges: readonly TempoChange[];
+    defaultTempo: number;
+}): void {
+    const {
+        transportHold,
+        preparedStartBeat,
+        recClipStartBeat,
+        rollLeadBeats,
+        rawOriginSeconds,
+        tempoChanges,
+        defaultTempo,
+    } = input;
+    if (!transportHold.isCountIn) {
+        return;
+    }
+    const expectedStartSeconds = secondsBetweenBeats(tempoChanges, 0, recClipStartBeat, defaultTempo);
+    if (
+        preparedStartBeat > recClipStartBeat + 0.001 ||
+        (rollLeadBeats === 0 && rawOriginSeconds - expectedStartSeconds > 0.01)
+    ) {
+        notifyUser('Audio input opened late — the take starts where audio capture began.', 'warning');
+    }
+}
+
 function placeAndCommitOwnedTake(
     input: ManualRecordingTerminalInput,
     result: Extract<ManualRecordingTerminalInput['result'], { kind: 'completed' | 'partial' }>,
@@ -334,14 +364,15 @@ function placeAndCommitOwnedTake(
         return;
     }
 
-    const expectedStartSeconds = secondsBetweenBeats(tempoChanges, 0, recClip.startBeat, defaultTempo);
-    if (
-        transportHold.isCountIn &&
-        (prepared.startBeat > recClip.startBeat + 0.001 ||
-            (rollLeadBeats === 0 && rawOriginSeconds - expectedStartSeconds > 0.01))
-    ) {
-        notifyUser('Audio input opened late — the take starts where audio capture began.', 'warning');
-    }
+    maybeNotifyLateCountInStart({
+        transportHold,
+        preparedStartBeat: prepared.startBeat,
+        recClipStartBeat: recClip.startBeat,
+        rollLeadBeats,
+        rawOriginSeconds,
+        tempoChanges,
+        defaultTempo,
+    });
 
     commitPreparedManualTake({
         prepared,

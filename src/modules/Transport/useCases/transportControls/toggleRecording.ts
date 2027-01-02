@@ -5,6 +5,7 @@ import { readNativeClapAuxReturnRecordingRefusal } from '#/modules/AudioEngine/s
 import {
     readAudioEngine,
     getAudioContext,
+    releasePreparedAudioRecording,
     stopAudioRecording,
     getMixLatencySeconds,
 } from '#/modules/AudioEngine/useCases';
@@ -208,8 +209,9 @@ function settleCountInTrackStartInBackground(input: {
     captureClocks: ReturnType<typeof createManualCaptureClocks>;
     captureSession: ReturnType<typeof createManualCaptureSession>;
     stillOwnsCaptureRoot: () => boolean;
+    stopsAtAdmission: number;
 }): void {
-    const { owner, startPromise, captureClocks, captureSession, stillOwnsCaptureRoot } = input;
+    const { owner, startPromise, captureClocks, captureSession, stillOwnsCaptureRoot, stopsAtAdmission } = input;
     const discardUnstartedClip = (): void => {
         const clip = captureSession.clips.find((candidate) => candidate.trackId === owner.track.id);
         if (clip && stillOwnsCaptureRoot() && activeRecordingRef.current.includes(clip.id)) {
@@ -219,11 +221,16 @@ function settleCountInTrackStartInBackground(input: {
             }
         }
     };
+    const canNotifyFailure = (): boolean =>
+        stillOwnsCaptureRoot() && recordingLifecycle.recordingStopCount === stopsAtAdmission;
     void startPromise.then(
         (started) => {
             if (!started) {
                 captureClocks.remove(owner.track.id);
                 discardUnstartedClip();
+                if (canNotifyFailure()) {
+                    notifyUser('Unable to start recording on an armed track. Check the selected audio input.', 'error');
+                }
             }
             return undefined;
         },
@@ -231,57 +238,104 @@ function settleCountInTrackStartInBackground(input: {
             captureClocks.remove(owner.track.id);
             logger.error(new Error('Count-in audio recording failed to start', { cause: error }));
             discardUnstartedClip();
-            notifyUser('Unable to start recording on an armed track. Check the selected audio input.', 'error');
+            if (canNotifyFailure()) {
+                notifyUser('Unable to start recording on an armed track. Check the selected audio input.', 'error');
+            }
         }
     );
 }
 
-async function beginActualRecording(
-    startToken: number,
-    anchorBeat: number | undefined,
-    transportHold: TransportHold,
-    countInStartFrame?: number
-): Promise<boolean> {
-    const ctx = getAudioContext();
-    // A terminal belongs to this runtime root, including forks that retain the
-    // same clip IDs. Capture the witness before awaiting recorder admission.
-    const captureRootIdentity = captureProjectRootIdentity();
-    const stillOwnsCaptureRoot = (): boolean => captureProjectRootIdentity() === captureRootIdentity;
-    const totalHardwareLatencySec = (ctx.baseLatency || 0) + (ctx.outputLatency || 0);
-    const mixLatencySeconds = getMixLatencySeconds();
-    const totalLatencySeconds = totalHardwareLatencySec + mixLatencySeconds;
-    const audioTracks = readTakeTargetAudioTracks();
-    const captureClocks = createManualCaptureClocks(ctx, transportHold);
-    // Every producer may publish while another input still awaits permission.
-    // Retain the rolling correlation and observe seams before starting any of them.
-    if (getTransportState()?.isPlaying) {
-        capturePlayingAdmissionClock(transportHold, captureClocks);
-    }
-    const captureOwners = audioTracks.map((track) =>
-        createCaptureOwner(track, captureClocks, transportHold, totalLatencySeconds)
-    );
-    captureClocks.register();
-    const captureSession = createManualCaptureSession(ctx, transportHold, captureClocks, stillOwnsCaptureRoot);
+function launchTrackCaptures(input: {
+    captureOwners: ReadonlyArray<ReturnType<typeof createCaptureOwner>>;
+    startToken: number;
+    anchorBeat: number | undefined;
+    ctx: AudioContext;
+    captureClocks: ReturnType<typeof createManualCaptureClocks>;
+    captureSession: ReturnType<typeof createManualCaptureSession>;
+    stillOwnsCaptureRoot: () => boolean;
+    countInStartFrame: number | undefined;
+    stopsAtAdmission: number;
+}): Array<Promise<boolean>> {
+    const {
+        captureOwners,
+        startToken,
+        anchorBeat,
+        ctx,
+        captureClocks,
+        captureSession,
+        stillOwnsCaptureRoot,
+        countInStartFrame,
+        stopsAtAdmission,
+    } = input;
     const isCountIn = countInStartFrame !== undefined;
-    const stopsAtAdmission = recordingLifecycle.recordingStopCount;
-    const recordingStarts = captureOwners.map((owner) =>
-        startManualTrackCapture({
+    return captureOwners.map((owner) => {
+        const captureInput: Parameters<typeof startManualTrackCapture>[0] = {
             owner,
             startToken,
             anchorBeat,
             isBrowserCarrier: () => captureClocks.nativeClock.read(ctx).carrier === 'browser',
             stillOwnsCaptureRoot,
             onTerminal: (result) => completeOwnerRecording(owner, result, captureSession),
-            ...(isCountIn
-                ? {
-                      startFrame: countInStartFrame,
-                      allowLateStart: true as const,
-                      allowLateObserver: true,
-                      stopsAtAdmission,
-                  }
-                : {}),
-        })
+        };
+        if (isCountIn) {
+            captureInput.startFrame = countInStartFrame;
+            captureInput.allowLateStart = true;
+            captureInput.allowLateObserver = true;
+            captureInput.stopsAtAdmission = stopsAtAdmission;
+        }
+        return startManualTrackCapture(captureInput);
+    });
+}
+
+function releaseDisarmedPreparedTracks(
+    preparedTrackIds: readonly string[] | undefined,
+    captureOwners: ReadonlyArray<ReturnType<typeof createCaptureOwner>>
+): void {
+    if (!preparedTrackIds || preparedTrackIds.length === 0) {
+        return;
+    }
+    const ownerIds = new Set(captureOwners.map((owner) => owner.track.id));
+    for (const trackId of preparedTrackIds) {
+        if (!ownerIds.has(trackId)) {
+            releasePreparedAudioRecording(trackId);
+        }
+    }
+}
+
+async function beginActualRecording(
+    startToken: number,
+    anchorBeat: number | undefined,
+    transportHold: TransportHold,
+    countInStartFrame?: number,
+    preparedTrackIds?: readonly string[]
+): Promise<boolean> {
+    const ctx = getAudioContext();
+    const captureRootIdentity = captureProjectRootIdentity();
+    const stillOwnsCaptureRoot = (): boolean => captureProjectRootIdentity() === captureRootIdentity;
+    const totalLatencySeconds = (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + getMixLatencySeconds();
+    const audioTracks = readTakeTargetAudioTracks();
+    const captureClocks = createManualCaptureClocks(ctx, transportHold);
+    if (getTransportState()?.isPlaying) {
+        capturePlayingAdmissionClock(transportHold, captureClocks);
+    }
+    const captureOwners = audioTracks.map((track) =>
+        createCaptureOwner(track, captureClocks, transportHold, totalLatencySeconds)
     );
+    releaseDisarmedPreparedTracks(preparedTrackIds, captureOwners);
+    captureClocks.register();
+    const captureSession = createManualCaptureSession(ctx, transportHold, captureClocks, stillOwnsCaptureRoot);
+    const stopsAtAdmission = recordingLifecycle.recordingStopCount;
+    const recordingStarts = launchTrackCaptures({
+        captureOwners,
+        startToken,
+        anchorBeat,
+        ctx,
+        captureClocks,
+        captureSession,
+        stillOwnsCaptureRoot,
+        countInStartFrame,
+        stopsAtAdmission,
+    });
 
     const finishRecordingStart = (): Promise<boolean> =>
         finishManualRecordingStart({
@@ -302,7 +356,7 @@ async function beginActualRecording(
             },
         });
 
-    if (isCountIn) {
+    if (countInStartFrame !== undefined) {
         const started = await finishRecordingStart();
         for (let index = 0; index < captureOwners.length; index++) {
             const owner = captureOwners[index];
@@ -314,6 +368,7 @@ async function beginActualRecording(
                     captureClocks,
                     captureSession,
                     stillOwnsCaptureRoot,
+                    stopsAtAdmission,
                 });
             }
         }
@@ -335,8 +390,6 @@ async function beginActualRecording(
         await stopAudioRecording();
         return false;
     }
-    // A take joining playback starts at the audible playhead. A stopped take
-    // keeps the requested count-in boundary or the stationary default.
     return finishRecordingStart();
 }
 
@@ -385,7 +438,11 @@ async function rollPlaybackAfterRecordingStart(
     }
 }
 
-function beginRecordingAndMaybePlayback(anchorBeat?: number, countInStartFrame?: number): void {
+function beginRecordingAndMaybePlayback(
+    anchorBeat?: number,
+    countInStartFrame?: number,
+    preparedTrackIds?: readonly string[]
+): void {
     const startToken = recordingLifecycle.beginPendingRecordingStart();
     const requestRoot = captureProjectRootIdentity();
     const stillOwnsStoppedRecording = (): boolean => {
@@ -409,7 +466,7 @@ function beginRecordingAndMaybePlayback(anchorBeat?: number, countInStartFrame?:
         firstPassContextSeconds: null,
         endedAtContextSeconds: null,
     };
-    void beginActualRecording(startToken, anchorBeat, transportHold, countInStartFrame)
+    void beginActualRecording(startToken, anchorBeat, transportHold, countInStartFrame, preparedTrackIds)
         .then(async (started) => {
             if (started) {
                 await rollPlaybackAfterRecordingStart(anchorBeat, transportHold, stillOwnsStoppedRecording);

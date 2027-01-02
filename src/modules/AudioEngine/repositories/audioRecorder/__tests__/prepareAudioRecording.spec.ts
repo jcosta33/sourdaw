@@ -160,10 +160,8 @@ describe('prepareAudioRecording / armPreparedAudioRecordingStart / releasePrepar
             getTracks: () => [{ stop: mediaTrackStop }],
             getAudioTracks: () => [{ getSettings: () => ({ channelCount: 2 }) }],
         } as unknown as MediaStream);
-        await Promise.resolve();
-        await Promise.resolve();
 
-        expect(mediaTrackStop).toHaveBeenCalledOnce();
+        await vi.waitFor(() => expect(mediaTrackStop).toHaveBeenCalledOnce());
         expect(workletNodes).toHaveLength(0);
     });
 

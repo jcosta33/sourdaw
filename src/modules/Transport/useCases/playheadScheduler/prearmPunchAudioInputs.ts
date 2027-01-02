@@ -21,22 +21,26 @@ const PUNCH_ARM_LOOKAHEAD_SECONDS = 0.15;
 
 const preparedTrackInputs = new Map<string, string | null>();
 const failedTrackInputs = new Map<string, string | null>();
+const armedTrackIds = new Set<string>();
 
 function clear(): void {
     preparedTrackInputs.clear();
     failedTrackInputs.clear();
+    armedTrackIds.clear();
     releasePreparedAudioRecording();
 }
 
 function consumeTrack(trackId: string): void {
     preparedTrackInputs.delete(trackId);
     failedTrackInputs.delete(trackId);
+    armedTrackIds.delete(trackId);
 }
 
 function releaseRemovedOrChangedTracks(armedById: ReadonlyMap<string, string | null>): void {
     for (const [trackId, inputId] of [...preparedTrackInputs.entries()]) {
         if (!armedById.has(trackId) || armedById.get(trackId) !== inputId) {
             preparedTrackInputs.delete(trackId);
+            armedTrackIds.delete(trackId);
             releasePreparedAudioRecording(trackId);
         }
     }
@@ -52,21 +56,102 @@ function startTrackPreparation(trackId: string, inputId: string | null, generati
         return;
     }
     preparedTrackInputs.set(trackId, inputId);
-    void Promise.resolve(prepareAudioRecording(trackId, inputId)).catch((error: unknown) => {
-        if (generation !== schedulerSession.generation) {
-            return;
+    void Promise.resolve(prepareAudioRecording(trackId, inputId)).then(
+        (ok) => {
+            if (
+                !ok &&
+                generation === schedulerSession.generation &&
+                preparedTrackInputs.get(trackId) === inputId
+            ) {
+                preparedTrackInputs.delete(trackId);
+                armedTrackIds.delete(trackId);
+            }
+            return undefined;
+        },
+        (error: unknown) => {
+            if (generation !== schedulerSession.generation) {
+                return;
+            }
+            if (preparedTrackInputs.get(trackId) === inputId) {
+                preparedTrackInputs.delete(trackId);
+            }
+            armedTrackIds.delete(trackId);
+            failedTrackInputs.set(trackId, inputId);
+            logger.error(new Error(`Punch-in audio input failed to prepare on track ${trackId}`, { cause: error }));
+            notifyUser('Punch-in audio input failed to prepare. Check the selected audio input.', 'error');
         }
-        if (preparedTrackInputs.get(trackId) === inputId) {
-            preparedTrackInputs.delete(trackId);
-        }
-        failedTrackInputs.set(trackId, inputId);
-        logger.error(new Error(`Punch-in audio input failed to prepare on track ${trackId}`, { cause: error }));
-        notifyUser('Punch-in audio input failed to prepare. Check the selected audio input.', 'error');
-    });
+    );
 }
 
 function readArmedAudioTracks() {
     return (trackStore.value?.tracks.filter(isTakeTargetTrack) ?? []).filter((track) => track.kind === 'audio');
+}
+
+function isPunchInAhead(current: SchedulerTickContext['current'], punchScanBeat: number): boolean {
+    if (!isPunchRegionArmed(current)) {
+        return false;
+    }
+    if (punchScanBeat < current.punchInBeat) {
+        return true;
+    }
+    return (
+        current.isLooping &&
+        current.loopEnd > current.loopStart &&
+        current.punchInBeat >= current.loopStart &&
+        current.punchInBeat < current.loopEnd
+    );
+}
+
+function reconcileLookaheadArming(
+    runtime: SchedulerRuntime,
+    tick: SchedulerTickContext,
+    armedAudioTracks: ReturnType<typeof readArmedAudioTracks>,
+    punchScanBeat: number
+): void {
+    if (punchScanBeat >= tick.current.punchInBeat || tick.initial) {
+        return;
+    }
+    const secondsUntilPunchIn = secondsBetweenBeats(
+        tick.changes,
+        punchScanBeat,
+        tick.current.punchInBeat,
+        tick.current.tempo
+    );
+    const sampleRate = runtime.ctx.sampleRate;
+    if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
+        return;
+    }
+    if (secondsUntilPunchIn >= 0 && secondsUntilPunchIn <= PUNCH_ARM_LOOKAHEAD_SECONDS) {
+        const latencySeconds =
+            (runtime.ctx.baseLatency || 0) + (runtime.ctx.outputLatency || 0) + getMixLatencySeconds();
+        const startFrame = Math.max(
+            0,
+            Math.round((tick.now + secondsUntilPunchIn + latencySeconds) * sampleRate)
+        );
+        for (const track of armedAudioTracks) {
+            if (!preparedTrackInputs.has(track.id)) {
+                continue;
+            }
+            if (armPreparedAudioRecordingStart(track.id, startFrame)) {
+                armedTrackIds.add(track.id);
+            } else {
+                preparedTrackInputs.delete(track.id);
+                armedTrackIds.delete(track.id);
+            }
+        }
+        return;
+    }
+    if (secondsUntilPunchIn > PUNCH_ARM_LOOKAHEAD_SECONDS) {
+        for (const track of armedAudioTracks) {
+            if (!armedTrackIds.has(track.id)) {
+                continue;
+            }
+            releasePreparedAudioRecording(track.id);
+            preparedTrackInputs.delete(track.id);
+            armedTrackIds.delete(track.id);
+            startTrackPreparation(track.id, track.inputId ?? null, runtime.schedulerGeneration);
+        }
+    }
 }
 
 function reconcile(runtime: SchedulerRuntime, tick: SchedulerTickContext): void {
@@ -85,15 +170,8 @@ function reconcile(runtime: SchedulerRuntime, tick: SchedulerTickContext): void 
         return;
     }
 
-    const loopContainsPunchIn =
-        current.isLooping &&
-        current.loopEnd > current.loopStart &&
-        current.punchInBeat >= current.loopStart &&
-        current.punchInBeat < current.loopEnd;
-    const punchInAhead =
-        isPunchRegionArmed(current) && (punchScanBeat < current.punchInBeat || loopContainsPunchIn);
-    if (!punchInAhead) {
-        if (preparedTrackInputs.size > 0 || failedTrackInputs.size > 0) {
+    if (!isPunchInAhead(current, punchScanBeat)) {
+        if (preparedTrackInputs.size > 0 || failedTrackInputs.size > 0 || armedTrackIds.size > 0) {
             clear();
         }
         return;
@@ -103,34 +181,7 @@ function reconcile(runtime: SchedulerRuntime, tick: SchedulerTickContext): void 
     for (const track of armedAudioTracks) {
         startTrackPreparation(track.id, track.inputId ?? null, runtime.schedulerGeneration);
     }
-
-    if (punchScanBeat < current.punchInBeat && !tick.initial) {
-        const secondsUntilPunchIn = secondsBetweenBeats(
-            tick.changes,
-            tick.publishedBeat,
-            current.punchInBeat,
-            current.tempo
-        );
-        const sampleRate = runtime.ctx.sampleRate;
-        if (
-            secondsUntilPunchIn >= 0 &&
-            secondsUntilPunchIn <= PUNCH_ARM_LOOKAHEAD_SECONDS &&
-            Number.isFinite(sampleRate) &&
-            sampleRate > 0
-        ) {
-            const latencySeconds =
-                (runtime.ctx.baseLatency || 0) + (runtime.ctx.outputLatency || 0) + getMixLatencySeconds();
-            const startFrame = Math.max(
-                0,
-                Math.round((tick.now + secondsUntilPunchIn + latencySeconds) * sampleRate)
-            );
-            for (const track of armedAudioTracks) {
-                if (preparedTrackInputs.has(track.id)) {
-                    armPreparedAudioRecordingStart(track.id, startFrame);
-                }
-            }
-        }
-    }
+    reconcileLookaheadArming(runtime, tick, armedAudioTracks, punchScanBeat);
 }
 
 function prepareNextLoopPass(): void {

@@ -78,11 +78,11 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
 import { transportStore } from '../../../stores/transportStore';
+import { closeAutomaticPunch } from '../closeAutomaticPunch';
 import { handlePunchAudioTerminal } from '../handlePunchAudioTerminal';
 import { punchAudioPrearm } from '../prearmPunchAudioInputs';
 import { schedulerSession } from '../schedulerSession';
 import { schedulerTickRecording } from '../schedulerTickRecording';
-import { closeAutomaticPunch } from '../closeAutomaticPunch';
 import { stopPlayheadScheduler } from '../stopPlayheadScheduler';
 
 function makeTransport(overrides: Partial<TransportState> = {}): TransportState {
@@ -270,6 +270,31 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
         schedulerTickRecording.emitRecordingAndPunch(makeRuntime(1.0), makeTick({ now: 1.0, newPosition: 2.0, publishedBeat: 2.0 }));
         stopPlayheadScheduler();
         expect(mocks.releasePreparedAudioRecording).toHaveBeenCalledOnce();
+    });
+
+    it('releases and re-prepares when punchInBeat moves further away after arming inside 150 ms look-ahead', () => {
+        // First tick inside 150 ms look-ahead arms startFrame for beat 4.
+        schedulerTickRecording.emitRecordingAndPunch(
+            makeRuntime(1.9),
+            makeTick({ now: 1.9, newPosition: 3.8, tickStartPosition: 3.78, publishedBeat: 3.8 })
+        );
+        expect(mocks.prepareAudioRecording).toHaveBeenCalledTimes(1);
+        expect(mocks.armPreparedAudioRecordingStart).toHaveBeenCalledExactlyOnceWith('track-audio', 97_440);
+
+        // User moves punchInBeat out to beat 8 (> 150 ms away): armed input must be released and re-prepared.
+        mocks.releasePreparedAudioRecording.mockClear();
+        schedulerTickRecording.emitRecordingAndPunch(
+            makeRuntime(1.91),
+            makeTick({
+                current: makeTransport({ punchInBeat: 8, punchOutBeat: 12 }),
+                now: 1.91,
+                newPosition: 3.82,
+                tickStartPosition: 3.8,
+                publishedBeat: 3.82,
+            })
+        );
+        expect(mocks.releasePreparedAudioRecording).toHaveBeenCalledExactlyOnceWith('track-audio');
+        expect(mocks.prepareAudioRecording).toHaveBeenCalledTimes(2);
     });
 
     it('notifies user BEFORE punch-in when input preparation fails during lead-in', async () => {

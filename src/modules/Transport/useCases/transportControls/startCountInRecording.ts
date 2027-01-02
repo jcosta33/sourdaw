@@ -35,18 +35,33 @@ const COUNT_IN_BOUNDARY_TOLERANCE_SEC = 0.05;
 
 let countInPrearmGeneration = 0;
 
+type CountInBoundaryCallback = (
+    boundaryBeat: number,
+    countInStartFrame?: number,
+    preparedTrackIds?: readonly string[]
+) => void;
+
 /**
  * Arm the recording start on the audio clock the count-in clicks were
  * scheduled on (ADR 0039: a feature evaluates against the clock that scheduled
  * the sound it is reasoning about).
  */
-function armCountInRecordingStart(
-    countInEndTimeSec: number,
-    countInDurationSec: number,
-    boundaryBeat: number,
-    countInStartFrame: number | undefined,
-    onBoundaryReached: (boundaryBeat: number, countInStartFrame?: number) => void
-): void {
+function armCountInRecordingStart(input: {
+    countInEndTimeSec: number;
+    countInDurationSec: number;
+    boundaryBeat: number;
+    countInStartFrame: number | undefined;
+    preparedTrackIds: readonly string[];
+    onBoundaryReached: CountInBoundaryCallback;
+}): void {
+    const {
+        countInEndTimeSec,
+        countInDurationSec,
+        boundaryBeat,
+        countInStartFrame,
+        preparedTrackIds,
+        onBoundaryReached,
+    } = input;
     let wakeTimerId: ReturnType<typeof setTimeout> | null = null;
     const wake = (): void => {
         if (recordingLifecycle.countInTimerId !== wakeTimerId) {
@@ -59,21 +74,47 @@ function armCountInRecordingStart(
             recordingLifecycle.setCountInTimerId(wakeTimerId);
             return;
         }
+        countInPrearmGeneration += 1;
         if (now - countInEndTimeSec > COUNT_IN_BOUNDARY_TOLERANCE_SEC) {
             releasePreparedAudioRecording();
             notifyUser('Missed the count-in start — recording was not begun. Press record again.', 'warning');
             return;
         }
-        onBoundaryReached(boundaryBeat, countInStartFrame);
+        onBoundaryReached(boundaryBeat, countInStartFrame, preparedTrackIds);
     };
     wakeTimerId = setTimeout(wake, countInDurationSec * 1000);
     recordingLifecycle.setCountInTimerId(wakeTimerId);
 }
 
+function launchCountInAudioPreparation(
+    audioTracks: ReturnType<typeof readTakeTargetAudioTracks>,
+    isCountInStillActive: () => boolean
+): void {
+    for (const track of audioTracks) {
+        void Promise.resolve(prepareAudioRecording(track.id, track.inputId, { trackStopPrefix: true })).catch(
+            (error: unknown) => {
+                if (!isCountInStillActive()) {
+                    return;
+                }
+                countInPrearmGeneration += 1;
+                const timerId = recordingLifecycle.countInTimerId;
+                if (timerId !== null) {
+                    clearTimeout(timerId);
+                    recordingLifecycle.setCountInTimerId(null);
+                }
+                recordingLifecycle.cancelPendingRecordingStart();
+                releasePreparedAudioRecording();
+                logger.error(new Error(`Count-in audio input failed to prepare on track ${track.id}`, { cause: error }));
+                notifyUser('Unable to prepare audio input during count-in. Check the selected audio input.', 'error');
+            }
+        );
+    }
+}
+
 export function startCountInRecording(
     state: TransportState,
     previewReady: Promise<void> | undefined,
-    onBoundaryReached: (boundaryBeat: number, countInStartFrame?: number) => void
+    onBoundaryReached: CountInBoundaryCallback
 ): void {
     const { numerator, denominator } = getTimeSignatureAtBeat(
         timeSignatureMapStore.value?.changes ?? [],
@@ -97,30 +138,13 @@ export function startCountInRecording(
     }
 
     const audioTracks = readTakeTargetAudioTracks();
+    const preparedTrackIds = audioTracks.map((track) => track.id);
     const countInGen = ++countInPrearmGeneration;
     const stopsAtCountInStart = recordingLifecycle.recordingStopCount;
     const isCountInStillActive = (): boolean =>
         countInGen === countInPrearmGeneration && recordingLifecycle.recordingStopCount === stopsAtCountInStart;
 
-    for (const track of audioTracks) {
-        void Promise.resolve(prepareAudioRecording(track.id, track.inputId, { trackStopPrefix: true })).catch(
-            (error: unknown) => {
-                if (!isCountInStillActive()) {
-                    return;
-                }
-                countInPrearmGeneration += 1;
-                const timerId = recordingLifecycle.countInTimerId;
-                if (timerId !== null) {
-                    clearTimeout(timerId);
-                    recordingLifecycle.setCountInTimerId(null);
-                }
-                recordingLifecycle.cancelPendingRecordingStart();
-                releasePreparedAudioRecording();
-                logger.error(new Error(`Count-in audio input failed to prepare on track ${track.id}`, { cause: error }));
-                notifyUser('Unable to prepare audio input during count-in. Check the selected audio input.', 'error');
-            }
-        );
-    }
+    launchCountInAudioPreparation(audioTracks, isCountInStillActive);
 
     const countIn: CountIn = {
         beats: countInBeats,
@@ -146,12 +170,13 @@ export function startCountInRecording(
                 armPreparedAudioRecordingStart(track.id, countInStartFrame);
             }
         }
-        armCountInRecordingStart(
-            endTimeSec,
-            durationSec,
-            state.playheadPosition,
+        armCountInRecordingStart({
+            countInEndTimeSec: endTimeSec,
+            countInDurationSec: durationSec,
+            boundaryBeat: state.playheadPosition,
             countInStartFrame,
-            onBoundaryReached
-        );
+            preparedTrackIds,
+            onBoundaryReached,
+        });
     });
 }

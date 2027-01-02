@@ -30,102 +30,151 @@ type PromotePreparedInput = {
     log: typeof logger;
 };
 
-export async function promotePreparedRecordingSession(input: PromotePreparedInput): Promise<boolean> {
-    const { candidatePrepared, trackId, startGeneration, onTerminal, onCaptureClock, ctx, hasBrowserStopClock, log } =
-        input;
+async function awaitClaimedPreparedSession(
+    candidatePrepared: PreparedRecordingSession,
+    trackId: string,
+    startGeneration: number,
+    startFrame: number | undefined
+): Promise<boolean> {
     candidatePrepared.claimed = true;
+    candidatePrepared.claimedStartGeneration = startGeneration;
     preparedSessions.delete(trackId);
-    let registeredSession: RecordingSession | null = null;
-    try {
-        if (candidatePrepared.status === 'preparing') {
-            if (onCaptureClock?.startFrame !== undefined) {
-                candidatePrepared.armedStartFrame = onCaptureClock.startFrame;
-            }
-            const readyPrepared = await candidatePrepared.readyPromise;
-            if (
-                !readyPrepared ||
-                startGeneration !== recordingLifecycleState.startGeneration ||
-                activeSessions.has(trackId)
-            ) {
-                retirePreparedRecordingSession(candidatePrepared);
-                return false;
-            }
-        } else if (startGeneration !== recordingLifecycleState.startGeneration || activeSessions.has(trackId)) {
-            retirePreparedRecordingSession(candidatePrepared);
-            return false;
-        }
 
-        const { recordingNode, recordingWorker, control, tempFile } = candidatePrepared;
-        if (!recordingNode || !recordingWorker || !control || !tempFile) {
-            throw new Error(`Prepared recording session for track ${trackId} is incomplete`);
+    let readyPrepared: PreparedRecordingSession | null = candidatePrepared;
+    if (candidatePrepared.status === 'preparing') {
+        if (startFrame !== undefined) {
+            candidatePrepared.armedStartFrame = startFrame;
         }
-        const wasArmed = candidatePrepared.status === 'armed';
-        const session: RecordingSession = {
+        readyPrepared = await candidatePrepared.readyPromise;
+    }
+
+    if (candidatePrepared.status === 'failed') {
+        throw candidatePrepared.error ?? new Error(`Prepared recording failed on track ${trackId}`);
+    }
+    if (
+        candidatePrepared.status === 'cancelled' ||
+        !readyPrepared ||
+        startGeneration !== recordingLifecycleState.startGeneration ||
+        activeSessions.has(trackId)
+    ) {
+        retirePreparedRecordingSession(candidatePrepared);
+        return false;
+    }
+    return true;
+}
+
+function writePreparedRecoveryMetadata(input: {
+    candidatePrepared: PreparedRecordingSession;
+    trackId: string;
+    tempFile: string;
+    recoveryMetadata: NonNullable<RecordingCaptureClockObserver['recoveryMetadata']>;
+    log: typeof logger;
+}): void {
+    const { candidatePrepared, trackId, tempFile, recoveryMetadata, log } = input;
+    if (!candidatePrepared.takeId) {
+        return;
+    }
+    void writeRecordingTakeMetadata({
+        version: 1,
+        takeId: candidatePrepared.takeId,
+        tempFile,
+        projectId: recoveryMetadata.projectId,
+        trackId,
+        trackName: recoveryMetadata.trackName,
+        startBeat: recoveryMetadata.startBeat,
+        sampleRate: candidatePrepared.captureSampleRate,
+        channelCount: candidatePrepared.channelCount,
+        latencySeconds: recoveryMetadata.latencySeconds,
+        startedAtMs: recoveryMetadata.startedAtMs ?? Date.now(),
+        source: 'arrangement',
+    }).catch((metaError: unknown) => {
+        log.debug(`Failed to write recovery metadata for prepared take ${candidatePrepared.takeId}`, metaError);
+    });
+}
+
+function activatePreparedRecordingSession(input: PromotePreparedInput): RecordingSession {
+    const { candidatePrepared, trackId, onTerminal, onCaptureClock, ctx, hasBrowserStopClock, log } = input;
+    const { recordingNode, recordingWorker, control, tempFile } = candidatePrepared;
+    if (!recordingNode || !recordingWorker || !control || !tempFile) {
+        throw new Error(`Prepared recording session for track ${trackId} is incomplete`);
+    }
+    const wasArmed = candidatePrepared.status === 'armed';
+    const session: RecordingSession = {
+        trackId,
+        mediaStream: candidatePrepared.mediaStream,
+        sourceNode: candidatePrepared.sourceNode,
+        recordingNode,
+        recordingWorker,
+        captureSampleRate: candidatePrepared.captureSampleRate,
+        channelCount: candidatePrepared.channelCount,
+        status: 'recording',
+        onTerminal,
+        stopFlushTimer: null,
+        producerStopFrameCount: null,
+        tempFile,
+        releaseTakeLock: candidatePrepared.releaseTakeLock,
+    };
+    if (hasBrowserStopClock) {
+        session.manualStop = { context: ctx, hasBrowserClock: hasBrowserStopClock };
+    }
+    activeSessions.set(trackId, session);
+    wireRecordingSessionHandlers({
+        trackId,
+        session,
+        readyRecordingNode: recordingNode,
+        readyRecordingWorker: recordingWorker,
+        control,
+        ctx,
+        onCaptureClock,
+        log,
+    });
+
+    const startFrame = onCaptureClock?.startFrame;
+    const startMsg =
+        startFrame !== undefined
+            ? { type: 'start', startFrame, allowLateStart: onCaptureClock?.allowLateStart ?? true }
+            : { type: 'start' };
+    if (!wasArmed) {
+        recordingNode.port.postMessage(startMsg);
+        recordingWorker.postMessage({ type: 'start' });
+    } else if (startFrame === undefined || startFrame !== candidatePrepared.armedStartFrame) {
+        const publication = readRecordingPublication(control);
+        if (publication.status === 'stable' && publication.sampleCount === 0) {
+            recordingNode.port.postMessage(startMsg);
+        }
+    }
+
+    const currentAudioRecording = audioRecordingStore.value;
+    if (currentAudioRecording) {
+        audioRecordingStore.set({ ...currentAudioRecording, isRecording: true });
+    }
+
+    if (onCaptureClock?.recoveryMetadata) {
+        writePreparedRecoveryMetadata({
+            candidatePrepared,
             trackId,
-            mediaStream: candidatePrepared.mediaStream,
-            sourceNode: candidatePrepared.sourceNode,
-            recordingNode,
-            recordingWorker,
-            captureSampleRate: candidatePrepared.captureSampleRate,
-            channelCount: candidatePrepared.channelCount,
-            status: 'recording',
-            onTerminal,
-            stopFlushTimer: null,
-            producerStopFrameCount: null,
             tempFile,
-            releaseTakeLock: candidatePrepared.releaseTakeLock,
-        };
-        if (hasBrowserStopClock) {
-            session.manualStop = { context: ctx, hasBrowserClock: hasBrowserStopClock };
-        }
-        registeredSession = session;
-        activeSessions.set(trackId, session);
-        wireRecordingSessionHandlers({
-            trackId,
-            session,
-            readyRecordingNode: recordingNode,
-            readyRecordingWorker: recordingWorker,
-            control,
-            ctx,
-            onCaptureClock,
+            recoveryMetadata: onCaptureClock.recoveryMetadata,
             log,
         });
+    }
+    return session;
+}
 
-        const startFrame = onCaptureClock?.startFrame;
-        const startMsg =
-            startFrame !== undefined
-                ? { type: 'start', startFrame, allowLateStart: onCaptureClock?.allowLateStart ?? true }
-                : { type: 'start' };
-        if (!wasArmed) {
-            recordingNode.port.postMessage(startMsg);
-            recordingWorker.postMessage({ type: 'start' });
-        } else if (startFrame !== undefined && startFrame !== candidatePrepared.armedStartFrame) {
-            const publication = readRecordingPublication(control);
-            if (publication.status === 'stable' && publication.sampleCount === 0) {
-                recordingNode.port.postMessage(startMsg);
-            }
+export async function promotePreparedRecordingSession(input: PromotePreparedInput): Promise<boolean> {
+    const { candidatePrepared, trackId, startGeneration, onCaptureClock } = input;
+    let registeredSession: RecordingSession | null = null;
+    try {
+        const claimed = await awaitClaimedPreparedSession(
+            candidatePrepared,
+            trackId,
+            startGeneration,
+            onCaptureClock?.startFrame
+        );
+        if (!claimed) {
+            return false;
         }
-        audioRecordingStore.set({ ...audioRecordingStore.value!, isRecording: true });
-
-        const recoveryMetadata = onCaptureClock?.recoveryMetadata;
-        if (recoveryMetadata && candidatePrepared.takeId) {
-            void writeRecordingTakeMetadata({
-                version: 1,
-                takeId: candidatePrepared.takeId,
-                tempFile,
-                projectId: recoveryMetadata.projectId,
-                trackId,
-                trackName: recoveryMetadata.trackName,
-                startBeat: recoveryMetadata.startBeat,
-                sampleRate: candidatePrepared.captureSampleRate,
-                channelCount: candidatePrepared.channelCount,
-                latencySeconds: recoveryMetadata.latencySeconds,
-                startedAtMs: recoveryMetadata.startedAtMs ?? Date.now(),
-                source: 'arrangement',
-            }).catch((metaError: unknown) => {
-                log.debug(`Failed to write recovery metadata for prepared take ${candidatePrepared.takeId}`, metaError);
-            });
-        }
+        registeredSession = activatePreparedRecordingSession(input);
         return true;
     } catch (error) {
         if (registeredSession !== null && activeSessions.get(trackId) === registeredSession) {

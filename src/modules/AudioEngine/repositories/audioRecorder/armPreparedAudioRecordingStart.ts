@@ -9,7 +9,7 @@ export function armPreparedAudioRecordingStart(trackId: string, startFrame: numb
     }
     if (prepared.status === 'armed' && prepared.control) {
         const publication = readRecordingPublication(prepared.control);
-        if (publication.status === 'stable' && publication.sampleCount > 0) {
+        if (publication.status !== 'stable' || publication.sampleCount > 0) {
             return true;
         }
     }
