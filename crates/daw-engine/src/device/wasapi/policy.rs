@@ -10,8 +10,8 @@
 //! nothing here may name a `windows`-crate type.
 
 use super::super::{
-    BufferSizeRange, CaptureFn, InputBackend, InputOpenRefusal, InputOpenRequest, NegotiatedInput,
-    OpenInput, StreamErrorFn,
+    AudioDeviceDescriptor, BufferSizeRange, CaptureFn, InputBackend, InputOpenRefusal,
+    InputOpenRequest, NegotiatedInput, OpenInput, StreamErrorFn,
 };
 use crate::audio_thread::{MAX_CALLBACK_FRAMES, PREFERRED_BUFFER_FRAMES};
 use crate::engine_events::StreamErrorKind;
@@ -514,6 +514,24 @@ impl InputBackend for WasapiInputBackend {
     fn open_default_input(_request: InputOpenRequest) -> Result<Self::Open, InputOpenRefusal> {
         Err(InputOpenRefusal::CaptureUnsupportedOnPlatform)
     }
+
+    fn open_input_by_id(
+        _device_id: &str,
+        _request: InputOpenRequest,
+    ) -> Result<Self::Open, InputOpenRefusal> {
+        Err(InputOpenRefusal::CaptureUnsupportedOnPlatform)
+    }
+
+    fn enumerate_inputs() -> Vec<AudioDeviceDescriptor> {
+        #[cfg(windows)]
+        {
+            super::devices::enumerate_wasapi_devices(windows::Win32::Media::Audio::eCapture)
+        }
+        #[cfg(not(windows))]
+        {
+            Vec::new()
+        }
+    }
 }
 
 impl OpenInput for NoWasapiInput {
@@ -552,6 +570,7 @@ mod tests {
     fn the_wasapi_input_backend_refuses_by_name() {
         let refusal = WasapiInputBackend::open_default_input(InputOpenRequest {
             engine_sample_rate: 48_000.0,
+            requested_input_device: None,
         })
         .err()
         .expect("the Windows build has no capture endpoint to open");

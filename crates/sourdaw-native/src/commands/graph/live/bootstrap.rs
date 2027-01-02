@@ -67,9 +67,31 @@ pub(in crate::commands::graph) fn start_engine_if_needed(
                 &error,
             ))
         })?;
+        let requested_output_device = state
+            .preferred_output_device
+            .lock()
+            .map_err(|error| {
+                Err(GraphRefusal::lock_poisoned(
+                    "preferred_output_device",
+                    &error,
+                ))
+            })?
+            .clone();
+        let requested_input_device = state
+            .preferred_input_device
+            .lock()
+            .map_err(|error| {
+                Err(GraphRefusal::lock_poisoned(
+                    "preferred_input_device",
+                    &error,
+                ))
+            })?
+            .clone();
         if let Err(failure) = start_into_empty_slot(&state.engine, || {
             daw_engine::EngineHandle::open(daw_engine::EngineOpenOptions {
                 requested_buffer_frames,
+                requested_output_device,
+                requested_input_device,
             })
         }) {
             return Err(match failure {
@@ -81,6 +103,29 @@ pub(in crate::commands::graph) fn start_engine_if_needed(
                     format!("engine-not-running: {error}"),
                 )),
             });
+        }
+        let fallback_notice = {
+            let guard = state
+                .engine
+                .lock()
+                .map_err(|error| Err(GraphRefusal::lock_poisoned("engine", &error)))?;
+            guard
+                .as_ref()
+                .and_then(|engine| engine.output_fallback_notice().cloned())
+        };
+        if let Some(notice) = fallback_notice {
+            *state.output_fallback_notice.lock().map_err(|error| {
+                Err(GraphRefusal::lock_poisoned(
+                    "output_fallback_notice",
+                    &error,
+                ))
+            })? = Some(notice);
+            *state.preferred_output_device.lock().map_err(|error| {
+                Err(GraphRefusal::lock_poisoned(
+                    "preferred_output_device",
+                    &error,
+                ))
+            })? = None;
         }
     }
     Ok(())

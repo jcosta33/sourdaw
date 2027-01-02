@@ -83,6 +83,8 @@ impl InputBackend for PresentInput {
             // The advertised ceiling, which is what a backend reports and
             // is deliberately not the size of the blocks below.
             period_frames: ADVERTISED_CEILING,
+            device_id: None,
+            device_name: None,
         }))
     }
 }
@@ -121,7 +123,7 @@ impl OpenInput for OpenTestInput {
     type Stream = ();
 
     fn negotiated(&self) -> NegotiatedInput {
-        self.0
+        self.0.clone()
     }
 
     /// Starting the stream delivers audio, the way a real backend does:
@@ -172,6 +174,7 @@ pub(super) fn pending_capture() -> PendingUnderTest {
         pending: PendingCapture {
             capture_event_tx: Some(capture_event_tx),
             sample_rate: ENGINE_RATE,
+            requested_input_device: None,
             feed_tx,
             input_latency_slot: new_input_latency_slot(),
             capture_refusal_slot: Arc::clone(&refusal_slot),
@@ -278,7 +281,7 @@ impl InputBackend for LifecycleInput {
 impl OpenInput for LifecycleOpen {
     type Stream = LifecycleStream;
     fn negotiated(&self) -> NegotiatedInput {
-        self.0
+        self.0.clone()
     }
     fn start(
         self,

@@ -1,5 +1,10 @@
-use crate::audio_thread::{spawn_audio_thread_with_diagnostics, AudioThreadError};
-use crate::device::BufferSizeRange;
+use crate::audio_thread::{
+    spawn_audio_thread_with_diagnostics, AudioThreadError, AudioThreadOpenConfig,
+};
+use crate::device::{
+    assess_clock_drift_warning_for_platform, BufferSizeRange, InputOutputClockWarning,
+    OutputDeviceFallbackNotice, OutputFallbackReason, RequestedAudioDevice,
+};
 use crate::engine_events::{engine_event_channel, StreamErrorKind};
 use crate::midi::diagnostics::active_midi_rt_diagnostics_channel;
 use crate::scheduler::graph_progress_channel;
@@ -97,9 +102,11 @@ pub(super) fn reserve_engine_instance_id(next: &AtomicU64) -> Result<u64, Engine
         .map_err(|_| EngineStartError::IdentityExhausted)
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EngineOpenOptions {
     pub requested_buffer_frames: Option<usize>,
+    pub requested_output_device: Option<RequestedAudioDevice>,
+    pub requested_input_device: Option<RequestedAudioDevice>,
 }
 
 impl EngineHandle {
@@ -118,9 +125,31 @@ impl EngineHandle {
     /// Boot the native audio engine with explicit open options, falling back to
     /// the device default period if the requested buffer size cannot start.
     pub fn open(options: EngineOpenOptions) -> Result<Self, EngineBootError> {
-        spawn_with_fallback(|force_default| {
-            Self::spawn(options.requested_buffer_frames, force_default)
-        })
+        let requested_output = options.requested_output_device.clone();
+        match spawn_with_fallback(|force_default| Self::spawn(options.clone(), force_default)) {
+            Ok(handle) => Ok(handle),
+            Err(primary_err) => {
+                let Some(requested) = requested_output else {
+                    return Err(primary_err);
+                };
+                let fallback_options = EngineOpenOptions {
+                    requested_output_device: None,
+                    ..options
+                };
+                let mut handle = spawn_with_fallback(|force_default| {
+                    Self::spawn(fallback_options.clone(), force_default)
+                })?;
+                handle.requested_output_device = Some(requested.clone());
+                handle.output_fallback_notice = Some(OutputDeviceFallbackNotice {
+                    requested_device_id: requested.id,
+                    requested_device_name: requested.name,
+                    granted_device_id: handle.granted_output_device_id.clone(),
+                    granted_device_name: handle.granted_output_device_name.clone(),
+                    reason: OutputFallbackReason::OpenFailed,
+                });
+                Ok(handle)
+            }
+        }
     }
 
     /// Start the audio thread against a freshly built set of channels.
@@ -135,7 +164,7 @@ impl EngineHandle {
     /// channels, which is why the retry lives here rather than inside
     /// `spawn_audio_thread`.
     fn spawn(
-        requested_buffer_frames: Option<usize>,
+        options: EngineOpenOptions,
         force_default_buffer: bool,
     ) -> Result<Self, EngineStartError> {
         // Reserve before opening a stream. Failed construction burns an id;
@@ -197,8 +226,12 @@ impl EngineHandle {
             // rather than an error, so a denial reads as capture that opened
             // but never carries audio.
             Some(capture_event_tx),
-            requested_buffer_frames,
-            force_default_buffer,
+            AudioThreadOpenConfig {
+                requested_buffer_frames: options.requested_buffer_frames,
+                force_default_buffer,
+                requested_output_device: options.requested_output_device.clone(),
+                requested_input_device: options.requested_input_device.clone(),
+            },
         )?;
 
         Ok(Self {
@@ -237,9 +270,14 @@ impl EngineHandle {
             retrospective: spawned.retrospective,
             master_pcm_left_rx: spawned.master_pcm_left_rx,
             master_pcm_right_rx: spawned.master_pcm_right_rx,
-            requested_buffer_frames,
+            requested_buffer_frames: options.requested_buffer_frames,
             negotiated_buffer_frames: spawned.negotiated_buffer_frames,
             supported_buffer_size_range: spawned.supported_buffer_size_range,
+            requested_output_device: options.requested_output_device,
+            granted_output_device_id: spawned.output_device_id,
+            granted_output_device_name: spawned.output_device_name,
+            output_fallback_notice: spawned.output_fallback_notice,
+            requested_input_device: options.requested_input_device,
             active_project_takes: Vec::new(),
         })
     }
@@ -273,6 +311,36 @@ impl EngineHandle {
     /// The device's advertised buffer-size range and step, when reported.
     pub const fn supported_buffer_size_range(&self) -> Option<BufferSizeRange> {
         self.supported_buffer_size_range
+    }
+
+    pub fn requested_output_device(&self) -> Option<&RequestedAudioDevice> {
+        self.requested_output_device.as_ref()
+    }
+
+    pub fn output_device_id(&self) -> Option<&str> {
+        self.granted_output_device_id.as_deref()
+    }
+
+    pub fn output_device_name(&self) -> Option<&str> {
+        self.granted_output_device_name.as_deref()
+    }
+
+    pub fn output_fallback_notice(&self) -> Option<&OutputDeviceFallbackNotice> {
+        self.output_fallback_notice.as_ref()
+    }
+
+    pub fn requested_input_device(&self) -> Option<&RequestedAudioDevice> {
+        self.requested_input_device.as_ref()
+    }
+
+    pub fn clock_drift_warning(&self) -> Option<InputOutputClockWarning> {
+        let requested_input = self.requested_input_device.as_ref()?;
+        assess_clock_drift_warning_for_platform(
+            self.output_device_id(),
+            self.output_device_name(),
+            Some(requested_input.id.as_str()),
+            requested_input.name.as_deref(),
+        )
     }
 
     /// Whether this engine handle currently owns an active capture consumer or

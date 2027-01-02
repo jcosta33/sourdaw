@@ -162,6 +162,8 @@ impl OpenInput for FixtureOpenInput {
             sample_rate: self.rate,
             channels: self.channels,
             period_frames: 512,
+            device_id: None,
+            device_name: None,
         }
     }
     fn qualification(&self) -> Option<crate::device::InputClockObservation> {

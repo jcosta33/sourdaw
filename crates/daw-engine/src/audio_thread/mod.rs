@@ -178,7 +178,7 @@ pub(crate) use liveness::{
     RENDER_LIVENESS_POLICY,
 };
 pub(crate) use render::DeviceRenderer;
-pub(crate) use stream::PREFERRED_BUFFER_FRAMES;
+pub(crate) use stream::{AudioThreadOpenConfig, PREFERRED_BUFFER_FRAMES};
 #[cfg(any(not(windows), test))]
 pub(crate) use stream::{effective_buffer_size, negotiated_buffer_size};
 

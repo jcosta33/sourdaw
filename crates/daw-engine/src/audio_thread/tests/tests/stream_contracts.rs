@@ -139,6 +139,9 @@ impl crate::device::OutputBackend for FakeOutputBackend {
                 channels: 2,
                 granted_buffer_frames,
                 supported_buffer_size_range,
+                device_id: None,
+                device_name: None,
+                fallback_notice: None,
             },
         })
     }
@@ -148,7 +151,7 @@ impl crate::device::OpenOutput for FakeOpenOutput {
     type Stream = ();
 
     fn negotiated(&self) -> crate::device::NegotiatedOutput {
-        self.negotiated
+        self.negotiated.clone()
     }
 
     fn start(
@@ -168,12 +171,16 @@ fn open_fake_output(
     FAKE_SUPPORTED_BUFFER_SIZE.with(|slot| slot.set(supported));
     let out = std::sync::OnceLock::new();
     let (_open, negotiated) = super::super::stream::open_negotiated_output::<FakeOutputBackend>(
-        requested_buffer_frames,
-        force_default_buffer,
+        crate::device::DeviceOpenRequest {
+            force_default_period: force_default_buffer,
+            requested_buffer_frames,
+            exclusive: false,
+            requested_output_device: None,
+        },
         &out,
     )
     .expect("fake output opens");
-    assert_eq!(out.get().copied(), Some(negotiated));
+    assert_eq!(out.get().cloned(), Some(negotiated.clone()));
     negotiated
 }
 

@@ -4,7 +4,8 @@ use super::{
 };
 use crate::capture::{capture_ring, CaptureRingReader, CaptureShape};
 use crate::device::{
-    CaptureFn, InputBackend, InputOpenRefusal, InputOpenRequest, OpenInput, StreamErrorFn,
+    CaptureFn, InputBackend, InputOpenRefusal, InputOpenRequest, OpenInput, RequestedAudioDevice,
+    StreamErrorFn,
 };
 use crate::engine_events::{EngineEvent, StreamErrorKind};
 use crate::retrospective::RetrospectiveWriter;
@@ -356,6 +357,7 @@ pub(super) fn take_capture_feed(receiver: &mut CaptureFeedReceiver) -> Option<Ca
 /// costs capacity and nothing else — no depth, no latency, no shed quantum.
 pub(super) fn attach_capture<B: InputBackend>(
     engine_sample_rate: f32,
+    requested_input_device: Option<RequestedAudioDevice>,
     on_error: StreamErrorFn,
     input_latency_slot: Arc<AtomicUsize>,
     mut retrospective: RetrospectiveWriter,
@@ -370,8 +372,15 @@ pub(super) fn attach_capture<B: InputBackend>(
     // refusal shape and silently drop the other. Every refusal instead
     // crosses through `capture_side`'s capture-refusal slot, which needs no
     // callback at all: see its doc.
-    let request = InputOpenRequest { engine_sample_rate };
-    let open = crate::device::PreparedInput::new(B::open_default_input(request)?, request)?;
+    let request = InputOpenRequest {
+        engine_sample_rate,
+        requested_input_device,
+    };
+    let open_device = match &request.requested_input_device {
+        Some(device) => B::open_input_by_id(&device.id, request.clone())?,
+        None => B::open_default_input(request.clone())?,
+    };
+    let open = crate::device::PreparedInput::new(open_device, request)?;
     let negotiated = open.negotiated();
     let shape = CaptureShape {
         input_block_ceiling: negotiated.period_frames,
