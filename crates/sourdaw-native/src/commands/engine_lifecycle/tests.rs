@@ -7,5 +7,6 @@ mod locks;
 mod recovery;
 mod replacement;
 mod retirement;
+mod sample_rate_reconfigure;
 mod slot;
 mod support;

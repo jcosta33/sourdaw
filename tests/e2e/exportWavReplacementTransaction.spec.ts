@@ -8,6 +8,11 @@ import { readWav } from '../../scripts/listening/readWav';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import {
+    cleanupWavReplacementDirectory,
+    inFlightDirectoryEntries,
+    settledDirectoryEntries,
+} from './helpers/wavReplacementCleanup';
 
 type PickerOptions = { suggestedName: string; types: { accept: Record<string, string[]> }[] };
 type Transaction = {
@@ -23,6 +28,7 @@ type Proof = { picks: PickerOptions[]; transactions: Transaction[] };
 
 const DESTINATION = 'replacement.wav';
 const PROOF_KEY = '__wavReplacementProof';
+const RELEASE_OPEN_WRITABLES_KEY = '__wavReplacementReleaseOpenWritables';
 const COMPLETION_TIMEOUT_MS = 120_000;
 
 async function readDestination(page: Page, directory: string): Promise<Buffer> {
@@ -42,8 +48,8 @@ async function readProof(page: Page): Promise<Proof> {
     return page.evaluate((key) => Reflect.get(window, key) as Proof, PROOF_KEY);
 }
 
-async function expectOnlyDestination(page: Page, directory: string): Promise<void> {
-    const names = await page.evaluate(async (directory) => {
+async function readDirectoryEntries(page: Page, directory: string): Promise<string[]> {
+    return page.evaluate(async (directory) => {
         const root = await navigator.storage.getDirectory();
         const owned = await root.getDirectoryHandle(directory);
         const names: string[] = [];
@@ -52,7 +58,16 @@ async function expectOnlyDestination(page: Page, directory: string): Promise<voi
         }
         return names;
     }, directory);
-    expect(names).toEqual([DESTINATION]);
+}
+
+async function expectOnlyDestination(page: Page, directory: string): Promise<void> {
+    const names = await readDirectoryEntries(page, directory);
+    expect(settledDirectoryEntries(names)).toEqual([DESTINATION]);
+}
+
+async function expectOnlyDestinationInFlight(page: Page, directory: string): Promise<void> {
+    const names = await readDirectoryEntries(page, directory);
+    expect(inFlightDirectoryEntries(names, DESTINATION)).toEqual([DESTINATION]);
 }
 
 function expectSignedWindows(bytes: Buffer, frames: number, levels: readonly [number, number][]): void {
@@ -118,14 +133,29 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
     await setupWorkspace(page);
     await launch_new_project(page);
     const entry = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
+    let testPassed = false;
     try {
         await page.evaluate(
-            async ({ directory, name, key }) => {
+            async ({ directory, name, key, releaseKey }) => {
                 const root = await navigator.storage.getDirectory();
                 const owned = await root.getDirectoryHandle(directory, { create: true });
                 const handle = await owned.getFileHandle(name, { create: true });
                 const proof: Proof = { picks: [], transactions: [] };
+                const activeWritables = new Set<{ writable: FileSystemWritableFileStream; release?: () => void }>();
                 Reflect.set(window, key, proof);
+                Reflect.set(window, releaseKey, async () => {
+                    const entries = [...activeWritables];
+                    activeWritables.clear();
+                    for (const entry of entries) {
+                        try {
+                            await entry.writable.abort();
+                        } catch (error) {
+                            console.warn('WAV replacement cleanup failed to abort held writable:', error);
+                        } finally {
+                            entry.release?.();
+                        }
+                    }
+                });
                 Object.defineProperty(window, 'showSaveFilePicker', {
                     configurable: true,
                     value: async (options: PickerOptions) => {
@@ -133,6 +163,10 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
                         return {
                             createWritable: async () => {
                                 const writable = await handle.createWritable();
+                                const active: { writable: FileSystemWritableFileStream; release?: () => void } = {
+                                    writable,
+                                };
+                                activeWritables.add(active);
                                 const transaction: Transaction = {
                                     writes: 0,
                                     bytes: 0,
@@ -144,7 +178,6 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
                                 };
                                 proof.transactions.push(transaction);
                                 const hold = proof.transactions.length === 2;
-                                let release: (() => void) | undefined;
                                 return {
                                     write: async (bytes: Uint8Array<ArrayBuffer>) => {
                                         await writable.write(bytes);
@@ -152,7 +185,7 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
                                         transaction.bytes += bytes.byteLength;
                                         if (hold && bytes.byteLength > 0 && transaction.writes === 1) {
                                             await new Promise<void>((resolve) => {
-                                                release = resolve;
+                                                active.release = resolve;
                                                 transaction.held = true;
                                             });
                                             transaction.held = false;
@@ -161,13 +194,15 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
                                     close: async () => {
                                         transaction.closeCalls += 1;
                                         await writable.close();
+                                        activeWritables.delete(active);
                                         transaction.closes += 1;
                                     },
                                     abort: async () => {
                                         transaction.abortCalls += 1;
                                         await writable.abort();
+                                        activeWritables.delete(active);
                                         transaction.aborts += 1;
-                                        release?.();
+                                        active.release?.();
                                     },
                                 };
                             },
@@ -175,7 +210,7 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
                     },
                 });
             },
-            { directory, name: DESTINATION, key: PROOF_KEY }
+            { directory, name: DESTINATION, key: PROOF_KEY, releaseKey: RELEASE_OPEN_WRITABLES_KEY }
         );
 
         const fixture = await page.evaluate(async (url) => {
@@ -298,7 +333,7 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
         expect((await readProof(page)).transactions[1]).toMatchObject({ writes: 1, closes: 0, aborts: 0, held: true });
         expect((await readProof(page)).transactions[1].bytes).toBeGreaterThan(0);
         expect(await readDestination(page, directory)).toEqual(original);
-        await expectOnlyDestination(page, directory);
+        await expectOnlyDestinationInFlight(page, directory);
         await dialog.getByRole('button', { name: 'Cancel export', exact: true }).click();
         await expect.poll(async () => (await readProof(page)).transactions[1].aborts).toBe(1);
         await expect(dialog.getByText('Export cancelled.', { exact: true })).toBeVisible();
@@ -343,18 +378,32 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
             expect(transaction.writes).toBeGreaterThan(0);
             expect(transaction.bytes).toBeGreaterThan(0);
         }
+        testPassed = true;
     } finally {
         if (!page.isClosed()) {
-            await page.evaluate(async (directory) => {
-                const root = await navigator.storage.getDirectory();
-                try {
-                    await root.removeEntry(directory, { recursive: true });
-                } catch (error) {
-                    if (!(error instanceof DOMException && error.name === 'NotFoundError')) {
-                        throw error;
-                    }
-                }
-            }, directory);
+            await cleanupWavReplacementDirectory({
+                testPassed,
+                releaseOpenWritables: async () => {
+                    await page.evaluate(async (releaseKey) => {
+                        const release = Reflect.get(window, releaseKey) as (() => Promise<void>) | undefined;
+                        if (typeof release === 'function') {
+                            await release();
+                        }
+                    }, RELEASE_OPEN_WRITABLES_KEY);
+                },
+                removeDirectory: async () => {
+                    await page.evaluate(async (directory) => {
+                        const root = await navigator.storage.getDirectory();
+                        try {
+                            await root.removeEntry(directory, { recursive: true });
+                        } catch (error) {
+                            if (!(error instanceof DOMException && error.name === 'NotFoundError')) {
+                                throw error;
+                            }
+                        }
+                    }, directory);
+                },
+            });
         }
     }
 });

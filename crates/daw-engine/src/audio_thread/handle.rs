@@ -419,6 +419,7 @@ pub(crate) struct SpawnedAudioThread {
     pub capture_clock: CaptureClock,
     /// The rate the stream actually opened at.
     pub sample_rate: f32,
+    pub supported_sample_rates: Vec<u32>,
     pub negotiated_buffer_frames: Option<usize>,
     pub supported_buffer_size_range: Option<BufferSizeRange>,
     pub output_device_id: Option<String>,
@@ -577,6 +578,7 @@ pub(crate) fn spawn_audio_thread_with_diagnostics(
         capture_period_revoked,
         capture_clock,
         sample_rate: negotiated.sample_rate,
+        supported_sample_rates: negotiated.supported_sample_rates,
         negotiated_buffer_frames: negotiated.granted_buffer_frames,
         supported_buffer_size_range: negotiated.supported_buffer_size_range,
         output_device_id: negotiated.device_id,

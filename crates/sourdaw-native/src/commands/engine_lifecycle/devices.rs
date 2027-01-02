@@ -9,7 +9,9 @@ use crate::commands::crumbs::CrumbsState;
 use crate::host::plugin_window::PluginWindowHost;
 use crate::state::{locked_or_poisoned, AppState};
 
-use super::{drain_for_reconfigure, finish_retired_engine_drain, ReconfigureDrain};
+use super::{
+    drain_for_reconfigure, finish_retired_engine_drain, retire_dormant_plugins, ReconfigureDrain,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -154,6 +156,26 @@ pub struct AudioDeviceStatus {
     pub output_fallback_notice: Option<OutputDeviceFallbackNoticeDto>,
     pub requested_input_device: Option<RequestedAudioDeviceDto>,
     pub clock_drift_warning: Option<InputOutputClockWarningDto>,
+    pub requested_sample_rate: Option<u32>,
+    pub granted_sample_rate: Option<u32>,
+    pub supported_sample_rates: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReconfigureSampleRateOutcome {
+    Applied,
+    Unchanged,
+    RefusedWhileRecording,
+    InvalidSampleRate,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReconfigureSampleRateResult {
+    pub outcome: ReconfigureSampleRateOutcome,
+    pub requested_sample_rate: Option<u32>,
+    pub retired_instance_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -210,6 +232,7 @@ pub fn get_audio_device_status(state: &AppState) -> AudioDeviceStatus {
     let preferred_output = locked_or_poisoned(&state.preferred_output_device).clone();
     let preferred_input = locked_or_poisoned(&state.preferred_input_device).clone();
     let stored_notice = locked_or_poisoned(&state.output_fallback_notice).clone();
+    let preferred_sample_rate = *locked_or_poisoned(&state.preferred_sample_rate);
 
     let engine_guard = locked_or_poisoned(&state.engine);
     match engine_guard.as_ref() {
@@ -244,6 +267,11 @@ pub fn get_audio_device_status(state: &AppState) -> AudioDeviceStatus {
                     .or_else(|| engine.output_fallback_notice())
                     .map(Into::into),
                 requested_input_device: requested_input.map(Into::into),
+                requested_sample_rate: preferred_sample_rate
+                    .or_else(|| engine.requested_sample_rate()),
+                granted_sample_rate: (engine.sample_rate() > 0.0)
+                    .then(|| engine.sample_rate().round() as u32),
+                supported_sample_rates: engine.supported_sample_rates().to_vec(),
             }
         }
         None => AudioDeviceStatus {
@@ -258,7 +286,89 @@ pub fn get_audio_device_status(state: &AppState) -> AudioDeviceStatus {
             granted_output_device_name: None,
             output_fallback_notice: stored_notice.as_ref().map(Into::into),
             requested_input_device: preferred_input.as_ref().map(Into::into),
+            requested_sample_rate: preferred_sample_rate,
+            granted_sample_rate: None,
+            supported_sample_rates: Vec::new(),
         },
+    }
+}
+
+/// Update the preferred audio sample rate, retiring any non-recording engine
+/// so the next graph batch boots with the new rate request.
+pub async fn set_preferred_sample_rate(
+    requested_sample_rate: Option<u32>,
+    state: &AppState,
+    crumbs: &CrumbsState,
+    windows_host: &dyn PluginWindowHost,
+) -> ReconfigureSampleRateResult {
+    if requested_sample_rate == Some(0) {
+        return ReconfigureSampleRateResult {
+            outcome: ReconfigureSampleRateOutcome::InvalidSampleRate,
+            requested_sample_rate,
+            retired_instance_ids: Vec::new(),
+        };
+    }
+
+    match drain_for_reconfigure(state, crumbs, true, |_| {
+        let mut preferred = locked_or_poisoned(&state.preferred_sample_rate);
+        if *preferred == requested_sample_rate {
+            return false;
+        }
+        *preferred = requested_sample_rate;
+        true
+    })
+    .await
+    {
+        ReconfigureDrain::RefusedWhileRecording => ReconfigureSampleRateResult {
+            outcome: ReconfigureSampleRateOutcome::RefusedWhileRecording,
+            requested_sample_rate,
+            retired_instance_ids: Vec::new(),
+        },
+        ReconfigureDrain::Unchanged => ReconfigureSampleRateResult {
+            outcome: ReconfigureSampleRateOutcome::Unchanged,
+            requested_sample_rate,
+            retired_instance_ids: Vec::new(),
+        },
+        ReconfigureDrain::AppliedStopped { dormant_plugins } => {
+            let retired_instance_ids = if dormant_plugins.is_empty() {
+                Vec::new()
+            } else {
+                retire_dormant_plugins(state, dormant_plugins, windows_host)
+            };
+            ReconfigureSampleRateResult {
+                outcome: ReconfigureSampleRateOutcome::Applied,
+                requested_sample_rate,
+                retired_instance_ids,
+            }
+        }
+        ReconfigureDrain::Drained {
+            handle,
+            engine_owned_plugins,
+            dormant_plugins,
+            crumbs_work,
+        } => {
+            let mut retired_instance_ids = finish_retired_engine_drain(
+                state,
+                crumbs,
+                windows_host,
+                handle,
+                engine_owned_plugins,
+                crumbs_work,
+            );
+            if !dormant_plugins.is_empty() {
+                retired_instance_ids.extend(retire_dormant_plugins(
+                    state,
+                    dormant_plugins,
+                    windows_host,
+                ));
+                retired_instance_ids.sort();
+            }
+            ReconfigureSampleRateResult {
+                outcome: ReconfigureSampleRateOutcome::Applied,
+                requested_sample_rate,
+                retired_instance_ids,
+            }
+        }
     }
 }
 
@@ -279,7 +389,7 @@ pub async fn set_preferred_output_device(
     };
 
     let mut observed_engine_output: Option<(Option<String>, Option<String>)> = None;
-    let drain = drain_for_reconfigure(state, crumbs, |engine| {
+    let drain = drain_for_reconfigure(state, crumbs, false, |engine| {
         if let Some(engine) = engine {
             observed_engine_output = Some((
                 engine.output_device_id().map(ToString::to_string),
@@ -345,7 +455,7 @@ pub async fn set_preferred_input_device(
     };
 
     let mut observed_engine_output: Option<(Option<String>, Option<String>)> = None;
-    let drain = drain_for_reconfigure(state, crumbs, |engine| {
+    let drain = drain_for_reconfigure(state, crumbs, false, |engine| {
         if let Some(engine) = engine {
             observed_engine_output = Some((
                 engine.output_device_id().map(ToString::to_string),
@@ -397,7 +507,7 @@ fn finish_device_reconfigure(
             retired_instance_ids: Vec::new(),
             clock_drift_warning,
         },
-        ReconfigureDrain::AppliedStopped => ReconfigureDeviceResult {
+        ReconfigureDrain::AppliedStopped { .. } => ReconfigureDeviceResult {
             outcome: ReconfigureDeviceOutcome::Applied,
             retired_instance_ids: Vec::new(),
             clock_drift_warning,
@@ -406,6 +516,7 @@ fn finish_device_reconfigure(
             handle,
             engine_owned_plugins,
             crumbs_work,
+            ..
         } => {
             let retired_instance_ids = finish_retired_engine_drain(
                 state,
