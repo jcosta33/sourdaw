@@ -16,7 +16,11 @@ export {
     readSettledProjectIdentity,
 } from './projectStore';
 
-export type { ProjectLoadFailureState } from './projectLoadFailureStore';
+export type {
+    ProjectLoadFailureState,
+    ProjectStartupFolderFailure,
+    ProjectStartupFolderFailureReason,
+} from './projectLoadFailureStore';
 export { projectLoadFailureStore } from './projectLoadFailureStore';
 
 export { readOpenProjectAudioArrivesFromSession, setOpenProjectAudioArrivesFromSession } from './projectAudioArrival';

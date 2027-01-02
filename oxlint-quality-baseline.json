@@ -12161,11 +12161,6 @@
             "count": 1
         }
     },
-    "src/modules/Project/useCases/projectPersistence/saveProject/saveProject.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
     "src/modules/Project/useCases/projectTemplates/templateDefinitions/createFromTemplate.ts": {
         "eslint/complexity": {
             "count": 1

@@ -371,6 +371,12 @@ export const AppShellGlobalChannels = ({
                     recoveringBackup={recovery.recoveringBackup}
                     recoveryError={recovery.recoveryError}
                     onRecoverFromBackup={recovery.onRecoverFromBackup}
+                    canReconnectFolder={recovery.canReconnectFolder}
+                    canOpenBrowserCopy={recovery.canOpenBrowserCopy}
+                    reconnectingFolder={recovery.reconnectingFolder}
+                    openingBrowserCopy={recovery.openingBrowserCopy}
+                    onReconnectFolder={recovery.onReconnectFolder}
+                    onOpenBrowserCopy={recovery.onOpenBrowserCopy}
                 />
             ) : null}
         </>

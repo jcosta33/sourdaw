@@ -206,6 +206,26 @@ function reportWriteFailure(input: {
     );
 }
 
+function reportFolderWritesPaused(input: {
+    projectId: string;
+    sessionIdentity: string;
+    folderName: string;
+    explicitUserSave: boolean;
+    downloadCopy: () => Promise<ExportProjectFileOutcome>;
+}): void {
+    const { projectId, sessionIdentity, folderName, explicitUserSave, downloadCopy } = input;
+    if (!claimFailureNotice(sessionIdentity, `paused:${folderName}`, explicitUserSave)) {
+        return;
+    }
+    const trimmed = folderName.trim();
+    const target = trimmed.length > 0 ? `folder "${trimmed}"` : 'the project folder';
+    notifyUser(
+        `Saved in the browser. Updates to ${target} are paused — nothing was written to the folder.`,
+        'warning',
+        createDownloadCopyAction(projectId, downloadCopy)
+    );
+}
+
 function clear(sessionIdentity?: string): void {
     if (!sessionIdentity || lastFailureNotice?.sessionIdentity === sessionIdentity) {
         lastFailureNotice = null;
@@ -217,5 +237,6 @@ export const folderSaveFailureNotice = {
     collectErrorChain,
     reportLinkUnreadable,
     reportWriteFailure,
+    reportFolderWritesPaused,
     clear,
 };
