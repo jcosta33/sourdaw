@@ -226,9 +226,8 @@ export async function openAffectedUnitGraph(root: string): Promise<AffectedUnitG
             const matchedSpecifications = await vitest.globTestSpecifications(filterPaths);
             assertSpecFilterPopulation(root, canonicalRoot, matchedSpecifications, unitSpecs);
 
-            const changedStylesheets = paths.filter(isStylesheetInput);
             const relatedPaths = new Set(paths);
-            if (changedStylesheets.length > 0) {
+            if (paths.some(isStylesheetInput)) {
                 relatedPaths.add(STYLESHEET_READER);
             }
             queryState.changedPaths = Array.from(relatedPaths, (path) => relatedAbsolute(canonicalRoot, path));
@@ -247,15 +246,9 @@ export async function openAffectedUnitGraph(root: string): Promise<AffectedUnitG
             if (dependencyFiles === undefined) {
                 throw new Error('Vitest ran the affected-unit VCS provider without dependency files');
             }
-            const dependencyIndex = new Set(repoRelativePaths(root, canonicalRoot, dependencyFiles));
-            if (dependencyIndex.has(STYLESHEET_READER)) {
-                for (const path of changedStylesheets) {
-                    dependencyIndex.add(path);
-                }
-            }
             return {
                 selectedSpecs: v1SpecsFrom(root, canonicalRoot, specifications),
-                dependencyIndex: [...dependencyIndex].sort(),
+                dependencyIndex: repoRelativePaths(root, canonicalRoot, dependencyFiles),
             };
         };
         return {

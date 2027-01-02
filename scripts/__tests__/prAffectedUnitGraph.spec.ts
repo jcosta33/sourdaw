@@ -80,6 +80,7 @@ const FIXTURE_FILES: Record<string, string> = {
     'src/unreferenced.ts': 'export const unreferenced = 7;\n',
     'src/styles/tokens.css': "@import './tokens/theme.css';\n",
     'src/styles/tokens/theme.css': '@theme { --color-example: #ffffff; }\n:root.light { --color-example: #000000; }\n',
+    'src/styles/unreferenced.css': ':root { --unused: 1; }\n',
     'src/components/daw/rowState.ts': "export const FOCUS_ROW_CLASS_NAME = '';\n",
     'src/modules/ContentBrowser/presentations/components/Sidebar/InstrumentCard.ts':
         "export const CARD_FOCUS_BAND_CLASS_NAME = '';\n",
@@ -357,12 +358,9 @@ describe('affected unit graph adapter', () => {
             const selection = await current.selectAffected([path]);
             expect(selection.selectedSpecs).toEqual([DEVICE_CARD_SPEC, STYLESHEET_SPEC].sort());
             expect(selection.dependencyIndex).toEqual(
-                expect.arrayContaining([
-                    path,
-                    'src/styles/testing/readStylesheet.ts',
-                    'src/styles/testing/themeTokens.ts',
-                ])
+                expect.arrayContaining(['src/styles/testing/readStylesheet.ts', 'src/styles/testing/themeTokens.ts'])
             );
+            expect(selection.dependencyIndex).not.toContain(path);
             expect(selection.selectedSpecs).not.toContain(BASELINE_SPEC);
             const plan = await buildAffectedUnitPlan(
                 {
@@ -374,15 +372,38 @@ describe('affected unit graph adapter', () => {
                 },
                 current
             );
-            expect(plan.outcome).toBe('affected');
+            expect(plan.outcome).toBe('partial');
             expect(plan.selectedSpecs).toEqual([DEVICE_CARD_SPEC, STYLESHEET_SPEC].sort());
-            expect(plan.reasons).toContainEqual({ code: 'graph-affected', path });
+            expect(plan.reasons).toContainEqual({ code: 'no-covering-spec', path });
         }
         const combined = await current.selectAffected([...STYLESHEET_INPUTS, 'src/styles/testing/readStylesheet.ts']);
         expect(combined.selectedSpecs).toEqual([DEVICE_CARD_SPEC, STYLESHEET_SPEC].sort());
         expect(combined.dependencyIndex).toEqual([...new Set(combined.dependencyIndex)].sort());
         const unrelated = await current.selectAffected(['src/other.ts']);
         expect(unrelated.selectedSpecs).toEqual([BASELINE_SPEC]);
+    }, 60_000);
+
+    it('reports uncovered stylesheets alongside resolved source dependencies', async () => {
+        const current = activeGraph();
+        const paths = ['src/other.ts', 'src/styles/tokens/theme.css', 'src/styles/unreferenced.css'];
+        const selection = await current.selectAffected(paths);
+        expect(selection.selectedSpecs).toEqual([BASELINE_SPEC, DEVICE_CARD_SPEC, STYLESHEET_SPEC].sort());
+        expect(selection.dependencyIndex).toContain('src/other.ts');
+        expect(selection.dependencyIndex).not.toContain('src/styles/unreferenced.css');
+        const plan = await buildAffectedUnitPlan(
+            {
+                base: 'a'.repeat(40),
+                head: 'b'.repeat(40),
+                checkout: 'b'.repeat(40),
+                changes: paths.map((path) => ({ path, status: 'M' })),
+                diffSummary: [],
+            },
+            current
+        );
+        expect(plan.outcome).toBe('partial');
+        expect(plan.selectedSpecs).toEqual(selection.selectedSpecs);
+        expect(plan.reasons).toContainEqual({ code: 'graph-affected', path: 'src/other.ts' });
+        expect(plan.reasons).toContainEqual({ code: 'no-covering-spec', path: 'src/styles/unreferenced.css' });
     }, 60_000);
 
     it('reports a partial plan when mixed stylesheet changes exceed the selection budget', async () => {
@@ -415,7 +436,7 @@ describe('affected unit graph adapter', () => {
         expect(plan.affectedCount).toBe(extraSpecs.length + 3);
         expect(plan.selectedCount).toBeLessThan(extraSpecs.length + 3);
         expect(plan.reasons).toContainEqual(expect.objectContaining({ code: 'budget-spec-count' }));
-        expect(plan.reasons).toContainEqual({ code: 'graph-affected', path: 'src/styles/tokens.css' });
+        expect(plan.reasons).toContainEqual({ code: 'no-covering-spec', path: 'src/styles/tokens.css' });
     }, 60_000);
 
     it('returns an empty set for an unreferenced source and a filtered-out excluded spec', async () => {
