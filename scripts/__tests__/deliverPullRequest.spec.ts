@@ -11986,7 +11986,7 @@ describe('delivery author authentication', () => {
             const events: string[] = [];
             try {
                 const { baseSha, headSha } = commitRange(root, undefined);
-                const { dependencies } = classificationDependencies({ root, baseSha, headSha, events, authorMints: [] });
+                const { dependencies } = classificationDependencies({ root, baseSha, headSha, events: [], authorMints: [] });
                 const snapshot = pullRequest({
                     state: scenario === 'already merged' ? 'MERGED' : 'OPEN',
                     body: relationshipBody('None.'),
