@@ -94,6 +94,7 @@ const hostedDevice = (pluginId: string, instanceId: string): Device => ({
 function createTransport(onMapBatch?: (input: MapGraphBatchInput) => unknown) {
     const commands: NativeGraphWireCommand[] = [];
     const reject = () => Promise.reject(new Error('unexpected transport call'));
+    let remainingFrames = 0;
     const base: NativeGraphTransport = {
         registerTimelineSample: () => Promise.resolve({ frames: 8 }),
         beginLevainBank: reject,
@@ -101,8 +102,15 @@ function createTransport(onMapBatch?: (input: MapGraphBatchInput) => unknown) {
         commitLevainBank: reject,
         releaseLevainBank: reject,
         renderGraphOffline: () => Promise.resolve(new Uint8Array(64)),
-        beginGraphOffline: reject,
-        nextGraphOfflineSection: reject,
+        beginGraphOffline: ({ frames }) => {
+            remainingFrames = frames;
+            return Promise.resolve({ ok: true });
+        },
+        nextGraphOfflineSection: () => {
+            const bytes = new Uint8Array(remainingFrames * 8);
+            remainingFrames = 0;
+            return Promise.resolve(bytes);
+        },
         applyGraphCommands: reject,
         mapGraphBatch: (input) => {
             commands.push(...input.batch.commands);
