@@ -22,6 +22,7 @@ import {
     newProject,
     offerBackupRecoveryForFailedOpen,
 } from '#/modules/Project/useCases';
+import { ensureTrackStrips } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { onDialogOpenAllProjects } from '../../../useCases/dialogs/onDialogOpenAllProjects';
@@ -175,6 +176,13 @@ async function handleLaunchFailedOpen({
     return false;
 }
 
+async function settleCommittedLaunchStrips(): Promise<void> {
+    const strips = ensureTrackStrips({ collectExternalPluginActivations: true });
+    if (strips?.status === 'ready' && strips.externalPluginActivations.length > 0) {
+        await Promise.allSettled(strips.externalPluginActivations);
+    }
+}
+
 async function runLaunchProjectLoad({
     key,
     name,
@@ -215,6 +223,7 @@ async function runLaunchProjectLoad({
             return;
         }
         committed = true;
+        await settleCommittedLaunchStrips();
     } catch {
         if (isMounted() && !hasProjectLoadFailure()) {
             returnAfterFailedOpen({ key, name, setRecentProjects, setView, onFailed });

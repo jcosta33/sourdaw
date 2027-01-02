@@ -77,18 +77,15 @@ async function renderApplication(): Promise<void> {
         // shared display gate closed until then, before any app module can mount
         // a display for a window that is already hidden.
         markDesktopWindowVisibilityPending();
-        const [{ initBootShiftDetector, resetDisplayScaleForStartup }, { clearInheritedRetrospectiveCaptureArm }] =
-            await Promise.all([
-                import('#/modules/WorkspaceShell/useCases'),
-                import('./clearInheritedRetrospectiveCaptureArm'),
-            ]);
-        initBootShiftDetector();
+        const [{ resetDisplayScaleForStartup }, { clearInheritedRetrospectiveCaptureArm }] = await Promise.all([
+            import('#/modules/WorkspaceShell/useCases'),
+            import('./clearInheritedRetrospectiveCaptureArm'),
+        ]);
         // Before anything renders, so it is ordered ahead of every arm this
         // renderer can issue.
         clearInheritedRetrospectiveCaptureArm();
         await resetDisplayScaleForStartup();
     } else {
-        initBootShiftDetection();
         resetBrowserDisplayScaleForChildStartup();
         paintAppShellMarker(root);
     }
@@ -196,5 +193,6 @@ if (composition === 'browser-host') {
 } else if (composition === 'desktop-startup-error') {
     void renderDesktopStartupError();
 } else {
+    initBootShiftDetection();
     void renderApplication();
 }

@@ -1,13 +1,4 @@
-import {
-    closeSync,
-    fsyncSync,
-    mkdirSync,
-    openSync,
-    readFileSync,
-    renameSync,
-    unlinkSync,
-    writeSync,
-} from 'node:fs';
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 export type SafeStartPluginEntry = {
@@ -138,12 +129,15 @@ const normalizeMarker = (parsed: unknown, now: () => number): SafeStartMarker =>
     const projectId = normalizeOptionalString(Reflect.get(parsed, 'projectId'));
     const projectName = normalizeOptionalString(Reflect.get(parsed, 'projectName'));
     const rawPlugins: unknown = Reflect.get(parsed, 'loadingPlugins');
-    const loadingPlugins = Array.isArray(rawPlugins)
-        ? rawPlugins.flatMap((entry) => {
-              const normalized = normalizePluginEntry(entry);
-              return normalized === undefined ? [] : [normalized];
-          })
-        : [];
+    const loadingPlugins: SafeStartPluginEntry[] = [];
+    if (Array.isArray(rawPlugins)) {
+        for (const entry of rawPlugins) {
+            const normalized = normalizePluginEntry(entry);
+            if (normalized !== undefined) {
+                loadingPlugins.push(normalized);
+            }
+        }
+    }
 
     return buildMarker({
         startedAtMs,

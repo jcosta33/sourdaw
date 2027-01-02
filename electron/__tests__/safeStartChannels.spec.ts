@@ -146,17 +146,16 @@ describe('safeStartChannels', () => {
         expect(() => beginProjectOpen?.(APP_FRAME, new Date())).toThrow(TypeError);
 
         const beginPluginLoad = handlers.get(SAFE_START_BEGIN_PLUGIN_LOAD_CHANNEL);
-        expect(() => beginPluginLoad?.(APP_FRAME, undefined)).toThrow(TypeError);
-        expect(() => beginPluginLoad?.(APP_FRAME, JSON.parse('{"__proto__":{"instanceId":"i"}}'))).toThrow(TypeError);
-        expect(() => beginPluginLoad?.(APP_FRAME, new Date())).toThrow(TypeError);
-        expect(() => beginPluginLoad?.(APP_FRAME, { instanceId: 'i', pluginId: 'p', pluginName: '' })).toThrow(TypeError);
-        expect(() => beginPluginLoad?.(APP_FRAME, { instanceId: 'i', pluginId: 42, pluginName: 'n' })).toThrow(TypeError);
-        expect(() =>
-            beginPluginLoad?.(APP_FRAME, { instanceId: oversized, pluginId: 'p', pluginName: 'n' })
-        ).toThrow(TypeError);
-        expect(() =>
-            beginPluginLoad?.(APP_FRAME, { instanceId: 'i', pluginId: 'p', pluginName: 'n', extra: 1 })
-        ).toThrow(TypeError);
+        const expectRejectedPluginLoad = (payload: unknown): void => {
+            expect(() => beginPluginLoad?.(APP_FRAME, payload)).toThrow(TypeError);
+        };
+        expectRejectedPluginLoad(undefined);
+        expectRejectedPluginLoad(JSON.parse('{"__proto__":{"instanceId":"i"}}'));
+        expectRejectedPluginLoad(new Date());
+        expectRejectedPluginLoad({ instanceId: 'i', pluginId: 'p', pluginName: '' });
+        expectRejectedPluginLoad({ instanceId: 'i', pluginId: 42, pluginName: 'n' });
+        expectRejectedPluginLoad({ instanceId: oversized, pluginId: 'p', pluginName: 'n' });
+        expectRejectedPluginLoad({ instanceId: 'i', pluginId: 'p', pluginName: 'n', extra: 1 });
 
         const endPluginLoad = handlers.get(SAFE_START_END_PLUGIN_LOAD_CHANNEL);
         expect(() => endPluginLoad?.(APP_FRAME, undefined)).toThrow(TypeError);

@@ -102,12 +102,17 @@ function reorderDevice(event: DragEvent, trackId: string, targetDeviceId: string
     }
 }
 
-function resolvePowerLabel(
-    unavailable: boolean,
-    safeStartDisabled: boolean,
-    bypassed: boolean,
-    accessibleName: string
-): string {
+function resolvePowerLabel({
+    unavailable,
+    safeStartDisabled,
+    bypassed,
+    accessibleName,
+}: {
+    unavailable: boolean;
+    safeStartDisabled: boolean;
+    bypassed: boolean;
+    accessibleName: string;
+}): string {
     if (safeStartDisabled) {
         return `${accessibleName} switched off for safe start`;
     }
@@ -130,7 +135,12 @@ const DevicePowerKey = ({
 }): ReactElement => {
     const off = unavailable || safeStartDisabled;
     const lit = !device.bypassed && !off;
-    const powerLabel = resolvePowerLabel(unavailable, safeStartDisabled, device.bypassed, accessibleName);
+    const powerLabel = resolvePowerLabel({
+        unavailable,
+        safeStartDisabled,
+        bypassed: device.bypassed,
+        accessibleName,
+    });
 
     return (
         <Button
@@ -317,6 +327,72 @@ const SafeStartTurnOnButton = ({
     </Button>
 );
 
+const DeviceCardStatusActions = ({
+    trackId,
+    device,
+    accessibleName,
+    slot,
+    describedById,
+    onReplaceState,
+}: {
+    trackId: string;
+    device: Device;
+    accessibleName: string;
+    slot: DeviceSlot;
+    describedById: string | undefined;
+    onReplaceState: (deviceId: string) => void;
+}): ReactElement => {
+    const instanceId = device.externalInstanceId;
+    return (
+        <>
+            {slot.safeStartDisabled && instanceId ? (
+                <SafeStartTurnOnButton
+                    trackId={trackId}
+                    instanceId={instanceId}
+                    accessibleName={accessibleName}
+                    describedById={describedById}
+                />
+            ) : null}
+            {slot.unavailable && instanceId ? (
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Retry ${accessibleName}`}
+                            aria-describedby={describedById}
+                            onClick={() => {
+                                projectTrackToLiveStrip({ trackId, activateDormantExternalPlugins: true });
+                            }}
+                        >
+                            <RefreshCw className="size-3.5" />
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top">Retry plugin activation</TooltipContent>
+                </Tooltip>
+            ) : null}
+            {slot.canReplaceState ? (
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Replace saved state for ${accessibleName}`}
+                            data-testid={`device-replace-state-${device.id}`}
+                            onClick={() => onReplaceState(device.id)}
+                        >
+                            <FileUp className="size-3.5" />
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top">
+                        Plugin rejected its saved state on load — load a state file from the plugin to replace it
+                    </TooltipContent>
+                </Tooltip>
+            ) : null}
+        </>
+    );
+};
+
 /** What the slot has to say, and the ways out of it. It never hides behind the pointer. */
 const DeviceCardStatus = ({
     trackId,
@@ -330,7 +406,6 @@ const DeviceCardStatus = ({
         return null;
     }
     const messageId = `device-activation-message-${device.id}`;
-    const instanceId = device.externalInstanceId;
     const describedById = activationMessage ? messageId : undefined;
     const messageClassName = safeStartDisabled ? 'text-text-secondary' : 'text-[var(--color-state-warning)]';
 
@@ -351,50 +426,14 @@ const DeviceCardStatus = ({
                     </span>
                 ) : null}
             </div>
-            {safeStartDisabled && instanceId ? (
-                <SafeStartTurnOnButton
-                    trackId={trackId}
-                    instanceId={instanceId}
-                    accessibleName={accessibleName}
-                    describedById={describedById}
-                />
-            ) : null}
-            {unavailable && instanceId ? (
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={`Retry ${accessibleName}`}
-                            aria-describedby={describedById}
-                            onClick={() => {
-                                projectTrackToLiveStrip({ trackId, activateDormantExternalPlugins: true });
-                            }}
-                        >
-                            <RefreshCw className="size-3.5" />
-                        </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">Retry plugin activation</TooltipContent>
-                </Tooltip>
-            ) : null}
-            {canReplaceState ? (
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={`Replace saved state for ${accessibleName}`}
-                            data-testid={`device-replace-state-${device.id}`}
-                            onClick={() => onReplaceState(device.id)}
-                        >
-                            <FileUp className="size-3.5" />
-                        </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">
-                        Plugin rejected its saved state on load — load a state file from the plugin to replace it
-                    </TooltipContent>
-                </Tooltip>
-            ) : null}
+            <DeviceCardStatusActions
+                trackId={trackId}
+                device={device}
+                accessibleName={accessibleName}
+                slot={slot}
+                describedById={describedById}
+                onReplaceState={onReplaceState}
+            />
         </div>
     );
 };

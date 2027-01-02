@@ -25,7 +25,10 @@ export async function openBootProjectWithSafeStart(input: {
             return;
         }
         disarmPluginSafeStartForNextSwitch({ ownerToken, resetToNormal: !loaded });
-        ensureTrackStrips();
+        const strips = ensureTrackStrips({ collectExternalPluginActivations: true });
+        if (strips?.status === 'ready' && strips.externalPluginActivations.length > 0) {
+            await Promise.allSettled(strips.externalPluginActivations);
+        }
     } catch (error) {
         disarmPluginSafeStartForNextSwitch({ ownerToken, resetToNormal: true });
         throw error;

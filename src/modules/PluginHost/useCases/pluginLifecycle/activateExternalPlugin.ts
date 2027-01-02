@@ -556,9 +556,7 @@ function startActivation(
  * (`add_hosted_plugin` enqueues to the RT ring before the restore command
  * returns); state converges to the saved chunk shortly after.
  */
-export function activateExternalPlugin(
-    input: ActivateExternalPluginInput
-): Promise<ExternalPluginActivationResult> {
+export function activateExternalPlugin(input: ActivateExternalPluginInput): Promise<ExternalPluginActivationResult> {
     const { pluginId, instanceId, stateChunk, reloadIdentity } = input;
     if (reloadIdentity && !reloadIdentity.isCurrent()) {
         return Promise.resolve(SUPERSEDED_LOAD);
