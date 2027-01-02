@@ -17,8 +17,8 @@ type LinkedLaws = ReadonlyMap<string, LinkedLaw>;
  * Diode.
  */
 function glutenAmount(value: number): Readonly<Record<string, number>> {
-    const amount = Math.min(100, Math.max(0, value)) / 100;
-    return { threshold: -5 - 35 * amount, ratio: 2 + 6 * amount };
+    const amount = Math.min(100, Math.max(0, value));
+    return { threshold: (-500 - 35 * amount) / 100, ratio: (200 + 6 * amount) / 100 };
 }
 
 /**
