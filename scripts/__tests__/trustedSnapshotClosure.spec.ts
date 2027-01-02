@@ -1,4 +1,14 @@
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    appendFileSync,
+    copyFileSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    unlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
@@ -369,13 +379,24 @@ describe('checkTrustedSnapshotClosure', () => {
         withTrustedClosuresFixture((tempRoot) => {
             writeFixtureFile(tempRoot, 'scripts/staleDeclared.ts', 'export const stale = 1;\n');
             const manifestPath = join(tempRoot, TRUSTED_COMMAND_CLOSURES_PATH);
-            const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
-                commands: Record<string, { entry: string; runner: string; files: string[] }>;
-            };
-            const publishCommand = manifest.commands['lane:publish'];
-            expect(publishCommand).toBeDefined();
-            publishCommand?.files.push('scripts/staleDeclared.ts');
-            writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 4)}\n`, 'utf8');
+            const rawManifest: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
+            if (typeof rawManifest !== 'object' || rawManifest === null || Array.isArray(rawManifest)) {
+                throw new Error('Expected command-closures.json to be a JSON object');
+            }
+            const commands: unknown = Reflect.get(rawManifest, 'commands');
+            if (typeof commands !== 'object' || commands === null || Array.isArray(commands)) {
+                throw new Error('Expected command-closures.json commands to be an object');
+            }
+            const publishCommand: unknown = Reflect.get(commands, 'lane:publish');
+            if (typeof publishCommand !== 'object' || publishCommand === null || Array.isArray(publishCommand)) {
+                throw new Error('Expected lane:publish command entry to be an object');
+            }
+            const files: unknown = Reflect.get(publishCommand, 'files');
+            if (!Array.isArray(files)) {
+                throw new Error('Expected lane:publish files to be an array');
+            }
+            files.push('scripts/staleDeclared.ts');
+            writeFileSync(manifestPath, `${JSON.stringify(rawManifest, null, 4)}\n`, 'utf8');
 
             const message = expectClosureFailure(tempRoot);
             expect(message).toContain('lane:publish');
@@ -390,6 +411,35 @@ describe('checkTrustedSnapshotClosure', () => {
             const message = expectClosureFailure(tempRoot);
             expect(message).toContain('scripts/publish-lane/ports.ts');
             expect(message).toContain('yaml');
+        });
+    });
+
+    it('fails closed when launcher.runtimeFiles omits a local file imported by runtime.ts', () => {
+        withTrustedClosuresFixture((tempRoot) => {
+            writeFixtureFile(tempRoot, 'scripts/runtimeHelper.ts', 'export const helper = 1;\n');
+            appendFileSync(
+                join(tempRoot, 'scripts/trusted-github/runtime.ts'),
+                "\nimport '../runtimeHelper.ts';\n",
+                'utf8'
+            );
+
+            const message = expectClosureFailure(tempRoot);
+            expect(message).toContain('launcher');
+            expect(message).toContain('scripts/runtimeHelper.ts');
+            expect(message).toContain('launcher.runtimeFiles');
+        });
+    });
+
+    it('fails closed when a trusted closure file is a symlink', () => {
+        withTrustedClosuresFixture((tempRoot) => {
+            const portsPath = join(tempRoot, 'scripts/publish-lane/ports.ts');
+            const targetPath = join(tempRoot, 'scripts/publish-lane/portsTarget.ts');
+            copyFileSync(portsPath, targetPath);
+            unlinkSync(portsPath);
+            symlinkSync(targetPath, portsPath);
+
+            const message = expectClosureFailure(tempRoot);
+            expect(message).toContain('scripts/publish-lane/ports.ts');
         });
     });
 

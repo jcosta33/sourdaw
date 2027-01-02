@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from 'node:fs';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { lstatSync, readFileSync } from 'node:fs';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
@@ -8,6 +8,7 @@ import ts from 'typescript';
 import {
     BOOTSTRAP_PATH,
     TRUSTED_COMMAND_CLOSURES_PATH,
+    TRUSTED_RUNTIME_ENTRY_PATH,
     parseTrustedCommandClosures,
     type TrustedGithubWriteCommand,
 } from './trusted-github/command-closures.ts';
@@ -385,6 +386,31 @@ export function findStaticModuleSpecifiers(source: string, fileName = 'source.ts
     return [...specifiers];
 }
 
+function errorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
+
+function isRegularRepoFile(rootResolved: string, rel: string): boolean {
+    const segments = rel.split(sep);
+    let current = rootResolved;
+    for (let index = 0; index < segments.length; index += 1) {
+        const segment = segments[index];
+        if (segment === undefined || segment.length === 0) {
+            return false;
+        }
+        current = resolve(current, segment);
+        try {
+            const stat = lstatSync(current);
+            if (index === segments.length - 1 ? !stat.isFile() : !stat.isDirectory()) {
+                return false;
+            }
+        } catch {
+            return false;
+        }
+    }
+    return true;
+}
+
 function createSourceReader(repositoryRoot: string): (relativePath: string) => string | undefined {
     const rootResolved = resolve(repositoryRoot);
     return (relativePath: string): string | undefined => {
@@ -393,7 +419,7 @@ function createSourceReader(repositoryRoot: string): (relativePath: string) => s
         if (rel === '' || rel === '..' || rel.startsWith('../') || rel.startsWith('..\\') || isAbsolute(rel)) {
             return undefined;
         }
-        return existsSync(fullPath) ? readFileSync(fullPath, 'utf8') : undefined;
+        return isRegularRepoFile(rootResolved, rel) ? readFileSync(fullPath, 'utf8') : undefined;
     };
 }
 
@@ -410,10 +436,50 @@ function loadTrustedCommandManifest(
         const parsed: unknown = JSON.parse(manifestSource);
         return parseTrustedCommandClosures(parsed);
     } catch (error: unknown) {
-        const reason = error instanceof Error ? error.message : String(error);
-        throw new Error(`Trusted snapshot closure check failed:\n${TRUSTED_COMMAND_CLOSURES_PATH}: ${reason}`, {
-            cause: error,
-        });
+        throw new Error(
+            `Trusted snapshot closure check failed:\n${TRUSTED_COMMAND_CLOSURES_PATH}: ${errorMessage(error)}`,
+            { cause: error }
+        );
+    }
+}
+
+function diffClosureSets(
+    scope: string,
+    expectedSet: ReadonlySet<string>,
+    declaredSet: ReadonlySet<string>,
+    manifestTarget: string,
+    violations: string[]
+): void {
+    for (const path of [...expectedSet].sort()) {
+        if (!declaredSet.has(path)) {
+            violations.push(`${scope}: reaches ${path}, which is missing from ${manifestTarget}`);
+        }
+    }
+    for (const path of [...declaredSet].sort()) {
+        if (!expectedSet.has(path)) {
+            violations.push(`${scope}: declares ${path} in ${manifestTarget}, which is not reached by its imports`);
+        }
+    }
+}
+
+function walkClosure(
+    entry: string,
+    scope: string,
+    readSource: (relativePath: string) => string | undefined,
+    violations: string[]
+): ReadonlySet<string> | undefined {
+    try {
+        return trustedLocalImportClosure(entry, readSource);
+    } catch (error: unknown) {
+        violations.push(`${scope}: ${errorMessage(error)}`);
+        return undefined;
+    }
+}
+
+function recordPaths(paths: Iterable<string>, primary: Set<string>, secondary?: Set<string>): void {
+    for (const path of paths) {
+        primary.add(path);
+        secondary?.add(path);
     }
 }
 
@@ -424,18 +490,20 @@ function collectFoundationFiles(
     violations: string[]
 ): Set<string> {
     const foundationFiles = new Set<string>();
-    for (const entry of [BOOTSTRAP_PATH, ...runtimeFiles]) {
-        files.add(entry);
-        try {
-            for (const path of trustedLocalImportClosure(entry, readSource)) {
-                foundationFiles.add(path);
-                files.add(path);
-            }
-        } catch (error: unknown) {
-            const reason = error instanceof Error ? error.message : String(error);
-            violations.push(`launcher: ${reason}`);
-        }
+    files.add(BOOTSTRAP_PATH);
+    recordPaths(runtimeFiles, files);
+    const bootstrapReached = walkClosure(BOOTSTRAP_PATH, 'launcher', readSource, violations);
+    if (bootstrapReached !== undefined) {
+        recordPaths(bootstrapReached, foundationFiles, files);
     }
+    const runtimeReached = walkClosure(TRUSTED_RUNTIME_ENTRY_PATH, 'launcher', readSource, violations);
+    if (runtimeReached === undefined) {
+        recordPaths(runtimeFiles, foundationFiles);
+        return foundationFiles;
+    }
+    recordPaths(runtimeReached, foundationFiles, files);
+    const target = `launcher.runtimeFiles in ${TRUSTED_COMMAND_CLOSURES_PATH}`;
+    diffClosureSets('launcher', runtimeReached, new Set(runtimeFiles), target, violations);
     return foundationFiles;
 }
 
@@ -448,35 +516,14 @@ function checkCommandClosureParity(
     violations: string[]
 ): void {
     const declaredSet = new Set(manifest.dependencyGraphs[command]);
-    for (const path of declaredSet) {
-        files.add(path);
-    }
-    const entry = manifest.entries[command].path;
-    const expectedSet = new Set<string>(foundationFiles);
-    let reached: ReadonlySet<string>;
-    try {
-        reached = trustedLocalImportClosure(entry, readSource);
-    } catch (error: unknown) {
-        const reason = error instanceof Error ? error.message : String(error);
-        violations.push(`${command}: ${reason}`);
+    recordPaths(declaredSet, files);
+    const reached = walkClosure(manifest.entries[command].path, command, readSource, violations);
+    if (reached === undefined) {
         return;
     }
-    for (const path of reached) {
-        expectedSet.add(path);
-        files.add(path);
-    }
-    for (const path of [...expectedSet].sort()) {
-        if (!declaredSet.has(path)) {
-            violations.push(`${command}: reaches ${path}, which is missing from ${TRUSTED_COMMAND_CLOSURES_PATH}`);
-        }
-    }
-    for (const path of [...declaredSet].sort()) {
-        if (!expectedSet.has(path)) {
-            violations.push(
-                `${command}: declares ${path} in ${TRUSTED_COMMAND_CLOSURES_PATH}, which is not reached by its imports`
-            );
-        }
-    }
+    const expectedSet = new Set<string>(foundationFiles);
+    recordPaths(reached, expectedSet, files);
+    diffClosureSets(command, expectedSet, declaredSet, TRUSTED_COMMAND_CLOSURES_PATH, violations);
 }
 
 function checkSourceFileImports(path: string, source: string, violations: string[]): void {
