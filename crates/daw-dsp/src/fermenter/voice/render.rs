@@ -1,9 +1,9 @@
 //! The per-sample Voice render path.
 
-use super::super::filter::{fast_tanh, formant_morph_from_cutoff, FilterMode};
+use super::super::filter::fast_tanh;
 use super::super::lfo::LfoShape;
 use super::super::modulation::ModSourceValues;
-use super::{note_frequency, Voice, VoiceParams, MIN_BALANCE_SUM};
+use super::{note_frequency, Voice, VoiceParams};
 
 impl Voice {
     /// Render a block of samples into the output buffers.
@@ -16,13 +16,10 @@ impl Voice {
 
         // ── Per-block setup (control rate) ──────────────────────────────
 
-        self.filter.set_drive(p.filter_drive);
-        self.filter.set_mode(p.filter_mode);
-        self.moog_filter.set_drive(p.filter_drive);
-        self.diode_filter.set_drive(p.filter_drive);
-        self.formant_filter.set_drive(p.filter_drive);
-        self.ms20_filter.set_drive(p.filter_drive);
-        self.sem_filter.set_drive(p.filter_drive);
+        self.filter_l
+            .set_block_params(p.filter_drive, p.filter_mode);
+        self.filter_r
+            .set_block_params(p.filter_drive, p.filter_mode);
 
         self.lfo.set_shape(match p.lfo_shape {
             1 => LfoShape::Triangle,
@@ -193,11 +190,10 @@ impl Voice {
             // Oscillator.
             //
             // The third element is the branch's own statement of whether it
-            // produced a *stereo pair* — two channels carrying a pan — or two
-            // copies of one signal. The filter below sums to mono and the
-            // output stage restores the L/R balance only for the branches that
-            // say `true`, so this is what decides whether an engine's pan
-            // survives.
+            // produced a *stereo pair* — two channels carrying stereo content —
+            // or two copies of one signal. That flag selects true dual-channel
+            // stereo filtering (`filter_l` + `filter_r`) vs the single-filter
+            // mono fast path (`filter_l` only).
             //
             // It is the branch's word rather than a comparison of the two
             // values because a comparison is wrong twice over. Two of these
@@ -206,8 +202,8 @@ impl Voice {
             // mode holds a sample-and-hold counter — and is called once per
             // channel below, so on a *mono* engine with warp engaged the two
             // channels diverge without either of them meaning a stereo
-            // position. Restoring a "balance" from that divergence would turn a
-            // bit-crusher into a random panner.
+            // position. Treating that divergence as stereo would run two
+            // filter states on a mono bit-crusher.
             let (mut osc_l, mut osc_r, osc_is_stereo) = if self.engine == 3 {
                 // Karplus-Strong: one string, one signal. The string follows
                 // the fully modulated `freq`, which is `current_freq` — the
@@ -348,37 +344,56 @@ impl Voice {
                 .clamp(20.0, 20000.0);
             let res = (p.resonance + mods.filter_resonance).clamp(0.5, 20.0);
 
-            // Filter — mono (sum L+R, filter once, then split back)
-            // This is cheaper than filtering twice and avoids filter state corruption
-            let mono = (osc_l + osc_r) * 0.5;
-            let filtered = match p.filter_model {
-                1 => self.moog_filter.process(mono, cutoff, res, p.sample_rate),
-                2 => self.diode_filter.process(mono, cutoff, res, p.sample_rate),
-                3 => {
-                    let morph = formant_morph_from_cutoff(cutoff);
-                    self.formant_filter.process(mono, morph, res, p.sample_rate)
+            // Filter + per-voice drive: true stereo filtering when the active
+            // oscillator branch produces a stereo pair, single-filter mono fast
+            // path otherwise.
+            let (filtered_l, filtered_r) = if osc_is_stereo {
+                if !self.was_stereo {
+                    // Zero-allocation state sync for seamless mono→stereo
+                    // mid-note transitions; on sample 0 of a fresh stereo note
+                    // both banks hold identical reset state.
+                    self.filter_r = self.filter_l.clone();
+                    self.was_stereo = true;
                 }
-                4 => self.ms20_filter.process(mono, cutoff, res, p.sample_rate),
-                5 => {
-                    // Map filter_mode (0-3) to morph (0.0-1.0)
-                    let mode_val = match p.filter_mode {
-                        FilterMode::Lowpass => 0.0,
-                        FilterMode::Highpass => 1.0,
-                        FilterMode::Bandpass => 2.0,
-                        FilterMode::Notch => 3.0,
-                    };
-                    let morph = mode_val / 3.0;
-                    self.sem_filter
-                        .process(mono, cutoff, res, morph, p.sample_rate)
+                let fl = self.filter_l.process(
+                    osc_l,
+                    p.filter_model,
+                    p.filter_mode,
+                    cutoff,
+                    res,
+                    p.sample_rate,
+                );
+                let fr = self.filter_r.process(
+                    osc_r,
+                    p.filter_model,
+                    p.filter_mode,
+                    cutoff,
+                    res,
+                    p.sample_rate,
+                );
+                if p.per_voice_drive > 0.001 {
+                    let drive = 1.0 + p.per_voice_drive;
+                    (fast_tanh(fl * drive), fast_tanh(fr * drive))
+                } else {
+                    (fl, fr)
                 }
-                _ => self.filter.process(mono, cutoff, res, p.sample_rate),
-            };
-
-            // Per-voice distortion (after filter, before mix)
-            let filtered = if p.per_voice_drive > 0.001 {
-                fast_tanh(filtered * (1.0 + p.per_voice_drive))
             } else {
-                filtered
+                self.was_stereo = false;
+                let mono = (osc_l + osc_r) * 0.5;
+                let filtered = self.filter_l.process(
+                    mono,
+                    p.filter_model,
+                    p.filter_mode,
+                    cutoff,
+                    res,
+                    p.sample_rate,
+                );
+                let out = if p.per_voice_drive > 0.001 {
+                    fast_tanh(filtered * (1.0 + p.per_voice_drive))
+                } else {
+                    filtered
+                };
+                (out, out)
             };
 
             // Amplitude (with chaos tremolo from Perlin noise)
@@ -395,74 +410,8 @@ impl Voice {
             }
 
             let g = gain * self.steal_fade;
-
-            // Stereo output: preserve the L/R ratio the oscillator produced.
-            //
-            // The filter above runs on the mono sum — one filter instead of
-            // two, and no risk of the two filter states drifting apart — which
-            // throws the pan away, so it is reapplied here as a balance on the
-            // filtered signal. `osc_is_stereo` is why this asks the oscillator
-            // branch rather than just comparing the channels; see the comment
-            // on that tuple.
-            //
-            // The gate used to read `has_unison`. That made this the unison
-            // bank's path and discarded the granular engine's per-grain pan —
-            // but only at one unison voice. Above one the gate was already true,
-            // so a granular patch with a unison bank did pan, and that render is
-            // byte-identical across this change. What was silently mono was the
-            // *shipped default* of `unison_voices == 1`: there,
-            // `grain_pan_spread` driven 0 → 1 over 96 quanta moved the render by
-            // 6.7e-5 total absolute sample difference against an RMS of 6.4e-2 —
-            // float rounding, not audio.
-            //
-            // **What this restores is a balance, not the original pair.** The
-            // mid is exact — the two weights sum to 1, so `L + R` is the mono
-            // signal whatever the pan — but the side is
-            // `(l + r)·(|l| − |r|)/(|l| + |r|)`, which equals `l − r` only while
-            // a single source occupies the pair. For the unison bank that is
-            // never exactly true; for granular it holds while grains do not
-            // overlap and degrades as they do. Measured with the filter removed:
-            // 0.01% error at density 20 / 50 ms, 14.6% at 20 / 200 ms, 48.3% at
-            // 100 / 500 ms — and the device panel reaches all of those. It is
-            // still strictly better than the mono sum it replaces, which was
-            // 100% wrong at every density. A faithful pair would need the filter
-            // run twice.
-            //
-            // The mid, by contrast, **is** exact, and that is a property of the
-            // gate rather than of the arithmetic. The divisor used to be
-            // `.max(0.001)`, which is not a no-op: the condition above only
-            // establishes `sum >= |osc_l - osc_r| > 0.0001`, ten times *under*
-            // that floor, so a pair landing in the gap was divided by a number
-            // larger than itself and its two weights summed to less than 1 —
-            // silently attenuating the mono signal. It reads like a
-            // near-silence guard and is not one, because `filtered` is the
-            // **filter's** output, not the oscillator's: between grains the raw
-            // pair collapses while the filter is still ringing, so the
-            // attenuation lands on a ringing tail at a perfectly audible level.
-            // On the shipped Breadcrumb Glitch patch — 15 ms grains at density
-            // 80, i.e. a low duty cycle — the worst-hit samples sat at
-            // -23.5 dBFS and moved by up to 76% of the local mid, a mid residue
-            // 20.7x the bound this file's guard allows. It tracks grain duty
-            // cycle, not level, which is why a probe at the default 50 ms /
-            // density 20 never sees it.
-            //
-            // So the floor is gone and the sub-threshold case takes the centred
-            // branch instead. `sum > MIN_BALANCE_SUM` is a division-safety
-            // invariant rather than a behavioural branch: it is unreachable
-            // while the condition beside it holds, since `|a| + |b| >= |a - b|`
-            // puts `sum` above 0.0001 already. It is here so the division stays
-            // safe on its own terms if that condition is ever loosened, and it
-            // is deliberately far below the point where either weight would
-            // round oddly.
-            let sum = osc_l.abs() + osc_r.abs();
-            if osc_is_stereo && (osc_l - osc_r).abs() > 0.0001 && sum > MIN_BALANCE_SUM {
-                // Scale filtered output by original L/R balance
-                left[i] += filtered * (osc_l.abs() / sum) * 2.0 * g;
-                right[i] += filtered * (osc_r.abs() / sum) * 2.0 * g;
-            } else {
-                left[i] += filtered * g;
-                right[i] += filtered * g;
-            }
+            left[i] += filtered_l * g;
+            right[i] += filtered_r * g;
         }
 
         // Deactivate if envelope finished
