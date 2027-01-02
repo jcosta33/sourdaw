@@ -30,11 +30,12 @@ export function bindLegacyFermenterMappings(mappings: readonly MidiMapping[]): {
     }
 
     return {
-        mappings: mappings.map((mapping) =>
-            mapping.targetType === 'fermenterGlobalParam' && mapping.deviceId === undefined
-                ? { ...mapping, deviceId: target.deviceId }
-                : mapping
-        ),
+        mappings: mappings.map((mapping) => {
+            if (mapping.targetType === 'fermenterGlobalParam' && mapping.deviceId === undefined) {
+                return { ...mapping, deviceId: target.deviceId };
+            }
+            return mapping;
+        }),
         changed: true,
     };
 }

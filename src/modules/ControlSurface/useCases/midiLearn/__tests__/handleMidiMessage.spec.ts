@@ -403,7 +403,15 @@ describe('handleMidiMessage', () => {
             const firstFermenterTrack = makeTrack({
                 id: 'track2',
                 automationMode: 'write',
-                devices: [{ id: 'ferm1', name: 'Fermenter 1', type: 'fermenter', bypassed: false, parameterValues: {} }],
+                devices: [
+                    {
+                        id: 'ferm1',
+                        name: 'Fermenter 1',
+                        type: 'fermenter',
+                        bypassed: false,
+                        parameterValues: {},
+                    },
+                ],
             });
             deps.getAllTracks.mockReturnValue([firstFermenterTrack]);
             deps.getTransportIsPlaying.mockReturnValue(true);
@@ -428,6 +436,31 @@ describe('handleMidiMessage', () => {
             expect(deps.recordAutomationValue).not.toHaveBeenCalled();
         }
     );
+
+    it('does not route fermenterGlobalParam when a matching deviceId belongs to a non-Fermenter device', () => {
+        const trackWithEqAndFermenter = makeTrack({
+            id: 'track2',
+            automationMode: 'write',
+            devices: [
+                { id: 'ferm1', name: 'EQ', type: 'eq', bypassed: false, parameterValues: {} },
+                { id: 'ferm2', name: 'Fermenter 2', type: 'fermenter', bypassed: false, parameterValues: {} },
+            ],
+        });
+        deps.getAllTracks.mockReturnValue([trackWithEqAndFermenter]);
+        deps.getTransportIsPlaying.mockReturnValue(true);
+        deps.getTransportPlayheadPosition.mockReturnValue(18);
+        midiLearnStore.set({
+            mappingsSchemaVersion: 1,
+            mappings: [{ ...baseMapping, targetType: 'fermenterGlobalParam', deviceId: 'ferm1', paramId: 'mix' }],
+            isLearning: false,
+            learningTarget: null,
+        });
+
+        handleMidiMessage(0, 7, 127);
+
+        expect(deps.setFermenterMappedParam).not.toHaveBeenCalled();
+        expect(deps.recordAutomationValue).not.toHaveBeenCalled();
+    });
 });
 
 describe('scaleMidiValue', () => {

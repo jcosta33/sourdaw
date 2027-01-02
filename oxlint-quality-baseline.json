@@ -9547,9 +9547,6 @@
     "src/modules/ControlSurface/useCases/midiLearn/handleMidiMessage.ts": {
         "eslint/complexity": {
             "count": 1
-        },
-        "eslint/max-depth": {
-            "count": 2
         }
     },
     "src/modules/ControlSurface/useCases/midiLearn/scaleMidiValue.ts": {

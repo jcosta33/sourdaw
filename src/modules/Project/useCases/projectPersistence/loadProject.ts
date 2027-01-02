@@ -28,15 +28,14 @@ import {
     type ProjectDirectoryBinding,
 } from '../../repositories/project/projectDirectoryBinding';
 import { setOpenProjectAudioArrivesFromSession } from '../../stores/projectAudioArrival';
-import { type ProjectLoadFailureState } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
 import { getDurableProjectOwnerId } from '../getDurableProjectOwnerId';
-import { reportProjectLoadFailure } from '../reportProjectLoadFailure';
 
 import { setAutoSaveHandle } from './helpers/autoSaveHandle';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
 import { finishLoadedProjectDirtyState } from './helpers/finishLoadedProjectDirtyState';
 import {
+    type IncomingProjectSourceResult,
     loadIncomingProjectSource,
     type PreparedDirectoryAudio,
 } from './helpers/loadIncomingProjectSource';
@@ -44,6 +43,7 @@ import { markProjectDurabilityPending } from './helpers/markProjectDurabilityPen
 import { migrateLoadedLegacyVcaGroups } from './helpers/migrateLoadedLegacyVcaGroups';
 import { migrateModuleStoresAfterProjection } from './helpers/migrateModuleStoresAfterProjection';
 import { prepareBrowserAudioWithFolderFallback } from './helpers/prepareBrowserAudioWithFolderFallback';
+import { publishPostSwitchFailure } from './helpers/publishPostSwitchFailure';
 import { type OutgoingProjectDisposition } from './helpers/replaceCrdtProjectWithTransportStopped';
 import { resetModuleStoresToDefault } from './helpers/resetModuleStoresToDefault';
 import { runProjectLoadTransaction, type ProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
@@ -99,42 +99,6 @@ async function restoreIncomingAudioGraph(
             logger.warn('[loadProject] Incoming audio graph restoration failed:', error);
         }
     }
-}
-
-function resolveFailedProjectId(directory: PreparedProjectDirectoryRead | undefined): string | undefined {
-    if (directory?.projectId) {
-        return directory.projectId;
-    }
-    const project = projectStore.value;
-    if (project?.initialized) {
-        return project.projectId;
-    }
-    return undefined;
-}
-
-function buildPostSwitchFailure(directory: PreparedProjectDirectoryRead | undefined): ProjectLoadFailureState {
-    const projectId = resolveFailedProjectId(directory);
-    let projectName = 'Untitled Project';
-    if (directory?.projectName) {
-        projectName = directory.projectName;
-    } else if (projectStore.value?.name) {
-        projectName = projectStore.value.name;
-    }
-    const failure: ProjectLoadFailureState = {
-        message: 'Your previous session was closed to open this project, and the project failed to open.',
-        projectName,
-    };
-    if (projectId) {
-        failure.projectId = projectId;
-    }
-    return failure;
-}
-
-function publishPostSwitchFailure(directory: PreparedProjectDirectoryRead | undefined, loadingSet: boolean): void {
-    if (!directory && !loadingSet && !projectStore.value?.loading) {
-        return;
-    }
-    reportProjectLoadFailure(buildPostSwitchFailure(directory));
 }
 
 async function resolveBootDirectory(
@@ -307,6 +271,15 @@ async function runLegacyChordTrackMigration(
     return true;
 }
 
+function notifyIncomingSourceDeclined(
+    status: Exclude<IncomingProjectSourceResult['status'], 'ready'>,
+    onUserDeclined: LoadProjectInput['onUserDeclined']
+): void {
+    if (status === 'declined') {
+        onUserDeclined?.();
+    }
+}
+
 async function prepareLoadedAudioBuffers(input: {
     browserFallbackDirectory: PreparedProjectDirectoryRead | undefined;
     preparedDirectoryAudio: PreparedDirectoryAudio | null;
@@ -439,9 +412,7 @@ export async function loadProject({
         transaction,
     });
     if (sourceOutcome.status !== 'ready') {
-        if (sourceOutcome.status === 'declined') {
-            onUserDeclined?.();
-        }
+        notifyIncomingSourceDeclined(sourceOutcome.status, onUserDeclined);
         return false;
     }
 
