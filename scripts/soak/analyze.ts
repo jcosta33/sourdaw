@@ -331,7 +331,9 @@ export function formatSoakAnalysisReport(report: SoakAnalysisReport): string {
         `samples=${String(report.sampleCount)} postReset=${String(report.postResetSampleCount)}`,
         `hours=${String(report.hoursObserved)}`,
     ].join(' ');
-    const dropoutSummary = `total=${String(report.summary.totalDropouts)} max/min=${String(report.summary.maxDropoutsPerMinute)}`;
+    const totalDropouts = String(report.summary.totalDropouts);
+    const maxDropoutsPerMin = String(report.summary.maxDropoutsPerMinute);
+    const dropoutSummary = `total=${totalDropouts} max/min=${maxDropoutsPerMin}`;
     const undoMs = report.summary.maxUndoDurationMs.toFixed(2);
     const saveMs = report.summary.maxSaveDurationMs.toFixed(2);
     const rssGrowth = formatOptionalMib(report.summary.postResetRssGrowthBytes);
