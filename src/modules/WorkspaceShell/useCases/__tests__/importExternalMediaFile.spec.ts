@@ -87,9 +87,12 @@ describe('importExternalMediaFile', () => {
         await expect(importExternalMediaFile('audio', '/audio/pad.opus')).resolves.toBe(true);
 
         expect(mocks.newProject).toHaveBeenCalledTimes(1);
-        expect(mocks.newProject.mock.invocationCallOrder[0]).toBeLessThan(
-            mocks.importAudioFile.mock.invocationCallOrder[0]!
-        );
+        const newProjectOrder = mocks.newProject.mock.invocationCallOrder[0];
+        const importAudioOrder = mocks.importAudioFile.mock.invocationCallOrder[0];
+        if (newProjectOrder === undefined || importAudioOrder === undefined) {
+            throw new Error('Expected newProject and importAudioFile calls');
+        }
+        expect(newProjectOrder).toBeLessThan(importAudioOrder);
         expect(mocks.importAudioFile).toHaveBeenCalledWith(audioFile, { shouldContinue: mocks.isCurrent });
     });
 

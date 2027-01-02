@@ -110,9 +110,12 @@ describe('importProjectFromPath', () => {
 
         await expect(importProjectFromPath('/projects/NewSong.sourdaw')).resolves.toBe(true);
 
-        expect(mocks.settleOutgoingProject.mock.invocationCallOrder[0]).toBeLessThan(
-            mocks.executeProjectImport.mock.invocationCallOrder[0]!
-        );
+        const settleOrder = mocks.settleOutgoingProject.mock.invocationCallOrder[0];
+        const executeOrder = mocks.executeProjectImport.mock.invocationCallOrder[0];
+        if (settleOrder === undefined || executeOrder === undefined) {
+            throw new Error('Expected settleOutgoingProject and executeProjectImport calls');
+        }
+        expect(settleOrder).toBeLessThan(executeOrder);
         expect(mocks.executeProjectImport).toHaveBeenCalledWith({
             file: projectFile,
             outgoingProject: 'discard',
