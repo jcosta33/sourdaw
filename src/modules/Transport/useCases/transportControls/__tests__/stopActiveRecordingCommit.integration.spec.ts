@@ -791,6 +791,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
     it('seals a latency-compensated physical onset at its heard pass beat while its worker is held', async () => {
         transportStore.set({
             ...transportStore.value!,
+            isRecording: false,
             isLooping: true,
             loopStart: 4,
             loopEnd: 8,
@@ -803,7 +804,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
             throw new Error('expected a provisional MIDI clip');
         }
         flushAutomergeStorageWrites();
-        transportStore.set({ ...transportStore.value!, isPlaying: true });
+        transportStore.set({ ...transportStore.value!, isPlaying: true, isRecording: true });
         playheadClockRef.beat = 4.5;
         playheadClockRef.audioTimeSeconds = 0.5;
         mocks.audioClock.currentTime = 0.5;
