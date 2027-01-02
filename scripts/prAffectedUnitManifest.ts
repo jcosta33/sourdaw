@@ -125,6 +125,8 @@ export function renderAffectedUnitOutputs(manifest: AffectedUnitPlanManifest): s
         `affectedCount=${outputValue(manifest.affectedCount)}`,
         `totalUnitSpecs=${outputValue(manifest.totalUnitSpecs)}`,
         `skippedCount=${outputValue(manifest.skippedCount)}`,
+        `shardCount=${manifest.shards.length}`,
+        `shards=${JSON.stringify(manifest.shards.map((shard) => shard.index))}`,
         '',
     ].join('\n');
 }
@@ -137,10 +139,13 @@ function reasonLine(reason: AffectedUnitReason): string {
 
 function partialCounts(manifest: AffectedUnitPlanManifest): string {
     if (manifest.affectedCount === null) {
-        return `${manifest.selectedCount} selected affected v1 unit specs (complete affected count unavailable)`;
+        return `${manifest.selectedCount} selected affected v1 unit specs across ${manifest.shards.length} shard(s) (complete affected count unavailable)`;
     }
     const omitted = manifest.affectedCount - manifest.selectedCount;
-    return `${manifest.selectedCount} of ${manifest.affectedCount} complete affected v1 unit specs (${omitted} omitted)`;
+    if (omitted > 0) {
+        return `${manifest.selectedCount} of ${manifest.affectedCount} complete affected v1 unit specs across ${manifest.shards.length} shard(s) (${omitted} omitted)`;
+    }
+    return `${manifest.selectedCount} of ${manifest.affectedCount} selectable affected v1 unit specs across ${manifest.shards.length} shard(s) (uncovered or excluded inputs remain)`;
 }
 
 export function renderAffectedUnitStepSummary(manifest: AffectedUnitPlanManifest): string {
@@ -148,7 +153,7 @@ export function renderAffectedUnitStepSummary(manifest: AffectedUnitPlanManifest
     lines.push('## Affected unit selection — required execution');
     lines.push('');
     lines.push(
-        '**Required PR check:** the execution step runs only an `affected` selection or a bounded `partial` subset, and a selected or partial failure fails `validation-gate`/Gate. `not-applicable` and `full` run no unit tests here and fail closed; `full` and `error` never launch a full suite. Nightly owns the complete unit suite and coverage. A passing selected or partial run makes no full-suite or coverage claim.'
+        '**Required PR check:** the execution step runs only an `affected` or `partial` selection across parallel shards, and a selected or partial failure fails `validation-gate`/Gate. `not-applicable` and `full` run no unit tests here and fail closed; `full` and `error` never launch a full suite. Nightly owns the complete unit suite and coverage. A passing selected or partial run makes no full-suite or coverage claim.'
     );
     lines.push('');
     lines.push(`- **Outcome:** \`${manifest.outcome}\``);
@@ -158,10 +163,8 @@ export function renderAffectedUnitStepSummary(manifest: AffectedUnitPlanManifest
     if (manifest.affectedCount !== null) {
         lines.push(`- **Complete affected set:** ${manifest.affectedCount} v1 unit specs`);
     }
-    if (manifest.outcome === 'partial' && manifest.affectedCount !== null) {
-        lines.push(
-            `- **Omitted affected specs:** ${manifest.affectedCount - manifest.selectedCount} (not run in this job)`
-        );
+    if (manifest.shards.length > 0) {
+        lines.push(`- **Shards:** ${manifest.shards.length}`);
     }
     lines.push(`- **Skipped by this plan:** ${outputValue(manifest.skippedCount)}`);
     lines.push(`- **Base:** \`${manifest.base}\``);
@@ -176,7 +179,7 @@ export function renderAffectedUnitStepSummary(manifest: AffectedUnitPlanManifest
     } else if (manifest.outcome === 'partial') {
         lines.push('');
         lines.push(
-            `**PARTIAL selection:** the bounded job runs only the selected subset (${partialCounts(manifest)}). Omitted affected specs are not run here; Nightly retains completeness. A selected failure still fails \`validation-gate\`/Gate, and no full suite is launched.`
+            `**PARTIAL selection:** the sharded jobs run ${partialCounts(manifest)}. Uncovered or excluded inputs are not verified here; Nightly retains completeness. A selected failure still fails \`validation-gate\`/Gate, and no full suite is launched.`
         );
     } else if (manifest.outcome === 'full') {
         lines.push('');
@@ -251,10 +254,10 @@ export function renderAffectedUnitAnnotations(manifest: AffectedUnitPlanManifest
     }
     if (manifest.outcome === 'partial') {
         return [
-            `::notice title=${title}::PARTIAL: selected ${partialCounts(manifest)} (${workflowCommandData(oneLine(reasons))}). The execution step runs only the bounded selected subset; omitted affected specs are not run here and Nightly owns the complete unit suite. Selected failures fail the Gate.`,
+            `::notice title=${title}::PARTIAL: selected ${partialCounts(manifest)} (${workflowCommandData(oneLine(reasons))}). Nightly owns the complete unit suite. Selected failures fail the Gate.`,
         ];
     }
     return [
-        `::notice title=${title}::Selected ${manifest.selectedCount} of ${outputValue(manifest.totalUnitSpecs)} v1 unit specs (${workflowCommandData(oneLine(reasons))}). The execution step runs only these selected specs and fails the Gate on failure. This selected run makes no full-suite or coverage claim; Nightly owns the complete unit suite.`,
+        `::notice title=${title}::Selected ${manifest.selectedCount} of ${outputValue(manifest.totalUnitSpecs)} v1 unit specs across ${manifest.shards.length} shard(s) (${workflowCommandData(oneLine(reasons))}). The execution step runs only these selected specs and fails the Gate on failure. This selected run makes no full-suite or coverage claim; Nightly owns the complete unit suite.`,
     ];
 }

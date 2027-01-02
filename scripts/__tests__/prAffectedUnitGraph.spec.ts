@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { MAX_SELECTED_UNIT_SPECS } from '../prAffectedUnitContract';
 import {
     EXISTING_RUNNER_EXCLUDED_UNIT_SPECS,
     openAffectedUnitGraph,
@@ -406,12 +405,9 @@ describe('affected unit graph adapter', () => {
         expect(plan.reasons).toContainEqual({ code: 'no-covering-spec', path: 'src/styles/unreferenced.css' });
     }, 60_000);
 
-    it('reports a partial plan when mixed stylesheet changes exceed the selection budget', async () => {
+    it('selects and shards all >400 specs without cutting on a mixed stylesheet change', async () => {
         const current = activeGraph();
-        const extraSpecs = Array.from(
-            { length: MAX_SELECTED_UNIT_SPECS + 1 },
-            (_, index) => `src/specs/extra-${index}.spec.ts`
-        );
+        const extraSpecs = Array.from({ length: 401 }, (_, index) => `src/specs/extra-${index}.spec.ts`);
         const broadGraph: AffectedUnitGraph = {
             ...current,
             selectAffected: async (paths) => {
@@ -434,8 +430,8 @@ describe('affected unit graph adapter', () => {
         );
         expect(plan.outcome).toBe('partial');
         expect(plan.affectedCount).toBe(extraSpecs.length + 3);
-        expect(plan.selectedCount).toBeLessThan(extraSpecs.length + 3);
-        expect(plan.reasons).toContainEqual(expect.objectContaining({ code: 'budget-spec-count' }));
+        expect(plan.selectedCount).toBe(extraSpecs.length + 3);
+        expect(plan.shards.length).toBeGreaterThan(1);
         expect(plan.reasons).toContainEqual({ code: 'no-covering-spec', path: 'src/styles/tokens.css' });
     }, 60_000);
 
