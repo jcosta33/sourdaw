@@ -140,7 +140,7 @@ impl BacteriaEngine {
 
     pub fn with_linear_revision(sample_rate: f32, revision: LinearCrossoverRevision) -> Self {
         let bands: Vec<BandChain> = (0..MAX_BANDS)
-            .map(|_| BandChain::new(sample_rate))
+            .map(|band_index| BandChain::new(sample_rate, band_index))
             .collect();
 
         let mut engine = Self {

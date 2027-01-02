@@ -401,6 +401,26 @@ describe('DawBrowserLinkRow', () => {
         expect(link).toHaveAccessibleDescription('Test Description');
     });
 
+    it('keeps an additional description when the tooltip opens', async () => {
+        render(
+            <TooltipProvider delayDuration={0}>
+                <DawBrowserLinkRow
+                    label="Test Source"
+                    description="Test Description"
+                    href="https://example.com"
+                    additionalDescriptionId="terms"
+                />
+                <span id="terms">Check each sample</span>
+            </TooltipProvider>
+        );
+        const link = screen.getByRole('link');
+        expect(link).toHaveAccessibleDescription('Test Description Check each sample');
+
+        fireEvent.pointerMove(link, { pointerType: 'mouse' });
+        expect(await screen.findByRole('tooltip')).toHaveTextContent('Test Source: Test Description');
+        expect(link).toHaveAccessibleDescription('Test Description Check each sample');
+    });
+
     it('draws no glyph: the name comes first and the only mark says it leaves the app', () => {
         const { container } = renderLinkRow();
 

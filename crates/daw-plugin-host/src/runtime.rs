@@ -14,13 +14,14 @@ use crate::clap_wrapper::ClapWrapper;
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
-    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapAuxOutputBinding, ClapAuxOutputs,
+    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapAuxOutput, ClapAuxOutputBinding,
     ClapDetectorBinding, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterOrigin,
-    HostParameterUpdate, HostTransport, HostedDetectorBinding, HostedPluginRuntime,
-    LatencyChangeNotifier, PluginError, PluginHostRequestNotifier, ProcessingGate, ServiceChange,
-    SharedEditorWindow, Vst3LiveAudioPortId,
+    HostParameterUpdate, HostTransport, HostedAuxOutputBinding, HostedAuxOutputs,
+    HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
+    PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
+    Vst3AuxOutputOption, Vst3LiveAudioPortId,
 };
-use crate::vst3_wrapper::{PreparedVst3Detector, Vst3Wrapper};
+use crate::vst3_wrapper::{PreparedVst3AuxOutput, PreparedVst3Detector, Vst3Wrapper};
 use std::ffi::c_void;
 use std::sync::Arc;
 
@@ -133,6 +134,52 @@ impl HostedRuntime {
     pub fn has_vst3_detector_input(&self, identity: Vst3LiveAudioPortId) -> bool {
         matches!(self, Self::Vst3(plugin) if plugin.has_detector_input(identity))
     }
+
+    pub fn routable_vst3_aux_outputs(&self) -> Vec<Vst3AuxOutputOption> {
+        match self {
+            Self::Vst3(plugin) => plugin.routable_aux_outputs(),
+            Self::Clap(_) => Vec::new(),
+        }
+    }
+
+    pub fn resolve_vst3_aux_output_by_name(&self, port_name: &str) -> Option<(usize, usize, u64)> {
+        match self {
+            Self::Vst3(plugin) => plugin.resolve_aux_output_by_name(port_name),
+            Self::Clap(_) => None,
+        }
+    }
+
+    pub fn prepare_vst3_aux_output_by_name(
+        &mut self,
+        port_name: &str,
+        retain_rows: &[usize],
+    ) -> Result<Option<PreparedVst3AuxOutput>, PluginError> {
+        match self {
+            Self::Clap(_) => Ok(None),
+            Self::Vst3(plugin) => Ok(plugin.prepare_aux_output_by_name(port_name, retain_rows)?),
+        }
+    }
+
+    pub fn discard_vst3_aux_output(
+        &mut self,
+        preparation: PreparedVst3AuxOutput,
+    ) -> Result<(), PluginError> {
+        match self {
+            Self::Clap(_) => Ok(()),
+            Self::Vst3(plugin) => Ok(plugin.discard_aux_output(preparation)?),
+        }
+    }
+
+    pub fn has_vst3_aux_output(&self, token: u64) -> bool {
+        matches!(self, Self::Vst3(plugin) if plugin.has_aux_output(token))
+    }
+
+    pub fn vst3_aux_output_layout_generation(&self) -> u64 {
+        match self {
+            Self::Vst3(plugin) => plugin.aux_output_layout_generation(),
+            Self::Clap(_) => 0,
+        }
+    }
 }
 
 impl From<ClapWrapper> for HostedRuntime {
@@ -160,118 +207,7 @@ macro_rules! delegate {
     };
 }
 
-impl AudioPlugin for HostedRuntime {
-    fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], num_samples: usize) {
-        delegate!(self, backend => backend.process(inputs, outputs, num_samples))
-    }
-
-    fn set_parameter(&mut self, param_id: u32, value: f64) {
-        delegate!(self, backend => backend.set_parameter(param_id, value))
-    }
-
-    fn get_parameters(&self) -> Vec<PluginParameter> {
-        delegate!(self, backend => backend.get_parameters())
-    }
-
-    fn parameter_value_text(&self, param_id: u32, value: f64) -> Option<String> {
-        delegate!(self, backend => backend.parameter_value_text(param_id, value))
-    }
-
-    fn get_state(&self) -> Result<Vec<u8>, PluginError> {
-        delegate!(self, backend => backend.get_state())
-    }
-
-    fn set_state(&mut self, state: &[u8]) -> Result<(), PluginError> {
-        delegate!(self, backend => backend.set_state(state))
-    }
-
-    fn get_name(&self) -> &str {
-        delegate!(self, backend => backend.get_name())
-    }
-
-    fn has_gui(&self) -> bool {
-        delegate!(self, backend => backend.has_gui())
-    }
-
-    fn open_gui(&mut self, handle_ptr: *mut c_void) -> Result<(u32, u32), PluginError> {
-        delegate!(self, backend => AudioPlugin::open_gui(backend, handle_ptr))
-    }
-
-    fn close_gui(&mut self) {
-        delegate!(self, backend => backend.close_gui())
-    }
-
-    fn set_editor_window_resizer(&mut self, resize: EditorWindowResizer) {
-        delegate!(self, backend => backend.set_editor_window_resizer(resize))
-    }
-
-    fn set_editor_content_scale(&mut self, scale: f64) {
-        delegate!(self, backend => backend.set_editor_content_scale(scale))
-    }
-
-    fn editor_can_resize(&self) -> bool {
-        delegate!(self, backend => backend.editor_can_resize())
-    }
-
-    fn editor_aspect_ratio(&self) -> Option<f64> {
-        delegate!(self, backend => backend.editor_aspect_ratio())
-    }
-
-    fn request_editor_size(&mut self, width: u32, height: u32) -> Result<(u32, u32), PluginError> {
-        delegate!(self, backend => AudioPlugin::request_editor_size(backend, width, height))
-    }
-
-    fn apply_editor_content_scale(&mut self, scale: f64) -> Result<(u32, u32), PluginError> {
-        delegate!(self, backend => AudioPlugin::apply_editor_content_scale(backend, scale))
-    }
-
-    fn apply_pending_editor_resize(&mut self) -> Option<(u32, u32)> {
-        delegate!(self, backend => backend.apply_pending_editor_resize())
-    }
-
-    fn editor_window_with_pending_resize(&self) -> Option<SharedEditorWindow> {
-        delegate!(self, backend => backend.editor_window_with_pending_resize())
-    }
-
-    fn set_editor_window(&mut self, window: SharedEditorWindow) {
-        delegate!(self, backend => backend.set_editor_window(window))
-    }
-
-    fn editor_window_with_pending_asks(&self) -> Option<SharedEditorWindow> {
-        delegate!(self, backend => backend.editor_window_with_pending_asks())
-    }
-
-    fn take_editor_window_asks(&mut self) -> Option<(EditorWindowAsks, SharedEditorWindow)> {
-        delegate!(self, backend => backend.take_editor_window_asks())
-    }
-
-    fn answer_editor_window_asks(&mut self, asks: EditorWindowAsks) {
-        delegate!(self, backend => backend.answer_editor_window_asks(asks))
-    }
-
-    fn take_state_dirty(&mut self) -> bool {
-        delegate!(self, backend => backend.take_state_dirty())
-    }
-
-    fn take_parameters_rescan(&mut self) -> bool {
-        delegate!(self, backend => backend.take_parameters_rescan())
-    }
-
-    fn flush_parameters_off_audio_thread(&mut self) -> bool {
-        delegate!(self, backend => backend.flush_parameters_off_audio_thread())
-    }
-
-    /// Reached through an explicit `AudioPlugin::` path: both backends carry an
-    /// inherent method of this name that answers the queue itself, and an
-    /// inherent item shadows a trait one.
-    fn parameter_event_queue(&self) -> Option<Arc<PluginParameterEventQueue>> {
-        delegate!(self, backend => AudioPlugin::parameter_event_queue(backend))
-    }
-
-    fn accepts_midi(&self) -> bool {
-        delegate!(self, backend => backend.accepts_midi())
-    }
-}
+mod audio_plugin;
 
 impl HostedPluginRuntime for HostedRuntime {
     fn is_activated(&self) -> bool {
@@ -370,30 +306,48 @@ impl HostedPluginRuntime for HostedRuntime {
         }
     }
 
-    fn process_with_clap_aux_outputs(
+    fn process_with_aux_outputs(
         &mut self,
         inputs: &[&[f32]],
         outputs: &mut [&mut [f32]],
         num_samples: usize,
         midi_events: &[HostMidiEvent],
         parameter_updates: &[HostParameterUpdate],
-        auxiliary: ClapAuxOutputs<'_>,
+        auxiliary: HostedAuxOutputs<'_>,
     ) {
         match self {
-            Self::Clap(plugin) => plugin.process_with_aux_outputs(
+            Self::Clap(plugin) => {
+                let clap_aux = auxiliary.map(|destination| {
+                    destination.and_then(|output| match output.binding {
+                        HostedAuxOutputBinding::Clap(binding) => Some(ClapAuxOutput {
+                            binding,
+                            mix_enabled: output.mix_enabled,
+                            activation_invalidated: output.activation_invalidated,
+                            left: output.left,
+                            right: output.right,
+                        }),
+                        HostedAuxOutputBinding::Vst3(_) => {
+                            *output.activation_invalidated = true;
+                            None
+                        }
+                    })
+                });
+                plugin.process_with_aux_outputs(
+                    inputs,
+                    outputs,
+                    num_samples,
+                    midi_events,
+                    parameter_updates,
+                    clap_aux,
+                );
+            }
+            Self::Vst3(plugin) => plugin.process_with_aux_outputs(
                 inputs,
                 outputs,
                 num_samples,
                 midi_events,
                 parameter_updates,
                 auxiliary,
-            ),
-            Self::Vst3(plugin) => plugin.process_with_midi_and_parameters(
-                inputs,
-                outputs,
-                num_samples,
-                midi_events,
-                parameter_updates,
             ),
         }
     }

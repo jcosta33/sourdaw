@@ -59,7 +59,7 @@ pub(in crate::commands::graph) fn map_schedule_clip(
     // sample-rate conversion both read as "source frames per rendered frame",
     // so they compose by multiplication into one field the engine already
     // knows how to play.
-    let effective_rate = (rate * f64::from(sample.sample_rate / sample_rate)) as f32;
+    let effective_rate = (rate * (f64::from(sample.sample_rate) / f64::from(sample_rate))) as f32;
     if !effective_rate.is_finite() || effective_rate <= 0.0 {
         return Err(GraphRefusal::ClipRateUnrenderable);
     }

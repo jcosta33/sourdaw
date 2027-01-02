@@ -11,12 +11,21 @@ type FinishLoadedProjectDirtyStateInput = {
     activeDirectory: PreparedProjectDirectoryRead | undefined;
     browserFallbackDirectory: PreparedProjectDirectoryRead | undefined;
     initialMarkDirtyAfterLoad: boolean | undefined;
+    deferClearLoadFailure?: boolean;
     isCurrent: () => boolean;
 };
 
-function clearProjectLoadingState(markDirtyAfterLoad: boolean): void {
+function clearProjectLoadingState({
+    markDirtyAfterLoad,
+    deferClearLoadFailure,
+}: {
+    markDirtyAfterLoad: boolean;
+    deferClearLoadFailure: boolean;
+}): void {
     // Outside batch so clearing loading keeps the dirty tracker from flagging hydration as a user edit.
-    projectLoadFailureStore.set(null);
+    if (!deferClearLoadFailure) {
+        projectLoadFailureStore.set(null);
+    }
     const project = projectStore.value;
     if (project?.loading) {
         const dirty = markDirtyAfterLoad ? true : project.dirty;
@@ -30,6 +39,7 @@ export async function finishLoadedProjectDirtyState({
     activeDirectory,
     browserFallbackDirectory,
     initialMarkDirtyAfterLoad,
+    deferClearLoadFailure = false,
     isCurrent,
 }: FinishLoadedProjectDirtyStateInput): Promise<boolean> {
     flushAutomergeStorageWrites();
@@ -42,6 +52,6 @@ export async function finishLoadedProjectDirtyState({
     if (dirtyResolution.aborted) {
         return false;
     }
-    clearProjectLoadingState(dirtyResolution.markDirtyAfterLoad);
+    clearProjectLoadingState({ markDirtyAfterLoad: dirtyResolution.markDirtyAfterLoad, deferClearLoadFailure });
     return true;
 }

@@ -46,7 +46,7 @@ import {
     engineParameterAdmissionRegistry,
     updateDevicePatch,
     getAudioContext,
-    getCompensationDelay,
+    getMixLatencySeconds,
     getPanLawValue,
     recordNativeChainReleases,
     setPanLawValue,
@@ -379,7 +379,7 @@ function configureDeviceControlDependencies(): void {
 
     setAutomationRecordingDependencies({
         getAudioContext,
-        getCompensationDelay,
+        getMixLatencySeconds,
     });
 
     registerCompoundModulationRestore();

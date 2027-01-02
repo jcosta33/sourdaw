@@ -72,7 +72,8 @@ vi.mock('../../../useCases/rippleDelete/rippleDeleteClips', () => ({
 
 vi.mock('../../../stores/timelineEditingStore', () => ({ timelineEditingStore: mocks.timelineEditingStore }));
 
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
@@ -84,7 +85,8 @@ vi.mock('#/modules/Command/useCases', () => ({
     pushUndoEntry: vi.fn(),
     getExecutableAppActionEffect: vi.fn(),
 }));
-vi.mock('#/modules/CrdtDocument/useCases', () => ({
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
     commandSourcePublicationMatches: vi.fn<
         typeof import('#/modules/CrdtDocument/useCases').commandSourcePublicationMatches
     >(() => false),

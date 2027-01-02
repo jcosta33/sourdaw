@@ -247,7 +247,7 @@ impl LevainEngine {
             .find(|&mic| self.mic_mixer.is_enabled(mic))
             .unwrap_or(0);
         for i in 0..len {
-            let mut mic_sums = [0.0_f32; MAX_MIC_POSITIONS];
+            let mut mic_sums = [(0.0_f32, 0.0_f32); MAX_MIC_POSITIONS];
 
             let mut voices_active = fallback_active;
             // Count sounding voices on this frame, including a stolen tail,
@@ -264,23 +264,27 @@ impl LevainEngine {
                 }
                 let voice_mics = voice.tick(&self.sample_pool);
                 for (sum, sample) in mic_sums[..mics].iter_mut().zip(voice_mics) {
-                    *sum += sample;
+                    sum.0 += sample.0;
+                    sum.1 += sample.1;
                 }
             }
 
             // Add fallback tone (armed while a load is in flight) to the
             // first enabled position's chain.
-            mic_sums[fallback_mic] += self.fallback.tick();
+            let fallback = self.fallback.tick();
+            mic_sums[fallback_mic].0 += fallback;
+            mic_sums[fallback_mic].1 += fallback;
 
             let mut left_sample = 0.0_f32;
             let mut right_sample = 0.0_f32;
+            let gain = expr_gain * self.master_gain;
             for (mic, &mic_sum) in mic_sums[..mics].iter().enumerate() {
                 if !self.mic_mixer.is_enabled(mic) {
                     continue;
                 }
 
                 // Apply expression and master gain.
-                let sample = mic_sum * (expr_gain * self.master_gain);
+                let sample = (mic_sum.0 * gain, mic_sum.1 * gain);
 
                 // Orchestral realism augmentation (body resonance, sympathetic
                 // strings, bow/breath noise, frequency-dependent damping).
@@ -290,7 +294,7 @@ impl LevainEngine {
                 // whole position — the sampled body and the realism layer's
                 // bow, breath and air alike — rather than only the sample
                 // content.
-                let sample = self.tone[mic].tick(sample);
+                let sample = self.tone[mic].tick_stereo(sample);
 
                 let (l, r) = self.mic_mixer.place(mic, sample);
                 left_sample += l;

@@ -11,6 +11,7 @@ mod release;
 mod release_triggers;
 mod sample_banks;
 mod smoothing;
+mod stereo;
 mod support;
 mod transition_edges;
 mod voice_lifecycle;

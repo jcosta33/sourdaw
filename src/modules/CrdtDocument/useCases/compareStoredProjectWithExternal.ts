@@ -2,11 +2,9 @@ import { type Doc, type Heads, getHeads, load, save, toJS } from '@automerge/aut
 
 import { createNewerDocumentVersionError } from '../errors/NewerDocumentVersionError';
 import { DOC_PREFIX_ROOT } from '../models/CrdtDocumentTypes';
-import { compareIncrementalKeys } from '../repositories/crdtPersistence/compareIncrementalKeys';
-import { concatPersistenceBytes } from '../repositories/crdtPersistence/concatPersistenceBytes';
-import { loadPersistenceSnapshotFromIdb } from '../repositories/crdtPersistence/loadPersistenceSnapshotFromIdb';
 import { retainsActiveFrontier } from '../repositories/retainsActiveFrontier';
 
+import { loadStoredRootDocument } from './loadStoredRootDocument';
 import { projectDocumentWithoutCommandCheckpointOrSaveWrites } from './projectDocumentWithoutCommandCheckpointOrSaveWrites';
 import { decodeSdawFile } from './sdawFileFormat/decodeSdawFile';
 
@@ -78,73 +76,6 @@ function assertSupportedVersion(root: unknown, maxSupportedDocumentVersion: numb
     }
 }
 
-function readCombinedStoredRootBytes(bundle: ReadonlyMap<string, Uint8Array>): Uint8Array | null {
-    const rootBytes = bundle.get(DOC_PREFIX_ROOT);
-    if (!rootBytes) {
-        return null;
-    }
-    const incrementalPrefix = `${DOC_PREFIX_ROOT}:incremental:`;
-    const incrementalKeys: string[] = [];
-    for (const key of bundle.keys()) {
-        if (key.startsWith(incrementalPrefix)) {
-            incrementalKeys.push(key);
-        }
-    }
-    incrementalKeys.sort(compareIncrementalKeys);
-    const incrementalChunks: Uint8Array[] = [];
-    for (const key of incrementalKeys) {
-        const chunk = bundle.get(key);
-        if (chunk) {
-            incrementalChunks.push(chunk);
-        }
-    }
-    return concatPersistenceBytes(rootBytes, incrementalChunks);
-}
-
-function readProjectId(doc: unknown): string | null {
-    if (!isRecord(doc) || !isRecord(doc.projectMeta)) {
-        return null;
-    }
-    return typeof doc.projectMeta.projectId === 'string' ? doc.projectMeta.projectId : null;
-}
-
-async function loadStoredRoot(
-    projectId: string,
-    maxSupportedDocumentVersion: number | undefined
-): Promise<
-    | { status: 'no-stored-project' }
-    | { status: 'different-project' }
-    | { status: 'ok'; doc: Doc<Record<string, unknown>> }
-> {
-    const snapshot = await loadPersistenceSnapshotFromIdb();
-    if (snapshot === null || snapshot.bundle === null || !snapshot.bundle.has(DOC_PREFIX_ROOT)) {
-        return { status: 'no-stored-project' };
-    }
-    const combinedBytes = readCombinedStoredRootBytes(snapshot.bundle);
-    if (!combinedBytes) {
-        return { status: 'no-stored-project' };
-    }
-
-    let storedRoot: Doc<Record<string, unknown>>;
-    try {
-        storedRoot = load<Record<string, unknown>>(combinedBytes);
-    } catch {
-        return { status: 'no-stored-project' };
-    }
-
-    const storedProjectId = readProjectId(storedRoot);
-    if (storedProjectId !== null && storedProjectId !== projectId) {
-        return { status: 'different-project' };
-    }
-
-    assertSupportedVersion(storedRoot, maxSupportedDocumentVersion);
-
-    if (storedProjectId !== projectId) {
-        return { status: 'different-project' };
-    }
-    return { status: 'ok', doc: storedRoot };
-}
-
 function loadExternalRoot(
     externalBytes: Uint8Array,
     projectId: string,
@@ -209,7 +140,12 @@ export async function compareStoredProjectWithExternal(
     projectId: string,
     options?: { maxSupportedDocumentVersion?: number }
 ): Promise<StoredExternalComparison> {
-    const stored = await loadStoredRoot(projectId, options?.maxSupportedDocumentVersion);
+    const stored = await loadStoredRootDocument(projectId, options?.maxSupportedDocumentVersion);
+    if (stored.status === 'too-new') {
+        throw createNewerDocumentVersionError(
+            `Project document version ${stored.version} requires a newer version of Sourdaw`
+        );
+    }
     if (stored.status !== 'ok') {
         return stored;
     }

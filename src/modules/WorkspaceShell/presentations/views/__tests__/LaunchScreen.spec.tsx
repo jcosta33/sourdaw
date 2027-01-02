@@ -289,11 +289,11 @@ describe('LaunchScreen', () => {
         }
         expect(screen.getByRole('heading', { level: 3, name: 'Templates' })).toHaveClass('sr-only');
         expect(screen.getByText('Drop audio or MIDI to start instantly')).toBeInTheDocument();
-        expect(screen.getByText('Import from Ableton, Bitwig, Studio One…')).not.toBeVisible();
+        expect(screen.getByText('Import from Bitwig, Studio One, Cubase…')).not.toBeVisible();
     });
 
     it('keeps the .dawproject sources in a tip beside the Import key and in its description', async () => {
-        const sources = 'Import from Ableton, Bitwig, Studio One…';
+        const sources = 'Import from Bitwig, Studio One, Cubase…';
         render(<LaunchScreen exiting={false} />);
 
         const importKey = screen.getByRole('button', { name: 'Import .dawproject' });

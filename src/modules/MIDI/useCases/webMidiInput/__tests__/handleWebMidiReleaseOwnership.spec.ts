@@ -73,6 +73,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         AudioEngineToken: engine_double,
         readAudioEngine: () => engine_double,
         getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
         getDefaultBendRangeSemitones: () => 48,
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,
@@ -155,7 +156,7 @@ describe('live Yeast release ownership across input reset', () => {
             let laterConsumer: 'noteOn' | 'noteOff' = 'noteOn';
             let successorPitch = 69;
             const deps = {
-                getCompensationDelay: () => 0,
+                getMixLatencySeconds: () => 0,
                 getTrackStoreState: () => ({
                     tracks: [
                         {
@@ -316,7 +317,7 @@ describe('live Yeast release ownership across input reset', () => {
         const recorded: Array<{ pitch: number; duration: number }> = [];
         let failRelease = true;
         const deps = {
-            getCompensationDelay: () => 0,
+            getMixLatencySeconds: () => 0,
             getTrackStoreState: () => ({
                 tracks: [
                     {
@@ -428,7 +429,7 @@ describe('live Yeast release ownership across input reset', () => {
             clips: [{ id: 'clip-2', type: 'midi', startBeat: 0, endBeat: 8 }],
         };
         const deps = {
-            getCompensationDelay: () => 0,
+            getMixLatencySeconds: () => 0,
             getTrackStoreState: () => ({ tracks: [track, otherTrack], selectedTrackId: target.value }),
             getTransportStoreValue: () => ({ isRecording: true, overdubEnabled: false, isLooping: false, tempo: 120 }),
             playheadPositionRef: { current: 0 },

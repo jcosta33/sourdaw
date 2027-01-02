@@ -102,6 +102,7 @@ const mocks = vi.hoisted(() => {
         startAudioRecording: vi.fn<StartAudioRecording>(),
         stopAudioRecording: vi.fn<() => Promise<void>>(),
         getCompensationDelay: vi.fn<(trackId: string) => number>(() => 0),
+        getMixLatencySeconds: vi.fn<() => number>(() => 0),
         timeSignatureMapStore,
         // The seek-during-count-in case imports the real `executePlayheadSeek`,
         // whose collaborators stay mocked here like every other side effect.
@@ -224,6 +225,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: mocks.stopAudioRecording,
     getCompensationDelay: mocks.getCompensationDelay,
+    getMixLatencySeconds: mocks.getMixLatencySeconds,
     stopAllScheduled: mocks.stopAllScheduled,
     repositionNativeLiveGraphSession: mocks.repositionNativeLiveGraphSession,
 }));
@@ -260,6 +262,8 @@ describe('toggleRecording', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.getCompensationDelay.mockReturnValue(0);
+        mocks.getMixLatencySeconds.mockReturnValue(0);
         vi.mocked(readNativeClapAuxReturnRecordingRefusal).mockReturnValue(null);
         previewIntents.reset();
         vi.useFakeTimers();
@@ -2029,5 +2033,54 @@ describe('toggleRecording', () => {
                 'warning'
             );
         });
+    });
+
+    it('compensates manual recording by mix latency captured at take start rather than per-track delay', async () => {
+        const recordingClip = {
+            id: 'clip-recording',
+            trackId: 'track-audio',
+            startBeat: 4,
+            endBeat: 4,
+        };
+        audioClock.currentTime = 10;
+        audioClock.baseLatency = 0.01;
+        // Per-track playback delay is 0 on a latent armed track; session mix latency is 0.04 s.
+        // Total latency = 0.01 + 0.04 = 0.05 s = 0.10 beats at 120 BPM -> starts at 3.90.
+        mocks.getCompensationDelay.mockReturnValue(0);
+        mocks.getMixLatencySeconds.mockReturnValue(0.04);
+        vi.mocked(getTransportState).mockReturnValue({
+            ...defaultTransportState,
+            isPlaying: true,
+            isRecording: false,
+            countInEnabled: false,
+            punchInEnabled: false,
+            tempo: 120,
+        });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 'track-audio', kind: 'audio', armed: true }],
+        });
+        mocks.startRecording.mockReturnValue([recordingClip]);
+        publishPlaybackClock(recordingClip.startBeat);
+
+        toggleRecording();
+        await vi.waitFor(() => expect(mocks.startRecording).toHaveBeenCalledOnce());
+
+        // Mid-take change to mix latency must not alter the take's captured latency.
+        mocks.getMixLatencySeconds.mockReturnValue(0.5);
+
+        const captured = mocks.startAudioRecording.mock.calls[0]?.[1];
+        if (!captured) {
+            throw new Error('Expected recording callback to be registered');
+        }
+        captured({
+            kind: 'completed',
+            sampleZeroContextFrame: sampleZeroFrame,
+            sampleRate: 48000,
+            buffer: { duration: 2 },
+        });
+        await Promise.resolve();
+
+        const clipUpdate = mocks.commitRecording.mock.calls[0]?.[0];
+        expect(clipUpdate?.startBeat).toBeCloseTo(3.9, 9);
     });
 });

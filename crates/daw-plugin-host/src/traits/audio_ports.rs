@@ -55,6 +55,8 @@ pub enum AudioPortConnection {
     /// The host activated this auxiliary input and reserved a detector buffer.
     /// The graph may feed the buffer from a scheduled strip or leave it silent.
     Detector,
+    /// The host activated this auxiliary output and takes its signal into a Bus return.
+    AuxReturn,
     /// The host gives this input no signal or takes no signal from this output.
     Disconnected,
 }
@@ -197,3 +199,46 @@ pub enum HostedDetectorBinding {
     Clap(ClapDetectorBinding),
     Vst3(u64),
 }
+
+/// A scratch address in the activated VST3 output layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Vst3AuxOutputBinding {
+    pub token: u64,
+    pub channels: usize,
+}
+
+/// One routable mono or stereo VST3 auxiliary output port.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Vst3AuxOutputOption {
+    pub port_name: String,
+    pub channel_count: usize,
+    pub layout_generation: u64,
+}
+
+#[derive(Clone, Copy)]
+pub enum HostedAuxOutputBinding {
+    Clap(ClapAuxOutputBinding),
+    Vst3(Vst3AuxOutputBinding),
+}
+
+/// One receiving Bus input fed by a VST3 auxiliary output.
+pub struct Vst3AuxOutput<'a> {
+    pub binding: Vst3AuxOutputBinding,
+    pub mix_enabled: bool,
+    pub activation_invalidated: &'a mut bool,
+    pub left: &'a mut [f32],
+    pub right: &'a mut [f32],
+}
+
+pub type Vst3AuxOutputs<'a> = [Option<Vst3AuxOutput<'a>>; 2];
+
+/// One receiving Bus input fed by a hosted auxiliary output of any format.
+pub struct HostedAuxOutput<'a> {
+    pub binding: HostedAuxOutputBinding,
+    pub mix_enabled: bool,
+    pub activation_invalidated: &'a mut bool,
+    pub left: &'a mut [f32],
+    pub right: &'a mut [f32],
+}
+
+pub type HostedAuxOutputs<'a> = [Option<HostedAuxOutput<'a>>; 2];

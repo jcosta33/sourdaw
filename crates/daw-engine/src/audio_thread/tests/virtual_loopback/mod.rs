@@ -239,6 +239,8 @@ impl OpenInput for LoopbackOpenInput {
             sample_rate: self.0.sample_rate,
             channels: self.0.channels,
             period_frames: self.0.period_frames,
+            device_id: None,
+            device_name: None,
         }
     }
 

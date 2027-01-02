@@ -234,6 +234,7 @@ vi.mock('#/modules/Knead/useCases', async () => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        ...actual,
         readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         initializeRetiredCrumbsFromSnapshot: vi.fn(),
         engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
@@ -364,6 +365,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
         holdAudioBufferForSession: vi.fn(),
         getCompensationDelay: vi.fn(),
+        getMixLatencySeconds: vi.fn(),
         getCurrentTime: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getNoteExpressionDimensions: vi.fn(),
@@ -416,7 +418,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
 });
-vi.mock('#/modules/Routing/useCases', () => ({
+vi.mock('#/modules/Routing/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Routing/useCases')>()),
     prepareLiveClapAuxReturnRemoval: vi.fn(() => ({ reason: 'The selected CLAP return is unavailable.' })),
     captureClapAuxReturnProject: vi.fn(() => () => true),
     describeClapAuxReturnEndpointRefusal: vi.fn(() => 'The CLAP instrument is unavailable on its source track.'),
@@ -586,7 +589,7 @@ function strip(): HTMLElement {
 function armGainAutomation(mode: 'write' | 'latch' | 'touch'): void {
     setAutomationRecordingDependencies({
         getAudioContext: () => zeroLatencyContext,
-        getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
     });
     reportedCursorBeat = 0;
     setGestureClockSource({

@@ -9,6 +9,7 @@ import { addToRecentProjects } from '../recentProjects/addToRecentProjects';
 import { getProjectSnapshotKey } from './getProjectSnapshotKey';
 import { getNewerProjectVersionMessage } from './helpers/getNewerProjectVersionMessage';
 import { isNewerProjectVersionError } from './helpers/isNewerProjectVersionError';
+import { pausedProjectDirectoryWrites } from './helpers/pausedProjectDirectoryWrites';
 import { runProjectLoadTransaction, type ProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { loadProject } from './loadProject';
 import { pendingProjectReplacements } from './pendingProjectReplacements';
@@ -50,6 +51,7 @@ async function rememberOpenedProjectDirectory(
     const recentKey = getProjectSnapshotKey(directory.createdAt);
     try {
         await bindProjectDirectoryRoot(directory.projectId, root, recentKey);
+        pausedProjectDirectoryWrites.resume(directory.projectId);
         addToRecentProjects(directory.projectName, recentKey, directory.projectId);
     } catch (error) {
         logger.warn('Opened project folder could not be remembered:', error);

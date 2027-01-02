@@ -327,9 +327,10 @@ function beginProjectDirectorySelection(): Promise<FileSystemDirectoryHandle> {
 async function openProjectDirectory(
     root: FileSystemDirectoryHandle,
     projectId: string,
-    create: boolean
+    create: boolean,
+    permissionMode?: 'read' | 'readwrite'
 ): Promise<FileSystemDirectoryHandle> {
-    const mode = create ? 'readwrite' : 'read';
+    const mode = permissionMode ?? (create ? 'readwrite' : 'read');
     let permission = await root.queryPermission({ mode });
     if (permission === 'prompt') {
         // A handle restored from a previous session loses its grant; the user's

@@ -8,11 +8,11 @@ function getAudioContext(): AudioContext {
     return context;
 }
 
-function getCompensationDelay(): number {
+function getMixLatencySeconds(): number {
     return 0;
 }
 
-function otherCompensationDelay(): number {
+function otherMixLatencySeconds(): number {
     return 0.01;
 }
 
@@ -24,16 +24,16 @@ describe('recordingDependencies', () => {
     });
 
     it('returns what was filled', () => {
-        setAutomationRecordingDependencies({ getAudioContext, getCompensationDelay });
+        setAutomationRecordingDependencies({ getAudioContext, getMixLatencySeconds });
 
         expect(automationRecordingDependenciesPort.read().getAudioContext).toBe(getAudioContext);
-        expect(automationRecordingDependenciesPort.read().getCompensationDelay).toBe(getCompensationDelay);
+        expect(automationRecordingDependenciesPort.read().getMixLatencySeconds).toBe(getMixLatencySeconds);
     });
 
     it('replaces the first fill with a second', () => {
-        setAutomationRecordingDependencies({ getAudioContext, getCompensationDelay });
-        setAutomationRecordingDependencies({ getAudioContext, getCompensationDelay: otherCompensationDelay });
+        setAutomationRecordingDependencies({ getAudioContext, getMixLatencySeconds });
+        setAutomationRecordingDependencies({ getAudioContext, getMixLatencySeconds: otherMixLatencySeconds });
 
-        expect(automationRecordingDependenciesPort.read().getCompensationDelay).toBe(otherCompensationDelay);
+        expect(automationRecordingDependenciesPort.read().getMixLatencySeconds).toBe(otherMixLatencySeconds);
     });
 });

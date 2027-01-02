@@ -42,6 +42,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         applyNoteExpression: apply_note_expression,
         getDefaultBendRangeSemitones: () => 48,
         getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiChannel: async () => true,
@@ -82,7 +83,7 @@ function make_dependencies(
         getSynthParamsForTrack: () => ({ detune: 5 }),
         getTransportStoreValue: () => ({ isRecording: false, overdubEnabled: false, isLooping: false, tempo: 120 }),
         getTrackStoreState: () => ({ tracks: [], selectedTrackId: null }),
-        getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
         bufferRecordedMidiCC,
         bufferRecordedMidiPitchBend,
         ...overrides,
@@ -593,7 +594,7 @@ describe('handleWebMidiPitchBend', () => {
                     isLooping: false,
                     tempo: 120,
                 }),
-                getCompensationDelay: () => 0,
+                getMixLatencySeconds: () => 0,
                 bufferRecordedMidiCC,
                 bufferRecordedMidiPitchBend,
                 ...overrides,
@@ -720,7 +721,7 @@ describe('handleWebMidiPitchBend', () => {
                 ],
             });
             audio_clock.outputLatency = 0.25;
-            const fn = handleWebMidiPitchBend._factory(recording_dependencies({ getCompensationDelay: () => 0.125 }));
+            const fn = handleWebMidiPitchBend._factory(recording_dependencies({ getMixLatencySeconds: () => 0.125 }));
 
             fn(0, 127, 127, at_beat(6));
 

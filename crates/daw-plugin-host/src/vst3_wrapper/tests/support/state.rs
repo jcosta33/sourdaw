@@ -82,6 +82,10 @@ pub(in crate::vst3_wrapper::tests) struct FakeState {
     pub(in crate::vst3_wrapper::tests) buses: Mutex<FakeBuses>,
     /// Optional per-row name overrides for input buses reported by `getBusInfo`.
     pub(in crate::vst3_wrapper::tests) custom_input_names: Mutex<Vec<Option<&'static str>>>,
+    /// Optional per-row name overrides for output buses reported by `getBusInfo`.
+    pub(in crate::vst3_wrapper::tests) custom_output_names: Mutex<Vec<Option<&'static str>>>,
+    /// Per-row constant channel values written by `fake_process` into active output buses.
+    pub(in crate::vst3_wrapper::tests) aux_output_values: Mutex<Vec<Vec<f32>>>,
     /// Optional replacement bus list installed inside `setBusArrangements` to
     /// simulate a stateful plugin mutating `getBusCount` / `getBusInfo` after
     /// negotiation (TOCTOU).

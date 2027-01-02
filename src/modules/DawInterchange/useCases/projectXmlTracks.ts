@@ -1,3 +1,5 @@
+import { dbToGain } from '#/utils/audioLevelLaw';
+
 import { dawProjectTrackColor } from './dawProjectColor';
 import { DAW_PROJECT_XML_TAGS } from './dawProjectXmlTagNames';
 import { projectXmlWarnings, type ParseContext } from './projectXmlWarnings';
@@ -17,17 +19,26 @@ function pickFallbackColor(index: number): string {
     return '#ef4444';
 }
 
+function classifyExplicitTrackKind(track: XmlQuery): DawProjectParsedTrack['kind'] | null {
+    const groupType = track.attr('type');
+    const channelRole = track.child(CHANNEL)?.attr('role');
+    if (groupType === 'masterChannel' || track.attr('master') === 'true' || channelRole === 'master') {
+        return 'master';
+    }
+    if (groupType === 'bus' || channelRole === 'submix' || channelRole === 'effect') {
+        return 'bus';
+    }
+    return null;
+}
+
 function classifyTrackKind(track: XmlQuery, context: ParseContext, trackName: string): DawProjectParsedTrack['kind'] {
     // An explicit channel role wins over `contentType`. A bus carries
     // contentType="audio" — that is what audio flows through it — so reading
     // contentType first classified every bus as a plain audio track and lost
     // the role on every round-trip (audit M-261).
-    const groupType = track.attr('type');
-    if (groupType === 'masterChannel' || track.attr('master') === 'true') {
-        return 'master';
-    }
-    if (groupType === 'bus') {
-        return 'bus';
+    const explicitKind = classifyExplicitTrackKind(track);
+    if (explicitKind !== null) {
+        return explicitKind;
     }
     const role = track.attr('contentType') ?? '';
     const loweredRole = role.toLowerCase();
@@ -41,6 +52,7 @@ function classifyTrackKind(track: XmlQuery, context: ParseContext, trackName: st
     if (hasChildTrack) {
         return 'folder';
     }
+    const groupType = track.attr('type');
     if (groupType || role) {
         projectXmlWarnings.warn(context, track, {
             kind: 'unsupported-track-type',
@@ -79,15 +91,50 @@ function warnUnsupportedSends(channel: XmlQuery, context: ParseContext, trackNam
     }
 }
 
+function readChannelVolume(channel: XmlQuery): number {
+    const volumeNode = channel.child(VOLUME);
+    if (!volumeNode) {
+        return 0.8;
+    }
+    if (volumeNode.attr('unit') === 'decibel') {
+        const rawAttr = volumeNode.attr('value');
+        if (rawAttr === null) {
+            return 0.8;
+        }
+        const trimmed = rawAttr.trim().toLowerCase();
+        if (trimmed === '') {
+            return 0.8;
+        }
+        if (trimmed === '-inf' || trimmed === '-infinity') {
+            return 0;
+        }
+        const parsed = Number(rawAttr);
+        return Number.isFinite(parsed) ? dbToGain(parsed) : 0.8;
+    }
+    return volumeNode.attrNumber('value', 0.8);
+}
+
+function readChannelSolo(channel: XmlQuery): boolean {
+    const soloAttr = channel.attr('solo');
+    if (soloAttr !== null) {
+        return channel.attrBool('solo', false);
+    }
+    return channel.child(SOLO)?.attrBool('value', false) ?? false;
+}
+
 function readChannelMixer(channel: XmlQuery): { volume: number; pan: number; mute: boolean; solo: boolean } {
-    const volume = channel.child(VOLUME)?.attrNumber('value', 0.8) ?? 0.8;
+    const volume = readChannelVolume(channel);
     const pan = channel.child(PAN)?.attrNumber('value', 0.5) ?? 0.5;
     const mute = channel.child(MUTE)?.attrBool('value', false) ?? false;
-    const solo = channel.child(SOLO)?.attrBool('value', false) ?? false;
+    const solo = readChannelSolo(channel);
     return { volume, pan, mute, solo };
 }
 
 function readDeviceRole(device: XmlQuery): string {
+    const deviceId = device.attr('deviceID');
+    if (deviceId?.toLowerCase().startsWith('builtin-')) {
+        return deviceId;
+    }
     return device.attr('deviceRole') ?? device.attr('role') ?? device.element.tagName;
 }
 

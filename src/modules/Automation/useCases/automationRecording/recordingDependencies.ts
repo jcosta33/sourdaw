@@ -8,7 +8,7 @@
  */
 export type AutomationRecordingDependencies = {
     getAudioContext: () => AudioContext;
-    getCompensationDelay: (trackId: string) => number;
+    getMixLatencySeconds: () => number;
 };
 
 let registeredDependencies: AutomationRecordingDependencies | null = null;

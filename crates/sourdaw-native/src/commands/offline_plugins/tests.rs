@@ -80,6 +80,7 @@ mod sectioned_replacement;
 mod serial_hosted_latency;
 mod support;
 mod ui_thread;
+mod vst3_auxiliary_returns;
 mod vst3_detector;
 mod vst3_detector_offline;
 

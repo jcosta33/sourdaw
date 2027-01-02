@@ -88,6 +88,7 @@ impl super::Vst3Wrapper {
             detector: None,
             detector_scratch: Box::new([0.0; MAX_BUFFER]),
             output_programme: None,
+            aux_outputs: Vst3AuxOutputState::new(),
             audio_ports: Err(AudioPortLayoutUnavailable::Inactive),
             active_input_buses: 0,
             active_output_buses: 0,
@@ -232,6 +233,8 @@ impl super::Vst3Wrapper {
         self.output_bus_buffers = ProcessBusBuffers::new(&bus_layout.outputs);
         self.bus_layout = bus_layout;
         self.detector = None;
+        self.aux_outputs.active = [None; MAX_VST3_AUX_OUTPUTS];
+        self.aux_outputs.generation = self.aux_outputs.generation.wrapping_add(1).max(1);
         self.input_programme = negotiated.input_programme;
         self.output_programme = negotiated.output_programme;
         self.audio_ports = negotiated.ports;

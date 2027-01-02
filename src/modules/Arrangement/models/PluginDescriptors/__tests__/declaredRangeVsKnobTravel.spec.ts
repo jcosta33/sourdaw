@@ -725,7 +725,7 @@ function readParenthesised(source: string, openIndex: number): string {
  *   - `k="mix"`                                    Bacteria (`BacteriaPanel.tsx:552`)
  *   - `onChange={(v) => setParam('damping', v)}`   Crumbs, ProofChamber
  *   - `onChange={panel.actions.setLidPosition}`    Grand Boule
- *                                                  (`GrandBoulePanelSections.tsx:90`) —
+ *                                                  (`GrandBoulePianoRightColumn.tsx:70`) —
  *                                                  the id is the action's explicit
  *                                                  `paramId` literal
  *
@@ -3187,9 +3187,8 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             yeast: 48,
             // The ceiling field, whose id arrives through the panel's own handler.
             crust: 1,
-            // Legacy MorphPanel.tsx contributes 2 until removed in PR 6, while
-            // the Piano columns contribute 9 unbound + 1 bound lidPosition.
-            'grand-boule': 11,
+            // The Piano columns contribute 9 unbound + 1 bound lidPosition.
+            'grand-boule': 9,
         });
 
         // The table rows render through one generic `<K>` and are pinned

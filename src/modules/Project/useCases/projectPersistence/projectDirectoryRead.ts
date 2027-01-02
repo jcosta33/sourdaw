@@ -282,9 +282,10 @@ function parseDirectoryBranches(branches: string | undefined): unknown {
 /** Validate the entire generation and prepare playable buffers before changing the open project. */
 export async function prepareProjectDirectoryRead(
     binding: ProjectDirectoryBinding,
-    shouldContinue: () => boolean
+    shouldContinue: () => boolean,
+    options?: { permissionMode?: 'read' | 'readwrite' }
 ): Promise<PreparedProjectDirectoryRead> {
-    const directory = await openProjectDirectory(binding.root, binding.projectId, false);
+    const directory = await openProjectDirectory(binding.root, binding.projectId, false, options?.permissionMode);
     const content = await projectDirectory.readForReopen(directory, binding.projectId, shouldContinue, {
         createBuffer: (channels, length, sampleRate) => getAudioContext().createBuffer(channels, length, sampleRate),
         selectDeferred: selectDeferredDirectoryPcm,

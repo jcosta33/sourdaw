@@ -10,12 +10,15 @@ import {
     midiLearnStore,
     defaultMidiLearnState,
     type LearningTarget,
+    type MidiMapping,
     type MidiMappingTargetType,
 } from '../../stores/midiLearnStore';
-import { findMappingForTarget } from '../../useCases/midiLearn/findMappingForTarget';
+import { findMappingsForTarget } from '../../useCases/midiLearn/findMappingsForTarget';
 import { removeMapping } from '../../useCases/midiLearn/removeMapping';
 import { startMidiLearn } from '../../useCases/midiLearn/startMidiLearn';
 import { stopMidiLearn } from '../../useCases/midiLearn/stopMidiLearn';
+
+import { formatMidiMappingSummary } from './formatMidiMappingSummary';
 
 type MidiLearnButtonProps = {
     targetType: MidiMappingTargetType;
@@ -33,12 +36,12 @@ function isTargetMatch(firstTarget: LearningTarget, secondTarget: LearningTarget
     );
 }
 
-function getMidiLearnLabel(isLearningThis: boolean, existingMapping: ReturnType<typeof findMappingForTarget>): string {
+function getMidiLearnLabel(isLearningThis: boolean, existingMappings: readonly MidiMapping[]): string {
     if (isLearningThis) {
         return 'Listening for MIDI CC...';
     }
-    if (existingMapping) {
-        return `MIDI CC ${existingMapping.cc} (ch ${existingMapping.channel + 1})`;
+    if (existingMappings.length > 0) {
+        return formatMidiMappingSummary(existingMappings);
     }
     return 'MIDI Learn';
 }
@@ -51,7 +54,9 @@ export const MidiLearnButton = ({ targetType, trackId, deviceId, paramId }: Midi
     const isLearningThis =
         state.isLearning === true && state.learningTarget !== null && isTargetMatch(state.learningTarget, target);
 
-    const existingMapping = findMappingForTarget(target);
+    const existingMappings = findMappingsForTarget(target);
+    const [firstMapping] = existingMappings;
+    const isMapped = existingMappings.length > 0;
     const capabilities = getPlatformCapabilities();
     const unavailableReason = capabilities.degradations.find((entry) => entry.feature === 'midi-input')?.message;
 
@@ -66,8 +71,8 @@ export const MidiLearnButton = ({ targetType, trackId, deviceId, paramId }: Midi
         // Alt+click on an already-mapped, non-learning control removes the
         // single mapping instead of starting a new learn (F-10) — the panic
         // clear-all was previously the only way to drop one binding.
-        if (event.altKey && existingMapping) {
-            removeMapping(existingMapping.id);
+        if (event.altKey && firstMapping) {
+            removeMapping(firstMapping.id);
             return;
         }
 
@@ -78,8 +83,13 @@ export const MidiLearnButton = ({ targetType, trackId, deviceId, paramId }: Midi
         startMidiLearn(target);
     };
 
-    const label = getMidiLearnLabel(isLearningThis, existingMapping);
+    const label = getMidiLearnLabel(isLearningThis, existingMappings);
     const accessibleLabel = unavailableReason ? `${label}. ${unavailableReason}` : label;
+
+    let buttonText: string | number = 'M';
+    if (!isLearningThis && firstMapping) {
+        buttonText = existingMappings.length === 1 ? firstMapping.cc : `${String(existingMappings.length)}×`;
+    }
 
     return (
         <Tooltip>
@@ -92,11 +102,11 @@ export const MidiLearnButton = ({ targetType, trackId, deviceId, paramId }: Midi
                     className={cn(
                         'size-6 text-label font-bold',
                         isLearningThis && 'animate-pulse text-[var(--color-accent-peach)]',
-                        !isLearningThis && existingMapping && 'text-[var(--color-accent-cyan)]'
+                        !isLearningThis && isMapped && 'text-[var(--color-accent-cyan)]'
                     )}
                     onClick={handleClick}
                 >
-                    {existingMapping && !isLearningThis ? existingMapping.cc : 'M'}
+                    {buttonText}
                 </Button>
             </TooltipTrigger>
             <TooltipContent side="bottom">{accessibleLabel}</TooltipContent>

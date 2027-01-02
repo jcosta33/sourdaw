@@ -5,7 +5,8 @@ use super::super::mapping::{
 };
 use super::super::registry::GraphRegistry;
 use super::super::wire::{
-    GraphApplyResultPayload, GraphBatchPayload, GraphCommandPayload, Vst3DetectorTargetPayload,
+    GraphApplyResultPayload, GraphBatchPayload, GraphCommandPayload, Vst3AuxSourcePayload,
+    Vst3DetectorTargetPayload,
 };
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::state::{AppState, TimelineSamplePool};
@@ -19,6 +20,7 @@ pub(in crate::commands::graph) struct LiveRequest {
     pub(in crate::commands::graph) has_aux_edit: bool,
     pub(in crate::commands::graph) rolling_aux: Option<(String, String, u64)>,
     pub(in crate::commands::graph) vst3_setup: Option<Vst3DetectorTargetPayload>,
+    pub(in crate::commands::graph) vst3_aux_setup: Option<Vst3AuxSourcePayload>,
 }
 
 /// Parse and shape-check one live batch. The refusal is the reason text a
@@ -45,12 +47,20 @@ pub(in crate::commands::graph) fn parse_request(batch: Value) -> Result<LiveRequ
     }
 
     let rolling_aux = match batch.commands.first() {
-        Some(GraphCommandPayload::DisconnectLiveClapAuxReturn {
-            bus_id,
-            engine_incarnation,
-            connected_batch,
-            extra,
-        }) => {
+        Some(
+            GraphCommandPayload::DisconnectLiveClapAuxReturn {
+                bus_id,
+                engine_incarnation,
+                connected_batch,
+                extra,
+            }
+            | GraphCommandPayload::DisconnectLiveVst3AuxReturn {
+                bus_id,
+                engine_incarnation,
+                connected_batch,
+                extra,
+            },
+        ) => {
             if !extra.is_empty() {
                 return Err(GraphRefusal::ClapAuxDisconnectScope.to_string());
             }
@@ -67,11 +77,17 @@ pub(in crate::commands::graph) fn parse_request(batch: Value) -> Result<LiveRequ
         return Err(GraphRefusal::DetectorVst3Standalone.to_string());
     }
 
+    let vst3_aux_setup = batch.commands.iter().find_map(|command| match command {
+        GraphCommandPayload::ConnectVst3AuxReturn { source, .. } => Some(source.clone()),
+        _ => None,
+    });
+
     Ok(LiveRequest {
         batch,
         has_aux_edit,
         rolling_aux,
         vst3_setup,
+        vst3_aux_setup,
     })
 }
 

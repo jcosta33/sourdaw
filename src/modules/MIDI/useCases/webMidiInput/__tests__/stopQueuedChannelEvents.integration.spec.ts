@@ -78,6 +78,7 @@ const mocks = vi.hoisted(() => {
         audioClock,
         getAudioContext: vi.fn(() => audioClock),
         getCompensationDelay: vi.fn(() => 0),
+        getMixLatencySeconds: vi.fn(() => 0),
         notifyUser: vi.fn<(message: string, level: string) => void>(),
     };
 });
@@ -86,6 +87,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     getAudioContext: mocks.getAudioContext,
     getCompensationDelay: mocks.getCompensationDelay,
+    getMixLatencySeconds: mocks.getMixLatencySeconds,
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
@@ -285,6 +287,7 @@ describe('queued channel events retained at recording Stop (#5773)', () => {
         });
         mocks.audioClock.currentTime = 0;
         mocks.getCompensationDelay.mockReturnValue(0);
+        mocks.getMixLatencySeconds.mockReturnValue(0);
         mocks.notifyUser.mockClear();
         vi.mocked(processRealtimeMidiInput).mockClear();
         stubTrackStrip();

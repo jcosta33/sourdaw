@@ -20,7 +20,8 @@ vi.mock('#/infra/store/useStore', () => ({
     useStore: () => ({ selectedClipId: null, selectedDeviceId: null }),
 }));
 vi.mock('../../hooks/useTracks', () => ({ useTracks: () => mockUseTracks() }));
-vi.mock('#/modules/Arrangement/stores', () => ({
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     adjustmentLayerStore: { value: { layers: [] }, subscribe: vi.fn() },
     clampDeviceParamWrite: vi.fn(),
     clipHasActiveGainEnvelope: vi.fn(),
@@ -43,7 +44,8 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     takeLaneStore: { value: { lanes: [] }, subscribe: vi.fn() },
     trackStore: { value: null },
 }));
-vi.mock('#/modules/Arrangement/useCases', () => ({
+vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
     selectClipWithFocus: vi.fn(),
     clearClipSelection: vi.fn(),
     clearDeviceSelection: vi.fn(),
@@ -52,7 +54,8 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     setTrackPan: vi.fn(),
 }));
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({ toggleInspector: vi.fn() }));
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     describeAppActionRefusal: vi.fn(),
     executeAppAction: (action: unknown) => mockExecuteAppAction(action),
     executeUserAppAction: vi.fn(),
@@ -60,7 +63,8 @@ vi.mock('#/modules/Command/useCases', () => ({
     isAppActionConflictError: vi.fn(() => false),
     resetActionReplayAuthority: vi.fn(),
 }));
-vi.mock('#/modules/Automation/useCases', () => ({
+vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Automation/useCases')>()),
     buildOfflineModulatorPlans: vi.fn(),
     getAutomationLaneCeiling: vi.fn(),
     isRecordingIntoPlayingLane: vi.fn(() => false),

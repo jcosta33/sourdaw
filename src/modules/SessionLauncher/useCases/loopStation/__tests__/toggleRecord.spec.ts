@@ -32,6 +32,7 @@ const audio = vi.hoisted(() => ({
     })),
     getAudioContext: vi.fn(),
     getCompensationDelay: vi.fn(() => 0.003),
+    getMixLatencySeconds: vi.fn(() => 0.003),
     holdAudioBufferForSession: vi.fn(),
     getTrackStrip: vi.fn(() => ({})),
     readNativeClock: vi.fn(),
@@ -47,6 +48,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     getAudioContext: audio.getAudioContext,
     getCachedAudioBuffer: ({ bufferId }: { bufferId: string }) => audio.buffers.get(bufferId) ?? null,
     getCompensationDelay: audio.getCompensationDelay,
+    getMixLatencySeconds: audio.getMixLatencySeconds,
     holdAudioBufferForSession: audio.holdAudioBufferForSession,
     getTrackStrip: audio.getTrackStrip,
     openCachedAudioBufferHold: audio.openCachedAudioBufferHold,
@@ -309,6 +311,8 @@ function nativeReading(overrides: { admission?: { serial: number }; forwardAutho
 describe('Loop Station first-pass Record', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        audio.getCompensationDelay.mockReturnValue(0.003);
+        audio.getMixLatencySeconds.mockReturnValue(0.003);
         command.root = 'project-root';
         command.readRoot.mockImplementation(() => ({ loopStation: committedLoopStationStore.value }));
         command.execute.mockImplementation(
@@ -1585,6 +1589,27 @@ describe('Loop Station first-pass Record', () => {
         expect(notifyUser).toHaveBeenCalledWith(
             expect.stringContaining('temporary overdub recording was kept for recovery'),
             'error'
+        );
+    });
+
+    it('uses session mix latency rather than per-track playback delay for overdub preview and recovery', () => {
+        const { live } = playBase();
+        const overdubCapture = capture();
+        const startCapture = vi.fn(() => overdubCapture.handle);
+        injectDependencies(beginLoopStationOverdub, { startCapture });
+        // Hardware (0.002 + 0.001) + mix (0.025) = 0.028 s, ignoring per-track 0.003 s.
+        audio.getCompensationDelay.mockReturnValue(0.003);
+        audio.getMixLatencySeconds.mockReturnValue(0.025);
+
+        toggleRecord('slot-a');
+
+        expect(live.openOverdubPreview).toHaveBeenCalledWith(
+            expect.objectContaining({ playbackDelay: expect.closeTo(0.028, 9) })
+        );
+        expect(startCapture).toHaveBeenCalledWith(
+            expect.objectContaining({
+                recoveryMetadata: expect.objectContaining({ latencySeconds: expect.closeTo(0.028, 9) }),
+            })
         );
     });
 });

@@ -45,11 +45,11 @@ fn a_zero_energy_release_tail_can_still_have_an_audible_body_to_render() {
 
     let mut heard_while_held = 0.0_f32;
     for _ in 0..HELD_FRAMES {
-        heard_while_held = heard_while_held.max(voice.tick(&pool)[0].abs());
+        heard_while_held = heard_while_held.max(voice.tick(&pool)[0].0.abs());
     }
     voice.release();
     for _ in 0..RELEASED_FRAMES {
-        heard_while_held = heard_while_held.max(voice.tick(&pool)[0].abs());
+        heard_while_held = heard_while_held.max(voice.tick(&pool)[0].0.abs());
     }
 
     assert_eq!(
@@ -70,7 +70,7 @@ fn a_zero_energy_release_tail_can_still_have_an_audible_body_to_render() {
     // What stealing this slot would have thrown away.
     let mut discarded_peak = 0.0_f32;
     for _ in 0..(HEAD_FRAMES + BODY_FRAMES) as usize {
-        discarded_peak = discarded_peak.max(voice.tick(&pool)[0].abs());
+        discarded_peak = discarded_peak.max(voice.tick(&pool)[0].0.abs());
     }
 
     assert!(
@@ -320,7 +320,7 @@ fn steal_transition_renders_smoothly_without_click_discontinuity() {
     // Render until voice is stably outputting ~0.8
     let mut last_sample = 0.0;
     for _ in 0..500 {
-        last_sample = voice.tick(&pool)[0];
+        last_sample = voice.tick(&pool)[0].0;
     }
     assert!(
         (last_sample - 0.8).abs() < 0.05,
@@ -337,7 +337,7 @@ fn steal_transition_renders_smoothly_without_click_discontinuity() {
     );
 
     // Verify the very first sample rendered after the steal does NOT jump to 0.0 (no single-sample click)
-    let first_sample_after_steal = voice.tick(&pool)[0];
+    let first_sample_after_steal = voice.tick(&pool)[0].0;
     let initial_step = (first_sample_after_steal - last_sample).abs();
     assert!(
         initial_step < 0.05,
@@ -348,7 +348,7 @@ fn steal_transition_renders_smoothly_without_click_discontinuity() {
     let fade_samples = (0.001 * SAMPLE_RATE).round() as usize; // ~44 samples
     let mut prev = first_sample_after_steal;
     for _ in 1..fade_samples {
-        let curr = voice.tick(&pool)[0];
+        let curr = voice.tick(&pool)[0].0;
         let delta = (curr - prev).abs();
         assert!(
             delta < 0.05,

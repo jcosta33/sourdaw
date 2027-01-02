@@ -96,6 +96,76 @@ test('built-in synth stereo spread survives project reopen and measures offline 
             return { parameters: structuredClone(device.parameterValues), automationMode: track.automationMode, lanes };
         }
 
+        type SynthInputSnapshot = ReturnType<typeof snapshot>;
+
+        // Automerge projects map keys in lexicographical order after reopen, whereas in-memory parameter writes follow insertion order.
+        function canonicalizeParameters(parameters: Record<string, number>): Record<string, number> {
+            const canonical: Record<string, number> = {};
+            for (const key of Object.keys(parameters).sort()) {
+                canonical[key] = parameters[key];
+            }
+            return canonical;
+        }
+
+        function canonicalizeSnapshot(value: SynthInputSnapshot): SynthInputSnapshot {
+            return {
+                parameters: canonicalizeParameters(value.parameters),
+                automationMode: value.automationMode,
+                lanes: value.lanes,
+            };
+        }
+
+        function findFirstSnapshotDifference(before: SynthInputSnapshot, after: SynthInputSnapshot): string | null {
+            if (before.automationMode !== after.automationMode) {
+                return `automationMode: ${JSON.stringify(before.automationMode)} -> ${JSON.stringify(after.automationMode)}`;
+            }
+
+            const parameterKeys = Array.from(
+                new Set([...Object.keys(before.parameters), ...Object.keys(after.parameters)])
+            ).sort();
+            for (const key of parameterKeys) {
+                if (!Object.hasOwn(after.parameters, key)) {
+                    return `parameters.${key}: removed (was ${JSON.stringify(before.parameters[key])})`;
+                }
+                if (!Object.hasOwn(before.parameters, key)) {
+                    return `parameters.${key}: added (${JSON.stringify(after.parameters[key])})`;
+                }
+                if (!Object.is(before.parameters[key], after.parameters[key])) {
+                    return `parameters.${key}: ${JSON.stringify(before.parameters[key])} -> ${JSON.stringify(after.parameters[key])}`;
+                }
+            }
+
+            if (before.lanes.length !== after.lanes.length) {
+                return `lanes.length: ${before.lanes.length} -> ${after.lanes.length}`;
+            }
+
+            for (let laneIndex = 0; laneIndex < before.lanes.length; laneIndex++) {
+                const beforeLane = before.lanes[laneIndex];
+                const afterLane = after.lanes[laneIndex];
+                if (!Object.is(beforeLane.id, afterLane.id)) {
+                    return `lanes[${laneIndex}].id: ${JSON.stringify(beforeLane.id)} -> ${JSON.stringify(afterLane.id)}`;
+                }
+                if (!Object.is(beforeLane.enabled, afterLane.enabled)) {
+                    return `lanes[${laneIndex}].enabled: ${JSON.stringify(beforeLane.enabled)} -> ${JSON.stringify(afterLane.enabled)}`;
+                }
+                if (beforeLane.points.length !== afterLane.points.length) {
+                    return `lanes[${laneIndex}].points.length: ${beforeLane.points.length} -> ${afterLane.points.length}`;
+                }
+
+                for (let pointIndex = 0; pointIndex < beforeLane.points.length; pointIndex++) {
+                    const beforePoint = beforeLane.points[pointIndex];
+                    const afterPoint = afterLane.points[pointIndex];
+                    for (const field of ['beat', 'value', 'curve', 'tension'] as const) {
+                        if (!Object.is(beforePoint[field], afterPoint[field])) {
+                            return `lanes[${laneIndex}].points[${pointIndex}].${field}: ${JSON.stringify(beforePoint[field])} -> ${JSON.stringify(afterPoint[field])}`;
+                        }
+                    }
+                }
+            }
+
+            return null;
+        }
+
         type ExpectedLane = {
             id: string;
             enabled: boolean;
@@ -144,8 +214,13 @@ test('built-in synth stereo spread survives project reopen and measures offline 
                 throw new Error(`Recent reopen did not commit: ${loaded}`);
             }
             assertInputs(spread, mix, lane);
-            if (JSON.stringify(snapshot()) !== JSON.stringify(before)) {
-                throw new Error('The reopened project did not retain the exact synthetic inputs');
+            const canonicalBefore = canonicalizeSnapshot(before);
+            const canonicalAfter = canonicalizeSnapshot(snapshot());
+            const firstDifference = findFirstSnapshotDifference(canonicalBefore, canonicalAfter);
+            if (firstDifference !== null || JSON.stringify(canonicalAfter) !== JSON.stringify(canonicalBefore)) {
+                throw new Error(
+                    `The reopened project did not retain the exact synthetic inputs (${firstDifference ?? 'canonical snapshot mismatch'}): before=${JSON.stringify(canonicalBefore)} after=${JSON.stringify(canonicalAfter)}`
+                );
             }
         }
 

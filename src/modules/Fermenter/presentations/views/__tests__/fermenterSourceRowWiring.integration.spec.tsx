@@ -243,7 +243,11 @@ describe('Fermenter Source, Unison and Noise wiring', () => {
 
         fireEvent.contextMenu(knob(name));
 
-        expect(midiLearnStore.value?.learningTarget).toEqual({ targetType: 'fermenterGlobalParam', paramId: key });
+        expect(midiLearnStore.value?.learningTarget).toEqual({
+            targetType: 'fermenterGlobalParam',
+            deviceId: DEVICE,
+            paramId: key,
+        });
         fireEvent.contextMenu(knob(name));
         expect(midiLearnStore.value?.isLearning).toBe(false);
     });

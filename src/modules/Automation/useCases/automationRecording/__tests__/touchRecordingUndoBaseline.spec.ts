@@ -63,7 +63,7 @@ async function loadSubjectModules(): Promise<SubjectModules> {
         // Zero latency: this spec is about which snapshot the undo entry holds,
         // and a non-zero compensation would shift every recorded beat.
         getAudioContext: () => ({ baseLatency: 0, outputLatency: 0 }) as unknown as AudioContext,
-        getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
     });
     return {
         automationStore,

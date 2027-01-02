@@ -257,21 +257,6 @@
       "count": 1
     }
   },
-  "src/modules/GrandBoule/presentations/components/PianoModel3D.tsx": {
-    "react-hooks/refs": {
-      "count": 4
-    }
-  },
-  "src/modules/GrandBoule/presentations/components/SpectralWaterfall.tsx": {
-    "react-hooks/refs": {
-      "count": 1
-    }
-  },
-  "src/modules/GrandBoule/presentations/components/StringVibrationView.tsx": {
-    "react-hooks/refs": {
-      "count": 1
-    }
-  },
   "src/modules/MIDI/repositories/readLegacyChordTrackStorage.ts": {
     "no-restricted-syntax": {
       "count": 3

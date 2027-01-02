@@ -2,7 +2,7 @@
 
 use super::audio_plugin::AudioPlugin;
 use super::audio_ports::{
-    AudioPort, AudioPortLayoutUnavailable, ClapAuxOutputs, HostedDetectorBinding,
+    AudioPort, AudioPortLayoutUnavailable, HostedAuxOutputs, HostedDetectorBinding,
 };
 use super::error::PluginError;
 use super::host_inputs::{HostMidiEvent, HostParameterOrigin, HostParameterUpdate, HostTransport};
@@ -102,15 +102,15 @@ pub trait HostedPluginRuntime: AudioPlugin {
         );
     }
 
-    /// Process programme once and add the selected CLAP outputs to their Buses.
-    fn process_with_clap_aux_outputs(
+    /// Process programme once and add the selected auxiliary outputs to their Buses.
+    fn process_with_aux_outputs(
         &mut self,
         inputs: &[&[f32]],
         outputs: &mut [&mut [f32]],
         num_samples: usize,
         midi_events: &[HostMidiEvent],
         parameter_updates: &[HostParameterUpdate],
-        _auxiliary: ClapAuxOutputs<'_>,
+        _auxiliary: HostedAuxOutputs<'_>,
     ) {
         self.process_with_midi_and_parameters(
             inputs,

@@ -12,6 +12,7 @@ fn a_refused_capture_open_yields_no_capture_side_and_no_latency() {
     let capture = capture_side(
         attach_capture::<AbsentInput>(
             ENGINE_RATE,
+            None,
             error_sink(),
             Arc::clone(&slot),
             crate::retrospective::RetrospectiveWriter::inert(),
@@ -44,6 +45,7 @@ fn an_opened_capture_hands_the_renderer_the_feed_its_device_writes() {
     let stream = capture_side(
         attach_capture::<PresentInput>(
             ENGINE_RATE,
+            None,
             error_sink(),
             Arc::clone(&slot),
             crate::retrospective::RetrospectiveWriter::inert(),
@@ -70,6 +72,7 @@ fn a_new_feed_supersedes_a_queued_feed_without_refusing_capture() {
     let (mut feed_tx, mut feed_rx) = feed_channel();
     let (_taken, feed) = attach_capture::<PresentInput>(
         ENGINE_RATE,
+        None,
         error_sink(),
         Arc::clone(&slot),
         crate::retrospective::RetrospectiveWriter::inert(),
@@ -80,6 +83,7 @@ fn a_new_feed_supersedes_a_queued_feed_without_refusing_capture() {
     let stream = capture_side(
         attach_capture::<PresentInput>(
             ENGINE_RATE,
+            None,
             error_sink(),
             Arc::clone(&slot),
             crate::retrospective::RetrospectiveWriter::inert(),
@@ -110,6 +114,7 @@ fn an_opened_capture_publishes_the_latency_its_ring_settles_at() {
     capture_side(
         attach_capture::<PresentInput>(
             ENGINE_RATE,
+            None,
             error_sink(),
             Arc::clone(&slot),
             crate::retrospective::RetrospectiveWriter::inert(),

@@ -94,6 +94,7 @@ impl fmt::Display for GraphRefusal {
             Self::ClapAuxRequiresPlaying => f.write_str("The native playback graph is still settling. Try disconnecting the CLAP return again."),
             Self::ClapAuxStandalone => f.write_str("A CLAP auxiliary return must be changed after the native topology has settled"),
             Self::ClapAuxOffline => f.write_str("Offline rendering does not support CLAP auxiliary returns"),
+            Self::Vst3AuxSetup(reason) => write!(f, "VST3 auxiliary output setup failed: {reason}"),
             Self::DetectorEndpoint => f.write_str("Hosted detector source, strip or live effect is absent"),
             Self::DetectorStale => f.write_str("Hosted detector endpoint generation or identity is stale"),
             Self::DetectorPort => f.write_str("Hosted detector needs a unique mono auxiliary input on a stereo effect"),

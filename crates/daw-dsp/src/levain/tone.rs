@@ -34,6 +34,8 @@ pub struct ToneTilt {
     a1: f32,
     x1: f32,
     y1: f32,
+    x1_r: f32,
+    y1_r: f32,
     /// False at the centre position, where the tilt is the identity and the
     /// section is taken out of the path entirely rather than multiplied by one.
     engaged: bool,
@@ -49,6 +51,8 @@ impl ToneTilt {
             a1: 0.0,
             x1: 0.0,
             y1: 0.0,
+            x1_r: 0.0,
+            y1_r: 0.0,
             engaged: false,
         }
     }
@@ -89,11 +93,21 @@ impl ToneTilt {
     pub fn reset(&mut self) {
         self.x1 = 0.0;
         self.y1 = 0.0;
+        self.x1_r = 0.0;
+        self.y1_r = 0.0;
     }
 
     #[inline]
-    pub fn tick(&mut self, input: f32) -> f32 {
-        if !self.engaged {
+    fn step_channel(
+        engaged: bool,
+        b0: f32,
+        b1: f32,
+        a1: f32,
+        x1: &mut f32,
+        y1: &mut f32,
+        input: f32,
+    ) -> f32 {
+        if !engaged {
             // Bypass is unity, so the section's one-sample history is exactly
             // the input. Keeping it current means re-engaging picks up the
             // signal where it actually is; freezing it at zero makes the first
@@ -104,14 +118,51 @@ impl ToneTilt {
             // This is the ordinary interaction, not an edge case: 0.5 is where
             // the macro strip both defaults and double-click-resets, so "play a
             // note, then reach for Tone" hits it first time.
-            self.x1 = input;
-            self.y1 = input;
+            *x1 = input;
+            *y1 = input;
             return input;
         }
-        let output = self.b0 * input + self.b1 * self.x1 - self.a1 * self.y1;
-        self.x1 = input;
-        self.y1 = output;
+        let output = b0 * input + b1 * *x1 - a1 * *y1;
+        *x1 = input;
+        *y1 = output;
         output
+    }
+
+    #[inline]
+    pub fn tick(&mut self, input: f32) -> f32 {
+        Self::step_channel(
+            self.engaged,
+            self.b0,
+            self.b1,
+            self.a1,
+            &mut self.x1,
+            &mut self.y1,
+            input,
+        )
+    }
+
+    #[inline]
+    pub fn tick_stereo(&mut self, input: (f32, f32)) -> (f32, f32) {
+        (
+            Self::step_channel(
+                self.engaged,
+                self.b0,
+                self.b1,
+                self.a1,
+                &mut self.x1,
+                &mut self.y1,
+                input.0,
+            ),
+            Self::step_channel(
+                self.engaged,
+                self.b0,
+                self.b1,
+                self.a1,
+                &mut self.x1_r,
+                &mut self.y1_r,
+                input.1,
+            ),
+        )
     }
 }
 
@@ -262,6 +313,32 @@ mod tests {
                 input,
                 "a centred Tone macro must return the sample bit-unchanged"
             );
+        }
+    }
+
+    #[test]
+    fn stereo_tick_keeps_channels_independent_and_tracks_bypass_history() {
+        let mut tilt = ToneTilt::new(SAMPLE_RATE);
+        let mut left_ref = ToneTilt::new(SAMPLE_RATE);
+        let mut right_ref = ToneTilt::new(SAMPLE_RATE);
+
+        for t in [&mut tilt, &mut left_ref, &mut right_ref] {
+            t.set_position(0.5);
+        }
+        for _ in 0..64 {
+            assert_eq!(tilt.tick_stereo((0.7, -0.4)), (0.7, -0.4));
+            assert_eq!(left_ref.tick(0.7), 0.7);
+            assert_eq!(right_ref.tick(-0.4), -0.4);
+        }
+
+        for t in [&mut tilt, &mut left_ref, &mut right_ref] {
+            t.set_position(0.9);
+        }
+        for frame in 0..128 {
+            let l = (frame as f32 * 0.03).sin() * 0.7;
+            let r = (frame as f32 * 0.19).cos() * -0.4;
+            let expected = (left_ref.tick(l), right_ref.tick(r));
+            assert_eq!(tilt.tick_stereo((l, r)), expected);
         }
     }
 }

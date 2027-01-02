@@ -67,7 +67,12 @@ describe('handleExportDawProject', () => {
 
     it('should save DAWproject bytes through native repositories and notify success', async () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(true);
-        vi.mocked(exportDawProject).mockResolvedValue({ bytes, fileName: 'session.dawproject', missingAudioCount: 0 });
+        vi.mocked(exportDawProject).mockResolvedValue({
+            bytes,
+            fileName: 'session.dawproject',
+            missingAudioCount: 0,
+            omittedFeatures: [],
+        });
         vi.mocked(saveDawProjectFileDialog).mockResolvedValue('/tmp/session.dawproject');
 
         await handleExportDawProject.execute({ type: 'exportDawProject' });
@@ -79,7 +84,12 @@ describe('handleExportDawProject', () => {
 
     it('should return without writing when the native save dialog is cancelled', async () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(true);
-        vi.mocked(exportDawProject).mockResolvedValue({ bytes, fileName: 'session.dawproject', missingAudioCount: 2 });
+        vi.mocked(exportDawProject).mockResolvedValue({
+            bytes,
+            fileName: 'session.dawproject',
+            missingAudioCount: 2,
+            omittedFeatures: [],
+        });
         vi.mocked(saveDawProjectFileDialog).mockResolvedValue(null);
 
         await handleExportDawProject.execute({ type: 'exportDawProject' });
@@ -92,7 +102,12 @@ describe('handleExportDawProject', () => {
 
     it('should notify native success only after the file write completes', async () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(true);
-        vi.mocked(exportDawProject).mockResolvedValue({ bytes, fileName: 'session.dawproject', missingAudioCount: 0 });
+        vi.mocked(exportDawProject).mockResolvedValue({
+            bytes,
+            fileName: 'session.dawproject',
+            missingAudioCount: 0,
+            omittedFeatures: [],
+        });
         vi.mocked(saveDawProjectFileDialog).mockResolvedValue('/tmp/session.dawproject');
         let finishWrite!: () => void;
         const writeFinished = new Promise<void>((resolve) => {
@@ -118,7 +133,12 @@ describe('handleExportDawProject', () => {
 
     it('should report a native write failure as an error without success', async () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(true);
-        vi.mocked(exportDawProject).mockResolvedValue({ bytes, fileName: 'session.dawproject', missingAudioCount: 0 });
+        vi.mocked(exportDawProject).mockResolvedValue({
+            bytes,
+            fileName: 'session.dawproject',
+            missingAudioCount: 0,
+            omittedFeatures: [],
+        });
         vi.mocked(saveDawProjectFileDialog).mockResolvedValue('/tmp/session.dawproject');
         vi.mocked(writeDawProjectFile).mockRejectedValue(new Error('disk full'));
 
@@ -131,7 +151,12 @@ describe('handleExportDawProject', () => {
 
     it('should keep browser showSaveFilePicker export behavior unchanged', async () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(false);
-        vi.mocked(exportDawProject).mockResolvedValue({ bytes, fileName: 'session.dawproject', missingAudioCount: 0 });
+        vi.mocked(exportDawProject).mockResolvedValue({
+            bytes,
+            fileName: 'session.dawproject',
+            missingAudioCount: 0,
+            omittedFeatures: [],
+        });
 
         const writable = {
             close: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
@@ -158,7 +183,12 @@ describe('handleExportDawProject', () => {
 
     it('should notify browser success only after the writable is closed', async () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(false);
-        vi.mocked(exportDawProject).mockResolvedValue({ bytes, fileName: 'session.dawproject', missingAudioCount: 0 });
+        vi.mocked(exportDawProject).mockResolvedValue({
+            bytes,
+            fileName: 'session.dawproject',
+            missingAudioCount: 0,
+            omittedFeatures: [],
+        });
         let finishClose!: () => void;
         const closeFinished = new Promise<void>((resolve) => {
             finishClose = resolve;
@@ -191,7 +221,12 @@ describe('handleExportDawProject', () => {
 
     it('should report a deferred browser close failure without notifying success', async () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(false);
-        vi.mocked(exportDawProject).mockResolvedValue({ bytes, fileName: 'session.dawproject', missingAudioCount: 0 });
+        vi.mocked(exportDawProject).mockResolvedValue({
+            bytes,
+            fileName: 'session.dawproject',
+            missingAudioCount: 0,
+            omittedFeatures: [],
+        });
         const failure = new Error('close failed');
         let failClose!: (reason: Error) => void;
         const closeFinished = new Promise<void>((_resolve, reject) => {
@@ -229,7 +264,12 @@ describe('handleExportDawProject', () => {
 
     it('should stay silent when the browser save picker is cancelled', async () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(false);
-        vi.mocked(exportDawProject).mockResolvedValue({ bytes, fileName: 'session.dawproject', missingAudioCount: 0 });
+        vi.mocked(exportDawProject).mockResolvedValue({
+            bytes,
+            fileName: 'session.dawproject',
+            missingAudioCount: 0,
+            omittedFeatures: [],
+        });
         vi.stubGlobal('showSaveFilePicker', vi.fn().mockRejectedValue(new DOMException('Cancelled', 'AbortError')));
 
         await handleExportDawProject.execute({ type: 'exportDawProject' });
@@ -251,6 +291,7 @@ describe('handleExportDawProject', () => {
             bytes,
             fileName: 'session.dawproject',
             missingAudioCount: 2,
+            omittedFeatures: [],
         });
         const writable = {
             write: vi.fn().mockResolvedValue(undefined),
@@ -282,7 +323,12 @@ describe('handleExportDawProject', () => {
 
     it('should preserve the write failure when abort also fails', async () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(false);
-        vi.mocked(exportDawProject).mockResolvedValue({ bytes, fileName: 'session.dawproject', missingAudioCount: 2 });
+        vi.mocked(exportDawProject).mockResolvedValue({
+            bytes,
+            fileName: 'session.dawproject',
+            missingAudioCount: 2,
+            omittedFeatures: [],
+        });
         const failure = new Error('write failed');
         const writable = {
             write: vi.fn().mockRejectedValue(failure),
@@ -312,6 +358,7 @@ describe('handleExportDawProject', () => {
                 bytes,
                 fileName: 'session.dawproject',
                 missingAudioCount: 0,
+                omittedFeatures: [],
             });
             if (picker === 'picker error') {
                 vi.stubGlobal('showSaveFilePicker', vi.fn().mockRejectedValue(new Error('picker unavailable')));

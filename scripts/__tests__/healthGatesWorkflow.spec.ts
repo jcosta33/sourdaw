@@ -70,6 +70,7 @@ const WORKFLOW_PERMISSION_PINS: Readonly<Record<string, Readonly<Record<string, 
     'cargo-dependency-seed.yml': { contents: 'read' },
     'guest-kernel-cache.yml': { contents: 'read' },
     'ledger-measurement.yml': { contents: 'read' },
+    'soak.yml': { contents: 'read' },
 };
 
 const CONTINUE_ON_ERROR_STEP_ALLOWLIST = new Set<string>([
@@ -83,6 +84,7 @@ const CONTINUE_ON_ERROR_STEP_ALLOWLIST = new Set<string>([
     'validation.yml:lint:Start checkout observation',
     'validation.yml:lint:Report checkout observation',
     'validation.yml:boundaries:Checkout',
+    'validation.yml:affected-unit-plan:Checkout',
     'validation.yml:affected-unit:Checkout',
     'validation.yml:rust:Checkout',
     'validation.yml:native-linux:Checkout',
@@ -632,7 +634,11 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
         static: { result: 'success' },
         lint: { result: 'success' },
         boundaries: { result: 'success' },
-        'affected-unit': { result: 'success', outputs: { outcome: 'affected' } },
+        'affected-unit-plan': {
+            result: 'success',
+            outputs: { outcome: 'affected', shardCount: '1', shards: '[1]' },
+        },
+        'affected-unit': { result: 'success' },
         rust: { result: 'skipped' },
         'native-linux': { result: 'skipped' },
         'wasm-freshness': { result: 'skipped' },
@@ -2431,16 +2437,25 @@ print('fixture passed')
             expect(() => assertValidationGateSummary(droppedValidationNeed['validation.yml'])).toThrow('lint');
         });
 
-        it('requires the promoted affected-unit execution and rejects a failed or skipped selected run', () => {
+        it('requires the promoted affected-unit plan and matrix execution and rejects failed or skipped runs', () => {
             const gate = getJob(workflows, 'validation.yml', 'validation-gate');
-            expect(toArray(gate.needs, 'validation-gate needs')).toContain('affected-unit');
+            const gateNeeds = toArray(gate.needs, 'validation-gate needs');
+            expect(gateNeeds).toContain('affected-unit-plan');
+            expect(gateNeeds).toContain('affected-unit');
+            const planJob = getJob(workflows, 'validation.yml', 'affected-unit-plan');
+            expect(planJob.name).toBe('Plan affected unit tests');
+            expect(planJob['continue-on-error']).toBeUndefined();
             const job = getJob(workflows, 'validation.yml', 'affected-unit');
-            expect(job.name).toBe('Affected unit tests');
+            expect(job.name).toBe(
+                'Affected unit tests ${{ matrix.shard }}/${{ needs.affected-unit-plan.outputs.shardCount }}'
+            );
             expect(job['continue-on-error']).toBeUndefined();
 
             const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
-            expect(validationGateRun).toContain('.["affected-unit"].result == selected(.decide.outputs.web)');
-            expect(validationGateRun).toContain('.["affected-unit"].outputs.outcome');
+            expect(validationGateRun).toContain('.["affected-unit-plan"].result == selected($affected_unit)');
+            expect(validationGateRun).toContain('.decide.outputs.tooling == "true"');
+            expect(validationGateRun).toContain('.decide.outputs.e2e == "true"');
+            expect(validationGateRun).toContain('.["affected-unit-plan"].outputs.outcome');
             const runGate = (results: string): number | null =>
                 spawnSync('bash', ['-c', validationGateRun], {
                     env: { ...runnerEnvironment, PULL_REQUEST: 'true', RESULTS: results },
@@ -2457,6 +2472,10 @@ print('fixture passed')
             skipped['affected-unit'] = { result: 'skipped' };
             expect(runGate(JSON.stringify(skipped))).not.toBe(0);
 
+            const planFailed = structuredClone(base);
+            planFailed['affected-unit-plan'] = { result: 'failure' };
+            expect(runGate(JSON.stringify(planFailed))).not.toBe(0);
+
             const unregistered = cloneWorkflows(workflows);
             setJob(unregistered, 'validation.yml', 'another-job', {
                 name: 'Another job',
@@ -2469,7 +2488,7 @@ print('fixture passed')
             );
         });
 
-        it('accepts only known affected-unit outcomes and records full and not-applicable honestly', () => {
+        it('enforces fail-closed affected-unit-plan/matrix gate outcomes and records full honestly', () => {
             const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
             const runGate = (results: string, summary = '') => {
                 const result = spawnSync('bash', ['-c', validationGateRun], {
@@ -2487,9 +2506,19 @@ print('fixture passed')
                 return result;
             };
             const base = toObject(JSON.parse(makeValidationResults()), 'validation results');
-            const withOutcome = (outcome: string): string => {
+            const withOutcome = (outcome: string, shardCount?: string, matrixResult?: string): string => {
                 const mutated = structuredClone(base);
-                mutated['affected-unit'] = { result: 'success', outputs: { outcome } };
+                const runsMatrix = outcome === 'affected' || outcome === 'partial';
+                mutated['affected-unit-plan'] = {
+                    result: 'success',
+                    outputs: {
+                        outcome,
+                        shardCount: shardCount ?? (runsMatrix ? '2' : '0'),
+                        shards: runsMatrix ? '[1,2]' : '[]',
+                        isolatedShards: '[]',
+                    },
+                };
+                mutated['affected-unit'] = { result: matrixResult ?? (runsMatrix ? 'success' : 'skipped') };
                 return JSON.stringify(mutated);
             };
 
@@ -2500,17 +2529,33 @@ print('fixture passed')
                 expect(runGate(withOutcome(outcome)).status, outcome).not.toBe(0);
             }
 
+            expect(runGate(withOutcome('affected', '2', 'skipped')).status).not.toBe(0);
+            expect(runGate(withOutcome('partial', '2', 'failure')).status).not.toBe(0);
+            for (const badShardCount of ['0', '9', '', 'abc']) {
+                expect(runGate(withOutcome('affected', badShardCount, 'success')).status, badShardCount).not.toBe(0);
+            }
+            expect(runGate(withOutcome('full', '0', 'success')).status).not.toBe(0);
+            expect(runGate(withOutcome('not-applicable', '0', 'success')).status).not.toBe(0);
+            expect(runGate(withOutcome('full', '1', 'skipped')).status).not.toBe(0);
+            expect(runGate(withOutcome('not-applicable', '1', 'skipped')).status).not.toBe(0);
+
             const missing = structuredClone(base);
-            missing['affected-unit'] = { result: 'success' };
+            missing['affected-unit-plan'] = { result: 'success' };
             expect(runGate(JSON.stringify(missing)).status).not.toBe(0);
 
-            const failedWithOutcome = structuredClone(base);
-            failedWithOutcome['affected-unit'] = { result: 'failure', outputs: { outcome: 'affected' } };
-            expect(runGate(JSON.stringify(failedWithOutcome)).status).not.toBe(0);
+            const failedPlanWithOutcome = structuredClone(base);
+            failedPlanWithOutcome['affected-unit-plan'] = {
+                result: 'failure',
+                outputs: { outcome: 'affected', shardCount: '1', shards: '[1]' },
+            };
+            expect(runGate(JSON.stringify(failedPlanWithOutcome)).status).not.toBe(0);
 
-            const skippedWithOutcome = structuredClone(base);
-            skippedWithOutcome['affected-unit'] = { result: 'skipped', outputs: { outcome: 'partial' } };
-            expect(runGate(JSON.stringify(skippedWithOutcome)).status).not.toBe(0);
+            const skippedPlanWithOutcome = structuredClone(base);
+            skippedPlanWithOutcome['affected-unit-plan'] = {
+                result: 'skipped',
+                outputs: { outcome: 'partial', shardCount: '1', shards: '[1]' },
+            };
+            expect(runGate(JSON.stringify(skippedPlanWithOutcome)).status).not.toBe(0);
 
             const webFalse = structuredClone(base);
             const webFalseDecide = toObject(webFalse.decide, 'web false decide result');
@@ -2518,8 +2563,28 @@ print('fixture passed')
             webFalseOutputs.web = 'false';
             webFalseDecide.outputs = webFalseOutputs;
             webFalse.decide = webFalseDecide;
-            webFalse['affected-unit'] = { result: 'skipped', outputs: { outcome: 'full' } };
+            webFalse['affected-unit-plan'] = {
+                result: 'skipped',
+                outputs: { outcome: 'full', shardCount: '0', shards: '[]' },
+            };
+            webFalse['affected-unit'] = { result: 'skipped' };
             expect(runGate(JSON.stringify(webFalse)).status).not.toBe(0);
+
+            for (const activeFlag of ['tooling', 'e2e'] as const) {
+                const active = structuredClone(base);
+                const activeDecide = toObject(active.decide, `${activeFlag} decide`);
+                const activeOutputs = toObject(activeDecide.outputs, `${activeFlag} outputs`);
+                activeOutputs.web = 'false';
+                activeOutputs[activeFlag] = 'true';
+                activeDecide.outputs = activeOutputs;
+                active.decide = activeDecide;
+                expect(runGate(JSON.stringify(active)).status, activeFlag).toBe(0);
+
+                const skippedPlan = structuredClone(active);
+                skippedPlan['affected-unit-plan'] = { result: 'skipped' };
+                skippedPlan['affected-unit'] = { result: 'skipped' };
+                expect(runGate(JSON.stringify(skippedPlan)).status, `${activeFlag} skipped`).not.toBe(0);
+            }
 
             const folder = mkdtempSync(join(tmpdir(), 'sourdaw-affected-unit-outcome-'));
             try {
@@ -2549,97 +2614,153 @@ print('fixture passed')
             }
         });
 
-        it('pins the required affected-unit job wiring, identity, artifact upload, and timeout budgets', () => {
+        it('pins affected-unit-plan and affected-unit matrix wiring, identity, artifacts, and timeouts', () => {
             const validationWorkflow = toObject(workflows['validation.yml'], 'validation workflow');
             const workflowEnvironment =
                 validationWorkflow.env === undefined ? {} : toObject(validationWorkflow.env, 'validation workflow env');
             expect(workflowEnvironment).not.toHaveProperty('GITHUB_SHA');
             const gate = getJob(workflows, 'validation.yml', 'validation-gate');
-            expect(toArray(gate.needs, 'validation-gate needs')).toContain('affected-unit');
-            const job = getJob(workflows, 'validation.yml', 'affected-unit');
-            expect(job.name).toBe('Affected unit tests');
-            expect(job['continue-on-error']).toBeUndefined();
-            expect(toObject(job.outputs, 'affected-unit outputs')).toEqual({
-                outcome: '${{ steps.plan.outputs.outcome }}',
-            });
-            const jobEnvironment = job.env === undefined ? {} : toObject(job.env, 'affected-unit job env');
-            expect(jobEnvironment).not.toHaveProperty('GITHUB_SHA');
+            const gateNeeds = toArray(gate.needs, 'validation-gate needs');
+            expect(gateNeeds).toContain('affected-unit-plan');
+            expect(gateNeeds).toContain('affected-unit');
 
-            const steps = toArray(job.steps, 'affected-unit steps').map((step) => toObject(step, 'affected-unit step'));
-            const checkoutStep = steps.find(
+            const planJob = getJob(workflows, 'validation.yml', 'affected-unit-plan');
+            expect(planJob.name).toBe('Plan affected unit tests');
+            expect(planJob.needs).toBe('decide');
+            expect(planJob.if).toBe(
+                "needs.decide.outputs.web == 'true' || needs.decide.outputs.tooling == 'true' || needs.decide.outputs.e2e == 'true'"
+            );
+            expect(planJob['continue-on-error']).toBeUndefined();
+            expect(toObject(planJob.outputs, 'affected-unit-plan outputs')).toEqual({
+                outcome: '${{ steps.plan.outputs.outcome }}',
+                shardCount: '${{ steps.plan.outputs.shardCount }}',
+                shards: '${{ steps.plan.outputs.shards }}',
+                isolatedShards: '${{ steps.plan.outputs.isolatedShards }}',
+            });
+            const planJobEnv = planJob.env === undefined ? {} : toObject(planJob.env, 'affected-unit-plan job env');
+            expect(planJobEnv).not.toHaveProperty('GITHUB_SHA');
+
+            const planSteps = toArray(planJob.steps, 'affected-unit-plan steps').map((step) =>
+                toObject(step, 'affected-unit-plan step')
+            );
+            const planCheckout = planSteps.find(
                 (step) => typeof step.uses === 'string' && step.uses.startsWith('actions/checkout@')
             );
-            if (checkoutStep === undefined) {
-                throw new Error('missing affected-unit Checkout step');
+            if (planCheckout === undefined) {
+                throw new Error('missing affected-unit-plan Checkout step');
             }
-            const checkoutInput =
-                checkoutStep.with === undefined ? {} : toObject(checkoutStep.with, 'affected-unit checkout input');
-            expect(checkoutInput.ref === undefined || checkoutInput.ref === '${{ github.sha }}').toBe(true);
+            const planCheckoutInput =
+                planCheckout.with === undefined ? {} : toObject(planCheckout.with, 'affected-unit-plan checkout input');
+            expect(planCheckoutInput.ref === undefined || planCheckoutInput.ref === '${{ github.sha }}').toBe(true);
 
-            const planIndex = steps.findIndex((step) => step.name === 'Plan affected unit selection');
-            const uploadIndex = steps.findIndex((step) => {
+            const planIndex = planSteps.findIndex((step) => step.name === 'Plan affected unit selection');
+            const uploadIndex = planSteps.findIndex((step) => {
                 if (typeof step.uses !== 'string' || !step.uses.startsWith('actions/upload-artifact@')) {
                     return false;
                 }
-                const uploadWith = toObject(step.with, 'affected-unit upload input');
-                return uploadWith.name === 'pr-affected-unit-scope';
+                return toObject(step.with, 'affected-unit-plan upload input').name === 'pr-affected-unit-scope';
             });
-            const executeIndex = steps.findIndex((step) => step.run === 'node scripts/prAffectedUnitExecute.ts');
             expect(planIndex).toBeGreaterThanOrEqual(0);
             expect(uploadIndex).toBeGreaterThan(planIndex);
-            expect(executeIndex).toBeGreaterThan(uploadIndex);
 
-            const planStep = steps[planIndex];
+            const planStep = planSteps[planIndex];
             if (planStep === undefined) {
-                throw new Error('missing affected-unit plan step');
+                throw new Error('missing affected-unit-plan plan step');
             }
             expect(planStep.id).toBe('plan');
             expect(planStep.run).toBe('node scripts/prAffectedUnitPlan.ts plan');
             expect(planStep['continue-on-error']).toBeUndefined();
-            const planEnvironment = toObject(planStep.env, 'affected-unit plan env');
+            const planEnvironment = toObject(planStep.env, 'affected-unit-plan plan env');
             expect(planEnvironment).toMatchObject({
                 BASE_SHA: '${{ github.event.pull_request.base.sha }}',
                 HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
             });
             expect(planEnvironment).not.toHaveProperty('GITHUB_SHA');
 
-            const uploadStep = steps[uploadIndex];
+            const uploadStep = planSteps[uploadIndex];
             if (uploadStep === undefined) {
-                throw new Error('missing affected-unit upload step');
+                throw new Error('missing affected-unit-plan upload step');
             }
             expect(uploadStep.if).toBe('${{ always() }}');
             expect(uploadStep['continue-on-error']).toBeUndefined();
-            expect(toObject(uploadStep.with, 'affected-unit upload input')).toMatchObject({
+            expect(toObject(uploadStep.with, 'affected-unit-plan upload input')).toMatchObject({
                 name: 'pr-affected-unit-scope',
                 path: 'pr-affected-unit-scope.json',
                 'if-no-files-found': 'error',
                 'retention-days': 7,
             });
 
+            const job = getJob(workflows, 'validation.yml', 'affected-unit');
+            expect(job.name).toBe(
+                'Affected unit tests ${{ matrix.shard }}/${{ needs.affected-unit-plan.outputs.shardCount }}'
+            );
+            expect(toArray(job.needs, 'affected-unit needs')).toEqual(['decide', 'affected-unit-plan']);
+            expect(job.if).toBe(
+                "(needs.decide.outputs.web == 'true' || needs.decide.outputs.tooling == 'true' || needs.decide.outputs.e2e == 'true') && (needs.affected-unit-plan.outputs.outcome == 'affected' || needs.affected-unit-plan.outputs.outcome == 'partial')"
+            );
+            expect(job['continue-on-error']).toBeUndefined();
+            expect(toObject(job.strategy, 'affected-unit strategy')).toEqual({
+                'fail-fast': false,
+                matrix: { shard: '${{ fromJSON(needs.affected-unit-plan.outputs.shards) }}' },
+            });
+            const jobEnvironment = job.env === undefined ? {} : toObject(job.env, 'affected-unit job env');
+            expect(jobEnvironment).not.toHaveProperty('GITHUB_SHA');
+
+            const steps = toArray(job.steps, 'affected-unit steps').map((step) => toObject(step, 'affected-unit step'));
+            const fastCondition =
+                '${{ !contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}';
+            const isolatedCondition =
+                '${{ contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}';
+            for (const fastStepName of ['Set up pnpm', 'Set up Node', 'Install dependencies']) {
+                const fastStep = steps.find((step) => step.name === fastStepName);
+                expect(fastStep?.if, fastStepName).toBe(fastCondition);
+            }
+            for (const isolatedStepName of [
+                'Prepare unit tool directory',
+                'Set up isolated pnpm',
+                'Set up isolated Node',
+                'Prepare isolated unit account',
+                'Install isolated dependencies',
+            ]) {
+                const isolatedStep = steps.find((step) => step.name === isolatedStepName);
+                expect(isolatedStep, isolatedStepName).toBeDefined();
+                expect(isolatedStep?.if, isolatedStepName).toBe(isolatedCondition);
+            }
+            const downloadIndex = steps.findIndex((step) => {
+                if (typeof step.uses !== 'string' || !step.uses.startsWith('actions/download-artifact@')) {
+                    return false;
+                }
+                return toObject(step.with, 'affected-unit download input').name === 'pr-affected-unit-scope';
+            });
+            const executeIndex = steps.findIndex((step) => step.run === 'node scripts/prAffectedUnitExecute.ts');
+            expect(downloadIndex).toBeGreaterThanOrEqual(0);
+            expect(executeIndex).toBeGreaterThan(downloadIndex);
+
             const executeStep = steps[executeIndex];
             if (executeStep === undefined) {
                 throw new Error('missing affected-unit execute step');
             }
             expect(executeStep.name).toBe('Run selected affected unit specs');
-            expect(executeStep.if).toBe(
-                "steps.plan.outputs.outcome == 'affected' || steps.plan.outputs.outcome == 'partial'"
-            );
+            expect(executeStep.if).toBeUndefined();
             expect(executeStep['continue-on-error']).toBeUndefined();
             const executeEnvironment = toObject(executeStep.env, 'affected-unit execute env');
             expect(executeEnvironment).toMatchObject({
                 BASE_SHA: '${{ github.event.pull_request.base.sha }}',
                 HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+                AFFECTED_UNIT_SHARD: '${{ matrix.shard }}',
+                AFFECTED_UNIT_ISOLATED_CONTEXT: '${{ steps.unit_isolation.outputs.context }}',
             });
             expect(executeEnvironment).not.toHaveProperty('GITHUB_SHA');
             const executeTimeout = executeStep['timeout-minutes'];
             if (typeof executeTimeout !== 'number') {
                 throw new TypeError('affected-unit execute step must declare a numeric timeout-minutes');
             }
-            expect(executeTimeout).toBe(16);
+            expect(executeTimeout).toBe(28);
             const jobTimeout = job['timeout-minutes'];
             if (typeof jobTimeout !== 'number') {
                 throw new TypeError('affected-unit job must declare a numeric timeout-minutes');
             }
+            expect(jobTimeout).toBe(40);
             const executeTimeoutMs = executeTimeout * 60_000;
             const jobTimeoutMs = jobTimeout * 60_000;
             expect(executeTimeoutMs).toBeGreaterThan(AFFECTED_UNIT_RUNNER_TIMEOUT_MS);
@@ -2768,6 +2889,7 @@ print('fixture passed')
                 'pnpm test:run src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts',
                 'pnpm test:run scripts/__tests__/releaseProof.spec.ts',
                 'pnpm test:run scripts/__tests__/agentDeliveryScripts.spec.ts',
+                'pnpm test:run src/modules/AudioEngine/__tests__/versionedSdawRegression.integration.spec.ts',
             ]) {
                 expect(nightlyStaticRuns, command).toContain(command);
             }
@@ -2798,6 +2920,7 @@ print('fixture passed')
             'static',
             'lint',
             'boundaries',
+            'affected-unit-plan',
             'affected-unit',
             'rust',
             'native-linux',
@@ -2858,7 +2981,33 @@ print('fixture passed')
                     tooling: 'true',
                 },
                 codeOnlyStaticSelected: false,
-                selectedJobs: ['static', 'lint', 'dependency-review', 'pr-secrets'],
+                selectedJobs: [
+                    'static',
+                    'lint',
+                    'affected-unit-plan',
+                    'affected-unit',
+                    'dependency-review',
+                    'pr-secrets',
+                ],
+            },
+            {
+                label: 'broad e2e pull request',
+                profile: 'broad',
+                filters: { ...allFalseFilters, E2E: 'true' },
+                expectedOutputs: {
+                    ...allScopeOutputs,
+                    e2e: 'true',
+                    code: 'true',
+                },
+                codeOnlyStaticSelected: true,
+                selectedJobs: [
+                    'static',
+                    'lint',
+                    'affected-unit-plan',
+                    'affected-unit',
+                    'dependency-review',
+                    'pr-secrets',
+                ],
             },
             {
                 label: 'broad web pull request',
@@ -2870,7 +3019,14 @@ print('fixture passed')
                     code: 'true',
                 },
                 codeOnlyStaticSelected: true,
-                selectedJobs: ['static', 'lint', 'affected-unit', 'dependency-review', 'pr-secrets'],
+                selectedJobs: [
+                    'static',
+                    'lint',
+                    'affected-unit-plan',
+                    'affected-unit',
+                    'dependency-review',
+                    'pr-secrets',
+                ],
             },
             {
                 label: 'broad boundary-input pull request',
@@ -2915,6 +3071,7 @@ print('fixture passed')
                     'static',
                     'lint',
                     'boundaries',
+                    'affected-unit-plan',
                     'affected-unit',
                     'rust',
                     'native-linux',
@@ -3122,8 +3279,11 @@ print('fixture passed')
                         continue;
                     }
                     const selected = scenario.selectedJobs.includes(jobId);
-                    if (jobId === 'affected-unit' && selected) {
-                        baseResults[jobId] = { result: 'success', outputs: { outcome: 'affected' } };
+                    if (jobId === 'affected-unit-plan' && selected) {
+                        baseResults[jobId] = {
+                            result: 'success',
+                            outputs: { outcome: 'affected', shardCount: '1', shards: '[1]' },
+                        };
                     } else {
                         baseResults[jobId] = { result: selected ? 'success' : 'skipped' };
                     }
@@ -3219,6 +3379,29 @@ print('fixture passed')
                 .find((step) => step.name === 'Merge into one report');
             expect(mergeStep).toBeDefined();
             expect(mergeStep?.run).toBe('pnpm exec playwright merge-reports --reporter=html all-blob-reports');
+        });
+    });
+
+    describe('scheduled soak workflow contract', () => {
+        it('triggers only on schedule/workflow_dispatch, bounds timeout, and runs pnpm soak:run without Gate', () => {
+            const soakWorkflow = toObject(workflows['soak.yml'], 'soak.yml');
+            const triggers = toObject(soakWorkflow.on, 'soak.yml on');
+            expect(Object.keys(triggers).sort()).toEqual(['schedule', 'workflow_dispatch']);
+            expect(triggers.schedule).toBeDefined();
+            expect(triggers.workflow_dispatch).toBeDefined();
+            expect(triggers.pull_request).toBeUndefined();
+            expect(triggers.pull_request_target).toBeUndefined();
+            expect(triggers.push).toBeUndefined();
+
+            const soakJob = getJob(workflows, 'soak.yml', 'soak');
+            expect(typeof soakJob['timeout-minutes']).toBe('number');
+            expect(Number(soakJob['timeout-minutes'])).toBeGreaterThan(0);
+            expect(Number(soakJob['timeout-minutes'])).toBeLessThanOrEqual(360);
+            expect(soakJob.name).not.toBe('Gate');
+
+            const steps = toArray(soakJob.steps, 'soak steps').map((step) => toObject(step, 'soak step'));
+            const runStep = steps.find((step) => typeof step.run === 'string' && step.run.includes('pnpm soak:run'));
+            expect(runStep).toBeDefined();
         });
     });
 
@@ -6305,7 +6488,7 @@ print('fixture passed')
         const RETRY_STEP_NAME = 'Retry stalled checkout';
 
         type RemainingCheckoutSpec = {
-            jobId: 'boundaries' | 'affected-unit' | 'rust' | 'native-linux';
+            jobId: 'boundaries' | 'affected-unit-plan' | 'affected-unit' | 'rust' | 'native-linux';
             jobTimeout: number;
             checkoutId: string;
             stepTimeout: number;
@@ -6315,6 +6498,11 @@ print('fixture passed')
             softStepNames: readonly string[];
             allowedDownstreamIf: Readonly<Record<string, string>>;
         };
+
+        const AFFECTED_UNIT_FAST_CONDITION =
+            '${{ !contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}';
+        const AFFECTED_UNIT_ISOLATED_CONDITION =
+            '${{ contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}';
 
         const REMAINING_CHECKOUT_SPECS: readonly RemainingCheckoutSpec[] = [
             {
@@ -6329,9 +6517,9 @@ print('fixture passed')
                 allowedDownstreamIf: {},
             },
             {
-                jobId: 'affected-unit',
-                jobTimeout: 35,
-                checkoutId: 'affected-unit-checkout',
+                jobId: 'affected-unit-plan',
+                jobTimeout: 20,
+                checkoutId: 'affected-unit-plan-checkout',
                 stepTimeout: 4,
                 expectedWith: { 'persist-credentials': false },
                 nextStepName: 'Set up pnpm',
@@ -6339,8 +6527,26 @@ print('fixture passed')
                 softStepNames: ['Checkout', 'Set up Node'],
                 allowedDownstreamIf: {
                     'Upload affected unit plan manifest': '${{ always() }}',
-                    'Run selected affected unit specs':
-                        "steps.plan.outputs.outcome == 'affected' || steps.plan.outputs.outcome == 'partial'",
+                },
+            },
+            {
+                jobId: 'affected-unit',
+                jobTimeout: 40,
+                checkoutId: 'affected-unit-checkout',
+                stepTimeout: 4,
+                expectedWith: { 'fetch-depth': 0, 'persist-credentials': false },
+                nextStepName: 'Set up pnpm',
+                nonSoftStepName: 'Set up pnpm',
+                softStepNames: ['Checkout', 'Set up Node'],
+                allowedDownstreamIf: {
+                    'Set up pnpm': AFFECTED_UNIT_FAST_CONDITION,
+                    'Set up Node': AFFECTED_UNIT_FAST_CONDITION,
+                    'Install dependencies': AFFECTED_UNIT_FAST_CONDITION,
+                    'Prepare unit tool directory': AFFECTED_UNIT_ISOLATED_CONDITION,
+                    'Set up isolated pnpm': AFFECTED_UNIT_ISOLATED_CONDITION,
+                    'Set up isolated Node': AFFECTED_UNIT_ISOLATED_CONDITION,
+                    'Prepare isolated unit account': AFFECTED_UNIT_ISOLATED_CONDITION,
+                    'Install isolated dependencies': AFFECTED_UNIT_ISOLATED_CONDITION,
                 },
             },
             {

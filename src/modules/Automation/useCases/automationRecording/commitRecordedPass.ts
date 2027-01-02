@@ -80,7 +80,11 @@ function extendHeldBoundary(input: {
     if (overwrites && boundaryRawBeat !== null && session.lastValue !== null) {
         const tempo = session.tempoAtStart;
         if (tempo !== null && tempo !== undefined) {
-            const boundaryBeat = latencyCompensatedBeat(boundaryRawBeat, session.trackId, tempo);
+            const boundaryBeat = latencyCompensatedBeat(
+                boundaryRawBeat,
+                tempo,
+                session.mixLatencyAtStartSec ?? undefined
+            );
             // A wrap can end on the last sample; do not synthesize a tied boundary.
             if (boundaryBeat > endBeat) {
                 endBeat = boundaryBeat;

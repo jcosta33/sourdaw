@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const capability = vi.hoisted(() => ({
@@ -100,6 +100,95 @@ describe('MidiLearnRotaryKnob', () => {
         );
 
         expect(container.querySelector('.size-2.rounded-full')).toBeInTheDocument();
+    });
+
+    it('keeps title unchanged when a single mapping exists', () => {
+        midiLearnStore.set({
+            mappingsSchemaVersion: 1,
+            mappings: [
+                {
+                    id: 'mapping-1',
+                    channel: 0,
+                    cc: 71,
+                    targetType: 'deviceParam',
+                    trackId: 'track-1',
+                    deviceId: 'device-1',
+                    paramId: 'cutoff',
+                    minValue: 0,
+                    maxValue: 1,
+                },
+            ],
+            isLearning: false,
+            learningTarget: null,
+        });
+
+        const { container } = render(
+            <MidiLearnRotaryKnob
+                value={50}
+                onChange={vi.fn()}
+                paramId="cutoff"
+                targetType="deviceParam"
+                trackId="track-1"
+                deviceId="device-1"
+                title="Frequency"
+            />
+        );
+
+        expect(getRoot(container)).toHaveAttribute('title', 'Frequency');
+    });
+
+    it('discloses all active mappings in title with props.title and unavailable reason for 2+ mappings', () => {
+        capability.hasMidiInput = false;
+        capability.degradations = [
+            { feature: 'midi-input', reason: 'api-absent', message: 'MIDI input is unavailable' },
+        ];
+        midiLearnStore.set({
+            mappingsSchemaVersion: 1,
+            mappings: [
+                {
+                    id: 'mapping-1',
+                    channel: 0,
+                    cc: 71,
+                    targetType: 'deviceParam',
+                    trackId: 'track-1',
+                    deviceId: 'device-1',
+                    paramId: 'cutoff',
+                    minValue: 0,
+                    maxValue: 1,
+                },
+                {
+                    id: 'mapping-2',
+                    channel: 0,
+                    cc: 72,
+                    targetType: 'deviceParam',
+                    trackId: 'track-1',
+                    deviceId: 'device-1',
+                    paramId: 'cutoff',
+                    minValue: 0,
+                    maxValue: 1,
+                },
+            ],
+            isLearning: false,
+            learningTarget: null,
+        });
+
+        const { container } = render(
+            <MidiLearnRotaryKnob
+                value={50}
+                onChange={vi.fn()}
+                paramId="cutoff"
+                targetType="deviceParam"
+                trackId="track-1"
+                deviceId="device-1"
+                title="Frequency"
+            />
+        );
+
+        expect(container.querySelector('.size-2.rounded-full')).toBeInTheDocument();
+        expect(getRoot(container)).toHaveAttribute(
+            'title',
+            'Frequency — 2 controls: MIDI CC 71 (ch 1), MIDI CC 72 (ch 1) — MIDI input is unavailable'
+        );
     });
 
     it('does not project another target with the same parameter id', () => {
@@ -281,5 +370,70 @@ describe('MidiLearnRotaryKnob', () => {
 
         expect(removeMapping).not.toHaveBeenCalled();
         expect(startMidiLearn).toHaveBeenCalledTimes(1);
+    });
+
+    it('isolates fermenterGlobalParam learning, mapped indicator, startMidiLearn, and Alt+right-click by deviceId', () => {
+        midiLearnStore.set({
+            mappingsSchemaVersion: 1,
+            mappings: [
+                {
+                    id: 'ferm1-mapping',
+                    channel: 0,
+                    cc: 21,
+                    targetType: 'fermenterGlobalParam',
+                    deviceId: 'ferm1',
+                    paramId: 'oscLevel',
+                    minValue: 0,
+                    maxValue: 1,
+                },
+            ],
+            isLearning: true,
+            learningTarget: {
+                targetType: 'fermenterGlobalParam',
+                deviceId: 'ferm2',
+                paramId: 'oscLevel',
+            },
+        });
+
+        const firstKnob = render(
+            <MidiLearnRotaryKnob
+                value={0.5}
+                onChange={vi.fn()}
+                targetType="fermenterGlobalParam"
+                deviceId="ferm1"
+                paramId="oscLevel"
+            />
+        );
+        const secondKnob = render(
+            <MidiLearnRotaryKnob
+                value={0.5}
+                onChange={vi.fn()}
+                targetType="fermenterGlobalParam"
+                deviceId="ferm2"
+                paramId="oscLevel"
+            />
+        );
+
+        expect(firstKnob.container.querySelector('.size-2.rounded-full')).toBeInTheDocument();
+        expect(firstKnob.container.querySelector('.border-dashed')).not.toBeInTheDocument();
+        expect(secondKnob.container.querySelector('.size-2.rounded-full')).not.toBeInTheDocument();
+        expect(secondKnob.container.querySelector('.border-dashed')).toBeInTheDocument();
+
+        fireEvent.contextMenu(getRoot(firstKnob.container), { altKey: true });
+        expect(removeMapping).toHaveBeenCalledExactlyOnceWith('ferm1-mapping');
+
+        fireEvent.contextMenu(getRoot(secondKnob.container));
+        expect(stopMidiLearn).toHaveBeenCalledTimes(1);
+
+        act(() => {
+            midiLearnStore.set(baseMidiState);
+        });
+        fireEvent.contextMenu(getRoot(secondKnob.container));
+        expect(startMidiLearn).toHaveBeenCalledExactlyOnceWith({
+            targetType: 'fermenterGlobalParam',
+            trackId: undefined,
+            deviceId: 'ferm2',
+            paramId: 'oscLevel',
+        });
     });
 });

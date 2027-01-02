@@ -278,7 +278,7 @@ describe('processing-only parameter policy', () => {
         setNotificationEventBus(recordingUnexpectedNotificationBus);
         setAutomationRecordingDependencies({
             getAudioContext: getZeroLatencyContext,
-            getCompensationDelay: getZeroCompensationDelay,
+            getMixLatencySeconds: getZeroCompensationDelay,
         });
         commandProjectRevisionPort.setProvider(() => REVISION);
         commandBatchPreflightPort.setProvider(() => ({

@@ -32,7 +32,8 @@ const mocks = vi.hoisted(() => ({
     schedulePendingSuspends: vi.fn(),
 }));
 
-vi.mock('#/modules/Routing/stores', () => ({
+vi.mock('#/modules/Routing/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Routing/stores')>()),
     isSavedClapDetectorRoute: () => false,
     isSavedVst3DetectorRoute: () => false,
     sidechainStore: mocks.sidechainStore,

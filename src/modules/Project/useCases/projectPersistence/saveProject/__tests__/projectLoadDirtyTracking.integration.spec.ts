@@ -67,6 +67,7 @@ const {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        ...actual,
         readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         initializeRetiredCrumbsFromSnapshot: vi.fn(),
         engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
@@ -149,6 +150,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
         holdAudioBufferForSession: vi.fn(),
         getCompensationDelay: vi.fn(),
+        getMixLatencySeconds: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
         getFrozenTrackPrintedLatency: vi.fn(() => 0),
@@ -190,7 +192,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
 });
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
@@ -249,6 +252,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     projectActionHistoryToStore: mockProjectActionHistoryToStore,
     projectRevisionMatchesLiveIgnoringCommandCheckpoint: vi.fn(() => true),
     projectRevisionMatchesLiveIgnoringSaveWrites: vi.fn(() => true),
+    rootHeadsMatchLiveIgnoringSaveWrites: vi.fn(() => false),
     removeCrdtDoc: vi.fn(),
     projectBranchSession: vi.fn(),
     replaceCrdtDoc: vi.fn(),

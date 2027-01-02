@@ -1042,18 +1042,25 @@ describe('startup library persistence', () => {
         const { restoreLibrary: realRestore, seedFactoryLibrary: realSeed } = await vi.importActual<
             typeof import('#/modules/SampleLibrary/useCases')
         >('#/modules/SampleLibrary/useCases');
-        const openDb = () =>
+        const openDb = (version?: number) =>
             new Promise<IDBDatabase>((resolve, reject) => {
-                const request = indexedDB.open('sourdaw-library', 1);
+                let request: IDBOpenDBRequest;
+                if (version === undefined) {
+                    request = indexedDB.open('sourdaw-library');
+                } else {
+                    request = indexedDB.open('sourdaw-library', version);
+                }
                 request.onupgradeneeded = () => {
                     for (const name of ['roots', 'handles', 'samples']) {
-                        request.result.createObjectStore(name, { keyPath: 'id' });
+                        if (!request.result.objectStoreNames.contains(name)) {
+                            request.result.createObjectStore(name, { keyPath: 'id' });
+                        }
                     }
                 };
                 request.onsuccess = () => resolve(request.result);
                 request.onerror = () => reject(request.error);
             });
-        const db = await openDb();
+        const db = await openDb(1);
         await new Promise<void>((resolve, reject) => {
             const tx = db.transaction(['roots', 'handles', 'samples'], 'readwrite');
             tx.objectStore('roots').put({

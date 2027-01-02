@@ -74,6 +74,7 @@ const projectRoot = { current: 'startup-root' };
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>();
     return {
+        ...actual,
         subscribeToProjectStoreProjections: vi.fn(() => () => undefined),
         getCrdtDoc: actual.getCrdtDoc,
         captureProjectRootIdentity: () => projectRoot.current,
@@ -262,6 +263,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCurrentTime: () => ctxTime.now,
         scheduleClick: scheduleClickSpy,
         getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
         getDefaultBendRangeSemitones: () => 48,
         getNoteExpressionDimensions: () => [],
         getDrumKitByIndex: () => null,

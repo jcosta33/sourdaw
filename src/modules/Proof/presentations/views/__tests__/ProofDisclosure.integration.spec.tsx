@@ -1223,7 +1223,7 @@ describe('Proof cumulative disclosure in project truth', () => {
         recordingContext = context;
         setAutomationRecordingDependencies({
             getAudioContext: getRecordingContext,
-            getCompensationDelay: getNoCompensationDelay,
+            getMixLatencySeconds: getNoCompensationDelay,
         });
         transportStore.set({ ...defaultTransportState, isPlaying: true });
         startAutomationRecording();

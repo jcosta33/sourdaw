@@ -25,7 +25,12 @@ pub(crate) mod device;
 pub mod retrospective;
 /// Why an engine has no capture side. The device seam itself stays internal;
 /// its refusal is the one part of it a host has to be able to name.
-pub use device::InputOpenRefusal;
+pub use device::{
+    assess_clock_drift_warning, assess_clock_drift_warning_for_platform, enumerate_audio_devices,
+    AudioDeviceDescriptor, AudioDeviceInventory, BufferSizeRange, InputOpenRefusal,
+    InputOutputClockWarning, OutputDeviceFallbackNotice, OutputFallbackReason,
+    RequestedAudioDevice, MACOS_AGGREGATE_DEVICE_HINT,
+};
 pub mod engine_events;
 mod float_mode;
 pub mod hosted_touch;
@@ -50,6 +55,7 @@ pub use audio_thread::AudioThreadError;
 pub use engine_handle::CommandError;
 pub use engine_handle::DefaultPeriodRetryError;
 pub use engine_handle::EngineBootError;
+pub use engine_handle::EngineOpenOptions;
 pub use engine_handle::EngineStartError;
 pub use engine_handle::GraphBatchError;
 pub use engine_handle::GroupedProjectTake;
@@ -276,4 +282,15 @@ pub struct EngineHandle {
     /// nothing, so what crosses is what the device was actually handed.
     master_pcm_left_rx: Consumer<f32>,
     master_pcm_right_rx: Consumer<f32>,
+    requested_buffer_frames: Option<usize>,
+    negotiated_buffer_frames: Option<usize>,
+    supported_buffer_size_range: Option<BufferSizeRange>,
+    requested_output_device: Option<RequestedAudioDevice>,
+    granted_output_device_id: Option<String>,
+    granted_output_device_name: Option<String>,
+    output_fallback_notice: Option<OutputDeviceFallbackNotice>,
+    requested_input_device: Option<RequestedAudioDevice>,
+    requested_sample_rate: Option<u32>,
+    supported_sample_rates: Vec<u32>,
+    active_project_takes: Vec<Arc<AtomicBool>>,
 }

@@ -27,6 +27,7 @@ mod clap_run_loop;
 mod echo;
 mod note_voice;
 pub mod state;
+mod vst3_aux;
 mod vst3_emitter;
 mod vst3_front;
 mod vst3_probe;
@@ -42,6 +43,7 @@ pub use clap_front::{
 };
 pub use clap_gui::{GuiCommand, COMMAND_PARAM_ID};
 pub use echo::{ECHO_FRAMES, FAILING_PROCESS_CALL, GAIN_DEFAULT, LATENCY_FRAMES};
+pub use vst3_aux::{VST3_AUX_INSTRUMENT_CLASS_ID, VST3_AUX_REORDERED_CLASS_ID};
 pub use vst3_emitter::{
     held_as_f32, ABOVE_RANGE_PARAM_ID, BELOW_RANGE_PARAM_ID, CHANNEL_NOTES_PARAM_ID, DRIVE_CEILING,
     DRIVE_MARKER_PITCH, DRIVE_PARAM_ID, EMITTED_DELAY_FRAMES, EMITTED_TRANSPOSE,

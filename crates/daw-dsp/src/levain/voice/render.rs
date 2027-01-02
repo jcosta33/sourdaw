@@ -126,13 +126,13 @@ impl LevainVoice {
         }
     }
 
-    /// Process one sample, returning one mono output per mic position (only
-    /// the first `mic_count` carry signal). Every position's streams advance
-    /// whether or not the mixer is sounding that position, so switching a
-    /// position on mid-note brings in the held note phase-aligned.
+    /// Process one sample, returning one stereo `(left, right)` output per mic
+    /// position (only the first `mic_count` carry signal). Every position's
+    /// streams advance whether or not the mixer is sounding that position, so
+    /// switching a position on mid-note brings in the held note phase-aligned.
     #[inline]
-    pub fn tick(&mut self, pool: &SamplePool) -> [f32; MAX_MIC_POSITIONS] {
-        let mut output = [0.0_f32; MAX_MIC_POSITIONS];
+    pub fn tick(&mut self, pool: &SamplePool) -> [(f32, f32); MAX_MIC_POSITIONS] {
+        let mut output = [(0.0_f32, 0.0_f32); MAX_MIC_POSITIONS];
         if !self.active {
             return output;
         }
@@ -154,17 +154,17 @@ impl LevainVoice {
         }
 
         let mics = self.mic_count;
-        let mut incoming_primary = [0.0_f32; MAX_MIC_POSITIONS];
+        let mut incoming_primary = [(0.0_f32, 0.0_f32); MAX_MIC_POSITIONS];
         for (mic_sample, playback) in incoming_primary[..mics]
             .iter_mut()
             .zip(self.playback.iter_mut())
         {
             *mic_sample = playback.read_sample(pool);
         }
-        let mut sample = [0.0_f32; MAX_MIC_POSITIONS];
-        let mut steal_fade_sample = [0.0_f32; MAX_MIC_POSITIONS];
-        let mut outgoing_primary = [0.0_f32; MAX_MIC_POSITIONS];
-        let mut outgoing_layer = [0.0_f32; MAX_MIC_POSITIONS];
+        let mut sample = [(0.0_f32, 0.0_f32); MAX_MIC_POSITIONS];
+        let mut steal_fade_sample = [(0.0_f32, 0.0_f32); MAX_MIC_POSITIONS];
+        let mut outgoing_primary = [(0.0_f32, 0.0_f32); MAX_MIC_POSITIONS];
+        let mut outgoing_layer = [(0.0_f32, 0.0_f32); MAX_MIC_POSITIONS];
         let mut gain_new = 1.0_f32;
         let mut gain_old = 0.0_f32;
         let mut legato_crossfade = false;
@@ -272,18 +272,27 @@ impl LevainVoice {
                 let incoming_layer = if self.layer_attached[mic] {
                     self.layer_secondary[mic].read_sample(pool)
                 } else {
-                    0.0
+                    (0.0, 0.0)
                 };
-                let old_output = outgoing_primary[mic] * self.layer_crossfade_gain_primary[mic]
-                    + outgoing_layer[mic] * self.layer_crossfade_gain_secondary[mic];
-                let new_output =
-                    incoming_primary[mic] * primary_gain + incoming_layer * secondary_gain;
+                let old_p_gain = self.layer_crossfade_gain_primary[mic];
+                let old_s_gain = self.layer_crossfade_gain_secondary[mic];
+                let old_output = (
+                    outgoing_primary[mic].0 * old_p_gain + outgoing_layer[mic].0 * old_s_gain,
+                    outgoing_primary[mic].1 * old_p_gain + outgoing_layer[mic].1 * old_s_gain,
+                );
+                let new_output = (
+                    incoming_primary[mic].0 * primary_gain + incoming_layer.0 * secondary_gain,
+                    incoming_primary[mic].1 * primary_gain + incoming_layer.1 * secondary_gain,
+                );
                 let (mic_gain_new, mic_gain_old) = if recorded_transition_crossfade {
                     recorded_transition_gains[mic]
                 } else {
                     (gain_new, gain_old)
                 };
-                sample[mic] = mic_gain_old * old_output + mic_gain_new * new_output;
+                sample[mic] = (
+                    mic_gain_old * old_output.0 + mic_gain_new * new_output.0,
+                    mic_gain_old * old_output.1 + mic_gain_new * new_output.1,
+                );
             }
         } else {
             sample[..mics].copy_from_slice(&incoming_primary[..mics]);
@@ -291,8 +300,12 @@ impl LevainVoice {
                 // Voice-steal de-click: the incoming attack fades in while the
                 // outgoing voice fades out separately (steal_fade_sample).
                 for mic in 0..mics {
-                    steal_fade_sample[mic] = outgoing_primary[mic] * gain_old;
-                    sample[mic] *= gain_new;
+                    steal_fade_sample[mic] = (
+                        outgoing_primary[mic].0 * gain_old,
+                        outgoing_primary[mic].1 * gain_old,
+                    );
+                    sample[mic].0 *= gain_new;
+                    sample[mic].1 *= gain_new;
                 }
             }
 
@@ -304,8 +317,10 @@ impl LevainVoice {
                 for (mic, mic_sample) in sample.iter_mut().enumerate().take(mics) {
                     if self.layer_attached[mic] {
                         let layer_sample = self.layer_secondary[mic].read_sample(pool);
-                        *mic_sample = *mic_sample * self.layer_gain_primary[mic]
-                            + layer_sample * self.layer_gain_secondary[mic];
+                        let p_gain = self.layer_gain_primary[mic];
+                        let s_gain = self.layer_gain_secondary[mic];
+                        mic_sample.0 = mic_sample.0 * p_gain + layer_sample.0 * s_gain;
+                        mic_sample.1 = mic_sample.1 * p_gain + layer_sample.1 * s_gain;
                     }
                 }
             }
@@ -319,9 +334,9 @@ impl LevainVoice {
             self.amp_env.release();
             // ...and once no stream has anything left to read, free the slot
             // rather than sit out the rest of the release envelope. Every
-            // `read_sample` above returns 0.0 from this point, so the voice can
-            // only emit zeros and nothing audible is lost — but the envelope
-            // does not reach the `1e-5` that idles it until 11.5 time
+            // `read_sample` above returns `(0.0, 0.0)` from this point, so the
+            // voice can only emit zeros and nothing audible is lost — but the
+            // envelope does not reach the `1e-5` that idles it until 11.5 time
             // constants have passed, which on a struck one-shot with a long
             // modelled release is tens of seconds of pool held by silence.
             let layer_still_sounding =
@@ -336,18 +351,28 @@ impl LevainVoice {
         // back tilts the voice bright (slide > 0) or dark (slide < 0). Neutral
         // slide skips the filter entirely, so the sample is untouched.
         let tilted = self.expr_slide.abs() > 0.001;
-        let gain = self.gain.tick();
+        let env_gain = env * self.gain.tick();
         let mut energy_input = 0.0_f32;
         for mic in 0..mics {
             let shaped = if tilted {
-                self.tilt_lp[mic] += self.tilt_coeff * (sample[mic] - self.tilt_lp[mic]);
-                let high = sample[mic] - self.tilt_lp[mic];
-                sample[mic] + self.expr_slide * high
+                let s = sample[mic];
+                self.tilt_lp[mic].0 += self.tilt_coeff * (s.0 - self.tilt_lp[mic].0);
+                self.tilt_lp[mic].1 += self.tilt_coeff * (s.1 - self.tilt_lp[mic].1);
+                let high_l = s.0 - self.tilt_lp[mic].0;
+                let high_r = s.1 - self.tilt_lp[mic].1;
+                (
+                    s.0 + self.expr_slide * high_l,
+                    s.1 + self.expr_slide * high_r,
+                )
             } else {
                 sample[mic]
             };
-            output[mic] = shaped * env * gain + steal_fade_sample[mic];
-            energy_input += output[mic].abs();
+            let out = (
+                shaped.0 * env_gain + steal_fade_sample[mic].0,
+                shaped.1 * env_gain + steal_fade_sample[mic].1,
+            );
+            output[mic] = out;
+            energy_input += 0.5 * (out.0.abs() + out.1.abs());
         }
 
         // Track energy for voice monitoring (simple exponential RMS).
@@ -357,8 +382,8 @@ impl LevainVoice {
     }
 
     /// Only the stolen predecessor advances while the incoming attack waits.
-    fn tick_pending_onset(&mut self, pool: &SamplePool) -> [f32; MAX_MIC_POSITIONS] {
-        let mut output = [0.0; MAX_MIC_POSITIONS];
+    fn tick_pending_onset(&mut self, pool: &SamplePool) -> [(f32, f32); MAX_MIC_POSITIONS] {
+        let mut output = [(0.0, 0.0); MAX_MIC_POSITIONS];
         if !self.steal_crossfading {
             return output;
         }
@@ -373,8 +398,10 @@ impl LevainVoice {
             .iter_mut()
             .zip(self.crossfade_playback.iter_mut())
         {
-            *sample = outgoing.read_sample(pool) * gain_old;
-            energy_input += sample.abs();
+            let raw = outgoing.read_sample(pool);
+            let out = (raw.0 * gain_old, raw.1 * gain_old);
+            *sample = out;
+            energy_input += 0.5 * (out.0.abs() + out.1.abs());
         }
         let outgoing_finished = self.crossfade_playback[..self.mic_count]
             .iter()

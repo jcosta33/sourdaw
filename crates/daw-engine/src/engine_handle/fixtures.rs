@@ -13,7 +13,7 @@ use crate::timeline::{timeline_rt_diagnostics_channel, TimelineRtDiagnosticsRead
 use crate::EngineHandle;
 use crate::MASTER_PCM_RING_CAPACITY;
 use rtrb::{Consumer, Producer, RingBuffer};
-use std::sync::atomic::{AtomicBool, AtomicU8};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
@@ -81,7 +81,64 @@ pub(crate) fn engine_handle_fixture(
         retrospective: crate::retrospective::retrospective_capture().0,
         master_pcm_left_rx,
         master_pcm_right_rx,
+        requested_buffer_frames: None,
+        negotiated_buffer_frames: None,
+        supported_buffer_size_range: None,
+        requested_output_device: None,
+        granted_output_device_id: None,
+        granted_output_device_name: None,
+        output_fallback_notice: None,
+        requested_input_device: None,
+        requested_sample_rate: None,
+        supported_sample_rates: Vec::new(),
+        active_project_takes: Vec::new(),
     })
+}
+
+#[cfg(any(test, feature = "command-capture-fixture"))]
+impl EngineHandle {
+    pub fn set_negotiated_buffer_for_test(
+        &mut self,
+        requested: Option<usize>,
+        negotiated: Option<usize>,
+        supported: Option<crate::BufferSizeRange>,
+    ) {
+        self.requested_buffer_frames = requested;
+        self.negotiated_buffer_frames = negotiated;
+        self.supported_buffer_size_range = supported;
+    }
+
+    pub fn set_negotiated_devices_for_test(
+        &mut self,
+        requested_output_device: Option<crate::RequestedAudioDevice>,
+        granted_output_device_id: Option<String>,
+        granted_output_device_name: Option<String>,
+        output_fallback_notice: Option<crate::OutputDeviceFallbackNotice>,
+        requested_input_device: Option<crate::RequestedAudioDevice>,
+    ) {
+        self.requested_output_device = requested_output_device;
+        self.granted_output_device_id = granted_output_device_id;
+        self.granted_output_device_name = granted_output_device_name;
+        self.output_fallback_notice = output_fallback_notice;
+        self.requested_input_device = requested_input_device;
+    }
+
+    pub fn set_negotiated_sample_rate_for_test(
+        &mut self,
+        sample_rate: f32,
+        requested_sample_rate: Option<u32>,
+        supported_sample_rates: Vec<u32>,
+    ) {
+        self.sample_rate = sample_rate;
+        self.requested_sample_rate = requested_sample_rate;
+        self.supported_sample_rates = supported_sample_rates;
+    }
+
+    pub fn push_active_project_take_for_test(&mut self, active: Arc<AtomicBool>) {
+        self.active_project_takes
+            .retain(|flag| flag.load(Ordering::Acquire));
+        self.active_project_takes.push(active);
+    }
 }
 
 /// A command-capture handle, the consumer its commands land in, and the

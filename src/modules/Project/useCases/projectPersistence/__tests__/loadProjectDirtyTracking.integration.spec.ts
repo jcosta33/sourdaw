@@ -173,6 +173,7 @@ vi.mock('#/modules/MIDI/useCases', async (importOriginal) => ({
     setNotesForClip: vi.fn(),
     splitMidiNotesAtBeat: vi.fn(),
 }));
+vi.mock('../helpers/migrateModuleStoresAfterProjection', () => ({ migrateModuleStoresAfterProjection: vi.fn() }));
 vi.mock('../helpers/resetModuleStoresToDefault', () => ({ resetModuleStoresToDefault: mocks.resetModuleStores }));
 vi.mock('../helpers/stopActiveAutoSave', () => ({ stopActiveAutoSave: mocks.stopActiveAutoSave }));
 vi.mock('../helpers/autoSaveHandle', () => ({ setAutoSaveHandle: mocks.setAutoSaveHandle }));

@@ -185,7 +185,7 @@ describe('automation recording across a loop boundary', () => {
         registerCrdtStorageRuntime();
         setAutomationRecordingDependencies({
             getAudioContext: getZeroLatencyContext,
-            getCompensationDelay: getZeroCompensationDelay,
+            getMixLatencySeconds: getZeroCompensationDelay,
         });
         transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 0 });
         seedWriteModeTrack();
