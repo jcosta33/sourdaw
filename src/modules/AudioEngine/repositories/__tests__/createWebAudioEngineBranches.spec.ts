@@ -1170,8 +1170,8 @@ describe('createWebAudioEngine — residual branch coverage', () => {
             // A fresh wire on the ready engine drains pending first, then wires.
             engine.ensureTrackStrip('freshSrc');
             engine.wireSidechainRoute('freshSrc', 'replayTgt', 'replayDev');
-            // The replayed pending route built a sidechain gain.
-            expect(mockCtx.createGain.mock.calls.length).toBeGreaterThan(createGainBefore);
+            // The replayed pending route and the fresh route each built a sidechain gain.
+            expect(mockCtx.createGain.mock.calls.length).toBe(createGainBefore + 2);
             expect(pending.size).toBe(0);
         });
     });

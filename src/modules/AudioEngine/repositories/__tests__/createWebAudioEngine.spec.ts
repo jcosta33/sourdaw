@@ -2984,14 +2984,15 @@ describe('AudioEngine', () => {
             engine.wireSidechainRoute('scSrc', 'scTgt', 'dev1');
             // First wire builds exactly one sidechain GainNode off the source tap.
             expect(mockCtx.createGain.mock.calls.length).toBe(createGainBefore + 1);
-            const connectCallsAfterFirst = (srcStrip.analyserNode.connect as Mock).mock.calls.length;
+            const connectCallsAfterFirst = (srcStrip.preFaderTap.connect as Mock).mock.calls.length;
+            expect(connectCallsAfterFirst).toBe(1);
 
             // Replay (second wire of the identical route) must hit the
             // `sidechainConnections.has(key)` dedupe: no new GainNode, no new
             // connection off the source tap — a pure no-op.
             engine.wireSidechainRoute('scSrc', 'scTgt', 'dev1');
             expect(mockCtx.createGain.mock.calls.length).toBe(createGainBefore + 1);
-            expect((srcStrip.analyserNode.connect as Mock).mock.calls.length).toBe(connectCallsAfterFirst);
+            expect((srcStrip.preFaderTap.connect as Mock).mock.calls.length).toBe(connectCallsAfterFirst);
         });
 
         it('drops a route whose target strip is absent without throwing or building nodes', () => {
