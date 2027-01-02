@@ -15,21 +15,21 @@ export type FactoryPresetMock = {
     isFactory: boolean;
 };
 
-export const arrangementMocks = vi.hoisted(() => ({
+export const arrangementMocks = {
     compileLoadPresetActions: vi.fn(),
     getFactoryPresets: vi.fn<() => FactoryPresetMock[]>(() => []),
     getUserPresets: vi.fn<() => FactoryPresetMock[]>(() => []),
     saveCurrentAsPreset: vi.fn(),
     deleteUserPreset: vi.fn(),
-}));
+};
 
-export const notificationMocks = vi.hoisted(() => ({
+export const notificationMocks = {
     notifyUser: vi.fn(),
-}));
+};
 
-export const loggerMocks = vi.hoisted(() => ({
+export const loggerMocks = {
     warn: vi.fn(),
-}));
+};
 
 vi.mock('#/infra/logger/appLogger', () => ({
     logger: {
@@ -39,17 +39,17 @@ vi.mock('#/infra/logger/appLogger', () => ({
         error: vi.fn(),
         setWriters: vi.fn(),
     },
-}));
+});
 
-export const toasterMocks = vi.hoisted(() => ({
+export const toasterMocks = {
     compileToasterTrackStackActions: vi.fn(),
-}));
+};
 
-export const commandMocks = vi.hoisted(() => ({
+export const commandMocks = {
     executeUserAppAction: vi.fn(),
     executeAppActionBatch: vi.fn(),
-}));
-export const injectedWithheldDeviceTypes = vi.hoisted(() => new Set<string>());
+};
+export const injectedWithheldDeviceTypes = new Set<string>();
 
 vi.mock('#/infra/release/deviceReleaseAdmission', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/infra/release/deviceReleaseAdmission')>();
@@ -64,7 +64,7 @@ vi.mock('#/infra/release/deviceReleaseAdmission', async (importOriginal) => {
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: notificationMocks.notifyUser,
-}));
+});
 
 export const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider>{ui}</TooltipProvider>);
