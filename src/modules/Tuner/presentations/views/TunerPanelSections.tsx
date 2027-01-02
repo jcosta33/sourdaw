@@ -219,7 +219,7 @@ export const TunerStage = ({ panel }: TunerPanelSectionProps): ReactElement => {
 
     return (
         <div className="relative mx-auto my-auto flex w-full max-w-[1168px] flex-col gap-3 @[760px]:block @[760px]:aspect-[2/1]">
-            <div className="relative order-2 aspect-[2/1] w-full overflow-hidden [border-radius:50%_50%_5px_5px/100%_100%_5px_5px] bg-screen shadow-screen @[760px]:order-none @[760px]:absolute @[760px]:inset-0">
+            <div className="relative order-2 aspect-[2/1] w-full overflow-hidden [border-radius:50%_50%_5px_5px/100%_100%_5px_5px] bg-screen shadow-(--shadow-screen) @[760px]:order-none @[760px]:absolute @[760px]:inset-0">
                 {displayComponent}
             </div>
             <div className="order-1 flex flex-wrap items-start justify-between gap-4 @[760px]:contents">
