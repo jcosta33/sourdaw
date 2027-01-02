@@ -1502,7 +1502,6 @@
         border: 1px solid CanvasText;
     }
 
-    .proof-eq-screen svg,
     .proof-dyn-screen svg,
     .proof-dyn-timing-screen svg,
     .proof-img-screen svg,
@@ -1526,6 +1525,13 @@
         --proof-moss: CanvasText;
         --proof-over: Highlight;
         --proof-clip: Highlight;
+    }
+
+    .proof-lim-scr svg,
+    .proof-met-loud-scr svg,
+    .proof-met-tone-scr svg,
+    .proof-met-corr-scr svg {
+        --proof-dev: CanvasText;
     }
 
     .proof-met-unavailable {
