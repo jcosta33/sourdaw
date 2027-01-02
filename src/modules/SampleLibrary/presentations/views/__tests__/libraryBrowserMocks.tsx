@@ -1,7 +1,7 @@
 import { vi, type Mock } from 'vitest';
 
-import { type LibraryBrowser } from '../LibraryBrowser';
 import { type LibraryState } from '../../../stores/libraryStore';
+import { type LibraryBrowser } from '../LibraryBrowser';
 
 type Preview = React.ComponentProps<typeof LibraryBrowser>['preview'];
 
