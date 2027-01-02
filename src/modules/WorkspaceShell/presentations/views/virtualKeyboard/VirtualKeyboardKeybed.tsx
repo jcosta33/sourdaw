@@ -74,31 +74,57 @@ const WhiteKey = ({
     const isC = semitone === 0;
     const isValid = midiNote >= 0 && midiNote <= 127 && WHITE_KEY_SEMITONES.has(semitone);
     const displayOctave = Math.floor(midiNote / 12) - 1;
+    const tabIndex = isFocused ? 0 : -1;
+    const dataPlayable = letter === undefined ? undefined : true;
+    const ariaLabel = keyAriaLabel(midiNote);
+    const content = (
+        <>
+            {letter === undefined ? null : <span className="virtual-keyboard-letter">{letter}</span>}
+            {isC ? <span className="virtual-keyboard-name">C{displayOctave}</span> : null}
+        </>
+    );
+
+    if (!isValid) {
+        return (
+            <div
+                className="virtual-keyboard-white"
+                style={{ width: KEY_W }}
+                tabIndex={tabIndex}
+                data-midi-note={midiNote}
+                data-playable={dataPlayable}
+                aria-label={ariaLabel}
+                aria-pressed={isPressed}
+                aria-keyshortcuts={letter}
+                role="button"
+            >
+                {content}
+            </div>
+        );
+    }
 
     return (
         <div
             className="virtual-keyboard-white"
             style={{ width: KEY_W }}
-            tabIndex={isFocused ? 0 : -1}
-            onPointerDown={isValid ? (event) => handlers.onWhitePointerDown(midiNote, event) : undefined}
-            onPointerUp={isValid ? (event) => handlers.onWhitePointerUp(midiNote, event) : undefined}
-            onPointerEnter={isValid ? (event) => handlers.onWhitePointerEnter(midiNote, event) : undefined}
+            tabIndex={tabIndex}
+            onPointerDown={(event) => handlers.onWhitePointerDown(midiNote, event)}
+            onPointerUp={(event) => handlers.onWhitePointerUp(midiNote, event)}
+            onPointerEnter={(event) => handlers.onWhitePointerEnter(midiNote, event)}
             // Pointer capture retargets every move to this key, so this handler — not the
             // neighbour's pointerenter — is what drives a glissando that began on a white key.
-            onPointerMove={isValid ? handlers.glideToPoint : undefined}
-            onKeyDown={isValid ? (event) => onKeyDown(midiNote, event) : undefined}
-            onKeyUp={isValid ? onKeyUp : undefined}
-            onFocus={isValid ? (event) => onFocus(midiNote, event) : undefined}
-            onBlur={isValid ? onBlur : undefined}
+            onPointerMove={handlers.glideToPoint}
+            onKeyDown={(event) => onKeyDown(midiNote, event)}
+            onKeyUp={onKeyUp}
+            onFocus={(event) => onFocus(midiNote, event)}
+            onBlur={onBlur}
             data-midi-note={midiNote}
-            data-playable={letter === undefined ? undefined : true}
-            aria-label={keyAriaLabel(midiNote)}
+            data-playable={dataPlayable}
+            aria-label={ariaLabel}
             aria-pressed={isPressed}
             aria-keyshortcuts={letter}
             role="button"
         >
-            {letter === undefined ? null : <span className="virtual-keyboard-letter">{letter}</span>}
-            {isC ? <span className="virtual-keyboard-name">C{displayOctave}</span> : null}
+            {content}
         </div>
     );
 };
