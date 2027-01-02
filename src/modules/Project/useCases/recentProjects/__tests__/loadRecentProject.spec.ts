@@ -283,7 +283,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
     runCrdtPersistenceBarrier: vi.fn(),
     sanitizeIncomingCrdtDocument: vi.fn(),
     setupProjectionBridge: vi.fn(),
-    subscribeToCrdtChanges: vi.fn(),
+    subscribeToCrdtChanges: vi.fn(() => () => undefined),
     waitForCrdtDocumentTransition: vi.fn(),
 }));
 vi.mock('../../projectPersistence/helpers/autoSaveHandle', () => ({ setAutoSaveHandle: vi.fn() }));

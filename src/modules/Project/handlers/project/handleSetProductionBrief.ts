@@ -9,6 +9,7 @@ import {
     isAuthorizedProductionBriefReplay,
 } from '../../stores/productionBriefReplayAuthority';
 import { projectStore } from '../../stores/projectStore';
+import { markDirty } from '../../useCases/projectPersistence/saveProject/markDirty';
 
 import { isProductionBriefSessionEntry, restoreProductionBriefSessionEntry } from './productionBriefSessionEntry';
 
@@ -159,7 +160,7 @@ export const handleSetProductionBrief = createHandler<'setProductionBrief'>({
         }
 
         projectStore.set({ ...project, productionBrief: structuredClone(next), updatedAt: next.updatedAt });
-        return { status: 'written' };
+        return { status: 'written', afterCommit: markDirty, afterAmbiguousCommit: markDirty };
     },
     describe: (action) => {
         const current = projectStore.value?.productionBrief;

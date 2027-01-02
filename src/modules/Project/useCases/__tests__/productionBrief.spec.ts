@@ -24,6 +24,7 @@ import { defaultProjectStoreState, projectStore } from '../../stores/projectStor
 import { acceptCreativeIntent } from '../acceptCreativeIntent';
 import { doesProductionBriefAllowActionBatch } from '../doesProductionBriefAllowActionBatch';
 import { getProjectHandlers } from '../getProjectHandlers';
+import { markDirty } from '../projectPersistence/saveProject/markDirty';
 
 describe('production brief', () => {
     beforeEach(() => {
@@ -200,7 +201,11 @@ describe('production brief', () => {
                 type: 'setProductionBrief',
                 payload: { expectedRevision: 0, brief: accepted },
             })
-        ).toEqual({ status: 'written' });
+        ).toEqual({
+            status: 'written',
+            afterCommit: markDirty,
+            afterAmbiguousCommit: markDirty,
+        });
         expect(projectStore.value?.productionBrief.decisions).toEqual([lockedDecision]);
 
         const rewritten: ProductionBrief = {
@@ -250,7 +255,11 @@ describe('production brief', () => {
                 type: 'setProductionBrief',
                 payload: { expectedRevision: 0, brief: accepted },
             })
-        ).toEqual({ status: 'written' });
+        ).toEqual({
+            status: 'written',
+            afterCommit: markDirty,
+            afterAmbiguousCommit: markDirty,
+        });
 
         const rewritten: ProductionBrief = {
             ...accepted,
@@ -295,7 +304,11 @@ describe('production brief', () => {
                 type: 'setProductionBrief',
                 payload: { expectedRevision: 1, brief: superseded },
             })
-        ).toEqual({ status: 'written' });
+        ).toEqual({
+            status: 'written',
+            afterCommit: markDirty,
+            afterAmbiguousCommit: markDirty,
+        });
         expect(projectStore.value?.productionBrief.decisions).toEqual(superseded.decisions);
     });
 
@@ -331,7 +344,11 @@ describe('production brief', () => {
                 type: 'setProductionBrief',
                 payload: { expectedRevision: 0, brief: locked },
             })
-        ).toEqual({ status: 'written' });
+        ).toEqual({
+            status: 'written',
+            afterCommit: markDirty,
+            afterAmbiguousCommit: markDirty,
+        });
 
         const replacement: ProductionBrief['decisions'][number] = {
             ...acceptedDecision,
@@ -396,6 +413,8 @@ describe('production brief', () => {
             })
         ).toEqual({
             status: 'written',
+            afterCommit: markDirty,
+            afterAmbiguousCommit: markDirty,
         });
 
         const reordered: ProductionBrief = {
@@ -432,6 +451,8 @@ describe('production brief', () => {
             })
         ).toEqual({
             status: 'written',
+            afterCommit: markDirty,
+            afterAmbiguousCommit: markDirty,
         });
     });
 
@@ -494,12 +515,20 @@ describe('production brief', () => {
         };
         const description = handleSetProductionBrief.describe(action);
 
-        expect(handleSetProductionBrief.execute(action)).toEqual({ status: 'written' });
+        expect(handleSetProductionBrief.execute(action)).toEqual({
+            status: 'written',
+            afterCommit: markDirty,
+            afterAmbiguousCommit: markDirty,
+        });
         expect(description.inverseAction).toBeDefined();
         if (description.inverseAction?.type !== 'setProductionBrief') {
             throw new Error('Expected a production brief inverse');
         }
-        expect(handleSetProductionBrief.execute(description.inverseAction)).toEqual({ status: 'written' });
+        expect(handleSetProductionBrief.execute(description.inverseAction)).toEqual({
+            status: 'written',
+            afterCommit: markDirty,
+            afterAmbiguousCommit: markDirty,
+        });
         expect(projectStore.value?.productionBrief).toMatchObject({
             revision: 2,
             decisions: [],
@@ -508,7 +537,11 @@ describe('production brief', () => {
         if (description.redoAction?.type !== 'setProductionBrief') {
             throw new Error('Expected a production brief redo');
         }
-        expect(handleSetProductionBrief.execute(description.redoAction)).toEqual({ status: 'written' });
+        expect(handleSetProductionBrief.execute(description.redoAction)).toEqual({
+            status: 'written',
+            afterCommit: markDirty,
+            afterAmbiguousCommit: markDirty,
+        });
         expect(projectStore.value?.productionBrief).toMatchObject({
             revision: 3,
             decisions: next.decisions,
@@ -532,10 +565,12 @@ describe('production brief', () => {
             updatedAt: 110,
         };
 
+        projectStore.set({ ...projectStore.value!, loading: false, dirty: false });
         await executeAppAction({
             type: 'setProductionBrief',
             payload: { expectedRevision: 0, brief: next },
         });
+        expect(projectStore.value?.dirty).toBe(true);
         await undo();
         expect(projectStore.value?.productionBrief).toMatchObject({ revision: 2, locks: [] });
         await redo();

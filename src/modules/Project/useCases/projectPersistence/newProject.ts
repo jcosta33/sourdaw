@@ -40,6 +40,7 @@ import {
     type ProjectLoadTransaction,
     runProjectLoadTransaction,
 } from './helpers/runProjectLoadTransaction';
+import { savedProjectWitness } from './helpers/savedProjectWitness';
 import { stopActiveAutoSave } from './helpers/stopActiveAutoSave';
 
 type NewProjectOptions = {
@@ -280,6 +281,34 @@ function publishFreshProjectMetadata(name: string): ProjectStoreState['projectId
     return metadata.projectId;
 }
 
+async function finalizeNewProjectPersistence(input: {
+    finalize: NewProjectAuthority['finalize'];
+    publishedProjectId: string | undefined;
+    cleanWitness: string | null;
+    onAutosaveReady: () => void;
+}): Promise<boolean> {
+    const { finalize, publishedProjectId, cleanWitness, onAutosaveReady } = input;
+    try {
+        const outcome = await finalize();
+        if (outcome !== 'finalized') {
+            logger.warn(`[newProject] Project reset did not finalize (${outcome}); the project is not durable yet.`);
+            return false;
+        }
+        onAutosaveReady();
+        const current = projectStore.value;
+        if (current?.identityPersistencePending && current.projectId === publishedProjectId) {
+            projectStore.set({ ...current, identityPersistencePending: false });
+        }
+        if (publishedProjectId !== undefined && projectStore.value?.projectId === publishedProjectId) {
+            await savedProjectWitness.recordCleanProjectWitness(publishedProjectId, cleanWitness);
+        }
+        return true;
+    } catch (error) {
+        logger.warn('[newProject] Project reset finalization failed:', error);
+        return false;
+    }
+}
+
 /** Populate, publish and make durable the project the authority switch installed. */
 async function commitNewProject({
     name,
@@ -333,6 +362,8 @@ async function commitNewProject({
     const publishedProjectId = runCommittedStep('project metadata publication', () =>
         publishFreshProjectMetadata(name)
     );
+    runCommittedStep('project metadata Automerge storage write drain', flushAutomergeStorageWrites);
+    const cleanWitness = !projectStore.value?.dirty ? savedProjectWitness.captureCleanProjectWitness() : null;
     runCommittedStep('project cache removal', removeProjectJson);
     runCommittedStep('undo history reset', clearUndoHistory);
     // Bind the empty history before persistence can stamp it or another edit
@@ -353,21 +384,14 @@ async function commitNewProject({
     // writes that conclusion where the next boot reads it. Autosave stays
     // stopped until it answers, because an autosave compacting this project
     // would race the compare-and-swap deciding whether the reset is kept.
-    try {
-        const outcome = await finalize();
-        if (outcome === 'finalized') {
-            runCommittedStep('autosave start', () => setAutoSaveHandle(startCrdtAutoSave()));
-            const current = projectStore.value;
-            if (current?.identityPersistencePending && current.projectId === publishedProjectId) {
-                projectStore.set({ ...current, identityPersistencePending: false });
-            }
-        } else {
-            degraded = true;
-            logger.warn(`[newProject] Project reset did not finalize (${outcome}); the project is not durable yet.`);
-        }
-    } catch (error) {
+    const finalized = await finalizeNewProjectPersistence({
+        finalize,
+        publishedProjectId,
+        cleanWitness,
+        onAutosaveReady: () => runCommittedStep('autosave start', () => setAutoSaveHandle(startCrdtAutoSave())),
+    });
+    if (!finalized) {
         degraded = true;
-        logger.warn('[newProject] Project reset finalization failed:', error);
     }
 
     if (degraded) {
