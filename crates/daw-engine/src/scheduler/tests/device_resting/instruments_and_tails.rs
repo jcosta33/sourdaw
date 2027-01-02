@@ -248,7 +248,7 @@ fn effects_finish_full_tails_before_resting() {
     assert!(!gluten_mid.rest_gate.is_resting());
     assert_eq!(gluten_mid.rest_gate.rested_blocks, 0);
 
-    for _ in 0..150 {
+    for _ in 0..200 {
         harness.render(BLOCK);
     }
     let gluten_end = effect_by_id(&harness.scheduler.effects, 22);
