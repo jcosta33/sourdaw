@@ -28,13 +28,14 @@ import {
     type ProjectDirectoryBinding,
 } from '../../repositories/project/projectDirectoryBinding';
 import { setOpenProjectAudioArrivesFromSession } from '../../stores/projectAudioArrival';
-import { projectLoadFailureStore, type ProjectLoadFailureState } from '../../stores/projectLoadFailureStore';
+import { type ProjectLoadFailureState } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
 import { getDurableProjectOwnerId } from '../getDurableProjectOwnerId';
 import { reportProjectLoadFailure } from '../reportProjectLoadFailure';
 
 import { setAutoSaveHandle } from './helpers/autoSaveHandle';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
+import { finishLoadedProjectDirtyState } from './helpers/finishLoadedProjectDirtyState';
 import {
     type IncomingProjectSourceResult,
     loadIncomingProjectSource,
@@ -52,7 +53,6 @@ import { verifyAudioBufferReferences } from './helpers/verifyAudioBufferReferenc
 import { migrateActiveProjectIdentity } from './migrateActiveProjectIdentity';
 import { prepareProjectDirectoryRead, type PreparedProjectDirectoryRead } from './projectDirectoryRead';
 import { readProjectIdentityTransitionDependencies } from './readProjectIdentityTransitionDependencies';
-import { markDirty } from './saveProject/markDirty';
 import { whenProjectIdentityTransitionDependenciesConfigured } from './whenProjectIdentityTransitionDependenciesConfigured';
 
 const { loadProjectDirectoryBinding } = projectDirectoryBinding;
@@ -369,18 +369,6 @@ async function persistLoadedProjectAudio(input: {
     return { status: 'ok', directoryDurable: persisted.durable };
 }
 
-function clearProjectLoadingState(markDirtyAfterLoad: boolean): void {
-    // Outside batch so clearing loading keeps the dirty tracker from flagging hydration as a user edit (audit M-011).
-    projectLoadFailureStore.set(null);
-    const project = projectStore.value;
-    if (project?.loading) {
-        const dirty = markDirtyAfterLoad ? true : project.dirty;
-        projectStore.set({ ...project, loading: false, initialized: true, dirty });
-    } else if (markDirtyAfterLoad) {
-        markDirty();
-    }
-}
-
 function resolveMediaActivationDirectory(
     activeDirectory: PreparedProjectDirectoryRead | undefined,
     browserFallbackDirectory: PreparedProjectDirectoryRead | undefined
@@ -392,6 +380,19 @@ function resolveMediaActivationDirectory(
         return browserFallbackDirectory;
     }
     return undefined;
+}
+
+async function activateLoadedOriginalMedia(
+    activeDirectory: PreparedProjectDirectoryRead | undefined,
+    browserFallbackDirectory: PreparedProjectDirectoryRead | undefined,
+    isTransactionCurrent: () => boolean
+): Promise<boolean> {
+    const mediaDir = resolveMediaActivationDirectory(activeDirectory, browserFallbackDirectory);
+    if (!mediaDir) {
+        return true;
+    }
+    await projectOriginalMediaPort.activate(mediaDir.projectId, [...mediaDir.media.keys()], isTransactionCurrent);
+    return isTransactionCurrent();
 }
 
 export async function loadProject({
@@ -543,7 +544,16 @@ export async function loadProject({
             return false;
         }
 
-        clearProjectLoadingState(sourceOutcome.markDirtyAfterLoad === true);
+        if (
+            !(await finishLoadedProjectDirtyState({
+                activeDirectory,
+                browserFallbackDirectory,
+                initialMarkDirtyAfterLoad: sourceOutcome.markDirtyAfterLoad,
+                isCurrent: isTransactionCurrent,
+            }))
+        ) {
+            return false;
+        }
 
         const durableOwnerId = getDurableProjectOwnerId();
         if (!isTransactionCurrent() || (!durableOwnerId && (!activeDirectory || directoryDurable))) {
@@ -560,13 +570,8 @@ export async function loadProject({
             }
         }
 
-        const mediaDir = resolveMediaActivationDirectory(activeDirectory, browserFallbackDirectory);
-        if (mediaDir) {
-            const mediaKeys = [...mediaDir.media.keys()];
-            await projectOriginalMediaPort.activate(mediaDir.projectId, mediaKeys, isTransactionCurrent);
-            if (!isTransactionCurrent()) {
-                return false;
-            }
+        if (!(await activateLoadedOriginalMedia(activeDirectory, browserFallbackDirectory, isTransactionCurrent))) {
+            return false;
         }
 
         // Legacy chord migration writes to CRDT persistence, and autosave

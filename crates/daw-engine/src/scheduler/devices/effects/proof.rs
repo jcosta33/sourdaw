@@ -182,6 +182,7 @@ pub struct ProofBody {
     /// chain because the chain only ever holds a permutation it accepted, and
     /// the array a partial write is building is not one yet.
     order: [u8; PROOF_MODULES],
+    release_ms: [f32; 9],
 }
 
 impl ProofBody {
@@ -205,7 +206,14 @@ impl ProofBody {
         Self {
             chain: ProofChain::new(f64::from(sample_rate)),
             order: PROOF_DEFAULT_ORDER,
+            release_ms: [100.0; 9],
         }
+    }
+
+    pub(in crate::scheduler::devices) fn quiet_holdover_frames(&self, sample_rate: f32) -> usize {
+        let max_release_ms = self.release_ms.iter().copied().fold(0.0_f32, f32::max);
+        let holdover_secs = max_release_ms * 0.001 * 18.0 + 0.25;
+        self.latency_samples() as usize + (sample_rate.max(1.0) * holdover_secs).ceil() as usize
     }
 
     /// Process the block in place.
@@ -248,7 +256,14 @@ impl ProofBody {
             // Returning false here would increment unmapped-write diagnostics.
             return true;
         }
-        self.chain.set_param(name, value)
+        let applied = self.chain.set_param(name, value);
+        if applied && value.is_finite() {
+            if let Some(slot) = proof_release_slot(name) {
+                let max_ms = if slot == 0 { 500.0 } else { 2000.0 };
+                self.release_ms[slot] = value.clamp(10.0, max_ms);
+            }
+        }
+        applied
     }
 
     /// Apply a whole patch, on the control thread, before this body crosses the
@@ -301,3 +316,18 @@ impl ProofBody {
 
 #[cfg(test)]
 mod tests;
+
+fn proof_release_slot(name: &str) -> Option<usize> {
+    match name {
+        "lim_release" => Some(0),
+        "dyn_band0_release" => Some(1),
+        "dyn_band1_release" => Some(2),
+        "dyn_band2_release" => Some(3),
+        "dyn_band3_release" => Some(4),
+        "dyneq_band0_release" => Some(5),
+        "dyneq_band1_release" => Some(6),
+        "dyneq_band2_release" => Some(7),
+        "dyneq_band3_release" => Some(8),
+        _ => None,
+    }
+}

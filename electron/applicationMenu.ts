@@ -3,6 +3,9 @@ export const NATIVE_MENU_ACTIONS = [
     'project:import-project',
     'project:import-audio',
     'project:import-midi',
+    'project:open-file',
+    'project:open-audio-file',
+    'project:open-midi-file',
     'project:open-recent',
     'project:open-all',
     'project:save',
@@ -29,6 +32,7 @@ export const NATIVE_MENU_ACTIONS = [
     'view:zoom-in',
     'view:zoom-out',
     'help:show-tour',
+    'help:check-for-updates',
     'help:save-diagnostic-report',
 ] as const;
 
@@ -40,6 +44,7 @@ export type NativeMenuIntent = {
     readonly recentKey?: string;
     readonly projectKey?: string;
     readonly revision?: string;
+    readonly filePath?: string;
 };
 
 export type NativeTextEditOperation = 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll';
@@ -166,6 +171,9 @@ export const dispatchFocusedNativeMenuIntent = ({
     return true;
 };
 
+const isExternalOpenAction = (action: NativeMenuAction): boolean =>
+    action === 'project:open-file' || action === 'project:open-audio-file' || action === 'project:open-midi-file';
+
 export const isNativeMenuIntent = (value: unknown): value is NativeMenuIntent => {
     if (
         typeof value !== 'object' ||
@@ -189,7 +197,18 @@ export const isNativeMenuIntent = (value: unknown): value is NativeMenuIntent =>
     if (!validFields) {
         return false;
     }
-    const isCloseOperation = value.action === 'project:save' || value.action === 'project:discard';
+    const action = value.action as NativeMenuAction;
+    const hasFilePath = 'filePath' in value;
+    if (hasFilePath && (typeof value.filePath !== 'string' || value.filePath.trim().length === 0)) {
+        return false;
+    }
+    if (isExternalOpenAction(action)) {
+        return hasFilePath;
+    }
+    if (hasFilePath) {
+        return false;
+    }
+    const isCloseOperation = action === 'project:save' || action === 'project:discard';
     const hasCloseCorrelation = 'requestId' in value || 'projectKey' in value || 'revision' in value;
     return (
         !isCloseOperation ||
@@ -312,6 +331,7 @@ export const createApplicationMenuTemplate = ({
         submenu: [
             action('Show Tour Again', undefined, send, 'help:show-tour'),
             { type: 'separator' },
+            action('Check for Updates…', undefined, send, 'help:check-for-updates'),
             action('Save Diagnostic Report…', undefined, send, 'help:save-diagnostic-report'),
         ],
     },

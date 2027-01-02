@@ -2,6 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import {
     CARD_FOCUS_BAND_CLASS_NAME,
@@ -53,6 +54,11 @@ describe('InstrumentCard', () => {
         render(<InstrumentCard deviceId="levain" label="Levain" kind="Orchestra" description="d" onClick={vi.fn()} />);
         const art = screen.getByRole('button').querySelector('svg');
         expect(art).toHaveClass('forced-colors:hidden');
+    });
+
+    it('keeps the shared forced-colours outline on its button', () => {
+        render(<InstrumentCard deviceId="levain" label="Levain" kind="Orchestra" description="d" onClick={vi.fn()} />);
+        expect(screen.getByRole('button')).toHaveClass(...FORCED_EDGE_CLASS_NAME.split(' '));
     });
 
     it.each(DEVICE_IDS)('reads the %s device colour from its own literal device class', (deviceId) => {

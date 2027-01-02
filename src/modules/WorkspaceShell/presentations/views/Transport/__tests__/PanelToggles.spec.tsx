@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     toggleVirtualKeyboard: vi.fn(),
     toggleChatPanel: vi.fn(),
     toggleAiPanel: vi.fn(),
+    checkForAppUpdate: vi.fn(async () => ({ status: 'up-to-date', currentVersion: '0.1.0' })),
     openDiagnosticReportDialog: vi.fn(),
     openPreferencesDialog: vi.fn(),
     openBrowserMacrosTab: vi.fn(),
@@ -41,6 +42,9 @@ vi.mock('#/modules/AiGeneration/useCases', () => ({
     toggleAiPanel: mocks.toggleAiPanel,
 }));
 
+vi.mock('#/modules/WorkspaceShell/useCases/appUpdate/checkForAppUpdate', () => ({
+    checkForAppUpdate: mocks.checkForAppUpdate,
+}));
 vi.mock('#/modules/WorkspaceShell/useCases/dialogs/openDiagnosticReportDialog', () => ({
     openDiagnosticReportDialog: mocks.openDiagnosticReportDialog,
 }));
@@ -119,6 +123,7 @@ describe('PanelToggles', () => {
     });
 
     afterEach(() => {
+        delete (window as { sourdaw?: unknown }).sourdaw;
         const state = shortcutStore.value;
         if (state !== null) {
             shortcutStore.set({ ...state, customMappings: {} });
@@ -275,5 +280,15 @@ describe('PanelToggles', () => {
         const keys = screen.getByRole('group', { name: 'Panel toggles' });
         expect(keys).toHaveTextContent('Toggle Browser');
         expect(keys).not.toHaveTextContent('()');
+    });
+
+    it('offers Check for Updates… on desktop and triggers a manual update check', () => {
+        (window as { sourdaw?: unknown }).sourdaw = {};
+        renderToggles();
+
+        const item = openViewMenu().getByRole('menuitem', { name: 'Check for Updates…' });
+        fireEvent.click(item);
+
+        expect(mocks.checkForAppUpdate).toHaveBeenCalledWith({ manual: true });
     });
 });

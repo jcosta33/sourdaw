@@ -13,16 +13,16 @@ import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
 import { ScrollArea } from '#/components/ui/scroll-area';
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
-import { decodeAudioFile } from '#/modules/AudioEngine/useCases';
 import { LibraryBrowser, LibrarySourceBpmDraftsProvider } from '#/modules/SampleLibrary/presentations/views';
-import { AUDIO_ACCEPT_ATTRIBUTE, isAudioFile } from '#/utils/audioFileExtensions';
-import { notifyUser } from '#/utils/Notification/notifyUser';
+import { AUDIO_ACCEPT_ATTRIBUTE } from '#/utils/audioFileExtensions';
 
 import { addBrowserSample } from '../../useCases/addBrowserSample';
 import { loadSidebarFavorites } from '../../useCases/sidebar-favorites/load-sidebar-favorites';
 import { saveSidebarFavorites } from '../../useCases/sidebar-favorites/save-sidebar-favorites';
 import { RailBackBar } from '../components/Sidebar/RailBackBar';
-import { useImportedSampleResidency } from '../hooks/useImportedSampleResidency';
+import { type SampleItem } from '../components/Sidebar/sidebarConstants';
+import { previewImportedSample } from '../hooks/previewImportedSample';
+import { useImportedSamples } from '../hooks/useImportedSamples';
 import { usePreviewAudio } from '../hooks/usePreviewAudio';
 import { useTracks } from '../hooks/useTracks';
 
@@ -42,15 +42,6 @@ import { SamplesTab } from './Sidebar/SamplesTab';
 import { type SidebarRoute, type SidebarPanelActions } from './Sidebar/SidebarTypes';
 
 export type { SidebarRoute, SidebarPanelActions };
-
-type UserSample = {
-    id: string;
-    name: string;
-    category: string;
-    duration: string;
-    audioBufferId: string;
-    durationSeconds: number;
-};
 
 type SidebarProps = {
     style?: CSSProperties;
@@ -90,17 +81,6 @@ type SidebarRouteContentProps = {
     panelActions?: SidebarPanelActions;
     panelRef?: RefObject<HTMLElement | null>;
 };
-
-/** User-imported samples only — no placeholder data */
-const SAMPLE_LIBRARY: { id: string; name: string; category: string; duration: string }[] = [];
-
-/** Reads a duration as m:ss. */
-function formatClockDuration(seconds: number): string {
-    const totalSeconds = Math.round(seconds);
-    const minutes = Math.floor(totalSeconds / 60);
-    const remainder = totalSeconds % 60;
-    return `${minutes}:${remainder.toString().padStart(2, '0')}`;
-}
 
 const TAB_ITEMS = [
     { id: 'instruments', label: 'Instruments', className: 'flex-[1.35]' },
@@ -312,12 +292,12 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
     // The tabs' content shares one inset, so its rows share both edges; a menu-opened view cancels it.
     const usesInsetLayout = shownView === null;
     const nonFillTabPanelClassName = usesInsetLayout ? 'h-full pr-1.5' : 'h-full pl-1 pr-0.5';
-    const [userSamples, setUserSamples] = useState<UserSample[]>([]);
+    const imported = useImportedSamples();
+    const userSamples = imported.samples;
     const [favorites, setFavorites] = useState<Set<string>>(loadSidebarFavorites);
     const { tracks, selectedTrackId } = useTracks();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const preview = usePreviewAudio();
-    const importedSampleHold = useImportedSampleResidency();
 
     useRequestedTab(requestedTab, setShownView);
 
@@ -328,43 +308,6 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
         preview.stop();
         onRequestedTabShown?.();
     }, [requestedTab, preview, onRequestedTabShown]);
-
-    const handleFileImport = async (files: FileList | null) => {
-        if (!files) {
-            return;
-        }
-        for (const file of Array.from(files)) {
-            const hold = importedSampleHold();
-            if (hold === null) {
-                break;
-            }
-            const isAudio = file.type.startsWith('audio/') || isAudioFile(file.name);
-            if (!isAudio) {
-                continue;
-            }
-
-            try {
-                const { id: bufferId, buffer } = await decodeAudioFile(file, hold);
-                const name = file.name.replace(/\.[^.]+$/, '');
-                setUserSamples((prev) => [
-                    ...prev,
-                    {
-                        id: `user-${bufferId}`,
-                        name,
-                        category: 'Imported',
-                        duration: formatClockDuration(buffer.duration),
-                        audioBufferId: bufferId,
-                        durationSeconds: buffer.duration,
-                    },
-                ]);
-            } catch {
-                if (importedSampleHold() === null) {
-                    break;
-                }
-                notifyUser(`Failed to import "${file.name}" — unsupported format or corrupt file`, 'error');
-            }
-        }
-    };
 
     const toggleFavorite = (id: string) => {
         setFavorites((prev) => {
@@ -379,8 +322,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
         });
     };
 
-    const allSamples = [...SAMPLE_LIBRARY, ...userSamples];
-    const filteredSamples = allSamples.filter(
+    const filteredSamples = userSamples.filter(
         (state) =>
             !searchQuery.trim() ||
             state.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -392,6 +334,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
     );
 
     const selectedTrack = tracks.find((track) => track.id === selectedTrackId) ?? null;
+    const onPreviewImported = (sample: SampleItem): boolean => previewImportedSample(sample.id, sample.name, preview);
     const crossKindSearch = useCrossKindSearch({
         query: crossKindQuery,
         activeTab,
@@ -400,6 +343,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
         userSamples,
         favorites,
         preview,
+        onPreviewImported,
         panelActions,
     });
     const libraryFillsPanel =
@@ -413,7 +357,12 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
         if (libSubTab === 'folders') {
             return (
                 <div className="flex min-h-0 flex-1 flex-col" data-testid="browser-folders-content">
-                    <LibraryBrowser preview={preview.library} onAddSample={(sample) => void addBrowserSample(sample)} />
+                    <LibraryBrowser
+                        preview={preview.library}
+                        onAddSample={(sample) => {
+                            void addBrowserSample(sample);
+                        }}
+                    />
                 </div>
             );
         }
@@ -425,7 +374,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
                     onDragOver={(event) => event.preventDefault()}
                     onDrop={(event) => {
                         event.preventDefault();
-                        void handleFileImport(event.dataTransfer.files);
+                        void imported.importFiles(event.dataTransfer.files);
                     }}
                 >
                     <input
@@ -435,7 +384,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
                         multiple
                         className="hidden"
                         onChange={(event) => {
-                            void handleFileImport(event.target.files);
+                            void imported.importFiles(event.target.files);
                             event.target.value = '';
                         }}
                     />
@@ -444,7 +393,13 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
                         onImport={() => fileInputRef.current?.click()}
+                        onRemove={(sample) => {
+                            void imported.remove(sample);
+                        }}
+                        status={imported.status}
+                        unreadableCount={imported.unreadableCount}
                         preview={preview}
+                        onPreviewImported={onPreviewImported}
                     />
                 </div>
             );
@@ -468,7 +423,10 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
                     idPrefix={LIBRARY_SUB_TAB_ID_PREFIX}
                     activeId={libSubTab}
                     items={LIBRARY_SUB_TAB_ITEMS}
-                    onChange={setLibSubTab}
+                    onChange={(tab) => {
+                        preview.stop();
+                        setLibSubTab(tab);
+                    }}
                     className="shrink-0 pb-2 [--daw-tab-strip-arrow-ground:var(--surface-plate-top)]"
                     size="browser"
                     equalWidth

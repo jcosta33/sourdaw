@@ -88,6 +88,18 @@ describe('linkedDeviceParameterValues', () => {
         expect(linkedDeviceParameterValues('gluten', 'vcaType', 1.9)).toEqual({ vcaCharacter: 0.003 });
     });
 
+    it('derives exact Gluten Amount decimals and strictly distinct integer steps across 0..100', () => {
+        expect(linkedDeviceParameterValues('gluten', 'amount', 80)).toEqual({ threshold: -33, ratio: 6.8 });
+        expect(linkedDeviceParameterValues('gluten', 'amount', 90)).toEqual({ threshold: -36.5, ratio: 7.4 });
+
+        for (let amount = 1; amount <= 100; amount++) {
+            const prev = linkedDeviceParameterValues('gluten', 'amount', amount - 1);
+            const curr = linkedDeviceParameterValues('gluten', 'amount', amount);
+            expect(curr.threshold).not.toBe(prev.threshold);
+            expect(curr.ratio).not.toBe(prev.ratio);
+        }
+    });
+
     it('gives nothing for any other parameter or device', () => {
         expect(linkedDeviceParameterValues('gluten', 'threshold', -12)).toEqual({});
         expect(linkedDeviceParameterValues('crust', 'amount', 50)).toEqual({});

@@ -218,6 +218,10 @@ test('native transcript stays a draft until explicit submission and confirmation
                 collect: () => refuse('diagnosticReport.collect'),
                 save: () => refuse('diagnosticReport.save'),
             },
+            appUpdate: {
+                check: () => refuse('appUpdate.check'),
+                openReleasePage: () => refuse('appUpdate.openReleasePage'),
+            },
         };
         window.__SOURDAW_VOICE_BOUNDARY__ = probe;
         Reflect.set(window, 'sourdaw', bridge);

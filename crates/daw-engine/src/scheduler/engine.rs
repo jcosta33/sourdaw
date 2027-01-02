@@ -118,6 +118,7 @@ pub struct AudioScheduler {
     /// the only consumer — nothing in this file branches on it, which is what
     /// keeps a shadowed engine rendering exactly what an audible one renders.
     pub(in crate::scheduler) monitor_shadowed: bool,
+    pub(in crate::scheduler) device_resting_enabled: bool,
     /// Loop seams this engine has closed, for
     /// [`TransportPositionSnapshot::loop_wraps`].
     pub(in crate::scheduler) loop_wraps: u64,
@@ -236,6 +237,7 @@ impl AudioScheduler {
             // its topology, which is applied before any block that could hold
             // that session's programme.
             monitor_shadowed: false,
+            device_resting_enabled: true,
             loop_wraps: 0,
             last_wrap_frame: 0,
             loop_pass: LoopPass::Entry,
@@ -401,6 +403,11 @@ impl AudioScheduler {
     /// Absolute frame of the next block's first sample.
     pub const fn playhead_frames(&self) -> u64 {
         self.playhead_frames
+    }
+
+    #[cfg(test)]
+    pub fn set_device_resting_enabled(&mut self, enabled: bool) {
+        self.device_resting_enabled = enabled;
     }
 }
 impl Drop for AudioScheduler {

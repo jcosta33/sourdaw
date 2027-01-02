@@ -95,7 +95,7 @@ const RETRIED_CHUNK = bytesToBase64(bytesOf('fresh-host-edit'));
 
 /**
  * Minimal in-memory IndexedDB double covering the surface the project snapshot
- * writer uses: open, readwrite transaction, objectStore.put. Installed once and
+ * writer uses: open, readwrite transaction, objectStore.get/put/delete. Installed once and
  * shared across the file, because the project storage module holds its database
  * handle for the whole worker; each test deletes the key it will assert on.
  */
@@ -126,6 +126,11 @@ const indexedDbValues = (() => {
         put: (value: string, key: string) =>
             makeRequest(() => {
                 backing.set(key, value);
+                return undefined;
+            }),
+        delete: (key: string) =>
+            makeRequest(() => {
+                backing.delete(key);
                 return undefined;
             }),
     };

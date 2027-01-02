@@ -15,7 +15,9 @@ import {
 import { useStore } from '#/infra/store/useStore';
 import { aiStore } from '#/modules/AiGeneration/stores';
 import { toggleAiPanel } from '#/modules/AiGeneration/useCases';
+import { isDesktopRuntime } from '#/utils/desktopRuntime';
 
+import { checkForAppUpdate } from '../../../useCases/appUpdate/checkForAppUpdate';
 import { openDiagnosticReportDialog } from '../../../useCases/dialogs/openDiagnosticReportDialog';
 import { openPreferencesDialog } from '../../../useCases/dialogs/openPreferencesDialog';
 import { openBrowserMacrosTab } from '../../../useCases/togglePanel/panelToggles/openBrowserMacrosTab';
@@ -83,6 +85,16 @@ const ViewMenuFooterEntries = (): ReactElement => (
     <>
         <DropdownMenuSeparator />
         <PreferencesEntry />
+        {isDesktopRuntime() ? (
+            <DropdownMenuItem
+                onSelect={() => {
+                    void checkForAppUpdate({ manual: true });
+                }}
+                data-testid="check-for-updates"
+            >
+                Check for Updates…
+            </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem onSelect={openDiagnosticReportDialog} data-testid="save-diagnostic-report">
             Save Diagnostic Report…
         </DropdownMenuItem>

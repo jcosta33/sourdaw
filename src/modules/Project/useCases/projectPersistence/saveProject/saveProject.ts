@@ -17,6 +17,7 @@ import { getRecentProjects } from '../../recentProjects/helpers';
 import { exportProjectFile } from '../fileIO/exportProjectFile';
 import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
 import { staleJoinIdentityCleanup } from '../helpers/clearStaleJoinIdentity';
+import { savedProjectWitness } from '../helpers/savedProjectWitness';
 import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
 import { migrateActiveProjectIdentity } from '../migrateActiveProjectIdentity';
 
@@ -217,7 +218,12 @@ async function commitLockedProjectSnapshot(input: {
         addToRecentProjects(built.data.meta.name, recentKey, built.data.meta.projectId);
         assertSnapshotContinuation(audioDurabilityReceipt);
 
-        return applyLockedSnapshotResult(folderOutcome, context);
+        const committed = applyLockedSnapshotResult(folderOutcome, context);
+        if (committed && projectStore.value?.dirty === false) {
+            const savedWitness = savedProjectWitness.captureCleanProjectWitness();
+            await savedProjectWitness.recordCleanProjectWitness(context.projectId, savedWitness);
+        }
+        return committed;
     } finally {
         audioDurabilityReceipt?.release();
     }

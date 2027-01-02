@@ -152,7 +152,7 @@ export const MINIMOOG_LEAD_GUIDANCE = instrumentGuidance(
         'detune sets the pitch spread; glide sets the pitch-smoothing time; osc3 sets the third saw level; lfo_rate and lfo_depth modulate pitch and cutoff; cutoff, resonance, env_amount and the ADSR shape the filter.',
     ],
     [
-        'At resonance near 25 the ladder self-oscillates, and a dense full-level chord of eight voices can overdrive the output.',
+        'At resonance near 25 the ladder is bounded below self-oscillation; eight full-level voices can overdrive the output.',
     ]
 );
 
@@ -215,17 +215,17 @@ export const MINIMOOG_LEAD_PARAMETER_GUIDANCE: Readonly<Record<string, DevicePar
             'resonance sets the peak at this corner; env_amount adds the envelope and lfo_depth adds the LFO swing to this base.',
         ],
         [
-            'The filter reads cutoff on a logarithmic scale up to 18 kHz, so high cutoff with high resonance can self-oscillate.',
+            'The filter reads cutoff on a logarithmic scale up to 18 kHz, so high cutoff with high resonance rings strongly.',
         ],
         noExternalModulation
     ),
     resonance: parameterGuidance(
         'Ladder-filter resonance amount',
-        'Raises the peak at cutoff from a flat response at 0.707 toward self-oscillation at 25.',
+        'Raises the cutoff peak from flat at 0.707 toward strong bounded resonance at 25.',
         1,
         8,
         ['cutoff decides where the resonant peak sits; env_amount and lfo_depth sweep the filter through it.'],
-        ['Near 25 the ladder self-oscillates at cutoff, adding a sine tone that the gain stage can amplify.'],
+        ['Above 18 resonance compresses smoothly toward a bounded peak below self-oscillation.'],
         noExternalModulation
     ),
     env_amount: parameterGuidance(

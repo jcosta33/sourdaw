@@ -122,6 +122,7 @@ mac:
             - CFBundleTypeName: Sourdaw Project
               CFBundleTypeRole: Editor
               LSHandlerRank: Owner
+              CFBundleTypeIconFile: icon.icns
               CFBundleTypeExtensions:
                   - sourdaw
               LSItemContentTypes:
@@ -137,15 +138,23 @@ mac:
               LSHandlerRank: Alternate
               CFBundleTypeExtensions:
                   - wav
+                  - wave
                   - mp3
-                  - flac
                   - ogg
+                  - flac
                   - aiff
+                  - aif
+                  - aac
+                  - m4a
+                  - webm
+                  - opus
         UTExportedTypeDeclarations:
             - UTTypeIdentifier: com.sourdaw.project
               UTTypeDescription: Sourdaw Project File
+              UTTypeIconFile: icon.icns
               UTTypeConformsTo:
-                  - public.json
+                  - public.data
+                  - public.content
               UTTypeTagSpecification:
                   public.filename-extension:
                       - sourdaw
@@ -156,6 +165,12 @@ dmg:
 # The Windows installer uses the addon and scan helper built on a native x64 runner.
 win:
     icon: build/icons/icon.ico
+    fileAssociations:
+        - ext: sourdaw
+          name: Sourdaw Project
+          description: Sourdaw Project File
+          icon: icons/icon.ico
+          role: Editor
     target:
         - target: nsis
           arch:
@@ -169,6 +184,24 @@ nsis:
 linux:
     icon: build/icons
     category: AudioVideo;Audio;AudioVideoEditing
+    fileAssociations:
+        - ext: sourdaw
+          name: Sourdaw Project
+          mimeType: application/x-sourdaw-project
+    mimeTypes:
+        - audio/wav
+        - audio/x-wav
+        - audio/mpeg
+        - audio/ogg
+        - audio/flac
+        - audio/aiff
+        - audio/x-aiff
+        - audio/aac
+        - audio/mp4
+        - audio/webm
+        - audio/opus
+        - audio/midi
+        - audio/x-midi
     target:
         - target: AppImage
           arch:

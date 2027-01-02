@@ -39,6 +39,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     clearReportedLatency: vi.fn(),
     createRuntimeGraphTopologyFingerprint: vi.fn(),
     decodeAudioFile: vi.fn(),
+    decodeAudioFileBuffer: vi.fn(),
     ensureBusStrip: vi.fn(),
     garbageCollectCachedAudioBuffersByAge: vi.fn(),
     garbageCollectCachedAudioBuffersBySize: vi.fn(),
@@ -111,6 +112,7 @@ const renderSamplesTab = ({ preview = createPreview(), samples = mockSamples }: 
             onToggleFavorite={vi.fn<(id: string) => void>()}
             onImport={onImport}
             preview={preview}
+            onPreviewImported={() => false}
         />
     );
 
@@ -136,6 +138,22 @@ const cachedBuffer: AudioBuffer = {
 };
 
 describe('SamplesTab', () => {
+    it('shows an unreadable notice while retaining healthy entries and import', () => {
+        renderWithTooltip(
+            <SamplesTab
+                samples={mockSamples}
+                favorites={new Set()}
+                onToggleFavorite={vi.fn()}
+                onImport={vi.fn()}
+                preview={createPreview()}
+                onPreviewImported={() => false}
+                unreadableCount={1}
+            />
+        );
+        expect(screen.getByText('Some imported samples could not be read.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Add Kick to timeline' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Import' })).toBeEnabled();
+    });
     it('shows the sample count beside an Import key that opens the file picker', () => {
         const { onImport } = renderSamplesTab();
 
@@ -252,6 +270,7 @@ describe('SamplesTab', () => {
                 onToggleFavorite={onToggleFavorite}
                 onImport={vi.fn<() => void>()}
                 preview={createPreview()}
+                onPreviewImported={() => false}
             />
         );
 
@@ -302,7 +321,7 @@ describe('SamplesTab', () => {
         renderSamplesTab();
 
         expect(screen.getByText('2 samples')).toBeInTheDocument();
-        expect(screen.getByText('Drop audio files here, or use Import.')).toBeInTheDocument();
+        expect(screen.getByText(/Saved in this app profile/)).toBeInTheDocument();
     });
 
     it('says once that there are no samples, with no box, icon or repeated instruction', () => {
@@ -313,7 +332,7 @@ describe('SamplesTab', () => {
         expect(sentence.tagName).toBe('P');
         expect(sentence.querySelector('svg')).toBeNull();
         expect(sentence.parentElement?.querySelector('svg, .daw-empty-state-surface')).toBeNull();
-        expect(screen.getByText('Drop audio files here, or use Import.')).toBeInTheDocument();
+        expect(screen.getByText(/Saved in this app profile/)).toBeInTheDocument();
         expect(screen.queryByText(/drag audio files/i)).not.toBeInTheDocument();
     });
 

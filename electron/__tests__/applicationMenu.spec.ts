@@ -4,6 +4,7 @@ import {
     applyNativeTextEdit,
     createApplicationMenuTemplate,
     dispatchFocusedNativeMenuIntent,
+    isNativeMenuIntent,
 } from '../applicationMenu.js';
 
 describe('createApplicationMenuTemplate', () => {
@@ -35,6 +36,7 @@ describe('createApplicationMenuTemplate', () => {
         ['View', 'Zoom to Fit', undefined, { action: 'view:zoom-fit' }],
         ['View', 'Zoom to Selection', undefined, { action: 'view:zoom-selection' }],
         ['Help', 'Show Tour Again', undefined, { action: 'help:show-tour' }],
+        ['Help', 'Check for Updates…', undefined, { action: 'help:check-for-updates' }],
         ['Help', 'Save Diagnostic Report…', undefined, { action: 'help:save-diagnostic-report' }],
     ])('routes %s > %s with its product intent and accelerator', (menuLabel, itemLabel, accelerator, intent) => {
         const send = vi.fn();
@@ -226,5 +228,18 @@ describe('createApplicationMenuTemplate', () => {
 
         expect(zoomToFit).not.toHaveProperty('accelerator');
         expect(zoomToSelection).not.toHaveProperty('accelerator');
+    });
+
+    it('validates external-open filePath intents strictly', () => {
+        expect(isNativeMenuIntent({ action: 'project:open-file', filePath: '/projects/song.sourdaw' })).toBe(true);
+        expect(isNativeMenuIntent({ action: 'project:open-audio-file', filePath: '/audio/kick.wav' })).toBe(true);
+        expect(isNativeMenuIntent({ action: 'project:open-midi-file', filePath: '/midi/lead.mid' })).toBe(true);
+
+        expect(isNativeMenuIntent({ action: 'project:open-file' })).toBe(false);
+        expect(isNativeMenuIntent({ action: 'project:open-file', filePath: '' })).toBe(false);
+        expect(isNativeMenuIntent({ action: 'project:open-file', filePath: '   ' })).toBe(false);
+        expect(isNativeMenuIntent({ action: 'project:open-audio-file', filePath: 42 })).toBe(false);
+        expect(isNativeMenuIntent({ action: 'project:open-midi-file' })).toBe(false);
+        expect(isNativeMenuIntent({ action: 'project:new', filePath: '/projects/song.sourdaw' })).toBe(false);
     });
 });

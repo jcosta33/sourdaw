@@ -34,6 +34,7 @@ import {
     type AudioGraphRemoveDeviceCommand,
     type AudioGraphRemoveSendCommand,
     type AudioGraphRemoveVcaTrackCommand,
+    type AudioGraphSavedDetectorCommand,
     type AudioGraphSetStripSoloCommand,
     type AudioGraphSetStripSoloSafeCommand,
     type AudioGraphSetStripVcaAssignmentCommand,
@@ -58,6 +59,7 @@ export type AudioGraphCommand =
     | AudioGraphCreateBusStripCommand
     | AudioGraphSetTrackOutputCommand
     | AudioGraphClapAuxReturnCommand
+    | AudioGraphSavedDetectorCommand
     | AudioGraphSetTrackInputMonitoringCommand
     | AudioGraphReleaseTrackInputCarrierCommand
     | AudioGraphAddSendCommand

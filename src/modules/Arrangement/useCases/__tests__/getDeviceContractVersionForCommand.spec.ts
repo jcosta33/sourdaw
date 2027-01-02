@@ -71,6 +71,10 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'faust-fm-synth': 'descriptor-v1:57b679d9',
     // #8748 documents the electric piano's 0.45 per-voice headroom scale in ELECTRIC_PIANO_GUIDANCE.
     'faust-rhodes': 'descriptor-v1:0a8866b4',
+    // #11098 updates Minimoog Lead guidance to describe its bounded resonance ceiling below self-oscillation.
+    'faust-minimoog-lead': 'descriptor-v1:5bbe15cf',
+    // #11418 updates Physical Model String guidance for per-second T60, body cutoff, DC blocking, and soft-limiting.
+    'faust-physical-model-string': 'descriptor-v1:ddfb5b92',
     // The gain utility declares its Invert Phase switch (#10213).
     'faust-gain-utility': 'descriptor-v1:b5810593',
     // Levain declares absent-field defaults for its 8 performance knobs for undo.

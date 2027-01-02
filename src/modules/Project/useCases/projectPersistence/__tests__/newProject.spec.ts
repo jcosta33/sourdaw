@@ -140,6 +140,7 @@ vi.mock('#/modules/PluginHost/useCases', () => ({
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureDurableDocumentWitness: vi.fn(() => 'fixture-witness'),
+    durableDocumentMatchesLiveIgnoringSaveWrites: vi.fn(() => true),
     captureProjectRootIdentity: vi.fn(() => 'fixture-root'),
     captureProjectRevision: vi.fn(),
     compactProject: vi.fn().mockResolvedValue(undefined),

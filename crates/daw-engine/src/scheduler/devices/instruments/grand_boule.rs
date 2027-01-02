@@ -24,6 +24,7 @@ use crate::scheduler::midi_rules::MIDI_SWITCH_THRESHOLD;
 use crate::scheduler::midi_rules::MIDI_VELOCITY_FULL_SCALE;
 use crate::timeline::BuiltinParamName;
 use daw_dsp::grand_boule::GrandBouleInstance;
+use daw_dsp::primitives::ProcessLifecycle;
 use std::num::NonZeroU32;
 
 pub(in crate::scheduler) mod constants;
@@ -60,6 +61,10 @@ pub struct GrandBouleBody {
     /// above: a capture standing holds a released key exactly as the damper
     /// does.
     sostenuto_engaged: bool,
+    sample_rate: f32,
+    settle_frames_remaining: usize,
+    #[cfg(test)]
+    pub(in crate::scheduler) rested_runs: u64,
 }
 
 impl GrandBouleBody {
@@ -73,7 +78,16 @@ impl GrandBouleBody {
             pending_preview_count: 0,
             damper_position: 0.0,
             sostenuto_engaged: false,
+            sample_rate,
+            settle_frames_remaining: 0,
+            #[cfg(test)]
+            rested_runs: 0,
         }
+    }
+
+    #[inline]
+    fn settle_frames_for_rate(sample_rate: f32) -> usize {
+        (sample_rate.max(1.0) * 0.5).ceil() as usize
     }
 
     pub(in crate::scheduler::devices) fn enqueue_preview(
@@ -164,6 +178,7 @@ impl GrandBouleBody {
     ///
     /// Nothing here allocates: the runs write into buffers the instrument
     /// already owns, and the events are pushed into its fixed block list.
+    #[cfg(test)]
     pub(in crate::scheduler::devices) fn process(
         &mut self,
         left: &mut [f32],
@@ -171,6 +186,18 @@ impl GrandBouleBody {
         frames: usize,
         events: &[MidiNoteEvent],
         diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) {
+        self.process_with_resting(left, right, frames, events, diagnostics, true);
+    }
+
+    pub(in crate::scheduler::devices) fn process_with_resting(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        frames: usize,
+        events: &[MidiNoteEvent],
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+        resting_enabled: bool,
     ) {
         let mut next_event = 0;
         let mut rendered = 0;
@@ -191,7 +218,21 @@ impl GrandBouleBody {
                 self.push_event(event, at.saturating_sub(rendered) as u32, diagnostics);
                 next_event += 1;
             }
-            self.render_run(&mut left[rendered..run_end], &mut right[rendered..run_end]);
+            if resting_enabled
+                && self.pending_preview_count == 0
+                && self.settle_frames_remaining == 0
+                && self.instance.lifecycle_state() == ProcessLifecycle::SLEEP_CODE
+            {
+                #[cfg(test)]
+                {
+                    self.rested_runs += 1;
+                }
+            } else {
+                let run_frames = run_end - rendered;
+                self.settle_frames_remaining =
+                    self.settle_frames_remaining.saturating_sub(run_frames);
+                self.render_run(&mut left[rendered..run_end], &mut right[rendered..run_end]);
+            }
             rendered = run_end;
         }
     }
@@ -235,48 +276,51 @@ impl GrandBouleBody {
                     diagnostics.record_scheduler_event_buffer_overflow(1);
                 }
             }
-            MidiChannelMessage::ControlChange { controller, value } => match controller {
-                CC_SUSTAIN_PEDAL => {
-                    let position = f32::from(value) / MIDI_CONTROLLER_FULL_SCALE;
-                    if self.instance.push_sustain(position, offset) {
-                        self.damper_position = position;
-                    } else {
-                        diagnostics.record_scheduler_event_buffer_overflow(1);
+            MidiChannelMessage::ControlChange { controller, value } => {
+                self.settle_frames_remaining = Self::settle_frames_for_rate(self.sample_rate);
+                match controller {
+                    CC_SUSTAIN_PEDAL => {
+                        let position = f32::from(value) / MIDI_CONTROLLER_FULL_SCALE;
+                        if self.instance.push_sustain(position, offset) {
+                            self.damper_position = position;
+                        } else {
+                            diagnostics.record_scheduler_event_buffer_overflow(1);
+                        }
                     }
+                    CC_SOSTENUTO_PEDAL => {
+                        let engaged = value >= MIDI_SWITCH_THRESHOLD;
+                        if self.instance.push_sostenuto(engaged, offset) {
+                            self.sostenuto_engaged = engaged;
+                        } else {
+                            diagnostics.record_scheduler_event_buffer_overflow(1);
+                        }
+                    }
+                    CC_UNA_CORDA_PEDAL => {
+                        if !self
+                            .instance
+                            .push_una_corda(value >= MIDI_SWITCH_THRESHOLD, offset)
+                        {
+                            diagnostics.record_scheduler_event_buffer_overflow(1);
+                        }
+                    }
+                    CC_RESET_ALL_CONTROLLERS => {
+                        if self.instance.push_sustain(0.0, offset) {
+                            self.damper_position = 0.0;
+                        } else {
+                            diagnostics.record_scheduler_event_buffer_overflow(1);
+                        }
+                        if self.instance.push_sostenuto(false, offset) {
+                            self.sostenuto_engaged = false;
+                        } else {
+                            diagnostics.record_scheduler_event_buffer_overflow(1);
+                        }
+                        if !self.instance.push_una_corda(false, offset) {
+                            diagnostics.record_scheduler_event_buffer_overflow(1);
+                        }
+                    }
+                    _ => {}
                 }
-                CC_SOSTENUTO_PEDAL => {
-                    let engaged = value >= MIDI_SWITCH_THRESHOLD;
-                    if self.instance.push_sostenuto(engaged, offset) {
-                        self.sostenuto_engaged = engaged;
-                    } else {
-                        diagnostics.record_scheduler_event_buffer_overflow(1);
-                    }
-                }
-                CC_UNA_CORDA_PEDAL => {
-                    if !self
-                        .instance
-                        .push_una_corda(value >= MIDI_SWITCH_THRESHOLD, offset)
-                    {
-                        diagnostics.record_scheduler_event_buffer_overflow(1);
-                    }
-                }
-                CC_RESET_ALL_CONTROLLERS => {
-                    if self.instance.push_sustain(0.0, offset) {
-                        self.damper_position = 0.0;
-                    } else {
-                        diagnostics.record_scheduler_event_buffer_overflow(1);
-                    }
-                    if self.instance.push_sostenuto(false, offset) {
-                        self.sostenuto_engaged = false;
-                    } else {
-                        diagnostics.record_scheduler_event_buffer_overflow(1);
-                    }
-                    if !self.instance.push_una_corda(false, offset) {
-                        diagnostics.record_scheduler_event_buffer_overflow(1);
-                    }
-                }
-                _ => {}
-            },
+            }
             MidiChannelMessage::PitchBend { .. } | MidiChannelMessage::ChannelPressure { .. } => {}
         }
     }
@@ -307,6 +351,7 @@ impl GrandBouleBody {
     /// asking for. Reset All Controllers lifts the pedals, which is the state
     /// that made the kill necessary.
     pub(in crate::scheduler::devices) fn control_change(&mut self, event: MidiControlEvent) {
+        self.settle_frames_remaining = Self::settle_frames_for_rate(self.sample_rate);
         match event.controller {
             CC_SUSTAIN_PEDAL => {
                 self.set_sustain(f32::from(event.value) / MIDI_CONTROLLER_FULL_SCALE)
@@ -438,6 +483,7 @@ impl GrandBouleBody {
     /// ([`BuiltinParamName`]) and the instrument resolves it by comparison,
     /// allocating nothing.
     pub(in crate::scheduler::devices) fn set_param(&mut self, name: &str, value: f32) {
+        self.settle_frames_remaining = Self::settle_frames_for_rate(self.sample_rate);
         self.instance.set_param(name, value);
     }
 

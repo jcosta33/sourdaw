@@ -9,4 +9,5 @@ pub(in crate::scheduler) mod patch_precedence;
 pub(in crate::scheduler) mod processing;
 pub(in crate::scheduler) mod query;
 pub(in crate::scheduler) mod registry;
+pub(in crate::scheduler) mod resting;
 pub(in crate::scheduler) mod scoring;

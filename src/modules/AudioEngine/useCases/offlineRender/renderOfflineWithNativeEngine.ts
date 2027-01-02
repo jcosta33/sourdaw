@@ -74,7 +74,7 @@
  * one twice.
  */
 
-import { findActiveVcaTrack, type Track } from '#/modules/Arrangement/stores';
+import { findActiveVcaTrack, type SendAuditionFeederPlan, type Track } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { defaultTransportState, type TempoMapStoreState, transportStore } from '#/modules/Transport/stores';
@@ -202,6 +202,7 @@ export type NativeOfflineRenderInput = Readonly<{
      */
     contributingTrackIds: ReadonlySet<string>;
     soloGatedByTrackId: ReadonlyMap<string, boolean>;
+    sendAudition?: SendAuditionFeederPlan;
     vcaMultiplierByTrackId: ReadonlyMap<string, number>;
     onWarning?: (message: string) => void;
     onProgress?: (fraction: number) => void;

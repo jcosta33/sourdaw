@@ -66,6 +66,7 @@ pub use crate::stock_filter::StockFilterBody;
 pub use crate::stock_modulation::{StockModulationBody, StockModulationKind};
 pub use crate::timeline::PanLaw;
 
+pub(crate) use self::devices::resting::{first_nonzero_frame, is_block_silent};
 pub(crate) use self::effects::table::RETIREMENT_QUEUE_CAPACITY;
 pub(crate) use self::telemetry::{
     graph_progress_channel, meter_channel, transport_position_channel,

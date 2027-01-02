@@ -112,11 +112,33 @@ type SourdawDiagnosticReportShellSnapshot = {
 type SourdawDiagnosticReportSaveResult =
     { readonly status: 'cancelled' } | { readonly status: 'saved'; readonly fileName: string };
 
+type SourdawAppUpdateCheckOptions = {
+    readonly manual?: boolean;
+};
+
+type SourdawAppUpdateNotice = {
+    readonly currentVersion: string;
+    readonly latestVersion: string;
+    readonly releaseUrl: string;
+    readonly summaryLines: readonly string[];
+    readonly projectFormatNotice?: string;
+    readonly publishedAt?: string;
+};
+
+type SourdawAppUpdateCheckResult =
+    | ({ readonly status: 'update-available' } & SourdawAppUpdateNotice)
+    | { readonly status: 'up-to-date'; readonly currentVersion: string }
+    | { readonly status: 'throttled' }
+    | { readonly status: 'unavailable' };
+
 type SourdawNativeMenuAction =
     | 'project:new'
     | 'project:import-project'
     | 'project:import-audio'
     | 'project:import-midi'
+    | 'project:open-file'
+    | 'project:open-audio-file'
+    | 'project:open-midi-file'
     | 'project:open-recent'
     | 'project:open-all'
     | 'project:save'
@@ -143,6 +165,7 @@ type SourdawNativeMenuAction =
     | 'view:zoom-in'
     | 'view:zoom-out'
     | 'help:show-tour'
+    | 'help:check-for-updates'
     | 'help:save-diagnostic-report';
 
 type SourdawDesktopBridge = {
@@ -213,6 +236,7 @@ type SourdawDesktopBridge = {
                 readonly recentKey?: string;
                 readonly projectKey?: string;
                 readonly revision?: string;
+                readonly filePath?: string;
             }) => void
         ) => () => void;
         readonly projectState: (state: {
@@ -251,5 +275,9 @@ type SourdawDesktopBridge = {
     diagnosticReport: {
         readonly collect: () => Promise<SourdawDiagnosticReportShellSnapshot>;
         readonly save: (content: string, defaultFileName?: string) => Promise<SourdawDiagnosticReportSaveResult>;
+    };
+    appUpdate: {
+        readonly check: (options?: SourdawAppUpdateCheckOptions) => Promise<SourdawAppUpdateCheckResult>;
+        readonly openReleasePage: (url: string) => Promise<boolean>;
     };
 };

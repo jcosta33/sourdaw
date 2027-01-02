@@ -38,6 +38,7 @@ import {
 import { resetModuleStoresToDefault } from './resetModuleStoresToDefault';
 import { retainedProjectTransition } from './retainedProjectTransition';
 import { projectLoadEpoch, type ProjectLoadTransaction } from './runProjectLoadTransaction';
+import { savedProjectWitness } from './savedProjectWitness';
 import { stopActiveAutoSave } from './stopActiveAutoSave';
 import { verifyAudioBufferReferences } from './verifyAudioBufferReferences';
 
@@ -234,12 +235,21 @@ async function persistCommittedProjectBuffers(
 async function settleCommittedProjectPersistence(input: {
     context: ReplacementContext;
     afterCommit: (() => void | Promise<void>) | undefined;
+    cleanWitness: string | null;
     preparedEmbeddedBuffers: PreparedEmbeddedAudioBuffers;
     initialDegraded: boolean;
     isCurrent: () => boolean;
     finalizeProjectReset: () => Promise<boolean>;
 }): Promise<{ degraded: boolean; durable: boolean }> {
-    const { context, afterCommit, preparedEmbeddedBuffers, initialDegraded, isCurrent, finalizeProjectReset } = input;
+    const {
+        context,
+        afterCommit,
+        cleanWitness,
+        preparedEmbeddedBuffers,
+        initialDegraded,
+        isCurrent,
+        finalizeProjectReset,
+    } = input;
     const persistDegraded = await persistCommittedProjectBuffers(context, preparedEmbeddedBuffers, afterCommit);
     let degraded = initialDegraded || persistDegraded;
     const runCommittedStep = createCommittedStepRunner(context, () => {
@@ -268,6 +278,7 @@ async function settleCommittedProjectPersistence(input: {
 
     if (durable && isCurrent()) {
         runCommittedStep('CRDT durability lifecycle start', () => setAutoSaveHandle(startCrdtAutoSave()));
+        await savedProjectWitness.recordCleanProjectWitness(projectStore.value?.projectId, cleanWitness);
     }
 
     if (degraded && isCurrent()) {
@@ -306,6 +317,10 @@ function restorePreviousAudioGraph(context: ReplacementContext): void {
     // The rebuild above consumed the live state the teardown carried; only the
     // plugins it could not read come back without their edits.
     settleProjectSwitchPluginTeardown('refused');
+}
+
+function captureCleanWitnessIfClean(): string | null {
+    return projectStore.value?.dirty === false ? savedProjectWitness.captureCleanProjectWitness() : null;
 }
 
 export async function replaceProjectData({
@@ -545,10 +560,12 @@ export async function replaceProjectData({
     // Playback has stopped, the old graph is gone, and CRDT authority now owns
     // the incoming project. Remaining operations cannot become an abort.
     const { degraded: commitDegraded } = await commitHydratedProjectStores(context, data, preparedAudio);
+    const cleanWitness = captureCleanWitnessIfClean();
 
     const { degraded, durable } = await settleCommittedProjectPersistence({
         context,
         afterCommit,
+        cleanWitness,
         preparedEmbeddedBuffers,
         initialDegraded: commitDegraded,
         isCurrent: transaction.isCurrent,

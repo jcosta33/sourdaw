@@ -4,6 +4,7 @@ import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawSegmentGroup } from '#/components/daw/DawSegmentGroup';
 import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
+import { isDesktopRuntime } from '#/utils/desktopRuntime';
 
 import {
     AUTO_BACKUP_INTERVAL_OPTIONS,
@@ -75,6 +76,9 @@ const AUTO_SAVE_DESCRIPTION_ID = 'auto-save-policy-description';
 const AUTO_BACKUP_FACT =
     'Keeps dated copies of your project when it changes, without interrupting playback or recording.';
 const AUTO_BACKUP_DESCRIPTION_ID = 'auto-backup-policy-description';
+const AUTO_UPDATE_FACT =
+    'Checks GitHub Releases at most once a day while idle. Sends no user or project data; GitHub sees only your network address.';
+const AUTO_UPDATE_DESCRIPTION_ID = 'auto-update-policy-description';
 
 const SnapToGridRow = ({ prefs, update }: SectionProps): ReactElement => {
     const isSnapping = prefs.snapToGrid && prefs.gridSubdivision !== 'off';
@@ -343,6 +347,23 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                         </div>
                     </SettingRow>
                 </SettingGroup>
+                {isDesktopRuntime() ? (
+                    <SettingGroup>
+                        <SettingRow
+                            label="Automatic Update Checks"
+                            info={{ id: AUTO_UPDATE_DESCRIPTION_ID, text: AUTO_UPDATE_FACT }}
+                        >
+                            <Switch
+                                checked={prefs.checkForUpdatesAutomatically}
+                                onCheckedChange={(checkForUpdatesAutomatically) =>
+                                    update({ checkForUpdatesAutomatically })
+                                }
+                                aria-label="Automatic Update Checks"
+                                aria-describedby={AUTO_UPDATE_DESCRIPTION_ID}
+                            />
+                        </SettingRow>
+                    </SettingGroup>
+                ) : null}
             </div>
         </PreferencesPage>
     );

@@ -64,6 +64,7 @@ const projectActions = vi.hoisted(() => ({
     cancelProjectSessionQuiesce: vi.fn<ProjectUseCases['cancelProjectSessionQuiesce']>(async () => 'rejected'),
     discardProjectChanges: vi.fn(async () => true),
     newProject: vi.fn<ProjectUseCases['newProject']>(),
+    importProjectFromPath: vi.fn<ProjectUseCases['importProjectFromPath']>(async () => true),
     pickAndImportProjectFile: vi.fn(async () => true),
     exportProjectFile: vi.fn(async () => undefined),
     getRecentProjects: vi.fn<ProjectUseCases['getRecentProjects']>(() => []),
@@ -116,6 +117,7 @@ vi.mock('#/modules/Project/useCases', () => ({
     exportProjectFile: projectActions.exportProjectFile,
     getProjectSnapshotKey: projectActions.getProjectSnapshotKey,
     getRecentProjects: projectActions.getRecentProjects,
+    importProjectFromPath: projectActions.importProjectFromPath,
     isOpenProjectKey: projectActions.isOpenProjectKey,
     loadRecentProject: projectActions.loadRecentProject,
     newProject: projectActions.newProject,
@@ -155,10 +157,12 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     zoomTimelineBy: arrangement.zoomTimelineBy,
 }));
 const workspace = vi.hoisted(() => ({
+    checkForAppUpdate: vi.fn(async () => ({ status: 'up-to-date', currentVersion: '0.1.0' })),
     openAllProjectsDialog: vi.fn(),
     openDiagnosticReportDialog: vi.fn(),
     openExportDialog: vi.fn(),
     openPreferencesDialog: vi.fn(),
+    importExternalMediaFile: vi.fn(async () => true),
     toggleInspector: vi.fn(),
     toggleMixer: vi.fn(),
     toggleSidebar: vi.fn(),
@@ -183,6 +187,9 @@ const workspace = vi.hoisted(() => ({
         sessionQuiesceStarted: desktop.sessionQuiesceStarted,
     })),
 }));
+vi.mock('../../../useCases/appUpdate/checkForAppUpdate', () => ({
+    checkForAppUpdate: workspace.checkForAppUpdate,
+}));
 vi.mock('../../../useCases/dialogs/openAllProjectsDialog', () => ({
     openAllProjectsDialog: workspace.openAllProjectsDialog,
 }));
@@ -192,6 +199,9 @@ vi.mock('../../../useCases/dialogs/openDiagnosticReportDialog', () => ({
 vi.mock('../../../useCases/dialogs/openExportDialog', () => ({ openExportDialog: workspace.openExportDialog }));
 vi.mock('../../../useCases/dialogs/openPreferencesDialog', () => ({
     openPreferencesDialog: workspace.openPreferencesDialog,
+}));
+vi.mock('../../../useCases/importExternalMediaFile', () => ({
+    importExternalMediaFile: workspace.importExternalMediaFile,
 }));
 vi.mock('../../../useCases/nativeApplicationMenu', () => ({
     nativeApplicationMenu: workspace.nativeApplicationMenu,
@@ -384,6 +394,8 @@ describe('useNativeApplicationMenu', () => {
         projectActions.saveProjectBeforeReplacement.mockResolvedValue('save-closed-takes');
         projectActions.discardProjectChanges.mockReset();
         projectActions.discardProjectChanges.mockResolvedValue(true);
+        projectActions.importProjectFromPath.mockReset();
+        projectActions.importProjectFromPath.mockResolvedValue(true);
         projectActions.pickAndImportProjectFile.mockReset();
         projectActions.pickAndImportProjectFile.mockResolvedValue(true);
         projectActions.cancelProjectSessionQuiesce.mockReset().mockResolvedValue('rejected');
@@ -1858,6 +1870,7 @@ describe('useNativeApplicationMenu', () => {
         desktop.listener?.({ action: 'view:zoom-fit' });
         desktop.listener?.({ action: 'view:zoom-selection' });
         desktop.listener?.({ action: 'help:show-tour' });
+        desktop.listener?.({ action: 'help:check-for-updates' });
         desktop.listener?.({ action: 'help:save-diagnostic-report' });
 
         await vi.waitFor(() => expect(command.executeUserAppAction).toHaveBeenCalledWith({ type: 'importMidiFile' }));
@@ -1881,6 +1894,7 @@ describe('useNativeApplicationMenu', () => {
         expect(workspace.zoomToFit).toHaveBeenCalledTimes(1);
         expect(workspace.zoomToSelection).toHaveBeenCalledTimes(1);
         expect(onboarding.startOnboardingTour).toHaveBeenCalledTimes(1);
+        expect(workspace.checkForAppUpdate).toHaveBeenCalledWith({ manual: true });
         expect(workspace.openDiagnosticReportDialog).toHaveBeenCalledTimes(1);
     });
 
@@ -2268,5 +2282,47 @@ describe('useNativeApplicationMenu', () => {
         );
         expect(projectActions.offerBackupRecoveryForFailedOpen).not.toHaveBeenCalled();
         expect(notifications.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('routes external project, audio, and MIDI open intents through serialized project transitions', async () => {
+        let resolveFirstProject!: (value: boolean) => void;
+        projectActions.importProjectFromPath.mockImplementationOnce(
+            () =>
+                new Promise<boolean>((resolve) => {
+                    resolveFirstProject = resolve;
+                })
+        );
+
+        renderHook(() =>
+            useNativeApplicationMenu({
+                projectId: 'project',
+                name: 'Song',
+                createdAt: 1,
+                updatedAt: 2,
+                dirty: false,
+                loading: false,
+                keyRoot: 0,
+                scaleName: 'chromatic',
+                tuning: { name: 'Equal Temperament', frequencies: [] },
+                panLawDb: -3,
+                productionBrief: emptyProductionBrief,
+                initialized: true,
+            })
+        );
+
+        desktop.listener?.({ action: 'project:open-file', filePath: '/projects/song.sourdaw' });
+        desktop.listener?.({ action: 'project:open-audio-file', filePath: '/audio/kick.wav' });
+        desktop.listener?.({ action: 'project:open-midi-file', filePath: '/midi/lead.mid' });
+
+        await vi.waitFor(() =>
+            expect(projectActions.importProjectFromPath).toHaveBeenCalledWith('/projects/song.sourdaw')
+        );
+        expect(workspace.importExternalMediaFile).not.toHaveBeenCalled();
+
+        resolveFirstProject(true);
+
+        await vi.waitFor(() => expect(workspace.importExternalMediaFile).toHaveBeenCalledTimes(2));
+        expect(workspace.importExternalMediaFile).toHaveBeenNthCalledWith(1, 'audio', '/audio/kick.wav');
+        expect(workspace.importExternalMediaFile).toHaveBeenNthCalledWith(2, 'midi', '/midi/lead.mid');
     });
 });
