@@ -261,10 +261,10 @@ function buildNonOverlappingBounds(
     return maxDataEndByPath;
 }
 
-function resolveCentralDirectoryLimits(options: {
-    maxArchiveBytes?: number;
-    maxEntryBytes?: number;
-}): { maxArchiveBytes: number; maxEntryBytes: number } {
+function resolveCentralDirectoryLimits(options: { maxArchiveBytes?: number; maxEntryBytes?: number }): {
+    maxArchiveBytes: number;
+    maxEntryBytes: number;
+} {
     const maxArchiveBytes = options.maxArchiveBytes ?? MAX_GUARDED_ZIP_BYTES;
     const maxEntryBytes = options.maxEntryBytes ?? MAX_ENTRY_UNCOMPRESSED_BYTES;
     if (!Number.isSafeInteger(maxArchiveBytes) || maxArchiveBytes < 1) {
