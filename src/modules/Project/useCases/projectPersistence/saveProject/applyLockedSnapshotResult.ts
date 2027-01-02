@@ -31,7 +31,10 @@ export function applyLockedSnapshotResult({
     canNotifyFailure,
     chooseFolder,
 }: ApplyLockedSnapshotResultInput): boolean {
-    const latest = projectStore.value!;
+    const latest = projectStore.value;
+    if (!latest) {
+        return false;
+    }
     if (folderOutcome === 'bookmark-unreadable') {
         projectStore.set({ ...latest, dirty: true, identityPersistencePending: false });
         unsavedClosedTakes.markSavedThrough(settledTakesAtSnapshot);
