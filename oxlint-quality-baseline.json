@@ -5889,14 +5889,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioAnalysis/services/mixAnalysisHelpers.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 5
-        }
-    },
     "src/modules/AudioAnalysis/useCases/__tests__/audioToMidiCommand.integration.spec.ts": {
         "typescript/no-unnecessary-type-parameters": {
             "count": 1
@@ -13291,7 +13283,7 @@
             "count": 2
         },
         "vitest/no-conditional-expect": {
-            "count": 14
+            "count": 13
         }
     },
     "src/modules/Transport/useCases/scheduling/applyAutomation/restoreAutomationBaseValue.ts": {

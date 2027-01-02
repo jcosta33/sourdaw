@@ -63,7 +63,7 @@ async function startedWorker(index: number): Promise<FakeWorker> {
 function rejectionName(measurement: Promise<unknown>): Promise<unknown> {
     return measurement.then(
         () => 'resolved',
-        (error: unknown) => (error instanceof DOMException ? error.name : error)
+        (error: unknown) => (error instanceof Error || error instanceof DOMException ? error.name : error)
     );
 }
 

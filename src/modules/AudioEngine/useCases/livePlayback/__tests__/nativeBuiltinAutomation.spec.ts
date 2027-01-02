@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Track } from '#/modules/Arrangement/stores';
 import {
     clampDeviceParameterValue,
@@ -7,8 +9,12 @@ import {
     isDeviceParameterAutomatable,
     quantiseDeviceParameterValue,
 } from '#/modules/Arrangement/useCases';
+import { getCrumbsEngineParameterName } from '#/modules/Crumbs/useCases';
 
+import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
 import { nativeBuiltinAutomation } from '../nativeBuiltinAutomation';
+
+registerDeviceEnginePorts();
 
 function makeDutchOvenTrack(parameterValues: Record<string, number>): Track {
     return {
@@ -18,6 +24,21 @@ function makeDutchOvenTrack(parameterValues: Record<string, number>): Track {
                 id: 'dutch-oven-1',
                 name: 'Proof Chamber',
                 type: 'dutch-oven',
+                bypassed: false,
+                parameterValues,
+            },
+        ],
+    };
+}
+
+function makeCrumbsTrack(parameterValues: Record<string, number>): Track {
+    return {
+        ...createTrack({ id: 'crumbs-track', name: 'Sampler', kind: 'midi', withoutDefaultDevice: true }),
+        devices: [
+            {
+                id: 'crumbs-1',
+                name: 'Crumbs',
+                type: 'builtin-crumbs',
                 bypassed: false,
                 parameterValues,
             },
@@ -66,5 +87,72 @@ describe('nativeBuiltinAutomation decay_eq_2 admission', () => {
             writes: [],
         });
         expect(addressed.target).toMatchObject({ parameterId: 'decay_eq_2' });
+    });
+});
+
+describe('nativeBuiltinAutomation builtin-crumbs admission', () => {
+    const source = {
+        isAutomatable: isDeviceParameterAutomatable,
+        clampValue: clampDeviceParameterValue,
+        quantiseValue: quantiseDeviceParameterValue,
+    };
+
+    beforeEach(() => {
+        setAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            nativeBuiltinParameterName: ({ deviceType, paramId }) =>
+                deviceType === 'builtin-crumbs' ? getCrumbsEngineParameterName({ paramId }) : null,
+        });
+    });
+
+    afterEach(() => {
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+    });
+
+    it('admits known Crumbs parameters even when omitted from sparse parameterValues and refuses unknown ones', () => {
+        const automation = nativeBuiltinAutomation({
+            source,
+            stripTracks: [makeCrumbsTrack({})],
+        });
+
+        expect(
+            automation.law?.acceptsAutomation({
+                deviceId: 'crumbs-1',
+                deviceType: 'builtin-crumbs',
+                parameterId: 'filterCutoff',
+            })
+        ).toBe(true);
+        expect(
+            automation.law?.acceptsAutomation({
+                deviceId: 'crumbs-1',
+                deviceType: 'builtin-crumbs',
+                parameterId: 'masterGain',
+            })
+        ).toBe(true);
+        expect(
+            automation.law?.acceptsAutomation({
+                deviceId: 'crumbs-1',
+                deviceType: 'builtin-crumbs',
+                parameterId: 'filterType',
+            })
+        ).toBe(false);
+        expect(
+            automation.law?.acceptsAutomation({
+                deviceId: 'crumbs-1',
+                deviceType: 'builtin-crumbs',
+                parameterId: 'bogus',
+            })
+        ).toBe(false);
+
+        const addressed = automation.addressNatively({
+            target: {
+                kind: 'device-parameter',
+                trackId: 'crumbs-track',
+                deviceId: 'crumbs-1',
+                parameterId: 'filterCutoff',
+            },
+            writes: [],
+        });
+        expect(addressed.target).toMatchObject({ parameterId: 'filterCutoff' });
     });
 });

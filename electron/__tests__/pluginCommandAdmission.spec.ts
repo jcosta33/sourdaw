@@ -24,6 +24,10 @@ const EXPECTED_PLUGIN_RUNTIME_COMMANDS = [
     'set_plugin_bypass',
     'set_plugin_parameter',
     'set_plugin_state_bytes',
+    'set_preferred_buffer_frames',
+    'set_preferred_input_device',
+    'set_preferred_output_device',
+    'set_preferred_sample_rate',
     'unload_plugin',
 ] as const;
 
@@ -52,6 +56,10 @@ describe('plugin command admission during quit', () => {
         expect(admission.acceptsCommand('render_graph_offline')).toBe(true);
         expect(admission.acceptsCommand('begin_graph_offline')).toBe(true);
         expect(admission.acceptsCommand('next_graph_offline_section')).toBe(true);
+        expect(admission.acceptsCommand('set_preferred_buffer_frames')).toBe(true);
+        expect(admission.acceptsCommand('set_preferred_input_device')).toBe(true);
+        expect(admission.acceptsCommand('set_preferred_output_device')).toBe(true);
+        expect(admission.acceptsCommand('set_preferred_sample_rate')).toBe(true);
     });
 
     it('refuses runtime commands once quit has begun', () => {
@@ -76,6 +84,10 @@ describe('plugin command admission during quit', () => {
         // its pull drives the offline instances' processing.
         expect(admission.acceptsCommand('begin_graph_offline')).toBe(false);
         expect(admission.acceptsCommand('next_graph_offline_section')).toBe(false);
+        expect(admission.acceptsCommand('set_preferred_buffer_frames')).toBe(false);
+        expect(admission.acceptsCommand('set_preferred_input_device')).toBe(false);
+        expect(admission.acceptsCommand('set_preferred_output_device')).toBe(false);
+        expect(admission.acceptsCommand('set_preferred_sample_rate')).toBe(false);
     });
 
     it('still accepts non-runtime commands after quit has begun', () => {

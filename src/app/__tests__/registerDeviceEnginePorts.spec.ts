@@ -20,6 +20,7 @@ async function loadFreshModules() {
         crust,
         gluten,
         audioEngine,
+        audioEnginePorts,
         transport,
         midi,
         fermenter,
@@ -44,6 +45,7 @@ async function loadFreshModules() {
         import('#/modules/Crust/useCases'),
         import('#/modules/Gluten/useCases'),
         import('#/modules/AudioEngine/useCases'),
+        import('#/modules/AudioEngine/ports'),
         import('#/modules/Transport/useCases'),
         import('#/modules/MIDI/useCases'),
         import('#/modules/Fermenter/useCases'),
@@ -69,6 +71,7 @@ async function loadFreshModules() {
         crust,
         gluten,
         audioEngine,
+        audioEnginePorts,
         transport,
         midi,
         fermenter,
@@ -233,6 +236,16 @@ describe('registerDeviceEnginePorts before registration', () => {
 
     it('refuses the preset library rather than listing it without the device presets', () => {
         expect(() => modules.arrangement.getFactoryPresets()).toThrow(/^getFactoryPresets: .*not registered/);
+    });
+
+    it('refuses an unfilled nativeCrumbsParamWriter write and names the registering function', () => {
+        expect(() =>
+            modules.audioEnginePorts.nativeCrumbsParamWriter.write({
+                deviceId: 'crumbs-1',
+                paramId: 'filterCutoff',
+                value: 1000,
+            })
+        ).toThrow(/nativeCrumbsParamWriter.*registerDeviceEnginePorts/);
     });
 });
 
@@ -461,6 +474,24 @@ describe('registerDeviceEnginePorts after registration', () => {
                 fermenter.mapFermenterParamToDspParam({ paramId: param.id })
             );
         }
+    });
+
+    it("admits Crumbs' complete automation parameter defaults and configures its native param writer", () => {
+        const { audioEngine, audioEnginePorts, transport, crumbs } = modules;
+        const admitted = audioEngine.engineParameterAdmissionRegistry.resolveAutomation({
+            type: 'builtin-crumbs',
+            parameterValues: { filterCutoff: 800 },
+        });
+        expect(admitted).toEqual(
+            crumbs.readCrumbsAutomationParameterValues({ parameterValues: { filterCutoff: 800 } })
+        );
+        expect(admitted).toMatchObject({ filterCutoff: 800, masterGain: 0.8 });
+
+        expect(transport.deviceRuntimeParameterWriters.read('spec', 'builtin-crumbs')).toBeNull();
+        expect(() => audioEnginePorts.nativeCrumbsParamWriter.configure(() => undefined)).toThrow(
+            /nativeCrumbsParamWriter\.configure: .*differs/
+        );
+        expect(() => audioEnginePorts.nativeCrumbsParamWriter.configure(crumbs.writeNativeCrumbsParam)).not.toThrow();
     });
 
     it('answers no vocabulary and no writer for a device type no module registered', () => {

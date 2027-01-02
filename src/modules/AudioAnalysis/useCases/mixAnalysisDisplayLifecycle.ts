@@ -5,19 +5,27 @@ type MixAnalysisDisplayIssue = {
     trackId?: string;
 };
 
+type MixAnalysisDisplayMeasurementRange = {
+    startBeat: number;
+    endBeat: number;
+    durationSeconds: number;
+    truncated: boolean;
+};
+
 type MixAnalysisDisplayEvidenceStatus =
-    | { availability: 'measured'; provenance: 'live-analyser-snapshot' }
+    | { availability: 'measured'; provenance: 'offline-render'; range: MixAnalysisDisplayMeasurementRange }
     | {
           availability: 'insufficient';
-          reason: 'audio-context-suspended' | 'no-signal';
-          provenance: 'live-analyser-snapshot';
+          reason: 'no-clips' | 'no-signal' | 'render-busy' | 'render-failed' | 'stale-revision';
+          provenance: 'offline-render';
+          range: MixAnalysisDisplayMeasurementRange | null;
       };
 
 type MixAnalysisDisplayResult = {
     timestamp: number;
     status: MixAnalysisDisplayEvidenceStatus;
-    overallLevel: { peakDb: number; rmsDb: number };
-    /** Per-band levels in dB; `null` marks a band this analyser cannot resolve. */
+    overallLevel: { peakDb: number; rmsDb: number; loudnessLufs: number | null };
+    /** Per-band pink-noise-calibrated levels in dB; `null` marks an unresolvable band. */
     frequencyBalance: {
         sub: number | null;
         bass: number | null;
@@ -31,6 +39,7 @@ type MixAnalysisDisplayResult = {
         trackName: string;
         peakDb: number;
         rmsDb: number;
+        loudnessLufs: number | null;
         isMuted: boolean;
         isSoloed: boolean;
         isClipping: boolean;

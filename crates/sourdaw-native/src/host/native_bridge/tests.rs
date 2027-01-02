@@ -43,4 +43,5 @@ mod retention;
 mod ui_thread;
 
 mod crumbs_channel_messages;
+mod crumbs_parameter_delivery;
 mod retention_shedding;

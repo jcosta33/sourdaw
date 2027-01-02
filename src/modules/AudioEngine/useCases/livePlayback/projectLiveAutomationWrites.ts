@@ -89,6 +89,7 @@ import {
 import { projectVcaAutomationWrites } from '../offlineRender/projectVcaAutomationWrites';
 
 import { admittedSendBusIds } from './admittedSendBusIds';
+import { isCrumbsChainDevice } from './isCrumbsChainDevice';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
 
 export type LiveAutomationWritesExclusion = Readonly<{
@@ -148,7 +149,10 @@ function nativeBodyDeviceEntries(track: Track): readonly StripAutomationDeviceEn
         if (device.externalInstanceId !== undefined) {
             return [{ deviceId: device.id, deviceType: device.type, externalInstanceId: device.externalInstanceId }];
         }
-        return nativeBuiltinBody(device.type) ? [{ deviceId: device.id, deviceType: device.type }] : [];
+        if (nativeBuiltinBody(device.type) || isCrumbsChainDevice(device.type)) {
+            return [{ deviceId: device.id, deviceType: device.type }];
+        }
+        return [];
     });
 }
 

@@ -154,7 +154,6 @@ const NOT_READY = 'Project not exported — it is still loading. Try again in a 
 const LOAD_FAILED = 'Project not exported — it did not load completely. Reload and try again.';
 const NEEDS_REPAIR = 'Project not exported — the project needs repair first.';
 const OPENED_ELSEWHERE = 'Project not exported — another project or branch was opened before the file was ready.';
-const TOO_LARGE = 'Project not exported — it holds too much audio for one project file.';
 
 const successMessage = (fileName: string): string => `Project exported to "${fileName}". ${SETLIST_SENTENCE}`;
 const successWithChangesMessage = (fileName: string): string => `${successMessage(fileName)} ${CHANGES_SENTENCE}`;
@@ -1170,6 +1169,11 @@ describe('project export snapshot consistency integration', () => {
 
         expect(serialize).toHaveBeenCalled();
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
-        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(TOO_LARGE, 'error');
+        expect(notifyUser).toHaveBeenCalledTimes(1);
+        const [message, level] = vi.mocked(notifyUser).mock.calls[0]!;
+        expect(level).toBe('error');
+        expect(message).toContain('project metadata is too large for one project file');
+        expect(message).toContain('A Clip');
+        expect(message).toContain('Save to a project folder instead.');
     });
 });

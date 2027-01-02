@@ -6,6 +6,7 @@ export { VUMeter } from './advancedMetering/vuMeter';
 export { PhaseCorrelationMeter } from './advancedMetering/phaseCorrelation';
 
 export { getAudioDevices } from './audioDeviceSelection/getAudioDevices';
+export { initNativeAudioSettings } from './audioDeviceSelection/initNativeAudioSettings';
 export { parseAudioInputSelection } from './audioDeviceSelection/parseAudioInputSelection';
 export { formatAudioInputSelection } from './audioDeviceSelection/formatAudioInputSelection';
 

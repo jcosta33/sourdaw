@@ -15,6 +15,7 @@
 //! The event sink is a threadsafe function registered once at construction. It
 //! takes owned arguments and is never reachable from the render callback.
 
+mod audio_devices;
 mod gpu;
 mod project_take;
 mod windows;
@@ -75,7 +76,7 @@ pub struct DenoiseAudioResult {
     pub processing_time_ms: i64,
 }
 
-fn json<Payload: Serialize>(payload: Payload) -> Result<Value> {
+pub(super) fn json<Payload: Serialize>(payload: Payload) -> Result<Value> {
     serde_json::to_value(payload)
         .map_err(|error| Error::from_reason(format!("Result did not serialize: {error}")))
 }
@@ -131,7 +132,7 @@ impl std::error::Error for CallStatus {}
 /// Every long-lived native singleton, and the commands that address them.
 #[napi]
 pub struct SourdawNative {
-    singletons: Arc<NativeSingletons>,
+    pub(super) singletons: Arc<NativeSingletons>,
     export_files: std::result::Result<Mutex<commands::filesystem::ExportFileRegistry>, String>,
     /// Behind a lock because the shell registers its real window host after
     /// construction, while other methods may already be in flight; every user
@@ -228,7 +229,7 @@ impl SourdawNative {
     }
 
     /// The current window host, cloned out so no caller holds the lock.
-    fn window_host(&self) -> Arc<dyn PluginWindowHost> {
+    pub(super) fn window_host(&self) -> Arc<dyn PluginWindowHost> {
         Arc::clone(
             &self
                 .windows

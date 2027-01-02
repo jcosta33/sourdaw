@@ -2,6 +2,7 @@ import { type ReactElement, useId } from 'react';
 
 import { DawSegmentGroup } from '#/components/daw/DawSegmentGroup';
 import { getEngineDiagnostics } from '#/modules/AudioEngine/useCases';
+import { isDesktopRuntime } from '#/utils/desktopRuntime';
 
 import {
     type Preferences,
@@ -24,9 +25,16 @@ const PROFILE_FACT = [
     AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice,
 ].join(' ');
 
+const WEB_LATENCY_NOTE =
+    'The browser controls hardware buffer size and sample rate directly, so only the latency hint and browser-supported output selection are offered here.';
+
 /** The processing profile's group on the Audio page. */
-export const PerformanceSection = ({ prefs, update }: SectionProps): ReactElement => {
+export const PerformanceSection = ({ prefs, update }: SectionProps): ReactElement | null => {
     const factId = useId();
+    if (isDesktopRuntime()) {
+        return null;
+    }
+
     const selectedProfile = isAudioLatencyProfile(prefs.audioLatencyProfile)
         ? prefs.audioLatencyProfile
         : DEFAULT_AUDIO_LATENCY_PROFILE;
@@ -41,11 +49,14 @@ export const PerformanceSection = ({ prefs, update }: SectionProps): ReactElemen
                 label={AUDIO_PROCESSING_PROFILE_GUIDANCE.field}
                 info={{ id: factId, text: PROFILE_FACT }}
                 caption={
-                    isWaiting ? (
-                        <p role="status" className="text-state-warning">
-                            Waits for a reload of Sourdaw.
-                        </p>
-                    ) : null
+                    <>
+                        {isWaiting ? (
+                            <p role="status" className="text-state-warning">
+                                Waits for a reload of Sourdaw.
+                            </p>
+                        ) : null}
+                        <p>{WEB_LATENCY_NOTE}</p>
+                    </>
                 }
             >
                 <div className="min-w-0 flex-1">

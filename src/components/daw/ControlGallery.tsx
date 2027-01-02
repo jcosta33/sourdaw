@@ -558,7 +558,7 @@ export function ControlGallery({ tokenCss = tokenSource }: { tokenCss?: string }
         <main className="min-h-screen bg-bg-app p-6 text-text-primary">
             <div className="mx-auto flex max-w-6xl flex-col gap-6">
                 <header>
-                    <p className="text-xs uppercase tracking-widest text-text-muted">Development only</p>
+                    <p className="text-xs uppercase tracking-widest text-text-tertiary">Development only</p>
                     <h1 className="mt-1 text-2xl font-semibold">Sourdaw control gallery</h1>
                     <p className="mt-2 max-w-3xl text-sm text-text-secondary">
                         Shared controls rendered in supported states. Interactions use local demo state and do not

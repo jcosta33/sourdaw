@@ -1,18 +1,26 @@
 import { isCurrentMixAnalysisRun } from '../stores/mixAnalysisRunRegistry';
 import { mixAnalysisStore } from '../stores/mixAnalysisStore';
 
+type CompleteMixAnalysisMeasurementRange = {
+    startBeat: number;
+    endBeat: number;
+    durationSeconds: number;
+    truncated: boolean;
+};
+
 type CompleteMixAnalysisInput = {
     token: number;
     result: {
         timestamp: number;
         status:
-            | { availability: 'measured'; provenance: 'live-analyser-snapshot' }
+            | { availability: 'measured'; provenance: 'offline-render'; range: CompleteMixAnalysisMeasurementRange }
             | {
                   availability: 'insufficient';
-                  reason: 'audio-context-suspended' | 'no-signal';
-                  provenance: 'live-analyser-snapshot';
+                  reason: 'no-clips' | 'no-signal' | 'render-busy' | 'render-failed' | 'stale-revision';
+                  provenance: 'offline-render';
+                  range: CompleteMixAnalysisMeasurementRange | null;
               };
-        overallLevel: { peakDb: number; rmsDb: number };
+        overallLevel: { peakDb: number; rmsDb: number; loudnessLufs: number | null };
         frequencyBalance: {
             sub: number | null;
             bass: number | null;
@@ -26,6 +34,7 @@ type CompleteMixAnalysisInput = {
             trackName: string;
             peakDb: number;
             rmsDb: number;
+            loudnessLufs: number | null;
             isMuted: boolean;
             isSoloed: boolean;
             isClipping: boolean;

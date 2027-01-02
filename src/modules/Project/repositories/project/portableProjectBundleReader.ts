@@ -292,7 +292,11 @@ export async function readPortableProjectBundle<TProjectData>(
         }
     }
 
-    const zip = await readRandomAccessZip(source, { checkContinue });
+    const zip = await readRandomAccessZip(source, {
+        checkContinue,
+        maxArchiveBytes: Number.MAX_SAFE_INTEGER,
+        maxEntryBytes: Number.MAX_SAFE_INTEGER,
+    });
     if (!zip.entries.has('manifest.json')) {
         throw new Error('Portable project bundle is missing manifest.json');
     }

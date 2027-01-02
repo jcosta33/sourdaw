@@ -1,8 +1,8 @@
 import { createCrc32 } from './crc32';
 import {
+    assertZip64MatchesStandardEocd,
     DATA_DESCRIPTOR_FLAG,
     END_BYTES,
-    findEndRecordOffset,
     hasPrefixNestedArchiveMagic,
     LOCAL_ENTRY_BYTES,
     LOCAL_ENTRY_SIGNATURE,
@@ -10,8 +10,21 @@ import {
     MAX_ENTRY_UNCOMPRESSED_BYTES,
     MAX_GUARDED_ZIP_BYTES,
     parseCentralDirectory,
+    readStandardEocdFields,
     type RandomAccessZipEntry,
+    type StandardEocdFields,
+    validateStandardEndRecord,
 } from './randomAccessZipValidation';
+import {
+    MAX_CENTRAL_DIRECTORY_BYTES,
+    parseZip64EndRecord,
+    parseZip64ExtraField,
+    parseZip64Locator,
+    ZIP64_EOCD_FIXED_BYTES,
+    ZIP64_LOCATOR_BYTES,
+    ZIP64_LOCATOR_SIGNATURE,
+    ZIP64_SENTINEL_32,
+} from './zip64';
 
 export { MAX_GUARDED_ZIP_BYTES, type RandomAccessZipEntry } from './randomAccessZipValidation';
 
@@ -66,27 +79,93 @@ async function readExactRange(
     return bytes;
 }
 
-function assertLocalHeaderMatchesCentral(view: DataView, entry: RandomAccessZipEntry): void {
+async function verifyLocalHeaderZip64Sizes(input: {
+    source: RandomAccessZipSource;
+    entry: RandomAccessZipEntry;
+    nameOffset: number;
+    localNameLength: number;
+    localExtraLength: number;
+    localCompressedSize: number;
+    localUncompressedSize: number;
+    maxDataEnd: number;
+    checkContinue?: () => void;
+}): Promise<void> {
+    const {
+        source,
+        entry,
+        nameOffset,
+        localNameLength,
+        localExtraLength,
+        localCompressedSize,
+        localUncompressedSize,
+        maxDataEnd,
+        checkContinue,
+    } = input;
+    const needsUncompressed = localUncompressedSize === ZIP64_SENTINEL_32;
+    const needsCompressed = localCompressedSize === ZIP64_SENTINEL_32;
+    const extraStart = nameOffset + localNameLength;
+    const extraEnd = extraStart + localExtraLength;
+    if (!Number.isSafeInteger(extraEnd) || extraEnd > maxDataEnd) {
+        throw new Error(`ZIP entry data overlaps another entry or central directory: ${entry.path}`);
+    }
+    const localExtra = await readExactRange(source, extraStart, extraEnd, checkContinue);
+    const zip64 = parseZip64ExtraField(localExtra, {
+        uncompressedSize: needsUncompressed,
+        compressedSize: needsCompressed,
+        localHeaderOffset: false,
+        diskStart: false,
+    });
+    const resolvedCompressed = needsCompressed ? zip64.compressedSize : localCompressedSize;
+    const resolvedUncompressed = needsUncompressed ? zip64.uncompressedSize : localUncompressedSize;
+    if (resolvedCompressed !== entry.compressedSize || resolvedUncompressed !== entry.uncompressedSize) {
+        throw new Error(`ZIP local and central entry metadata disagree: ${entry.path}`);
+    }
+}
+
+async function assertLocalHeaderMatchesCentral(input: {
+    source: RandomAccessZipSource;
+    view: DataView;
+    entry: RandomAccessZipEntry;
+    nameOffset: number;
+    localNameLength: number;
+    localExtraLength: number;
+    maxDataEnd: number;
+    checkContinue?: () => void;
+}): Promise<void> {
+    const { source, view, entry, nameOffset, localNameLength, localExtraLength, maxDataEnd, checkContinue } = input;
     if (view.getUint32(0, true) !== LOCAL_ENTRY_SIGNATURE) {
         throw new Error(`ZIP local entry signature is invalid: ${entry.path}`);
     }
     const localFlags = view.getUint16(6, true);
     const localCompression = view.getUint16(8, true);
     const localCrc = view.getUint32(14, true);
-    const localCompressedSize = view.getUint32(18, true);
-    const localUncompressedSize = view.getUint32(22, true);
-    if (
-        localFlags !== entry.flags ||
-        localCompression !== entry.compression ||
-        localCrc !== entry.crc32 ||
-        localCompressedSize !== entry.compressedSize ||
-        localUncompressedSize !== entry.uncompressedSize
-    ) {
+    if (localFlags !== entry.flags || localCompression !== entry.compression || localCrc !== entry.crc32) {
         throw new Error(`ZIP local and central entry metadata disagree: ${entry.path}`);
     }
     if ((localFlags & DATA_DESCRIPTOR_FLAG) !== 0) {
         throw new Error(`ZIP data-descriptor entries are not supported: ${entry.path}`);
     }
+
+    const localCompressedSize = view.getUint32(18, true);
+    const localUncompressedSize = view.getUint32(22, true);
+    if (localCompressedSize !== ZIP64_SENTINEL_32 && localUncompressedSize !== ZIP64_SENTINEL_32) {
+        if (localCompressedSize !== entry.compressedSize || localUncompressedSize !== entry.uncompressedSize) {
+            throw new Error(`ZIP local and central entry metadata disagree: ${entry.path}`);
+        }
+        return;
+    }
+
+    await verifyLocalHeaderZip64Sizes({
+        source,
+        entry,
+        nameOffset,
+        localNameLength,
+        localExtraLength,
+        localCompressedSize,
+        localUncompressedSize,
+        maxDataEnd,
+        checkContinue,
+    });
 }
 
 async function resolveValidatedEntryDataOffset(input: {
@@ -106,19 +185,28 @@ async function resolveValidatedEntryDataOffset(input: {
         checkContinue
     );
     const view = new DataView(fixed.buffer, fixed.byteOffset, fixed.byteLength);
-    assertLocalHeaderMatchesCentral(view, entry);
     const localNameLength = view.getUint16(26, true);
     const localExtraLength = view.getUint16(28, true);
     if (localNameLength !== entry.nameBytes.byteLength) {
         throw new Error(`ZIP local and central entry names disagree: ${entry.path}`);
     }
     const nameOffset = entry.localHeaderOffset + LOCAL_ENTRY_BYTES;
+    await assertLocalHeaderMatchesCentral({
+        source,
+        view,
+        entry,
+        nameOffset,
+        localNameLength,
+        localExtraLength,
+        maxDataEnd,
+        checkContinue,
+    });
     const localName = await readExactRange(source, nameOffset, nameOffset + localNameLength, checkContinue);
     if (localName.some((byte, index) => byte !== entry.nameBytes[index])) {
         throw new Error(`ZIP local and central entry names disagree: ${entry.path}`);
     }
     const dataOffset = nameOffset + localNameLength + localExtraLength;
-    if (dataOffset + entry.compressedSize > maxDataEnd) {
+    if (!Number.isSafeInteger(dataOffset + entry.compressedSize) || dataOffset + entry.compressedSize > maxDataEnd) {
         throw new Error(`ZIP entry data overlaps another entry or central directory: ${entry.path}`);
     }
     return dataOffset;
@@ -129,6 +217,7 @@ type ReadZipEntryBytesInput = {
     entries: ReadonlyMap<string, RandomAccessZipEntry>;
     maxDataEndByPath: ReadonlyMap<string, number>;
     centralOffset: number;
+    defaultMaxEntryBytes: number;
     path: string;
     entryOptions?: { maxBytes?: number; checkContinue?: () => void };
 };
@@ -138,6 +227,7 @@ async function readZipEntryBytes({
     entries,
     maxDataEndByPath,
     centralOffset,
+    defaultMaxEntryBytes,
     path,
     entryOptions = {},
 }: ReadZipEntryBytesInput): Promise<Uint8Array<ArrayBuffer>> {
@@ -145,7 +235,7 @@ async function readZipEntryBytes({
     if (!entry) {
         throw new Error(`ZIP entry not found: ${path}`);
     }
-    const maxBytes = entryOptions.maxBytes ?? MAX_ENTRY_UNCOMPRESSED_BYTES;
+    const maxBytes = entryOptions.maxBytes ?? defaultMaxEntryBytes;
     if (entry.uncompressedSize > maxBytes) {
         throw new Error(`ZIP entry "${path}" exceeds maxBytes limit (${String(maxBytes)})`);
     }
@@ -258,48 +348,156 @@ async function streamZipEntry({
     }
 }
 
-function parseEndRecord(
-    tail: Uint8Array,
-    tailStart: number
-): { totalEntries: number; centralSize: number; centralOffset: number } {
-    const eocdOffsetInTail = findEndRecordOffset(tail);
-    const eocdOffset = tailStart + eocdOffsetInTail;
-    const view = new DataView(tail.buffer, tail.byteOffset + eocdOffsetInTail, END_BYTES);
+async function readTailOrRange(input: {
+    source: RandomAccessZipSource;
+    tail: Uint8Array;
+    tailStart: number;
+    start: number;
+    end: number;
+    checkContinue?: () => void;
+}): Promise<Uint8Array> {
+    const { source, tail, tailStart, start, end, checkContinue } = input;
+    if (start >= tailStart && end <= tailStart + tail.byteLength) {
+        return tail.subarray(start - tailStart, end - tailStart);
+    }
+    return readExactRange(source, start, end, checkContinue);
+}
 
-    const diskNumber = view.getUint16(4, true);
-    const centralDisk = view.getUint16(6, true);
-    const entriesOnDisk = view.getUint16(8, true);
-    const totalEntries = view.getUint16(10, true);
-    const centralSize = view.getUint32(12, true);
-    const centralOffset = view.getUint32(16, true);
-    if (diskNumber !== 0 || centralDisk !== 0 || entriesOnDisk !== totalEntries) {
-        throw new Error('ZIP entry counts or disk fields are inconsistent');
+async function resolveZip64EndRecord(input: {
+    source: RandomAccessZipSource;
+    tail: Uint8Array;
+    tailStart: number;
+    locatorBytes: Uint8Array;
+    locatorOffset: number;
+    eocd: StandardEocdFields;
+    maxCentralDirectoryBytes: number;
+    checkContinue?: () => void;
+}): Promise<{ totalEntries: number; centralSize: number; centralOffset: number }> {
+    const { source, tail, tailStart, locatorBytes, locatorOffset, eocd, maxCentralDirectoryBytes, checkContinue } =
+        input;
+    const { zip64EocdOffset } = parseZip64Locator(locatorBytes);
+    if (zip64EocdOffset > locatorOffset - ZIP64_EOCD_FIXED_BYTES) {
+        throw new Error('ZIP64 end-of-central-directory offset is out of bounds');
     }
-    if (totalEntries === 0xffff || centralSize === 0xffffffff || centralOffset === 0xffffffff) {
-        throw new Error('ZIP64 archives are not supported');
+    const zip64EocdBytes = await readTailOrRange({
+        source,
+        tail,
+        tailStart,
+        start: zip64EocdOffset,
+        end: zip64EocdOffset + ZIP64_EOCD_FIXED_BYTES,
+        checkContinue,
+    });
+    const zip64 = parseZip64EndRecord(zip64EocdBytes);
+    const zip64EocdEnd = zip64EocdOffset + 12 + zip64.recordSize;
+    if (!Number.isSafeInteger(zip64EocdEnd) || zip64EocdEnd !== locatorOffset) {
+        throw new Error('ZIP64 end-of-central-directory bounds are inconsistent');
     }
-    if (totalEntries > MAX_ENTRIES) {
+    if (
+        !Number.isSafeInteger(zip64.centralOffset + zip64.centralSize) ||
+        zip64.centralOffset + zip64.centralSize !== zip64EocdOffset
+    ) {
+        throw new Error('ZIP64 central directory bounds are inconsistent');
+    }
+    assertZip64MatchesStandardEocd(eocd, zip64);
+    if (zip64.totalEntries > MAX_ENTRIES) {
         throw new Error(`ZIP entry count exceeds ${String(MAX_ENTRIES)}`);
     }
-    if (centralOffset + centralSize !== eocdOffset) {
-        throw new Error('ZIP central directory bounds are inconsistent');
+    if (zip64.centralSize > maxCentralDirectoryBytes) {
+        throw new Error(`ZIP central directory exceeds maximum size (${String(maxCentralDirectoryBytes)} bytes)`);
     }
-    return { totalEntries, centralSize, centralOffset };
+    return { totalEntries: zip64.totalEntries, centralSize: zip64.centralSize, centralOffset: zip64.centralOffset };
+}
+
+async function parseEndRecord(input: {
+    source: RandomAccessZipSource;
+    tail: Uint8Array;
+    tailStart: number;
+    maxCentralDirectoryBytes: number;
+    checkContinue?: () => void;
+}): Promise<{ totalEntries: number; centralSize: number; centralOffset: number }> {
+    const { source, tail, tailStart, maxCentralDirectoryBytes, checkContinue } = input;
+    const eocd = readStandardEocdFields(tail, tailStart);
+    const shouldProbeZip64 = eocd.hasZip64Sentinel || eocd.centralOffset + eocd.centralSize < eocd.eocdOffset;
+    const locatorOffset = eocd.eocdOffset - ZIP64_LOCATOR_BYTES;
+    let locatorBytes: Uint8Array | null = null;
+    if (shouldProbeZip64 && locatorOffset >= 0) {
+        locatorBytes = await readTailOrRange({
+            source,
+            tail,
+            tailStart,
+            start: locatorOffset,
+            end: eocd.eocdOffset,
+            checkContinue,
+        });
+    }
+    const hasLocatorSignature =
+        locatorBytes !== null &&
+        new DataView(locatorBytes.buffer, locatorBytes.byteOffset, locatorBytes.byteLength).getUint32(0, true) ===
+            ZIP64_LOCATOR_SIGNATURE;
+
+    if (eocd.hasZip64Sentinel && !hasLocatorSignature) {
+        throw new Error('ZIP64 end-of-central-directory locator is missing');
+    }
+    if (hasLocatorSignature && locatorBytes !== null) {
+        return resolveZip64EndRecord({
+            source,
+            tail,
+            tailStart,
+            locatorBytes,
+            locatorOffset,
+            eocd,
+            maxCentralDirectoryBytes,
+            checkContinue,
+        });
+    }
+    return validateStandardEndRecord(eocd, maxCentralDirectoryBytes);
+}
+
+function resolveReaderLimits(options: {
+    maxArchiveBytes?: number;
+    maxEntryBytes?: number;
+    maxCentralDirectoryBytes?: number;
+}): { maxArchiveBytes: number; maxEntryBytes: number; maxCentralDirectoryBytes: number } {
+    const maxArchiveBytes = options.maxArchiveBytes ?? MAX_GUARDED_ZIP_BYTES;
+    const maxEntryBytes = options.maxEntryBytes ?? MAX_ENTRY_UNCOMPRESSED_BYTES;
+    const maxCentralDirectoryBytes = options.maxCentralDirectoryBytes ?? MAX_CENTRAL_DIRECTORY_BYTES;
+    if (!Number.isSafeInteger(maxArchiveBytes) || maxArchiveBytes < 1) {
+        throw new Error(`Invalid maxArchiveBytes: ${String(maxArchiveBytes)}`);
+    }
+    if (!Number.isSafeInteger(maxEntryBytes) || maxEntryBytes < 1) {
+        throw new Error(`Invalid maxEntryBytes: ${String(maxEntryBytes)}`);
+    }
+    if (!Number.isSafeInteger(maxCentralDirectoryBytes) || maxCentralDirectoryBytes < 1) {
+        throw new Error(`Invalid maxCentralDirectoryBytes: ${String(maxCentralDirectoryBytes)}`);
+    }
+    return { maxArchiveBytes, maxEntryBytes, maxCentralDirectoryBytes };
 }
 
 export async function readRandomAccessZip(
     source: RandomAccessZipSource,
-    options: { checkContinue?: () => void } = {}
+    options: {
+        checkContinue?: () => void;
+        maxArchiveBytes?: number;
+        maxEntryBytes?: number;
+        maxCentralDirectoryBytes?: number;
+    } = {}
 ): Promise<RandomAccessZipReader> {
+    const { maxArchiveBytes, maxEntryBytes, maxCentralDirectoryBytes } = resolveReaderLimits(options);
     if (!Number.isSafeInteger(source.size) || source.size < END_BYTES) {
         throw new Error('Input is not a supported ZIP archive');
     }
-    if (source.size > MAX_GUARDED_ZIP_BYTES) {
-        throw new Error(`ZIP archive byte limit exceeds ${String(MAX_GUARDED_ZIP_BYTES)}`);
+    if (source.size > maxArchiveBytes) {
+        throw new Error(`ZIP archive byte limit exceeds ${String(maxArchiveBytes)}`);
     }
     const tailStart = Math.max(0, source.size - MAX_EOCD_SEARCH_BYTES);
     const tail = await readExactRange(source, tailStart, source.size, options.checkContinue);
-    const { totalEntries, centralSize, centralOffset } = parseEndRecord(tail, tailStart);
+    const { totalEntries, centralSize, centralOffset } = await parseEndRecord({
+        source,
+        tail,
+        tailStart,
+        maxCentralDirectoryBytes,
+        checkContinue: options.checkContinue,
+    });
 
     const centralBytes = await readExactRange(
         source,
@@ -307,14 +505,25 @@ export async function readRandomAccessZip(
         centralOffset + centralSize,
         options.checkContinue
     );
-    const { entries, entryOrder, maxDataEndByPath } = parseCentralDirectory(centralBytes, totalEntries, centralOffset);
+    const { entries, entryOrder, maxDataEndByPath } = parseCentralDirectory(centralBytes, totalEntries, centralOffset, {
+        maxArchiveBytes,
+        maxEntryBytes,
+    });
 
     return {
         size: source.size,
         entries,
         entryOrder,
         readEntryBytes: (path, entryOptions) =>
-            readZipEntryBytes({ source, entries, maxDataEndByPath, centralOffset, path, entryOptions }),
+            readZipEntryBytes({
+                source,
+                entries,
+                maxDataEndByPath,
+                centralOffset,
+                defaultMaxEntryBytes: maxEntryBytes,
+                path,
+                entryOptions,
+            }),
         streamEntry: (path, onChunk, entryOptions) =>
             streamZipEntry({ source, entries, maxDataEndByPath, centralOffset, path, onChunk, entryOptions }),
     };

@@ -418,25 +418,14 @@ describe('device automation preserves real manual history', () => {
             const key = expectedRuntimeKey(input.type, input.paramId);
             const lane = constantLane(value, `${DEVICE_ID}:${input.paramId}`, parameter.minValue, parameter.maxValue);
             automationStore.set({ lanes: [lane] });
-            const carried = input.type !== 'builtin-crumbs';
-            vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(carried);
+            vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(true);
             const full = vi.spyOn(AudioEngine, 'updateDeviceParam');
             const fallback = vi.spyOn(AudioEngine, 'holdWebFallbackDeviceParam');
-            if (!carried) {
-                // Crumbs has no native built-in body: its real fallback door refuses.
-                assertRuntimeOnly(
-                    () => AudioEngine.holdWebFallbackDeviceParam(TRACK_ID, DEVICE_ID, key, value),
-                    () => {
-                        expect(audioEngine.updateDeviceParam).not.toHaveBeenCalled();
-                    }
-                );
-                fallback.mockClear();
-            }
             assertRuntimeOnly(
                 () => applyAutomation(1),
                 () => {
-                    expect(carried ? fallback : full).toHaveBeenCalledExactlyOnceWith(TRACK_ID, DEVICE_ID, key, value);
-                    expect(carried ? full : fallback).not.toHaveBeenCalled();
+                    expect(fallback).toHaveBeenCalledExactlyOnceWith(TRACK_ID, DEVICE_ID, key, value);
+                    expect(full).not.toHaveBeenCalled();
                     expect(audioEngine.updateDeviceParam).toHaveBeenCalledExactlyOnceWith(
                         TRACK_ID,
                         DEVICE_ID,
@@ -454,8 +443,8 @@ describe('device automation preserves real manual history', () => {
             assertRuntimeOnly(
                 () => applyAutomation(2),
                 () => {
-                    expect(carried ? fallback : full).toHaveBeenCalledExactlyOnceWith(TRACK_ID, DEVICE_ID, key, value);
-                    expect(carried ? full : fallback).not.toHaveBeenCalled();
+                    expect(fallback).toHaveBeenCalledExactlyOnceWith(TRACK_ID, DEVICE_ID, key, value);
+                    expect(full).not.toHaveBeenCalled();
                 }
             );
             editTrack((track) => ({

@@ -6,10 +6,12 @@ import { beginMixAnalysis } from '../beginMixAnalysis';
 import { completeMixAnalysis } from '../completeMixAnalysis';
 import { failMixAnalysis } from '../failMixAnalysis';
 
+const measuredRange = { startBeat: 0, endBeat: 16, durationSeconds: 8, truncated: false };
+
 const stale_result: MixAnalysis = {
     timestamp: 1,
-    status: { availability: 'measured', provenance: 'live-analyser-snapshot' },
-    overallLevel: { peakDb: -6, rmsDb: -12 },
+    status: { availability: 'measured', provenance: 'offline-render', range: measuredRange },
+    overallLevel: { peakDb: -6, rmsDb: -12, loudnessLufs: -14 },
     frequencyBalance: {
         sub: 0,
         bass: 0,
@@ -25,8 +27,8 @@ const stale_result: MixAnalysis = {
 
 const interleaved_result: MixAnalysis = {
     timestamp: 2,
-    status: { availability: 'measured', provenance: 'live-analyser-snapshot' },
-    overallLevel: { peakDb: -4, rmsDb: -10 },
+    status: { availability: 'measured', provenance: 'offline-render', range: measuredRange },
+    overallLevel: { peakDb: -4, rmsDb: -10, loudnessLufs: -12 },
     frequencyBalance: {
         sub: 1,
         bass: 1,

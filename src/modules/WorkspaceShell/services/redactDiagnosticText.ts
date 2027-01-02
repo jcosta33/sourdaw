@@ -29,16 +29,19 @@ export function redactDiagnosticText(text: string, options?: { readonly homeDir?
     let redacted = replaceExplicitHomeDir(text, options?.homeDir);
 
     redacted = redacted
-        .replaceAll(/\/Users\/[^/\s"'`<>|;,:()[\]\\]+(?: [^\s/\\"'`<>|;,:()[\]]+){1,3}(?=\/)/giu, '~')
-        .replaceAll(/\/Users\/[^/\s"'`<>|;,:()[\]\\]+/giu, '~')
-        .replaceAll(/\/home\/[^/\s"'`<>|;,:()[\]\\]+(?: [^\s/\\"'`<>|;,:()[\]]+){1,3}(?=\/)/giu, '~')
-        .replaceAll(/\/home\/[^/\s"'`<>|;,:()[\]\\]+/giu, '~')
         .replaceAll(/[A-Za-z]:\\\\Users\\\\[^\\\s"'`<>|;,:()[\]]+(?: [^\s/\\"'`<>|;,:()[\]]+){1,3}(?=\\\\)/giu, '~')
         .replaceAll(/[A-Za-z]:\\\\Users\\\\[^\\\s"'`<>|;,:()[\]]+/giu, '~')
         .replaceAll(/[A-Za-z]:\\Users\\[^\\\s"'`<>|;,:()[\]]+(?: [^\s/\\"'`<>|;,:()[\]]+){1,3}(?=\\)/giu, '~')
         .replaceAll(/[A-Za-z]:\\Users\\[^\\\s"'`<>|;,:()[\]]+/giu, '~')
-        .replaceAll(/[A-Za-z]:\/Users\/[^/\s"'`<>|;,:()[\]\\]+(?: [^\s/\\"'`<>|;,:()[\]]+){1,3}(?=\/)/giu, '~')
-        .replaceAll(/[A-Za-z]:\/Users\/[^/\s"'`<>|;,:()[\]\\]+/giu, '~');
+        .replaceAll(
+            /(?<![A-Za-z0-9])[A-Za-z]:\/Users\/[^/\s"'`<>|;,:()[\]\\]+(?: [^\s/\\"'`<>|;,:()[\]]+){1,3}(?=\/)/giu,
+            '~'
+        )
+        .replaceAll(/(?<![A-Za-z0-9])[A-Za-z]:\/Users\/[^/\s"'`<>|;,:()[\]\\]+/giu, '~')
+        .replaceAll(/\/Users\/[^/\s"'`<>|;,:()[\]\\]+(?: [^\s/\\"'`<>|;,:()[\]]+){1,3}(?=\/)/giu, '~')
+        .replaceAll(/\/Users\/[^/\s"'`<>|;,:()[\]\\]+/giu, '~')
+        .replaceAll(/\/home\/[^/\s"'`<>|;,:()[\]\\]+(?: [^\s/\\"'`<>|;,:()[\]]+){1,3}(?=\/)/giu, '~')
+        .replaceAll(/\/home\/[^/\s"'`<>|;,:()[\]\\]+/giu, '~');
 
     redacted = redacted
         .replaceAll(/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^/\s:@]+):([^/\s@]+)@/gu, '$1[REDACTED]:[REDACTED]@')

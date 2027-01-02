@@ -6,8 +6,12 @@ import { beginMixAnalysis } from '../beginMixAnalysis';
 
 const analysis_result: MixAnalysis = {
     timestamp: 1,
-    status: { availability: 'measured', provenance: 'live-analyser-snapshot' },
-    overallLevel: { peakDb: -6, rmsDb: -12 },
+    status: {
+        availability: 'measured',
+        provenance: 'offline-render',
+        range: { startBeat: 0, endBeat: 16, durationSeconds: 8, truncated: false },
+    },
+    overallLevel: { peakDb: -6, rmsDb: -12, loudnessLufs: -14 },
     frequencyBalance: {
         sub: 0,
         bass: 0,

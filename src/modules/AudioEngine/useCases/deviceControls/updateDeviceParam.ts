@@ -1,6 +1,8 @@
 import { listBacteriaBandWriteTargets } from '#/utils/bacteriaParameterReplay';
 
+import { nativeCrumbsParamWriter } from '../../ports/nativeCrumbsParamWriter';
 import { readDeviceOnStrip } from '../../stores/readDeviceOnStrip';
+import { isCrumbsChainDevice } from '../livePlayback/isCrumbsChainDevice';
 import { pendingNativeDeviceInserts } from '../livePlayback/pendingNativeDeviceInserts';
 
 import { nativeBuiltinWriteTarget } from './nativeBuiltinWriteTarget';
@@ -65,6 +67,10 @@ export function updateDeviceParam(
     const body = nativeBuiltinWriteTarget(trackId, deviceId, device?.type ?? null);
     if (body) {
         writeNativeBuiltinParameters(trackId, deviceId, { [body.parameterName(paramId)]: clamped });
+        return;
+    }
+    if (device && isCrumbsChainDevice(device.type)) {
+        nativeCrumbsParamWriter.write({ deviceId, paramId, value: clamped });
         return;
     }
     pendingNativeDeviceInserts.writeAcknowledgedLateHostedGain(trackId, deviceId, paramId, clamped);
