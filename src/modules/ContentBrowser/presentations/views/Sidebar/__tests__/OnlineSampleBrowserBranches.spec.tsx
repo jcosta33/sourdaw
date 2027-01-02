@@ -40,7 +40,7 @@ describe('OnlineSampleBrowser — source links', () => {
         render(<OnlineSampleBrowser preview={makePreview()} />);
 
         expect(screen.getByText('LMMS lists CC0. Check each sample')).toBeVisible();
-        const source = screen.getByRole('link', { name: 'Source terms for LMMS Drum Samples, checked January 1, 2027' });
+        const source = screen.getByRole('link', { name: 'Source terms for LMMS Drum Samples, checked January 2, 2027' });
         expect(source).toHaveAttribute('href', 'https://github.com/LMMS/assets#readme');
         expect(source).toHaveAttribute('target', '_blank');
         expect(source).toHaveAttribute('rel', 'noopener noreferrer');

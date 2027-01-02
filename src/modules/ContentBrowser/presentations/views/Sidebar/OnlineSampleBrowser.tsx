@@ -18,7 +18,7 @@ type SampleSource = {
     terms: { summary: string; href: string };
 };
 
-const TERMS_CHECKED_DATE = 'January 1, 2027';
+const TERMS_CHECKED_DATE = 'January 2, 2027';
 
 const SOURCES: readonly SampleSource[] = [
     // ── Drums & Percussion ──
