@@ -107,6 +107,24 @@ describe('Dialog focus return', () => {
         </>
     );
 
+    const TriggerHarness = ({ open }: { open: boolean }) => (
+        <>
+            <Dialog open={open}>
+                <DialogTrigger asChild>
+                    <button type="button">Opener</button>
+                </DialogTrigger>
+                <DialogContent showCloseButton={false} aria-describedby={undefined}>
+                    <DialogTitle>Opened with a trigger</DialogTitle>
+                    <button type="button">Inside</button>
+                </DialogContent>
+            </Dialog>
+            <button type="button">Survivor</button>
+            <main data-focus-landmark="" tabIndex={-1}>
+                Workspace
+            </main>
+        </>
+    );
+
     it('returns focus to the element that had it when no trigger exists', async () => {
         const opener = <button type="button">Opener</button>;
         const { rerender } = render(<Harness open={false}>{opener}</Harness>);
@@ -254,55 +272,34 @@ describe('Dialog focus return', () => {
         }
     });
 
-    it(
-        'preserves live focus and cancels Radix restore when focus moves before the close timer runs with a mounted trigger',
-        async () => {
-            const TriggerHarness = ({ open }: { open: boolean }) => (
-                <>
-                    <Dialog open={open}>
-                        <DialogTrigger asChild>
-                            <button type="button">Opener</button>
-                        </DialogTrigger>
-                        <DialogContent showCloseButton={false} aria-describedby={undefined}>
-                            <DialogTitle>Opened with a trigger</DialogTitle>
-                            <button type="button">Inside</button>
-                        </DialogContent>
-                    </Dialog>
-                    <button type="button">Survivor</button>
-                    <main data-focus-landmark="" tabIndex={-1}>
-                        Workspace
-                    </main>
-                </>
-            );
+    it('preserves live focus and cancels Radix restore when focus moves before the close timer runs with a mounted trigger', async () => {
+        const { rerender } = render(<TriggerHarness open={false} />);
+        screen.getByRole('button', { name: 'Opener' }).focus();
 
-            const { rerender } = render(<TriggerHarness open={false} />);
-            screen.getByRole('button', { name: 'Opener' }).focus();
+        rerender(<TriggerHarness open />);
+        await waitFor(() => {
+            expect(screen.getByRole('button', { name: 'Inside' })).toHaveFocus();
+        });
 
-            rerender(<TriggerHarness open />);
-            await waitFor(() => {
-                expect(screen.getByRole('button', { name: 'Inside' })).toHaveFocus();
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            rerender(<TriggerHarness open={false} />);
+            expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+            const survivor = screen.getByRole('button', { name: 'Survivor' });
+            survivor.focus();
+            expect(survivor).toHaveFocus();
+
+            act(() => {
+                vi.runOnlyPendingTimers();
             });
+            expect(vi.getTimerCount()).toBe(0);
 
-            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-            try {
-                rerender(<TriggerHarness open={false} />);
-                expect(vi.getTimerCount()).toBeGreaterThan(0);
-
-                const survivor = screen.getByRole('button', { name: 'Survivor' });
-                survivor.focus();
-                expect(survivor).toHaveFocus();
-
-                act(() => {
-                    vi.runOnlyPendingTimers();
-                });
-                expect(vi.getTimerCount()).toBe(0);
-
-                expect(survivor).toHaveFocus();
-                expect(screen.getByRole('button', { name: 'Opener' })).not.toHaveFocus();
-                expect(screen.getByText('Workspace')).not.toHaveFocus();
-            } finally {
-                vi.useRealTimers();
-            }
+            expect(survivor).toHaveFocus();
+            expect(screen.getByRole('button', { name: 'Opener' })).not.toHaveFocus();
+            expect(screen.getByText('Workspace')).not.toHaveFocus();
+        } finally {
+            vi.useRealTimers();
         }
-    );
+    });
 });
