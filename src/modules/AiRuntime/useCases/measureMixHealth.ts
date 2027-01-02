@@ -128,7 +128,7 @@ function computeFallbackAudibility(tracks: readonly Track[]): {
             audibilityByTrackId.set(track.id, 'audible');
         }
     }
-    return { soloActive: tracks.some((track) => track.soloed && !track.disabled), audibilityByTrackId };
+    return { soloActive: audibility.anySoloed, audibilityByTrackId };
 }
 
 function resolveMeasurementWindow(arrangementEndBeat: number):
@@ -260,8 +260,7 @@ function recordRemainingTimedOut(
     unmeasured: UnmeasuredPart[]
 ): void {
     const reason = 'measurement time limit reached';
-    for (let index = startIndex; index < queue.length; index++) {
-        const item = queue[index]!;
+    for (const item of queue.slice(startIndex)) {
         refusalReasonsByKey.set(targetKey(item), reason);
         unmeasured.push({ target: item.label, reason });
     }
@@ -281,8 +280,7 @@ async function renderTargetQueue(input: {
     const unmeasured: UnmeasuredPart[] = [];
     let soloActive: boolean | null = null;
 
-    for (let index = 0; index < input.queue.length; index++) {
-        const item = input.queue[index]!;
+    for (const [index, item] of input.queue.entries()) {
         const stop = input.stopReason();
         if (stop === 'cancelled') {
             abortMeasurement(input.callerSignal);

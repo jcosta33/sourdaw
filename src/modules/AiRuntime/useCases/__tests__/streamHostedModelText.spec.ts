@@ -207,7 +207,7 @@ describe('streamHostedModelText', () => {
         });
     });
 
-    it('merges messageDataCategories into remoteDisclosure and compiled dataCategories without duplicates', async () => {
+    it('merges messageDataCategories into remoteDisclosure and dataCategories without duplicates', async () => {
         mocks.compileRequest.mockClear();
         mocks.streamCloudChatCompletion.mockResolvedValue({ status: 'complete' as const });
 

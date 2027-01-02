@@ -113,7 +113,7 @@ function formatFlags(track: Track): string {
     if (track.disabled) {
         flags.push('disabled');
     }
-    if (track.frozen || track.freezeState?.status === 'frozen') {
+    if (track.frozen || track.freezeState.status === 'frozen') {
         flags.push('frozen');
     }
     return flags.length > 0 ? flags.join(', ') : 'none';
@@ -130,7 +130,7 @@ function formatOutput(track: Track, trackById: ReadonlyMap<string, Track>): stri
 }
 
 function formatSends(track: Track, trackById: ReadonlyMap<string, Track>): string {
-    const sends = track.sends ?? [];
+    const sends = track.sends;
     if (sends.length === 0) {
         return 'none';
     }
@@ -146,36 +146,53 @@ function formatSends(track: Track, trackById: ReadonlyMap<string, Track>): strin
 }
 
 function formatDevices(track: Track): string {
-    const devices = track.devices ?? [];
-    const midiFx = track.midiFx ?? [];
+    const devices = track.devices;
+    const midiFx = track.midiFx;
     const activeDevices = devices
         .filter((device) => !device.bypassed)
         .map((device) => escapeProjectString(device.name));
-    const bypassedDeviceCount = devices.filter((device) => device.bypassed).length;
+    const bypassedCount =
+        devices.filter((device) => device.bypassed).length + midiFx.filter((fx) => fx.bypassed).length;
     const activeMidiFx = midiFx.filter((fx) => !fx.bypassed).map((fx) => `${escapeProjectString(fx.name)} (MIDI FX)`);
     const parts = [...activeDevices, ...activeMidiFx];
-    if (parts.length === 0 && bypassedDeviceCount === 0) {
+    if (parts.length === 0 && bypassedCount === 0) {
         return 'none';
     }
     const summary = parts.length > 0 ? parts.join(', ') : 'none active';
-    return bypassedDeviceCount > 0 ? `${summary} (${bypassedDeviceCount} bypassed)` : summary;
+    return bypassedCount > 0 ? `${summary} (${bypassedCount} bypassed)` : summary;
 }
 
 function describeAudioMetrics(metrics: AudioMetricsSummary | null, unmeasuredReason: string | null): string[] {
     if (metrics === null || metrics.silent) {
         return [`  - Measurement: unmeasured (${escapeProjectString(unmeasuredReason ?? 'no audible signal')})`];
     }
+    const loudness = formatNumber(metrics.integratedLufs, 1, 'LUFS');
+    const truePeak = formatNumber(metrics.truePeakDbtp, 1, 'dBTP');
+    const rms = formatNumber(metrics.rmsDbfs, 1, 'dBFS');
+    const crest = formatNumber(metrics.crestFactorDb, 1, 'dB');
+    const correlation = formatNumber(metrics.stereoCorrelation, 2, '');
+    const sideEnergy = formatPercent(metrics.sideEnergyFraction);
+    const lowEndStereo = formatPercent(metrics.lowFrequencyStereoContent);
+    const centroid = formatNumber(metrics.spectralCentroidHz, 0, 'Hz');
+    const rolloff = formatNumber(metrics.spectralRolloffHz, 0, 'Hz');
+    const tilt = formatNumber(metrics.thirdOctaveProfile.spectralTiltDbPerOctave, 1, 'dB/oct');
+    const tonal = formatTonalVsNoise(metrics.spectralFlatness);
+    const peakBand = formatNumber(metrics.thirdOctaveProfile.peakBandHz, 0, 'Hz');
+
     const lines = [
-        `  - Integrated Loudness: ${formatNumber(metrics.integratedLufs, 1, 'LUFS')}, True Peak: ${formatNumber(metrics.truePeakDbtp, 1, 'dBTP')}`,
-        `  - RMS: ${formatNumber(metrics.rmsDbfs, 1, 'dBFS')}, Crest Factor: ${formatNumber(metrics.crestFactorDb, 1, 'dB')}`,
-        `  - Stereo Correlation: ${formatNumber(metrics.stereoCorrelation, 2, '')}, Side Energy: ${formatPercent(metrics.sideEnergyFraction)}, Low-End Stereo: ${formatPercent(metrics.lowFrequencyStereoContent)}`,
-        `  - Spectral Centroid: ${formatNumber(metrics.spectralCentroidHz, 0, 'Hz')}, Rolloff: ${formatNumber(metrics.spectralRolloffHz, 0, 'Hz')}, Tilt: ${formatNumber(metrics.thirdOctaveProfile.spectralTiltDbPerOctave, 1, 'dB/oct')}`,
-        `  - Tonal vs Noise: ${formatTonalVsNoise(metrics.spectralFlatness)}, Peak Band: ${formatNumber(metrics.thirdOctaveProfile.peakBandHz, 0, 'Hz')}`,
+        `  - Integrated Loudness: ${loudness}, True Peak: ${truePeak}`,
+        `  - RMS: ${rms}, Crest Factor: ${crest}`,
+        `  - Stereo Correlation: ${correlation}, Side Energy: ${sideEnergy}, Low-End Stereo: ${lowEndStereo}`,
+        `  - Spectral Centroid: ${centroid}, Rolloff: ${rolloff}, Tilt: ${tilt}`,
+        `  - Tonal vs Noise: ${tonal}, Peak Band: ${peakBand}`,
     ];
     const audibleSections = metrics.sections.filter((section) => !section.silent);
     if (audibleSections.length > 0) {
         const sectionList = audibleSections
-            .map((section) => `${escapeProjectString(section.label)} (${formatNumber(section.integratedLufs, 1, 'LUFS')})`)
+            .map((section) => {
+                const lufs = formatNumber(section.integratedLufs, 1, 'LUFS');
+                return `${escapeProjectString(section.label)} (${lufs})`;
+            })
             .join(', ');
         lines.push(`  - Sections: ${sectionList}`);
     }
@@ -187,8 +204,11 @@ function describeMaster(measured: MixHealthMeasurement): string[] {
     const masterName = escapeProjectString(masterTrack?.name ?? 'Master');
     const lines = [`Master: ${masterName}`];
     if (masterTrack) {
+        const flags = formatFlags(masterTrack);
+        const gain = formatGain(masterTrack.gain);
+        const audibility = measured.master.liveAudibility;
         lines.push(
-            `  - Mixer: Gain ${formatGain(masterTrack.gain)}, Flags ${formatFlags(masterTrack)}, Live Audibility ${measured.master.liveAudibility}`,
+            `  - Mixer: Gain ${gain}, Flags ${flags}, Live Audibility ${audibility}`,
             `  - FX: ${formatDevices(masterTrack)}`
         );
     }
@@ -202,9 +222,14 @@ function describeStrip(
     trackById: ReadonlyMap<string, Track>
 ): string[] {
     const { track } = strip;
+    const clipSuffix = prefix === 'Track' ? `, Clips ${track.clips.length}` : '';
+    const gain = formatGain(track.gain);
+    const pan = formatPan(track.pan);
+    const flags = formatFlags(track);
+    const mixerLine = `  - Mixer: Gain ${gain}, Pan ${pan}, Flags ${flags}, Live Audibility ${strip.liveAudibility}${clipSuffix}`;
     const lines = [
         `${prefix}: ${escapeProjectString(track.name)} (${escapeProjectString(track.kind)})`,
-        `  - Mixer: Gain ${formatGain(track.gain)}, Pan ${formatPan(track.pan)}, Flags ${formatFlags(track)}, Live Audibility ${strip.liveAudibility}${prefix === 'Track' ? `, Clips ${track.clips?.length ?? 0}` : ''}`,
+        mixerLine,
         `  - Routing: Output ${formatOutput(track, trackById)}, Sends ${formatSends(track, trackById)}`,
         `  - FX: ${formatDevices(track)}`,
         ...describeAudioMetrics(strip.metrics, strip.unmeasuredReason),
@@ -214,11 +239,13 @@ function describeStrip(
 
 function describeMasking(measured: MixHealthMeasurement): string[] {
     if (measured.maskingUnmeasuredReason !== null) {
-        return [`Cross-Track Frequency Masking: Not measured (${escapeProjectString(measured.maskingUnmeasuredReason)}).`];
+        const reason = escapeProjectString(measured.maskingUnmeasuredReason);
+        return [`Cross-Track Frequency Masking: Not measured (${reason}).`];
     }
     if (measured.maskingHotspots.length === 0) {
+        const count = measured.audibleTrackCountForMasking;
         return [
-            `Cross-Track Frequency Masking: No significant cross-track frequency masking hotspots detected across ${measured.audibleTrackCountForMasking} audible tracks.`,
+            `Cross-Track Frequency Masking: No significant cross-track frequency masking hotspots detected across ${count} audible tracks.`,
         ];
     }
     return [
@@ -226,7 +253,13 @@ function describeMasking(measured: MixHealthMeasurement): string[] {
         ...measured.maskingHotspots.map((conflict) => {
             const dominantName =
                 conflict.dominantTrackId === conflict.trackBId ? conflict.trackBName : conflict.trackAName;
-            return `  - ${escapeProjectString(conflict.trackAName)} vs ${escapeProjectString(conflict.trackBName)} around ${conflict.bandLabel} (${conflict.bandCenterHz.toFixed(0)} Hz): overlap ${conflict.overlapScore.toFixed(2)}, simultaneous ${(conflict.simultaneousFrameRatio * 100).toFixed(0)}%, dominant ${escapeProjectString(dominantName)}, avg delta ${conflict.averageDeltaDb.toFixed(1)} dB`;
+            const pair = `${escapeProjectString(conflict.trackAName)} vs ${escapeProjectString(conflict.trackBName)}`;
+            const band = `${conflict.bandLabel} (${conflict.bandCenterHz.toFixed(0)} Hz)`;
+            const overlap = conflict.overlapScore.toFixed(2);
+            const simultaneous = (conflict.simultaneousFrameRatio * 100).toFixed(0);
+            const delta = conflict.averageDeltaDb.toFixed(1);
+            const dominant = escapeProjectString(dominantName);
+            return `  - ${pair} around ${band}: overlap ${overlap}, simultaneous ${simultaneous}%, dominant ${dominant}, avg delta ${delta} dB`;
         }),
     ];
 }
@@ -237,28 +270,28 @@ function describeMixBalance(measured: MixHealthMeasurement): string[] {
         return [];
     }
     const lines: string[] = [];
-    if (mixBalance.loudnessRanking.length > 0) {
-        for (const entry of mixBalance.loudnessRanking) {
-            const levelText =
-                mixBalance.loudnessRankingMetric === 'lufs'
-                    ? formatNumber(entry.integratedLufs, 1, 'LUFS')
-                    : formatNumber(entry.rmsDbfs, 1, 'dBFS');
-            const avgSign = entry.relativeToMixAverageDb >= 0 ? '+' : '';
-            lines.push(
-                `  - Loudness Rank: ${escapeProjectString(entry.name)} (${levelText}, ${entry.relativeToLoudestDb.toFixed(1)} dB vs loudest, ${avgSign}${entry.relativeToMixAverageDb.toFixed(1)} dB vs mix avg)`
-            );
-        }
-    }
-    if (measured.tracks.some((item) => item.metrics !== null && !item.metrics.silent)) {
-        const { panSpread } = mixBalance;
+    for (const entry of mixBalance.loudnessRanking) {
+        const levelText =
+            mixBalance.loudnessRankingMetric === 'lufs'
+                ? formatNumber(entry.integratedLufs, 1, 'LUFS')
+                : formatNumber(entry.rmsDbfs, 1, 'dBFS');
+        const avgSign = entry.relativeToMixAverageDb >= 0 ? '+' : '';
+        const vsLoudest = entry.relativeToLoudestDb.toFixed(1);
+        const vsAvg = `${avgSign}${entry.relativeToMixAverageDb.toFixed(1)}`;
+        const name = escapeProjectString(entry.name);
         lines.push(
-            `  - Pan Spread: ${panSpread.leftCount} left, ${panSpread.centerCount} center, ${panSpread.rightCount} right`
+            `  - Loudness Rank: ${name} (${levelText}, ${vsLoudest} dB vs loudest, ${vsAvg} dB vs mix avg)`
         );
+    }
+    if (mixBalance.loudnessRanking.length > 0) {
+        const { panSpread } = mixBalance;
+        const spreadText = `${panSpread.leftCount} left, ${panSpread.centerCount} center, ${panSpread.rightCount} right`;
+        lines.push(`  - Pan Spread: ${spreadText}`);
     }
     for (const warning of mixBalance.lowEndMonoWarnings) {
-        lines.push(
-            `  - Low-End Stereo Warning: ${escapeProjectString(warning.name)} (${(warning.lowFrequencyStereoContent * 100).toFixed(0)}% low-end side energy)`
-        );
+        const lowEndPct = (warning.lowFrequencyStereoContent * 100).toFixed(0);
+        const warningText = `${escapeProjectString(warning.name)} (${lowEndPct}% low-end side energy)`;
+        lines.push(`  - Low-End Stereo Warning: ${warningText}`);
     }
     return lines.length > 0 ? ['Mix Balance:', ...lines] : [];
 }
@@ -277,9 +310,13 @@ function describeUnmeasuredParts(measured: MixHealthMeasurement): string[] {
 
 function buildMixDataEnvelope(tracks: readonly Track[], measured: MixHealthMeasurement): string {
     const trackById = new Map(tracks.map((track) => [track.id, track]));
-    const windowLine = measured.range
-        ? `Measurement Window: beats ${formatBeat(measured.range.startBeat)}..${formatBeat(measured.range.endBeat)} (${measured.range.measuredSeconds.toFixed(1)} s)${measured.truncatedRange ? ` (truncated from ${measured.truncatedRange.fullSeconds.toFixed(1)} s)` : ''}`
-        : 'Measurement Window: none (no clips in arrangement)';
+    const rangeSuffix = measured.truncatedRange
+        ? ` (truncated from ${measured.truncatedRange.fullSeconds.toFixed(1)} s)`
+        : '';
+    const windowSpan = measured.range
+        ? `beats ${formatBeat(measured.range.startBeat)}..${formatBeat(measured.range.endBeat)} (${measured.range.measuredSeconds.toFixed(1)} s)${rangeSuffix}`
+        : 'none (no clips in arrangement)';
+    const windowLine = `Measurement Window: ${windowSpan}`;
 
     const unsupportedLines = measured.unsupportedTracks.flatMap(({ track, unmeasuredReason }) => [
         `Track: ${escapeProjectString(track.name)} (${escapeProjectString(track.kind)})`,
