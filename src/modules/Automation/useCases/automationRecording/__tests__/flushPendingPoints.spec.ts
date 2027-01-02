@@ -7,7 +7,8 @@ import { activeRecording, pendingOwners, pendingPoints } from '../recordingSessi
 
 const batchAddMock = vi.hoisted(() => vi.fn());
 
-vi.mock('../../automation/batchAddAutomationPoints', () => ({
+vi.mock('../../automation/batchAddAutomationPoints', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../automation/batchAddAutomationPoints')>()),
     batchAddAutomationPoints: batchAddMock,
 }));
 

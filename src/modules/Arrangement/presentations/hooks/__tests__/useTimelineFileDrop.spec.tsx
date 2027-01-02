@@ -80,7 +80,8 @@ vi.mock('../../../stores/trackStore', async (importOriginal) => ({
     },
 }));
 
-vi.mock('#/modules/SampleLibrary/useCases', () => ({
+vi.mock('#/modules/SampleLibrary/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/SampleLibrary/useCases')>()),
     ensureFactorySampleBuffer: mocks.ensureFactorySampleBuffer,
     resolveDroppedSampleFile: mocks.resolveDroppedSampleFile,
     rememberLibraryAssetMapping: mocks.rememberLibraryAssetMapping,
