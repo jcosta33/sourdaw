@@ -6,7 +6,12 @@ import { startGrandBoulePreviewNote } from '../../useCases/startGrandBoulePrevie
 import { midiToPianoKey } from '../helpers/grandBouleStringsModel';
 
 import { mergeDisplayNotes } from './grandBoulePanelModel';
-import { type GrandBouleLastNoteState, useGrandBoulePanelMidi } from './useGrandBoulePanelMidi';
+import {
+    type GrandBouleLastNoteState,
+    type GrandBouleVelocityEvent,
+    createVelocityEvent,
+    useGrandBoulePanelMidi,
+} from './useGrandBoulePanelMidi';
 
 export type GrandBoulePanelNotesOptions = {
     deviceId: string;
@@ -20,16 +25,26 @@ export function useGrandBoulePanelNotes({ deviceId, engine, store, storeRef }: G
     const [previewNotes, setPreviewNotes] = useState<ReadonlyMap<object, { midiNote: number; velocity: number }>>(
         () => new Map()
     );
-    const [lastVelocity, setLastVelocity] = useState(0);
+    const [lastVelocityEvent, setLastVelocityEvent] = useState<GrandBouleVelocityEvent | null>(null);
     const [lastNoteState, setLastNoteState] = useState<GrandBouleLastNoteState>(() => ({ deviceId, note: null }));
     const lastNote = lastNoteState.deviceId === deviceId ? lastNoteState.note : null;
     const activeNotes = mergeDisplayNotes(externalNotes, previewNotes);
+
+    let currentVelocityEvent: GrandBouleVelocityEvent | null = null;
+    if (lastVelocityEvent !== null && lastVelocityEvent.deviceId === deviceId) {
+        currentVelocityEvent = lastVelocityEvent;
+    }
+
+    let lastVelocity: number | null = null;
+    if (currentVelocityEvent !== null) {
+        lastVelocity = currentVelocityEvent.velocity;
+    }
 
     useGrandBoulePanelMidi({
         deviceId,
         storeRef,
         setExternalNotes,
-        setLastVelocity,
+        setLastVelocityEvent,
         setLastNote: setLastNoteState,
     });
 
@@ -40,7 +55,7 @@ export function useGrandBoulePanelNotes({ deviceId, engine, store, storeRef }: G
         }
         const owner = {};
         const roundedVelocity = Math.round(velocity * 127);
-        setLastVelocity(roundedVelocity);
+        setLastVelocityEvent((previous) => createVelocityEvent(previous, deviceId, roundedVelocity));
         if (midiToPianoKey(midiNote) !== null) {
             setLastNoteState({ deviceId, note: { midiNote, velocity: roundedVelocity } });
         }
@@ -60,5 +75,17 @@ export function useGrandBoulePanelNotes({ deviceId, engine, store, storeRef }: G
         setPreviewNotes(new Map());
     };
 
-    return { activeNotes, lastVelocity, lastNote, handlePreviewNote, resetNotes };
+    const clearLastVelocity = (): void => {
+        setLastVelocityEvent(null);
+    };
+
+    return {
+        activeNotes,
+        lastVelocity,
+        lastVelocityEvent: currentVelocityEvent,
+        lastNote,
+        handlePreviewNote,
+        resetNotes,
+        clearLastVelocity,
+    };
 }

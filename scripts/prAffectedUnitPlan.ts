@@ -28,6 +28,7 @@ import {
     type AffectedUnitReason,
 } from './prAffectedUnitContract.ts';
 import {
+    isAffectedUnitSpecRootPath,
     isV1UnitSpecPath,
     openAffectedUnitGraph,
     readAffectedUnitEngineVersions,
@@ -50,6 +51,7 @@ import { git } from './prValidationScopeCheckout.ts';
 
 export * from './prAffectedUnitContract.ts';
 export * from './prAffectedUnitManifest.ts';
+export * from './prAffectedUnitPathTriggers.ts';
 export * from './prAffectedUnitRules.ts';
 export * from './prAffectedUnitShards.ts';
 
@@ -88,7 +90,8 @@ function selectAffectedUnits(
     affected: ReadonlySet<string>,
     classification: AffectedUnitChangeClassification,
     coverageGaps: readonly AffectedUnitReason[],
-    coveredSources: readonly AffectedUnitReason[]
+    coveredSources: readonly AffectedUnitReason[],
+    pathTriggerReasons: readonly AffectedUnitReason[]
 ): AffectedSelection {
     const selectedSpecs = [...affected].sort(compareText);
     const affectedCount = selectedSpecs.length;
@@ -97,12 +100,63 @@ function selectAffectedUnits(
         ...classification.excludedSpecReasons,
         ...classification.outsideV1Reasons,
         ...coveredSources,
+        ...pathTriggerReasons,
         ...classification.changedSpecs
             .filter((path) => affected.has(path))
             .map((path): AffectedUnitReason => ({ code: 'changed-spec-selected', path })),
     ];
     const outcome = coverageGaps.length > 0 || classification.excludedSpecReasons.length > 0 ? 'partial' : 'affected';
     return { outcome, reasons, selectedSpecs, affectedCount };
+}
+
+function collectAffectedPlanSelection(
+    classification: AffectedUnitChangeClassification,
+    unitSpecs: readonly string[],
+    selection: AffectedUnitGraphSelection
+): {
+    affected: Set<string>;
+    coverageGaps: AffectedUnitReason[];
+    coveredSources: AffectedUnitReason[];
+    pathTriggerReasons: AffectedUnitReason[];
+} {
+    const affected = new Set<string>();
+    for (const spec of selection.selectedSpecs) {
+        if (isV1UnitSpecPath(spec)) {
+            affected.add(spec);
+        }
+    }
+
+    const unitSpecSet = new Set(unitSpecs);
+    const pathTriggerReasons: AffectedUnitReason[] = [];
+    const pathTriggeredPaths = new Set<string>();
+    for (const match of classification.pathTriggerMatches) {
+        if (unitSpecSet.has(match.spec)) {
+            affected.add(match.spec);
+            pathTriggerReasons.push({ code: 'path-trigger', path: match.path, detail: match.spec });
+            pathTriggeredPaths.add(match.path);
+        }
+    }
+
+    const coverageGaps: AffectedUnitReason[] = [];
+    const coveredSources: AffectedUnitReason[] = [];
+    const dependencyIndex = new Set(selection.dependencyIndex);
+    for (const sourcePath of classification.changedSources) {
+        if (dependencyIndex.has(sourcePath)) {
+            coveredSources.push({ code: 'graph-affected', path: sourcePath });
+        } else if (isAffectedUnitSpecRootPath(sourcePath) || !pathTriggeredPaths.has(sourcePath)) {
+            coverageGaps.push({ code: 'no-covering-spec', path: sourcePath });
+        }
+    }
+
+    for (const specPath of classification.changedSpecs) {
+        if (unitSpecSet.has(specPath)) {
+            affected.add(specPath);
+        } else {
+            coverageGaps.push({ code: 'changed-spec-not-collected', path: specPath });
+        }
+    }
+
+    return { affected, coverageGaps, coveredSources, pathTriggerReasons };
 }
 
 /**
@@ -140,7 +194,11 @@ export async function buildAffectedUnitPlan(
     if (classification.fullReasons.length > 0) {
         return make('full', [...classification.fullReasons, ...classification.excludedSpecReasons]);
     }
-    if (classification.changedSpecs.length === 0 && classification.changedSources.length === 0) {
+    if (
+        classification.changedSpecs.length === 0 &&
+        classification.changedSources.length === 0 &&
+        classification.pathTriggerMatches.length === 0
+    ) {
         if (classification.excludedSpecReasons.length > 0) {
             return make('full', classification.excludedSpecReasons);
         }
@@ -153,38 +211,20 @@ export async function buildAffectedUnitPlan(
     const queryPaths = [...new Set([...classification.changedSources, ...classification.changedSpecs])].sort(
         compareText
     );
-    let selection: AffectedUnitGraphSelection;
-    try {
-        selection = await graph.selectAffected(queryPaths);
-    } catch (error) {
-        return make('error', [{ code: 'graph-selection-failed', detail: errorDetail(error) }]);
-    }
-
-    const affected = new Set<string>();
-    for (const spec of selection.selectedSpecs) {
-        if (isV1UnitSpecPath(spec)) {
-            affected.add(spec);
+    let selection: AffectedUnitGraphSelection = { selectedSpecs: [], dependencyIndex: [] };
+    if (queryPaths.length > 0) {
+        try {
+            selection = await graph.selectAffected(queryPaths);
+        } catch (error) {
+            return make('error', [{ code: 'graph-selection-failed', detail: errorDetail(error) }]);
         }
     }
 
-    const coverageGaps: AffectedUnitReason[] = [];
-    const coveredSources: AffectedUnitReason[] = [];
-    const dependencyIndex = new Set(selection.dependencyIndex);
-    for (const sourcePath of classification.changedSources) {
-        if (dependencyIndex.has(sourcePath)) {
-            coveredSources.push({ code: 'graph-affected', path: sourcePath });
-        } else {
-            coverageGaps.push({ code: 'no-covering-spec', path: sourcePath });
-        }
-    }
-
-    for (const specPath of classification.changedSpecs) {
-        if (graph.unitSpecs.includes(specPath)) {
-            affected.add(specPath);
-        } else {
-            coverageGaps.push({ code: 'changed-spec-not-collected', path: specPath });
-        }
-    }
+    const { affected, coverageGaps, coveredSources, pathTriggerReasons } = collectAffectedPlanSelection(
+        classification,
+        graph.unitSpecs,
+        selection
+    );
 
     if (affected.size === 0) {
         if (classification.excludedSpecReasons.length > 0) {
@@ -197,7 +237,13 @@ export async function buildAffectedUnitPlan(
         return make('not-applicable', reasons, [], 0);
     }
 
-    const selectionResult = selectAffectedUnits(affected, classification, coverageGaps, coveredSources);
+    const selectionResult = selectAffectedUnits(
+        affected,
+        classification,
+        coverageGaps,
+        coveredSources,
+        pathTriggerReasons
+    );
     return make(
         selectionResult.outcome,
         selectionResult.reasons,

@@ -290,5 +290,7 @@ pub struct EngineHandle {
     granted_output_device_name: Option<String>,
     output_fallback_notice: Option<OutputDeviceFallbackNotice>,
     requested_input_device: Option<RequestedAudioDevice>,
+    requested_sample_rate: Option<u32>,
+    supported_sample_rates: Vec<u32>,
     active_project_takes: Vec<Arc<AtomicBool>>,
 }

@@ -34,6 +34,8 @@
 // everywhere without shipping a dead second backend.
 #[cfg(any(not(windows), test))]
 pub(crate) mod cpal_backend;
+#[cfg(not(windows))]
+mod cpal_rate;
 mod selection;
 #[cfg(any(windows, test))]
 pub(crate) mod wasapi;
@@ -140,6 +142,9 @@ pub(crate) struct DeviceOpenRequest {
     pub exclusive: bool,
     /// Optional user-selected output endpoint by stable device ID.
     pub requested_output_device: Option<RequestedAudioDevice>,
+    /// Optional user-preferred output sample rate in Hz; `None` keeps the
+    /// device's default sample rate.
+    pub preferred_sample_rate: Option<u32>,
 }
 
 /// What the open negotiated: the facts the engine must build its scheduler
@@ -153,6 +158,7 @@ pub(crate) struct NegotiatedOutput {
     pub device_id: Option<String>,
     pub device_name: Option<String>,
     pub fallback_notice: Option<OutputDeviceFallbackNotice>,
+    pub supported_sample_rates: Vec<u32>,
 }
 
 /// Why opening a specific output endpoint by ID failed.
