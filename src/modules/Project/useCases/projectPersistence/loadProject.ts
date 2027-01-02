@@ -318,6 +318,85 @@ function notifyIncomingSourceDeclined(
     }
 }
 
+async function prepareLoadedAudioBuffers(input: {
+    browserFallbackDirectory: PreparedProjectDirectoryRead | undefined;
+    preparedDirectoryAudio: PreparedDirectoryAudio | null;
+    activeDirectory: PreparedProjectDirectoryRead | undefined;
+    referencedBufferIds: string[];
+    signal: AbortSignal;
+    isTransactionCurrent: () => boolean;
+}): Promise<PreparedBuffers | null> {
+    if (input.browserFallbackDirectory) {
+        return prepareBrowserAudioWithFolderFallback({
+            directory: input.browserFallbackDirectory,
+            referencedBufferIds: input.referencedBufferIds,
+            signal: input.signal,
+            isTransactionCurrent: input.isTransactionCurrent,
+        });
+    }
+    if (input.preparedDirectoryAudio) {
+        return input.preparedDirectoryAudio;
+    }
+    const { activeDirectory, referencedBufferIds, isTransactionCurrent } = input;
+    return prepareStoredProjectAudio(activeDirectory, referencedBufferIds, isTransactionCurrent);
+}
+
+async function persistLoadedProjectAudio(input: {
+    browserFallbackDirectory: PreparedProjectDirectoryRead | undefined;
+    activeDirectory: PreparedProjectDirectoryRead | undefined;
+    preparedBuffers: PreparedBuffers;
+    finalizeDirectoryReset: () => Promise<boolean>;
+    isTransactionCurrent: () => boolean;
+}): Promise<{ status: 'aborted' } | { status: 'ok'; directoryDurable: boolean }> {
+    if (input.browserFallbackDirectory) {
+        if ('persist' in input.preparedBuffers) {
+            const persisted = await input.preparedBuffers.persist();
+            if (!input.isTransactionCurrent()) {
+                return { status: 'aborted' };
+            }
+            if (!persisted) {
+                logger.warn('[loadProject] Fallback folder PCM could not be persisted');
+            }
+        }
+        return { status: 'ok', directoryDurable: true };
+    }
+    if (!input.activeDirectory) {
+        return { status: 'ok', directoryDurable: true };
+    }
+    const { preparedBuffers, finalizeDirectoryReset, isTransactionCurrent } = input;
+    const persisted = await persistDirectorySnapshot(preparedBuffers, finalizeDirectoryReset, isTransactionCurrent);
+    if (persisted.status === 'aborted') {
+        await finalizeDirectoryReset();
+        return { status: 'aborted' };
+    }
+    return { status: 'ok', directoryDurable: persisted.durable };
+}
+
+function clearProjectLoadingState(markDirtyAfterLoad: boolean): void {
+    // Outside batch so clearing loading keeps the dirty tracker from flagging hydration as a user edit (audit M-011).
+    projectLoadFailureStore.set(null);
+    const project = projectStore.value;
+    if (project?.loading) {
+        const dirty = markDirtyAfterLoad ? true : project.dirty;
+        projectStore.set({ ...project, loading: false, initialized: true, dirty });
+    } else if (markDirtyAfterLoad) {
+        markDirty();
+    }
+}
+
+function resolveMediaActivationDirectory(
+    activeDirectory: PreparedProjectDirectoryRead | undefined,
+    browserFallbackDirectory: PreparedProjectDirectoryRead | undefined
+): PreparedProjectDirectoryRead | undefined {
+    if (activeDirectory) {
+        return activeDirectory;
+    }
+    if (browserFallbackDirectory && browserFallbackDirectory.media.size > 0) {
+        return browserFallbackDirectory;
+    }
+    return undefined;
+}
+
 export async function loadProject({
     directory: providedDirectory,
     transaction: providedTransaction,
@@ -375,13 +454,7 @@ export async function loadProject({
     }
 
     const incomingRootIdentity = captureProjectRootIdentity();
-    const preparedDirectoryAudio: PreparedDirectoryAudio | null = sourceOutcome.preparedDirectoryAudio;
-    const replacedDirectory: ReplacedProject | null = sourceOutcome.replacedDirectory;
-    const browserFallbackDirectory = sourceOutcome.browserFallbackDirectory;
-    const markDirtyAfterLoad = sourceOutcome.markDirtyAfterLoad === true;
-    const detachFolderLink = sourceOutcome.detachFolderLink === true;
-    const backupFailed = sourceOutcome.backupFailed === true;
-    const preservedBrowserBackupId = sourceOutcome.preservedBrowserBackupId;
+    const { preparedDirectoryAudio, replacedDirectory, browserFallbackDirectory } = sourceOutcome;
     const activeDirectory = browserFallbackDirectory ? undefined : directory;
     let directoryResetFinalized = false;
     let loadingSetByThisLoad = sourceOutcome.loadingSetByThisLoad;
@@ -411,23 +484,17 @@ export async function loadProject({
         return false;
     }
 
-    let directoryDurable = true;
     try {
         const rootDoc = getCrdtDoc<{ chordTrack?: unknown; tracks?: unknown; loopStation?: unknown }>(DOC_PREFIX_ROOT);
         const referencedBufferIds = collectRootAudioBufferIds(rootDoc);
-        let preparedBuffers: PreparedBuffers | null;
-        if (browserFallbackDirectory) {
-            preparedBuffers = await prepareBrowserAudioWithFolderFallback({
-                directory: browserFallbackDirectory,
-                referencedBufferIds,
-                signal: transaction.signal,
-                isTransactionCurrent,
-            });
-        } else {
-            preparedBuffers =
-                preparedDirectoryAudio ??
-                (await prepareStoredProjectAudio(activeDirectory, referencedBufferIds, isTransactionCurrent));
-        }
+        const preparedBuffers = await prepareLoadedAudioBuffers({
+            browserFallbackDirectory,
+            preparedDirectoryAudio,
+            activeDirectory,
+            referencedBufferIds,
+            signal: transaction.signal,
+            isTransactionCurrent,
+        });
         if (!preparedBuffers || !isTransactionCurrent()) {
             if (preparedBuffers && 'cancel' in preparedBuffers) {
                 preparedBuffers.cancel();
@@ -450,49 +517,36 @@ export async function loadProject({
             return false;
         }
 
-        if (browserFallbackDirectory) {
-            if ('persist' in preparedBuffers) {
-                const persisted = await preparedBuffers.persist();
-                if (!isTransactionCurrent()) {
-                    return false;
-                }
-                if (!persisted) {
-                    logger.warn('[loadProject] Fallback folder PCM could not be persisted');
-                }
-            }
-        } else if (activeDirectory) {
-            const persisted = await persistDirectorySnapshot(
-                preparedBuffers,
-                finalizeDirectoryReset,
-                isTransactionCurrent
-            );
-            if (persisted.status === 'aborted') {
-                await finalizeDirectoryReset();
-                return false;
-            }
-            directoryDurable = persisted.durable;
+        const audioPersistence = await persistLoadedProjectAudio({
+            browserFallbackDirectory,
+            activeDirectory,
+            preparedBuffers,
+            finalizeDirectoryReset,
+            isTransactionCurrent,
+        });
+        if (audioPersistence.status === 'aborted') {
+            return false;
         }
+        const directoryDurable = audioPersistence.directoryDurable;
 
         await migrateActiveProjectIdentity();
         if (!isTransactionCurrent()) {
             return false;
         }
 
-        // Outside the batch on purpose: `batchStoreUpdates` defers subscriber
-        // notification to the end of the batch, so clearing `loading` here keeps
-        // the dirty tracker from flagging hydration as a user edit (audit M-011).
-        projectLoadFailureStore.set(null);
-        const project = projectStore.value;
-        if (project?.loading) {
-            projectStore.set({
-                ...project,
-                loading: false,
-                initialized: true,
-                dirty: markDirtyAfterLoad ? true : project.dirty,
-            });
-        } else if (markDirtyAfterLoad) {
-            markDirty();
+        const settledFolderLink = await settleBootFolderLink({
+            detachFolderLink: sourceOutcome.detachFolderLink === true,
+            backupFailed: sourceOutcome.backupFailed === true,
+            bootBinding,
+            browserFallbackDirectory,
+            preservedBrowserBackupId: sourceOutcome.preservedBrowserBackupId,
+            isTransactionCurrent,
+        });
+        if (!settledFolderLink) {
+            return false;
         }
+
+        clearProjectLoadingState(sourceOutcome.markDirtyAfterLoad === true);
 
         const durableOwnerId = getDurableProjectOwnerId();
         if (!isTransactionCurrent() || (!durableOwnerId && (!activeDirectory || directoryDurable))) {
@@ -509,15 +563,10 @@ export async function loadProject({
             }
         }
 
-        const fallbackMediaDir =
-            browserFallbackDirectory && browserFallbackDirectory.media.size > 0 ? browserFallbackDirectory : undefined;
-        const mediaDir = activeDirectory ?? fallbackMediaDir;
+        const mediaDir = resolveMediaActivationDirectory(activeDirectory, browserFallbackDirectory);
         if (mediaDir) {
-            await projectOriginalMediaPort.activate(
-                mediaDir.projectId,
-                [...mediaDir.media.keys()],
-                isTransactionCurrent
-            );
+            const mediaKeys = [...mediaDir.media.keys()];
+            await projectOriginalMediaPort.activate(mediaDir.projectId, mediaKeys, isTransactionCurrent);
             if (!isTransactionCurrent()) {
                 return false;
             }
@@ -532,18 +581,6 @@ export async function loadProject({
             }
             stopActiveAutoSave();
             setAutoSaveHandle(startCrdtAutoSave());
-        }
-        if (
-            !(await settleBootFolderLink({
-                detachFolderLink,
-                backupFailed,
-                bootBinding,
-                browserFallbackDirectory,
-                preservedBrowserBackupId,
-                isTransactionCurrent,
-            }))
-        ) {
-            return false;
         }
 
         void restoreIncomingAudioGraph(activeDirectory, explicit, incomingRootIdentity, isTransactionCurrent);

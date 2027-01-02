@@ -120,22 +120,20 @@ export async function resolveBootDirectorySource({
         return { mode: 'aborted' };
     }
 
-    switch (comparison.status) {
-        case 'no-stored-project':
-        case 'different-project':
-        case 'external-ahead':
-            return { mode: 'folder' };
-        case 'equal':
-            return { mode: 'browser', markDirty: false, detachFolderLink: false };
-        case 'stored-ahead':
-            return { mode: 'browser', markDirty: comparison.contentDiffers, detachFolderLink: false };
-        case 'divergent':
-            return resolveDivergentBootDirectorySource({
-                directory,
-                contentDiffers: comparison.contentDiffers,
-                storedRootBytes: comparison.storedRootBytes,
-                storedProjectName: comparison.storedProjectName,
-                canProceedBeforeSwitch,
-            });
+    if (comparison.status === 'equal') {
+        return { mode: 'browser', markDirty: false, detachFolderLink: false };
     }
+    if (comparison.status === 'stored-ahead') {
+        return { mode: 'browser', markDirty: comparison.contentDiffers, detachFolderLink: false };
+    }
+    if (comparison.status === 'divergent') {
+        return resolveDivergentBootDirectorySource({
+            directory,
+            contentDiffers: comparison.contentDiffers,
+            storedRootBytes: comparison.storedRootBytes,
+            storedProjectName: comparison.storedProjectName,
+            canProceedBeforeSwitch,
+        });
+    }
+    return { mode: 'folder' };
 }

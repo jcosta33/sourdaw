@@ -575,6 +575,50 @@ describe('loadProject boot folder reopen reconciliation', () => {
         );
     });
 
+    it('detaches the divergent folder link before clearing loading and marking dirty', async () => {
+        const rootHandle = { name: 'Folder Song' } as FileSystemDirectoryHandle;
+        mocks.loadProjectDirectoryBinding.mockResolvedValue({
+            projectId: CANONICAL_PROJECT_ID,
+            recentKey: 'sourdaw:project:1000',
+            root: rootHandle,
+        });
+        const directory = makeDirectoryRead({
+            compareWithStored: vi.fn(async () => ({
+                status: 'divergent' as const,
+                contentDiffers: true,
+                storedRootBytes: new Uint8Array([10, 20, 30]),
+                storedProjectName: 'Browser Song',
+            })),
+        });
+        mocks.prepareProjectDirectoryRead.mockResolvedValue(directory);
+        mocks.confirmUser.mockResolvedValueOnce(false);
+
+        const events: string[] = [];
+        let stateDuringDetach: { loading: boolean | undefined; dirty: boolean | undefined } | null = null;
+        mocks.projectStoreSet.mockImplementation((next: ProjectStoreState) => {
+            mocks.projectStoreValue.value = next;
+            if (!next.loading && next.dirty) {
+                events.push('store:ready-dirty');
+            }
+        });
+        mocks.detachProjectDirectoryLinks.mockImplementationOnce(async () => {
+            events.push('detach-folder-link');
+            stateDuringDetach = {
+                loading: projectStore.value?.loading,
+                dirty: projectStore.value?.dirty,
+            };
+            return { removedProjectLink: true, restore: () => Promise.resolve() };
+        });
+
+        await expect(loadProject({ transaction: runProjectLoadTransaction() })).resolves.toBe(true);
+
+        expect(mocks.detachProjectDirectoryLinks).toHaveBeenCalledOnce();
+        expect(stateDuringDetach).toEqual({ loading: true, dirty: false });
+        expect(events).toEqual(['detach-folder-link', 'store:ready-dirty']);
+        expect(projectStore.value?.loading).toBe(false);
+        expect(projectStore.value?.dirty).toBe(true);
+    });
+
     it('skips compareWithStored completely when explicit is true', async () => {
         const compareWithStored = vi.fn();
         const directory = makeDirectoryRead({ compareWithStored });
