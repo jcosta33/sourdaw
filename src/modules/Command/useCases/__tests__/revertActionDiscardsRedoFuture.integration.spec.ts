@@ -196,4 +196,45 @@ describe('revertAction discards the redo future once its inverse lands', () => {
         expect(sectionOrder()).toEqual(['s1', 's2', 's3']);
         expect(undoStore.value?.future).toEqual([]);
     });
+
+    it('records the revert as a revert-origin edit that undoes once', async () => {
+        const firstMoveId = await moveFirstSectionRightTwice();
+        await undo({ stepOverConflicts: false });
+        expect(sectionOrder()).toEqual(['s2', 's1', 's3']);
+        expect(undoStore.value?.future).toHaveLength(1);
+
+        const entriesBefore = actionHistoryStore.value?.entries ?? [];
+        const priorEntryIds = new Set(entriesBefore.map((entry) => entry.id));
+        const pastBefore = undoStore.value?.past ?? [];
+
+        await expect(revertAction(firstMoveId)).resolves.toEqual({ status: 'executed' });
+        expect(sectionOrder()).toEqual(['s1', 's2', 's3']);
+        expect(undoStore.value?.future).toEqual([]);
+
+        const entriesAfter = actionHistoryStore.value?.entries ?? [];
+        expect(entriesAfter.find((entry) => entry.id === firstMoveId)?.reverted).toBe(true);
+        const newEntries = entriesAfter.filter((entry) => !priorEntryIds.has(entry.id));
+        expect(newEntries).toEqual([
+            expect.objectContaining({
+                actionKind: 'reorderSection',
+                source: 'manual',
+                reverted: false,
+            }),
+        ]);
+
+        expect(undoStore.value?.past).toHaveLength(pastBefore.length + 1);
+        expect(undoStore.value?.past.at(-1)).toMatchObject({
+            kind: 'action',
+            forwardOrigin: 'revert',
+        });
+
+        await undo({ stepOverConflicts: false });
+        expect(sectionOrder()).toEqual(['s2', 's1', 's3']);
+        expect(undoStore.value?.future).toEqual([
+            expect.objectContaining({
+                kind: 'action',
+                forwardOrigin: 'revert',
+            }),
+        ]);
+    });
 });
