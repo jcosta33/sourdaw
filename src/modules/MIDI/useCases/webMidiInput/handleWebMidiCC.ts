@@ -1,6 +1,5 @@
 import { inject } from '#/infra/di/inject';
 import { readAudioEngine, resolveStoredControllerHosting } from '#/modules/AudioEngine/useCases';
-import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 
 import {
     CC_ALL_NOTES_OFF,
@@ -42,42 +41,16 @@ import {
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { routePedalToBodies } from './routePedalToBodies';
 
-import type { TrackStoreState } from '#/modules/Arrangement/stores';
-
-const CC_CHANNEL_VOLUME = 7;
-const CC_PAN = 10;
-const PAN_RANGE = 50;
-
-function isTrackControlCc(cc: number): boolean {
-    return cc === CC_CHANNEL_VOLUME || cc === CC_PAN;
-}
-
-/**
- * Track controls follow the resolved final destination TRACK strip when
- * routed, including a Toaster child, never the instrument-bearing parent.
- * Unrouted input, or a route with no live destination (broken, disabled or
- * cyclic), keeps the selected target track.
- */
-function resolveTrackControlTrackId(trackState: TrackStoreState | null, targetTrackId: string): string {
-    const targetTrack = trackState?.tracks.find((track) => track.id === targetTrackId);
-    if (!trackState || !targetTrack) {
-        return targetTrackId;
-    }
-    return resolveMidiOutputDestinationTrack(trackState.tracks, targetTrack)?.id ?? targetTrackId;
-}
-
 /**
  * Whether the raw controller also goes through to the hosted instrument (MIDI
- * thru). The decoder's verdict comes first: an RPN select and a data entry are
- * consumed there, and the instrument reads them as the keyboard sent them. A
- * controller something here acts on instead stays here, by the resolved number
- * an LSB reports: Channel Volume and Pan are track controls that follow the
- * resolved destination strip when routed, never the instrument, and a
- * controller a MIDI Learn mapping owns drives its mapped parameter. Sending
- * either on as well would apply the move twice. A pedal the instrument already
- * holds stays down when its controller stops going through, until a lift or
- * Reset All Controllers reaches it, so a lift that is withheld asks the engine
- * to release that pedal on its channel instead ({@link releaseWithheldPedalLift}).
+ * thru). RPN/NRPN/Data Entry messages pass through as raw wire bytes so the
+ * instrument reads them as the keyboard sent them. A controller owned by a
+ * MIDI Learn mapping (by the resolved MSB number an LSB reports) stays here
+ * so it drives only its mapped parameter without applying the move twice. A
+ * pedal the instrument already holds stays down when its controller stops
+ * going through, until a lift or Reset All Controllers reaches it, so a lift
+ * that is withheld asks the engine to release that pedal on its channel
+ * instead ({@link releaseWithheldPedalLift}).
  */
 function passesThroughToHostedSink(
     learnState: MidiLearnSnapshot,
@@ -87,9 +60,6 @@ function passesThroughToHostedSink(
 ): boolean {
     if (controlChange.consumed || !isControllerCc(cc)) {
         return true;
-    }
-    if (isTrackControlCc(controlChange.cc)) {
-        return false;
     }
     return !isOwnedByMidiMapping(learnState, channel, controlChange.cc);
 }
@@ -287,24 +257,18 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                 return;
             }
 
-            // Mappings and the built-in volume/pan controls address the
-            // *resolved* controller (an LSB message reports its MSB's number)
-            // and take the resolved position, so a 14-bit fader moves through
-            // 16384 steps instead of 128.
+            // Mappings address the *resolved* controller (an LSB message
+            // reports its MSB's number) and take the resolved position, so a
+            // 14-bit fader moves through 16384 steps instead of 128. Mapped
+            // controllers stop here instead of falling through to track
+            // instruments.
             deps.applyMidiMappings(channel, controlChange.cc, controlChange.value, controlChange.normalized);
-
-            const targetTrackId = getTargetTrackId();
-            if (!targetTrackId) {
+            if (isOwnedByMidiMapping(learnState, channel, controlChange.cc)) {
                 return;
             }
 
-            if (isTrackControlCc(controlChange.cc)) {
-                const controlTrackId = resolveTrackControlTrackId(deps.getTrackStoreState(), targetTrackId);
-                if (controlChange.cc === CC_CHANNEL_VOLUME) {
-                    readAudioEngine().setTrackGain(controlTrackId, controlChange.normalized);
-                } else {
-                    readAudioEngine().setTrackPan(controlTrackId, (controlChange.normalized * 2 - 1) * PAN_RANGE);
-                }
+            const targetTrackId = getTargetTrackId();
+            if (!targetTrackId) {
                 return;
             }
 
