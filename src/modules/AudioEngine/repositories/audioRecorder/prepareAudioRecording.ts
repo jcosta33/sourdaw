@@ -355,7 +355,9 @@ export const prepareAudioRecording: PrepareAudioRecording = inject({ audioEngine
             }
 
             const graphReadyResolvers = Promise.withResolvers<PreparedRecordingSession | null>();
-            graphReadyResolvers.promise.catch(() => undefined);
+            void graphReadyResolvers.promise.catch((error: unknown) => {
+                logger.debug('Prepared audio recording graph setup failed before promotion', error);
+            });
             const readyResolvers = Promise.withResolvers<PreparedRecordingSession | null>();
             const prepared = createPreparedSessionRecord({
                 trackId,
