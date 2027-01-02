@@ -1,4 +1,5 @@
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use daw_engine::BufferSizeRange;
 use serde_json::{json, Value};
@@ -220,6 +221,36 @@ fn buffer_reconfigure_is_refused_while_crumbs_or_engine_is_recording() {
 }
 
 #[test]
+fn buffer_reconfigure_stays_refused_while_first_project_take_is_active_even_if_second_fails() {
+    let state = AppState::default();
+    let crumbs = CrumbsState::default();
+    let _commands = fill_slot_with_capture_engine(&state);
+
+    let first_take = Arc::new(AtomicBool::new(true));
+    let second_take_busy = Arc::new(AtomicBool::new(false));
+    {
+        let mut guard = state.engine.lock().expect("engine lock");
+        let engine = guard.as_mut().expect("capture engine");
+        engine.push_active_project_take_for_test(Arc::clone(&first_take));
+        engine.push_active_project_take_for_test(Arc::clone(&second_take_busy));
+    }
+
+    let refused = reconfigure(Some(128), &state, &crumbs);
+    assert_eq!(refused.outcome, ReconfigureBufferOutcome::RefusedWhileRecording);
+    assert_eq!(
+        *state.preferred_buffer_frames.lock().expect("preference lock"),
+        None
+    );
+    assert!(slot_holds_an_engine(&state));
+
+    first_take.store(false, Ordering::Release);
+
+    let applied = reconfigure(Some(128), &state, &crumbs);
+    assert_eq!(applied.outcome, ReconfigureBufferOutcome::Applied);
+    assert!(!slot_holds_an_engine(&state));
+}
+
+#[test]
 fn audio_buffer_status_reports_stopped_and_running_negotiated_values() {
     let state = AppState::default();
     let crumbs = CrumbsState::default();
@@ -246,8 +277,8 @@ fn audio_buffer_status_reports_stopped_and_running_negotiated_values() {
         .as_mut()
         .expect("capture engine")
         .set_negotiated_buffer_for_test(
-            Some(256),
-            Some(256),
+            Some(512),
+            Some(1024),
             BufferSizeRange::new(128, 2048, 64),
         );
 
@@ -255,8 +286,8 @@ fn audio_buffer_status_reports_stopped_and_running_negotiated_values() {
         get_audio_buffer_status(&state),
         AudioBufferStatus {
             running: true,
-            requested_buffer_frames: Some(256),
-            granted_buffer_frames: Some(256),
+            requested_buffer_frames: Some(512),
+            granted_buffer_frames: Some(1024),
             supported_min_buffer_frames: Some(128),
             supported_max_buffer_frames: Some(2048),
             supported_step_buffer_frames: Some(64),

@@ -280,5 +280,5 @@ pub struct EngineHandle {
     requested_buffer_frames: Option<usize>,
     negotiated_buffer_frames: Option<usize>,
     supported_buffer_size_range: Option<BufferSizeRange>,
-    active_project_take: Option<Arc<AtomicBool>>,
+    active_project_takes: Vec<Arc<AtomicBool>>,
 }

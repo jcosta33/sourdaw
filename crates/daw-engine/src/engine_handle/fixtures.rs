@@ -13,7 +13,7 @@ use crate::timeline::{timeline_rt_diagnostics_channel, TimelineRtDiagnosticsRead
 use crate::EngineHandle;
 use crate::MASTER_PCM_RING_CAPACITY;
 use rtrb::{Consumer, Producer, RingBuffer};
-use std::sync::atomic::{AtomicBool, AtomicU8};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
@@ -84,7 +84,7 @@ pub(crate) fn engine_handle_fixture(
         requested_buffer_frames: None,
         negotiated_buffer_frames: None,
         supported_buffer_size_range: None,
-        active_project_take: None,
+        active_project_takes: Vec::new(),
     })
 }
 
@@ -99,6 +99,12 @@ impl EngineHandle {
         self.requested_buffer_frames = requested;
         self.negotiated_buffer_frames = negotiated;
         self.supported_buffer_size_range = supported;
+    }
+
+    pub fn push_active_project_take_for_test(&mut self, active: Arc<AtomicBool>) {
+        self.active_project_takes
+            .retain(|flag| flag.load(Ordering::Acquire));
+        self.active_project_takes.push(active);
     }
 }
 

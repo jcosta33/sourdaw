@@ -89,6 +89,7 @@ pub(crate) struct SharedEnginePeriods {
 /// fundamental multiple, and a report whose alignment lands past `max`
 /// falls back to the driver's own default period rather than asking for
 /// something the range says is impossible.
+#[cfg(test)]
 pub(crate) fn negotiated_shared_period(periods: &SharedEnginePeriods) -> u32 {
     negotiated_shared_period_for(periods, None)
 }
@@ -1153,7 +1154,7 @@ mod tests {
     #[test]
     fn explicit_shared_period_requests_align_clamp_and_report_supported_periods() {
         let bounded = SharedEnginePeriods {
-            default: 512,
+            default: 480,
             fundamental: 128,
             min: 128,
             max: 2048,
@@ -1164,8 +1165,31 @@ mod tests {
         assert_eq!(negotiated_shared_period_for(&bounded, Some(4096)), 2048);
         assert_eq!(negotiated_shared_period_for(&bounded, Some(0)), 512);
 
+        let unbounded_max = SharedEnginePeriods {
+            default: 480,
+            fundamental: 128,
+            min: 128,
+            max: 0,
+        };
+        assert_eq!(negotiated_shared_period_for(&unbounded_max, Some(256)), 256);
+        assert_eq!(
+            negotiated_shared_period_for(&unbounded_max, Some(8192)),
+            crate::audio_thread::MAX_CALLBACK_FRAMES as u32
+        );
+
+        let non_multiple_max = SharedEnginePeriods {
+            default: 480,
+            fundamental: 48,
+            min: 48,
+            max: 4096,
+        };
+        assert_eq!(
+            negotiated_shared_period_for(&non_multiple_max, Some(4096)),
+            4080
+        );
+
         let wide = SharedEnginePeriods {
-            default: 512,
+            default: 480,
             fundamental: 8,
             min: 128,
             max: 8192,

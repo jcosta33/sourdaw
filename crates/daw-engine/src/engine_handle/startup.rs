@@ -240,7 +240,7 @@ impl EngineHandle {
             requested_buffer_frames,
             negotiated_buffer_frames: spawned.negotiated_buffer_frames,
             supported_buffer_size_range: spawned.supported_buffer_size_range,
-            active_project_take: None,
+            active_project_takes: Vec::new(),
         })
     }
 
@@ -280,9 +280,9 @@ impl EngineHandle {
     pub fn has_active_recording(&self) -> bool {
         !self.capture_consumers.is_empty()
             || self
-                .active_project_take
-                .as_ref()
-                .is_some_and(|active| active.load(Ordering::Acquire))
+                .active_project_takes
+                .iter()
+                .any(|active| active.load(Ordering::Acquire))
     }
 
     /// Frames of latency the capture path is currently adding — the block the

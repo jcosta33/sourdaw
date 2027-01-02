@@ -8,10 +8,12 @@ use super::capture::{
 use super::MAX_CALLBACK_FRAMES;
 use super::{AudioThreadError, DeviceRenderer, OwnerCommand, RenderLiveness};
 use crate::capture_clock::CaptureClock;
+#[cfg(any(not(windows), test))]
+use crate::device::BufferSizeRange;
 use crate::device::{
-    BufferSizeRange, DeviceOpenRequest, InputBackend, NegotiatedOutput, OpenInput, OpenOutput,
-    OutputBackend, OutputTiming, PlatformInputStream, PlatformOutputBackend, PlatformStream,
-    RenderFn, StreamErrorFn,
+    DeviceOpenRequest, InputBackend, NegotiatedOutput, OpenInput, OpenOutput, OutputBackend,
+    OutputTiming, PlatformInputStream, PlatformOutputBackend, PlatformStream, RenderFn,
+    StreamErrorFn,
 };
 use crate::engine_events::{EngineEvent, StreamErrorKind, StreamSide};
 use crate::midi::diagnostics::ActiveMidiRtDiagnosticsSnapshot;
@@ -97,7 +99,7 @@ pub(crate) fn effective_buffer_size(
         return cpal::BufferSize::Default;
     }
 
-    if let Some(requested) = requested_buffer_frames {
+    if let Some(requested) = requested_buffer_frames.filter(|&frames| frames > 0) {
         return match *supported {
             cpal::SupportedBufferSize::Range { min, max } => {
                 BufferSizeRange::new(min as usize, max as usize, 1)

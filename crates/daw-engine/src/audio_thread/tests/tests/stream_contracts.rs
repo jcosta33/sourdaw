@@ -92,6 +92,10 @@ fn the_fallback_build_asks_for_nothing_even_where_negotiation_would_intervene() 
         BufferSize::Fixed(super::PREFERRED_BUFFER_FRAMES)
     );
     assert_eq!(
+        super::effective_buffer_size(&negotiable, Some(0), false),
+        BufferSize::Fixed(super::PREFERRED_BUFFER_FRAMES)
+    );
+    assert_eq!(
         super::effective_buffer_size(&negotiable, None, true),
         BufferSize::Default
     );

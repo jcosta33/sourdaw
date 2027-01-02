@@ -147,7 +147,9 @@ impl EngineHandle {
             deadline: std::time::Instant::now() + std::time::Duration::from_secs(10),
         };
         self.audio_thread.request_project_take(pending)?;
-        self.active_project_take = Some(active);
+        self.active_project_takes
+            .retain(|flag| flag.load(Ordering::Acquire));
+        self.active_project_takes.push(active);
         Ok(ProjectTakeTicket { receiver, cancel })
     }
 

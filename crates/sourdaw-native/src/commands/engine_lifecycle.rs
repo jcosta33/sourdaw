@@ -215,7 +215,6 @@ pub struct AudioBufferStatus {
 
 /// Read the current engine's negotiated buffer status and user preference.
 pub fn get_audio_buffer_status(state: &AppState) -> AudioBufferStatus {
-    let preferred = *locked_or_poisoned(&state.preferred_buffer_frames);
     let engine_guard = locked_or_poisoned(&state.engine);
     match engine_guard.as_ref() {
         Some(engine) => {
@@ -230,11 +229,14 @@ pub fn get_audio_buffer_status(state: &AppState) -> AudioBufferStatus {
                 sample_rate: engine.sample_rate(),
             }
         }
-        None => AudioBufferStatus {
-            running: false,
-            requested_buffer_frames: preferred.map(|n| n as u64),
-            ..AudioBufferStatus::default()
-        },
+        None => {
+            let preferred = *locked_or_poisoned(&state.preferred_buffer_frames);
+            AudioBufferStatus {
+                running: false,
+                requested_buffer_frames: preferred.map(|n| n as u64),
+                ..AudioBufferStatus::default()
+            }
+        }
     }
 }
 
