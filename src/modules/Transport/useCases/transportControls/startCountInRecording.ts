@@ -149,11 +149,16 @@ export function startCountInRecording(
 
     launchCountInAudioPreparation(audioTracks, isCountInStillActive);
 
+    let countInVolume = 0.5;
+    if (Number.isFinite(state.metronomeVolume)) {
+        countInVolume = state.metronomeVolume;
+    }
+
     const countIn: CountIn = {
         beats: countInBeats,
         beatsPerBar: numerator,
         secondsPerBeat: secondsPerCountInBeat,
-        volume: state.metronomeVolume,
+        volume: countInVolume,
     };
     runAfterPreviewOutputRestored(previewReady, () => {
         if (!isCountInStillActive()) {

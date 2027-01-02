@@ -195,7 +195,10 @@ describe('count-in pre-arming and non-stalling capture', () => {
             'warning'
         );
         expect(mocks.commitRecording).toHaveBeenCalledWith(
-            expect.objectContaining({ startBeat: 0.5, endBeat: 2.5 }),
+            expect.objectContaining({
+                startBeat: expect.closeTo(0.5, 6),
+                endBeat: expect.closeTo(2.5, 6),
+            }),
             expect.objectContaining({ mediaOriginSeconds: 0.25 }),
             expect.any(Object)
         );

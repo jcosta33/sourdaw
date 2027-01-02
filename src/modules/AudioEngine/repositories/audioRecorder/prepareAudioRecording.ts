@@ -188,11 +188,14 @@ function awaitPreparedWorkerReady(input: {
     prepared.recordingWorker = recordingWorker;
 
     const workerReady = Promise.withResolvers<void>();
-    recordingWorker.onmessage = ({ data }: MessageEvent): void => {
+    function prepOnMessage(event: MessageEvent): void {
         if (prepared.handedOff) {
+            if (recordingWorker.onmessage && recordingWorker.onmessage !== prepOnMessage) {
+                recordingWorker.onmessage(event);
+            }
             return;
         }
-        const msg = data as WorkerPrepMessage;
+        const msg = event.data as WorkerPrepMessage;
         if (msg.type === 'ready') {
             handlePreparedWorkerReady(prepared, trackId, recordingNode, recordingWorker);
             workerReady.resolve();
@@ -205,9 +208,12 @@ function awaitPreparedWorkerReady(input: {
             return;
         }
         failPreparedSession(prepared, trackId, err, log);
-    };
-    recordingWorker.onerror = (event): void => {
+    }
+    function prepOnError(event: ErrorEvent): void {
         if (prepared.handedOff) {
+            if (recordingWorker.onerror && recordingWorker.onerror !== prepOnError) {
+                recordingWorker.onerror(event);
+            }
             return;
         }
         const err = new Error(`Recording worker crashed on track ${trackId}`, { cause: event });
@@ -216,7 +222,9 @@ function awaitPreparedWorkerReady(input: {
             return;
         }
         failPreparedSession(prepared, trackId, err, log);
-    };
+    }
+    recordingWorker.onmessage = prepOnMessage;
+    recordingWorker.onerror = prepOnError;
     recordingWorker.postMessage({ type: 'init', sab, sampleRate, tempFile, channelCount: captureChannelCount });
     onGraphReady();
     return workerReady.promise;

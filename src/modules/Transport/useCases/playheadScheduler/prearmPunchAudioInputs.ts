@@ -83,9 +83,9 @@ function startTrackPreparation(trackId: string, inputId: string | null, generati
             preparedTrackInputs.delete(trackId);
             armedTrackIds.delete(trackId);
             preparedAttemptTokens.delete(trackId);
-            failedTrackInputs.set(trackId, inputId);
             logger.error(new Error(`Punch-in audio input failed to prepare on track ${trackId}`, { cause: error }));
             if (recordingLifecycle.recordingStopCount === stopsAtPrepare) {
+                failedTrackInputs.set(trackId, inputId);
                 notifyUser('Punch-in audio input failed to prepare. Check the selected audio input.', 'error');
             }
         }
