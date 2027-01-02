@@ -1418,6 +1418,30 @@ export class GrinderInstance {
         return this;
     }
     /**
+     * Run the plucked test note through a fresh reset of this instance's stages
+     * and return two steady-state periods plus stage levels as JSON.
+     * Control-path only: call only on a separate non-audio-thread instance.
+     * @returns {string}
+     */
+    probe_stages() {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const ret = wasm.grinderinstance_probe_stages(this.__wbg_ptr);
+            var ptr1 = ret[0];
+            var len1 = ret[1];
+            if (ret[3]) {
+                ptr1 = 0; len1 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred2_0 = ptr1;
+            deferred2_1 = len1;
+            return getStringFromWasm0(ptr1, len1);
+        } finally {
+            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
      * @param {number} block_size
      * @returns {number}
      */
