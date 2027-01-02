@@ -161,10 +161,12 @@ export type KeyRingTimeInput = {
     sustain: number;
     sustainThreshold: number;
     sampleRate?: number;
+    damperFirmness?: number;
 };
 
 export function keyRingTimeSeconds(input: KeyRingTimeInput): number {
     const sampleRate = input.sampleRate ?? REFERENCE_SAMPLE_RATE;
+    const damperFirmness = input.damperFirmness ?? 1;
     const f = keyFundamentalHz({
         key: input.key,
         stretchAmount: input.stretchAmount,
@@ -178,7 +180,7 @@ export function keyRingTimeSeconds(input: KeyRingTimeInput): number {
 
     let felt = 0;
     if (!input.isHeld && keyHasDamper(input.key)) {
-        felt = (60 / Math.sqrt(input.key)) * (1 - lifted);
+        felt = (60 / Math.sqrt(input.key)) * (1 - lifted) * damperFirmness;
     }
 
     let release = 0;
@@ -285,16 +287,26 @@ export type StringsGeometryInput = {
     singleLinePerKey: boolean;
 };
 
-export type StringsGeometry = {
-    gridPath: string;
+export type VerticalKeyboardGeometryInput = {
+    activeNotes: ReadonlyMap<number, number>;
+    engineReady: boolean;
+    sustain: number;
+    sustainThreshold: number;
+};
+
+export type VerticalKeyboardGeometry = {
     whiteKeys: { restPath: string; playPath: string };
     blackKeys: { cutoutPath: string; restPath: string; playPath: string };
     feltPath: string;
+    damperOpacity: string;
+};
+
+export type StringsGeometry = VerticalKeyboardGeometry & {
+    gridPath: string;
     restPath: string;
     ringPath: string;
     playPath: string;
     endsPath: string;
-    damperOpacity: string;
 };
 
 function isKeyLit(key: number, activeNotes: ReadonlyMap<number, number>, engineReady: boolean): boolean {
@@ -388,10 +400,30 @@ function buildGridPath(heldRings: readonly number[]): string {
     return path;
 }
 
+export function buildVerticalKeyboardGeometry(input: VerticalKeyboardGeometryInput): VerticalKeyboardGeometry {
+    const { activeNotes, engineReady, sustain, sustainThreshold } = input;
+    let feltPath = '';
+
+    for (let key = 1; key <= PIANO_KEY_COUNT; key += 1) {
+        const lit = isKeyLit(key, activeNotes, engineReady);
+        if (keyHasDamper(key) && !lit) {
+            const rowY = pianoKeyRowY(key);
+            feltPath += `M81 ${rowY + 1}h7v4h-7z`;
+        }
+    }
+
+    return {
+        whiteKeys: buildWhiteKeyPaths(activeNotes, engineReady),
+        blackKeys: buildBlackKeyPaths(activeNotes, engineReady),
+        feltPath,
+        damperOpacity: (1 - 0.72 * damperLiftFraction(sustain, sustainThreshold)).toFixed(3),
+    };
+}
+
 export function buildStringsGeometry(input: StringsGeometryInput): StringsGeometry {
     const { activeNotes, engineReady, stretchAmount, temperament, sustain, sustainThreshold, singleLinePerKey } = input;
+    const keyboard = buildVerticalKeyboardGeometry({ activeNotes, engineReady, sustain, sustainThreshold });
     const heldRings: number[] = [];
-    let feltPath = '';
     let restPath = '';
     let ringPath = '';
     let playPath = '';
@@ -431,21 +463,14 @@ export function buildStringsGeometry(input: StringsGeometryInput): StringsGeomet
         }
 
         endsPath += `M${fullX.toFixed(2)} ${rowY + 0.5}h2v5h-2z`;
-        if (keyHasDamper(key) && !lit) {
-            feltPath += `M81 ${rowY + 1}h7v4h-7z`;
-        }
     }
 
-    const damperOpacity = (1 - 0.72 * damperLiftFraction(sustain, sustainThreshold)).toFixed(3);
     return {
+        ...keyboard,
         gridPath: buildGridPath(heldRings),
-        whiteKeys: buildWhiteKeyPaths(activeNotes, engineReady),
-        blackKeys: buildBlackKeyPaths(activeNotes, engineReady),
-        feltPath,
         restPath,
         ringPath,
         playPath,
         endsPath,
-        damperOpacity,
     };
 }

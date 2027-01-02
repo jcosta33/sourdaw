@@ -779,7 +779,6 @@
                 "src/modules/Fermenter/useCases/hydrateFermenterFromProject.ts",
                 "src/modules/Fermenter/useCases/prepareFermenterPatchWrite.ts",
                 "src/modules/Gluten/presentations/views/__tests__/GlutenPanel.spec.tsx",
-                "src/modules/GrandBoule/presentations/components/PianoModel3D.tsx",
                 "src/modules/Grinder/models/GrinderNeuralProfileParams.ts",
                 "src/modules/Grinder/models/GrinderPatch.ts",
                 "src/modules/Grinder/presentations/views/GrinderPanel.tsx",

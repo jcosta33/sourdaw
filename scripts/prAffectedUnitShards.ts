@@ -122,28 +122,14 @@ export function partitionAffectedUnitShards(selectedSpecs: readonly string[]): A
             regular.push({ spec, costMs });
         }
     }
-    oversized.sort(compareSpecCostDesc);
-    regular.sort(compareSpecCostDesc);
-
     const hasIsolated = isolated.length > 0;
     const nonIsolatedMax = MAX_AFFECTED_UNIT_SHARDS - (hasIsolated ? 1 : 0);
+    const nonIsolated = [...oversized, ...regular].sort(compareSpecCostDesc);
     let nonIsolatedBins: MutableBin[] = [];
-    if (oversized.length === 0 && regular.length > 0) {
-        nonIsolatedBins = packIntoBins(regular, binCountForRegular(regular, nonIsolatedMax));
-    } else if (oversized.length >= nonIsolatedMax) {
-        nonIsolatedBins = packIntoBins([...oversized, ...regular], nonIsolatedMax);
-    } else if (oversized.length > 0) {
-        const dedicated: MutableBin[] = oversized.map((item) => ({
-            specs: [item.spec],
-            estimatedMs: item.costMs,
-        }));
-        if (regular.length === 0) {
-            nonIsolatedBins = dedicated;
-        } else {
-            const remaining = nonIsolatedMax - oversized.length;
-            const regularBins = packIntoBins(regular, binCountForRegular(regular, remaining));
-            nonIsolatedBins = [...dedicated, ...regularBins];
-        }
+    if (nonIsolated.length > 0) {
+        const regularBins = regular.length > 0 ? binCountForRegular(regular, nonIsolatedMax) : 0;
+        const binCount = Math.min(nonIsolatedMax, nonIsolated.length, oversized.length + regularBins);
+        nonIsolatedBins = packIntoBins(nonIsolated, binCount);
     }
 
     const bins = [...nonIsolatedBins];

@@ -821,7 +821,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Fermenter/presentations/views/useFermenterPatchSession.ts': 5,
         'src/modules/Gluten/useCases/glutenParamBridge/loadGlutenPatchWithAudio.ts': 2,
         'src/modules/Gluten/presentations/views/GlutenTypeRow.tsx': 3,
-        'src/modules/GrandBoule/presentations/components/pianoModelRenderer.ts': 4,
         // Event contract and subscription project serialized state to the ready
         // Grand Boule engine; neither writes project truth.
         'src/modules/GrandBoule/useCases/grandBouleSubscriber.ts': 2,

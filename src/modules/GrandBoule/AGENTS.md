@@ -11,7 +11,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 - **Engine Handle** (`repositories/grandBouleEngineHandle.ts`, `useCases/resolveGrandBouleEngine.ts`): Worker/WASM host bridge; runs live DSP in a dedicated Web Worker behind a SharedArrayBuffer ring, and runs offline rendering inline in AudioWorklet (`prepareOfflineGrandBoule`).
 - **Models** (`models/`): Configuration (`GrandBouleConfig`), per-note voicing (`GrandBoulePerNoteParams`), MIDI calibration (`GrandBouleMidiCalibration`), and morph states (`GrandBouleMorphState`).
 - **MIDI Calibration** (`useCases/calibrateGrandBouleMidi/`): Velocity response curves, sustain/sostenuto thresholds, and CC smoothing.
-- **Store & State** (`stores/grandBouleStore.ts`): Reactive UI state, active note voices, and 3D piano model visualizer states.
+- **Store & State** (`stores/grandBouleStore.ts`): Reactive UI state, configuration, pedals, calibration, morph, temperament, and per-note overrides.
 
 ## Invariants & Traps
 

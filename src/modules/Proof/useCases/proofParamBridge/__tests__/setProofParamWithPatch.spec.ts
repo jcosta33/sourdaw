@@ -27,15 +27,19 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
     };
 });
 
-vi.mock('#/modules/Arrangement/stores', () => ({
-    resolveEligibleDeviceWriteTarget: vi.fn(),
-    trackStore: {
-        get value() {
-            return readTrackState();
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
+    return {
+        ...actual,
+        resolveEligibleDeviceWriteTarget: vi.fn(),
+        trackStore: {
+            get value() {
+                return readTrackState();
+            },
+            subscribe: vi.fn(() => () => undefined),
         },
-        subscribe: vi.fn(() => () => undefined),
-    },
-}));
+    };
+});
 
 // The door every live Proof write reaches the DSP through, and the only one a
 // natively carried body is behind. Asserting on it rather than on the worklet

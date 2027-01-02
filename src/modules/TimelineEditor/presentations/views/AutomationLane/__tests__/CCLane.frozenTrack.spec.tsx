@@ -44,7 +44,10 @@ vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn(<TData,>(store: { value: TData | null }, fallback?: TData) => store.value ?? fallback),
 }));
 
-vi.mock('#/modules/Command/useCases', () => ({ pushUndoEntry: mocks.writes.pushUndoEntry }));
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    pushUndoEntry: mocks.writes.pushUndoEntry,
+}));
 vi.mock('#/modules/MIDI/useCases', () => ({
     addMidiCC: mocks.writes.addMidiCC,
     removeMidiCC: mocks.writes.removeMidiCC,

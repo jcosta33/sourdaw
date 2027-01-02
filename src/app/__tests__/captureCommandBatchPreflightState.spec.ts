@@ -87,7 +87,8 @@ vi.mock('#/modules/CrdtDocument/stores', () => ({
     captureProjectRootIdentity: vi.fn(() => 'root-identity-a'),
 }));
 
-vi.mock('#/modules/CrdtDocument/useCases', () => ({
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
     captureProjectIdentity: mocks.captureProjectIdentity,
     captureProjectRevision: mocks.captureProjectRevision,
     captureProjectRootIdentity: vi.fn(() => 'fixture-root'),

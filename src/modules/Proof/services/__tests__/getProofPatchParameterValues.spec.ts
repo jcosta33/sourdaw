@@ -11,7 +11,8 @@ import { syncFullPatch } from '../../useCases/proofParamBridge/syncFullPatch';
 import { PROOF_PRESETS } from '../../useCases/proofPresets';
 import { getProofPatchParameterValues } from '../getProofPatchParameterValues';
 
-vi.mock('#/modules/Arrangement/stores', () => ({
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     trackStore: {
         value: null,
         subscribe: () => () => undefined,
