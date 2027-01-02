@@ -2322,7 +2322,7 @@ describe('VirtualKeyboard', () => {
             Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
                 configurable: true,
                 writable: true,
-                value: function (this: HTMLElement, arg?: unknown): void {
+                value(this: HTMLElement, arg?: unknown): void {
                     scrollCalls.push({ target: this, arg });
                 },
             });

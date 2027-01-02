@@ -189,12 +189,7 @@ type KeybedKeyboard = {
     handleKeyBlur: () => void;
 };
 
-const useKeybedKeyboard = ({
-    onKeyNoteOn,
-    onKeyNoteOff,
-    onKeyBlur,
-    scrollRef,
-}: KeybedKeyboardArgs): KeybedKeyboard => {
+const useKeybedKeyboard = ({ onKeyNoteOn, onKeyNoteOff, onKeyBlur, scrollRef }: KeybedKeyboardArgs): KeybedKeyboard => {
     const [focusedNote, setFocusedNote] = useState<number>(MIDDLE_C_MIDI_NOTE);
 
     const moveFocusTo = (nextMidiNote: number): void => {
