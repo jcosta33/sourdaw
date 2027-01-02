@@ -55,6 +55,7 @@ const PREFERENCES_SCHEMA: { [K in keyof Preferences]: (value: unknown) => boolea
     autoBackupEnabled: (value) => typeof value === 'boolean',
     autoBackupIntervalMs: isAutoBackupIntervalMs,
     autoBackupMaxCount: isAutoBackupMaxCount,
+    checkForUpdatesAutomatically: (value) => typeof value === 'boolean',
     snapToGrid: (value) => typeof value === 'boolean',
     snapToZeroCrossing: (value) => typeof value === 'boolean',
     gridSubdivision: (value) => GRID_SNAP_VALUES.has(value),

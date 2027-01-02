@@ -45,5 +45,7 @@ channel is direct when connectivity allows.
 
 Native LAN collaboration discovery uses mDNS.
 
-Sourdaw sends no application telemetry or analytics. AI providers, model hosts,
+Sourdaw sends no application telemetry or analytics. Optional desktop update checks
+(off by default) send a read-only request to GitHub Releases with no user or
+project data, and GitHub sees the network address. AI providers, model hosts,
 STUN operators may log traffic under their own policies.

@@ -18,6 +18,7 @@ const radiosIn = (group: string) => within(screen.getByRole('radiogroup', { name
 
 describe('GeneralSection', () => {
     afterEach(() => {
+        delete (window as { sourdaw?: unknown }).sourdaw;
         resetPreferences();
     });
 
@@ -367,5 +368,23 @@ describe('GeneralSection', () => {
 
         fireEvent.click(radios[0]!);
         expect(checked()).toEqual([options[0]]);
+    });
+
+    it('hides Automatic Update Checks off-desktop and shows and toggles it on desktop', () => {
+        const update = vi.fn();
+        const { unmount } = render(<GeneralSection prefs={defaultPreferences} update={update} />);
+
+        expect(screen.queryByRole('switch', { name: 'Automatic Update Checks' })).not.toBeInTheDocument();
+        unmount();
+
+        (window as { sourdaw?: unknown }).sourdaw = {};
+        render(<GeneralSection prefs={defaultPreferences} update={update} />);
+
+        const toggle = screen.getByRole('switch', { name: 'Automatic Update Checks' });
+        expect(toggle).not.toBeChecked();
+        expect(toggle).toHaveAccessibleDescription(/Checks GitHub Releases at most once a day while idle/i);
+
+        fireEvent.click(toggle);
+        expect(update).toHaveBeenCalledWith({ checkForUpdatesAutomatically: true });
     });
 });

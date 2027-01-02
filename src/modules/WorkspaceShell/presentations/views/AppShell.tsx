@@ -22,6 +22,7 @@ import { EngineFallbackNotice } from '../components/EngineFallbackNotice';
 import { ProjectMutationRefusedBanner } from '../components/ProjectMutationRefusedBanner';
 import { useActiveDevicePanel } from '../hooks/useActiveDevicePanel';
 import { useAppInitialization } from '../hooks/useAppInitialization';
+import { useAppUpdateCheck } from '../hooks/useAppUpdateCheck';
 import { useAutoSaveHealth } from '../hooks/useAutoSaveHealth';
 import { useBottomDockResize } from '../hooks/useBottomDockResize';
 import { useEngineFallbackNotice } from '../hooks/useEngineFallbackNotice';
@@ -80,6 +81,7 @@ const useShellState = (selectedClipId: string | null) => {
     const { activePanel, closeActivePanel } = useActiveDevicePanel();
 
     useAppInitialization();
+    useAppUpdateCheck();
     useGlobalKeyboardShortcuts();
     useNativeApplicationMenu(project);
 

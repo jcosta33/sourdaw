@@ -2,8 +2,20 @@ import { writeFile } from 'node:fs/promises';
 import { cpus, release, totalmem } from 'node:os';
 import { join } from 'node:path';
 
-import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, session, type WebContents } from 'electron';
+import {
+    app,
+    BrowserWindow,
+    crashReporter,
+    dialog,
+    ipcMain,
+    Menu,
+    net,
+    session,
+    shell,
+    type WebContents,
+} from 'electron';
 
+import { createAppUpdateChecker, createUpdateCheckStateFile, type UpdateFetch } from './appUpdate.js';
 import { CRASH_DUMPS_EXCLUDED_REASON, readLocalCrashDumps, startLocalCrashReporter } from './crashDumps.js';
 import { readGpuMemoryBudget, type NativeAddon, type NativeHost } from './native.js';
 import { PACKAGED_RUNTIME_MARKER } from './packagedRuntimeVersion.js';
@@ -12,6 +24,7 @@ import { createSafeStartMarkerStore, type SafeStartMarkerStore } from './safeSta
 import { applyPermissionPolicy } from './security.js';
 
 import type {
+    registerAppUpdateChannels,
     registerDiagnosticReportChannels,
     registerDialogChannels,
     registerNativeMenuChannels,
@@ -50,6 +63,7 @@ export type StartShellReadyInput = {
     readonly registerNativeMenuChannels: typeof registerNativeMenuChannels;
     readonly registerSafeStartChannels: typeof registerSafeStartChannels;
     readonly registerDiagnosticReportChannels?: typeof registerDiagnosticReportChannels;
+    readonly registerAppUpdateChannels?: typeof registerAppUpdateChannels;
     readonly diagnosticLog?: DiagnosticLogBuffer;
     readonly onSafeStartCrashPromoterReady?: (promote: () => void) => void;
     readonly onShellReadyForExternalFiles?: () => void;
@@ -147,6 +161,29 @@ const windowOfSender = (sender: unknown): BrowserWindow | null => {
     return null;
 };
 
+const registerShellAppUpdateChannels = (input: StartShellReadyInput): void => {
+    const { isAllowedFrameUrl, registerAppUpdateChannels } = input;
+    if (registerAppUpdateChannels === undefined) {
+        return;
+    }
+    const userDataDir = safeGetPath('userData');
+    const stateFile = userDataDir !== undefined ? createUpdateCheckStateFile(userDataDir) : undefined;
+    const fetchImpl: UpdateFetch =
+        typeof Reflect.get(net, 'fetch') === 'function' ? (url, init) => net.fetch(url, init) : globalThis.fetch;
+    const checker = createAppUpdateChecker({
+        getCurrentVersion: safeAppVersion,
+        fetchImpl,
+        readLastCheckedAt: stateFile?.readLastCheckedAt,
+        writeLastCheckedAt: stateFile?.writeLastCheckedAt,
+    });
+    registerAppUpdateChannels({
+        ipcMain,
+        isTrustedFrameUrl: isAllowedFrameUrl,
+        checkForUpdate: (options) => checker.check(options),
+        openExternal: (url) => shell.openExternal(url),
+    });
+};
+
 const registerShellIpcChannels = (
     input: StartShellReadyInput,
     safeStartStore: SafeStartMarkerStore,
@@ -242,6 +279,7 @@ const registerShellIpcChannels = (
         dialogs: dialog,
         writeTextFile: (filePath, content) => writeFile(filePath, content, 'utf8'),
     });
+    registerShellAppUpdateChannels(input);
 };
 
 export const startShellReady = (input: StartShellReadyInput): Promise<void> => {

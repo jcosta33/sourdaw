@@ -157,6 +157,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     zoomTimelineBy: arrangement.zoomTimelineBy,
 }));
 const workspace = vi.hoisted(() => ({
+    checkForAppUpdate: vi.fn(async () => ({ status: 'up-to-date', currentVersion: '0.1.0' })),
     openAllProjectsDialog: vi.fn(),
     openDiagnosticReportDialog: vi.fn(),
     openExportDialog: vi.fn(),
@@ -185,6 +186,9 @@ const workspace = vi.hoisted(() => ({
         sessionQuiesced: desktop.sessionQuiesced,
         sessionQuiesceStarted: desktop.sessionQuiesceStarted,
     })),
+}));
+vi.mock('../../../useCases/appUpdate/checkForAppUpdate', () => ({
+    checkForAppUpdate: workspace.checkForAppUpdate,
 }));
 vi.mock('../../../useCases/dialogs/openAllProjectsDialog', () => ({
     openAllProjectsDialog: workspace.openAllProjectsDialog,
@@ -1866,6 +1870,7 @@ describe('useNativeApplicationMenu', () => {
         desktop.listener?.({ action: 'view:zoom-fit' });
         desktop.listener?.({ action: 'view:zoom-selection' });
         desktop.listener?.({ action: 'help:show-tour' });
+        desktop.listener?.({ action: 'help:check-for-updates' });
         desktop.listener?.({ action: 'help:save-diagnostic-report' });
 
         await vi.waitFor(() => expect(command.executeUserAppAction).toHaveBeenCalledWith({ type: 'importMidiFile' }));
@@ -1889,6 +1894,7 @@ describe('useNativeApplicationMenu', () => {
         expect(workspace.zoomToFit).toHaveBeenCalledTimes(1);
         expect(workspace.zoomToSelection).toHaveBeenCalledTimes(1);
         expect(onboarding.startOnboardingTour).toHaveBeenCalledTimes(1);
+        expect(workspace.checkForAppUpdate).toHaveBeenCalledWith({ manual: true });
         expect(workspace.openDiagnosticReportDialog).toHaveBeenCalledTimes(1);
     });
 

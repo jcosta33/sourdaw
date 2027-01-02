@@ -15,6 +15,7 @@ import { homedir } from 'node:os';
 import { BaseWindow, BrowserWindow, app, dialog, Menu, powerSaveBlocker } from 'electron';
 
 import {
+    registerAppUpdateChannels,
     registerDiagnosticReportChannels,
     registerDialogChannels,
     registerNativeMenuChannels,
@@ -344,6 +345,7 @@ if (isPrimaryApplicationInstance) {
         registerNativeMenuChannels,
         registerSafeStartChannels,
         registerDiagnosticReportChannels,
+        registerAppUpdateChannels,
         diagnosticLog,
         onSafeStartCrashPromoterReady: (promote) => {
             promoteSafeStartOnRendererCrash = promote;
