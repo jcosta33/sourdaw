@@ -334,6 +334,7 @@ async function commitNewProject({
     const publishedProjectId = runCommittedStep('project metadata publication', () =>
         publishFreshProjectMetadata(name)
     );
+    const cleanWitness = !projectStore.value?.dirty ? savedProjectWitness.captureCleanProjectWitness() : null;
     runCommittedStep('project cache removal', removeProjectJson);
     runCommittedStep('undo history reset', clearUndoHistory);
     // Bind the empty history before persistence can stamp it or another edit
@@ -362,12 +363,8 @@ async function commitNewProject({
             if (current?.identityPersistencePending && current.projectId === publishedProjectId) {
                 projectStore.set({ ...current, identityPersistencePending: false });
             }
-            if (
-                publishedProjectId !== undefined &&
-                projectStore.value?.projectId === publishedProjectId &&
-                !projectStore.value.dirty
-            ) {
-                await savedProjectWitness.recordCleanProjectWitness(publishedProjectId);
+            if (publishedProjectId !== undefined && projectStore.value?.projectId === publishedProjectId) {
+                await savedProjectWitness.recordCleanProjectWitness(publishedProjectId, cleanWitness);
             }
         } else {
             degraded = true;

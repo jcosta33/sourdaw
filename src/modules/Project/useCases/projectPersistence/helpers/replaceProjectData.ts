@@ -235,12 +235,21 @@ async function persistCommittedProjectBuffers(
 async function settleCommittedProjectPersistence(input: {
     context: ReplacementContext;
     afterCommit: (() => void | Promise<void>) | undefined;
+    cleanWitness: string | null;
     preparedEmbeddedBuffers: PreparedEmbeddedAudioBuffers;
     initialDegraded: boolean;
     isCurrent: () => boolean;
     finalizeProjectReset: () => Promise<boolean>;
 }): Promise<{ degraded: boolean; durable: boolean }> {
-    const { context, afterCommit, preparedEmbeddedBuffers, initialDegraded, isCurrent, finalizeProjectReset } = input;
+    const {
+        context,
+        afterCommit,
+        cleanWitness,
+        preparedEmbeddedBuffers,
+        initialDegraded,
+        isCurrent,
+        finalizeProjectReset,
+    } = input;
     const persistDegraded = await persistCommittedProjectBuffers(context, preparedEmbeddedBuffers, afterCommit);
     let degraded = initialDegraded || persistDegraded;
     const runCommittedStep = createCommittedStepRunner(context, () => {
@@ -269,9 +278,7 @@ async function settleCommittedProjectPersistence(input: {
 
     if (durable && isCurrent()) {
         runCommittedStep('CRDT durability lifecycle start', () => setAutoSaveHandle(startCrdtAutoSave()));
-        if (!projectStore.value?.dirty) {
-            await savedProjectWitness.recordCleanProjectWitness(projectStore.value?.projectId);
-        }
+        await savedProjectWitness.recordCleanProjectWitness(projectStore.value?.projectId, cleanWitness);
     }
 
     if (degraded && isCurrent()) {
@@ -549,10 +556,12 @@ export async function replaceProjectData({
     // Playback has stopped, the old graph is gone, and CRDT authority now owns
     // the incoming project. Remaining operations cannot become an abort.
     const { degraded: commitDegraded } = await commitHydratedProjectStores(context, data, preparedAudio);
+    const cleanWitness = !projectStore.value?.dirty ? savedProjectWitness.captureCleanProjectWitness() : null;
 
     const { degraded, durable } = await settleCommittedProjectPersistence({
         context,
         afterCommit,
+        cleanWitness,
         preparedEmbeddedBuffers,
         initialDegraded: commitDegraded,
         isCurrent: transaction.isCurrent,

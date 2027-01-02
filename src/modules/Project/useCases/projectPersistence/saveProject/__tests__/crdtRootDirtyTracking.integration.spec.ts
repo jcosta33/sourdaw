@@ -1,6 +1,7 @@
 import { change, clone, merge } from '@automerge/automerge';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
@@ -336,8 +337,8 @@ describe('CRDT root dirty tracking integration', () => {
             states: {
                 'clip-1': {
                     enabled: true,
-                    markers: [{ id: 'wm-1', sourceBeat: 0, targetBeat: 0.5, origin: 'manual' }],
-                    stretchMode: 'beats',
+                    markers: [{ id: 'wm-1', originalBeat: 0, warpedBeat: 0.5, origin: 'user' }],
+                    stretchMode: 'repitch',
                     originalTempo: 120,
                 },
             },
@@ -543,14 +544,19 @@ describe('CRDT root dirty tracking integration', () => {
         expect(projectStore.value?.dirty).toBe(false);
         await expect(savedProjectWitness.checkUnsavedChangesAgainstCleanWitness(projectId)).resolves.toBe('clean');
 
-        // Save-metadata-only updates (updatedAt / actionHistory) keep the witness clean.
+        // Save-metadata-only updates (updatedAt / commandBatchIdempotency) keep the witness clean.
         projectStore.set({ ...projectStore.value!, updatedAt: projectStore.value!.updatedAt + 5000 });
-        recordActionHistoryEntry({
-            id: 'save-meta-hist',
-            timestamp: Date.now(),
-            actionType: 'saveProject',
-            label: 'Save',
-            reverted: false,
+        commandBatchIdempotencyStore.set({
+            records: [
+                {
+                    id: 'save-meta-idempotency',
+                    projectId,
+                    idempotencyKey: 'save-meta-key',
+                    contentHash: 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+                    state: 'complete',
+                    serializedReceipt: '{}',
+                },
+            ],
         });
         flushAutomergeStorageWrites();
         await expect(savedProjectWitness.checkUnsavedChangesAgainstCleanWitness(projectId)).resolves.toBe('clean');

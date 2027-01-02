@@ -160,10 +160,11 @@ async function executeTemplateBuildAndPersist(
     if (readyProject) {
         projectStore.set({ ...readyProject, loading: false, initialized: true });
     }
+    const cleanWitness = readyProject && !readyProject.dirty ? savedProjectWitness.captureCleanProjectWitness() : null;
     await compactProject();
     await finalizeTemplatePersistence(templateId, replaced);
-    if (transaction.isCurrent() && !projectStore.value?.dirty) {
-        await savedProjectWitness.recordCleanProjectWitness(projectStore.value?.projectId);
+    if (transaction.isCurrent()) {
+        await savedProjectWitness.recordCleanProjectWitness(readyProject?.projectId, cleanWitness);
     }
     return true;
 }
