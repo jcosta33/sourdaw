@@ -93,6 +93,26 @@ describe('triggerSlot', () => {
         expect(audio.playLoopStationBuffer).toHaveBeenCalledExactlyOnceWith({ trackId: 't', buffer, volume: 1 });
     });
 
+    it('forwards an explicit anchorFrame to playLoopStationBuffer and omits it when absent', () => {
+        const buffer = { length: 129 };
+        audio.getCachedAudioBuffer.mockReturnValue(buffer);
+        audio.playLoopStationBuffer.mockReturnValue({ ready: Promise.resolve(), stop: vi.fn() });
+        setRecordedSlot();
+
+        triggerSlot('s1', { anchorFrame: 25_500 });
+        expect(audio.playLoopStationBuffer).toHaveBeenLastCalledWith({
+            trackId: 't',
+            buffer,
+            volume: 1,
+            anchorFrame: 25_500,
+        });
+
+        stopSlot('s1');
+        triggerSlot('s1');
+        expect(audio.playLoopStationBuffer).toHaveBeenLastCalledWith({ trackId: 't', buffer, volume: 1 });
+        expect(audio.playLoopStationBuffer.mock.calls[1]?.[0]).not.toHaveProperty('anchorFrame');
+    });
+
     it('announces an evicted buffer and keeps the layer stopped', () => {
         audio.getCachedAudioBuffer.mockReturnValue(null);
         setRecordedSlot();

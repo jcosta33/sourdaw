@@ -821,7 +821,7 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
         expect((await readAnchor()).beat).toBeLessThan(expected.startBeat + 3);
         await region.getByRole('button', { name: `Finish slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
         await expect(region.getByText('Finish queued', { exact: true })).toBeVisible();
-        await expect(region.getByText('Ready', { exact: true })).toBeVisible();
+        await expect(region.getByText('Playing', { exact: true })).toBeVisible();
     } catch (error) {
         try {
             const receipt = await page.evaluate(async () => {
@@ -862,10 +862,6 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
         }
         throw error;
     }
-    expect(await page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.launches.length)).toBe(0);
-
-    await region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
-    await expect(region.getByText('Playing', { exact: true })).toBeVisible();
     await expect
         .poll(
             () =>
@@ -1106,7 +1102,11 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
         rate: expected.rate,
         channels: 2,
     });
-    expect(measured.launch).toMatchObject({ frames: expected.period, channels: 2, offset: 0 });
+    expect(measured.launch).toMatchObject({ frames: expected.period, channels: 2 });
+    expect(measured.launch.frame).toBeGreaterThanOrEqual(expected.end);
+    expect(Math.round(measured.launch.offset * expected.rate)).toBe(
+        (measured.launch.frame - expected.end) % expected.period
+    );
 
     expect(measured.input).toHaveLength(3);
     const before = measured.input.at(0);
@@ -1123,7 +1123,7 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
         const pass = Math.floor(index / 2);
         const input = index % 2 === 0 ? insideStart : insideEnd;
         const inputFrameInLoop = input.from - expected.start - measured.offset;
-        expect(heard.from).toBe(measured.launch.frame + pass * expected.period + inputFrameInLoop);
+        expect(heard.from).toBe(expected.end + pass * expected.period + inputFrameInLoop);
         expect(heard.until - heard.from).toBe(input.until - input.from);
         expect(Math.sign(heard.left)).toBe(Math.sign(input.left));
         expect(Math.sign(heard.right)).toBe(Math.sign(input.right));

@@ -285,4 +285,78 @@ describe('Loop Station playback replacement', () => {
         expect(base.stop).toHaveBeenCalledExactlyOnceWith(0.32);
         loop.stop();
     });
+
+    it('launches behind-phase anchored playback at earliestFrame with exact sample offset and preserves grid wraps', () => {
+        const base = source();
+        const candidate = source();
+        const layer = source();
+        const gate = createMockAudioNode('gain');
+        context.createGain.mockReturnValueOnce(gain).mockReturnValueOnce(gate);
+        context.createBufferSource.mockReturnValueOnce(base).mockReturnValueOnce(candidate).mockReturnValueOnce(layer);
+        context.currentTime = 0.05;
+        context.baseLatency = 0.01;
+
+        const loop = schedule({ trackId: 'track', buffer: pcm(), volume: 1, anchorFrame: 45 });
+        expect(loop.startFrame).toBe(45);
+        expect(base.start).toHaveBeenCalledExactlyOnceWith(0.07, 0.025);
+
+        context.currentTime = 0.069;
+        expect(loop.isSounding()).toBe(false);
+        context.currentTime = 0.07;
+        expect(loop.isSounding()).toBe(true);
+
+        context.currentTime = 0.115;
+        const replacement = loop.prepareBufferReplacement(pcm());
+        expect(candidate.start).toHaveBeenCalledExactlyOnceWith(0.145, 0);
+        replacement.cancel();
+
+        context.currentTime = 0.215;
+        loop.replaceBuffer(pcm());
+        expect(layer.start).toHaveBeenCalledExactlyOnceWith(0.245, 0);
+        expect(base.stop).toHaveBeenCalledExactlyOnceWith(0.245);
+        loop.stop();
+    });
+
+    it('wraps offsetSeconds modulo period when anchorFrame is more than one period behind frameWithLead', () => {
+        const base = source();
+        const layer = source();
+        context.createBufferSource.mockReturnValueOnce(base).mockReturnValueOnce(layer);
+        context.currentTime = 0.35;
+        context.baseLatency = 0.01;
+
+        const loop = schedule({ trackId: 'track', buffer: pcm(), volume: 1, anchorFrame: 125 });
+        expect(loop.startFrame).toBe(125);
+        expect(base.start).toHaveBeenCalledExactlyOnceWith(0.37, 0.045);
+
+        context.currentTime = 0.37;
+        expect(loop.isSounding()).toBe(true);
+        loop.replaceBuffer(pcm());
+        expect(layer.start).toHaveBeenCalledExactlyOnceWith(0.425, 0);
+        expect(base.stop).toHaveBeenCalledExactlyOnceWith(0.425);
+        loop.stop();
+    });
+
+    it('launches ahead-of-lead anchored playback directly at anchorFrame with zero offset', () => {
+        const base = source();
+        context.createBufferSource.mockReturnValueOnce(base);
+        context.currentTime = 0;
+        context.baseLatency = 0.01;
+
+        const loop = schedule({ trackId: 'track', buffer: pcm(), volume: 1, anchorFrame: 55 });
+        expect(loop.startFrame).toBe(55);
+        expect(base.start).toHaveBeenCalledExactlyOnceWith(0.055, 0);
+        context.currentTime = 0.054;
+        expect(loop.isSounding()).toBe(false);
+        context.currentTime = 0.055;
+        expect(loop.isSounding()).toBe(true);
+        loop.stop();
+    });
+
+    it.each([-1, 1.5, Number.NaN])('rejects invalid anchorFrame %s before connecting audio nodes', (anchorFrame) => {
+        expect(() => schedule({ trackId: 'track', buffer: pcm(), volume: 1, anchorFrame })).toThrow(
+            'The loop anchor frame must be a non-negative safe integer.'
+        );
+        expect(gain.connect).not.toHaveBeenCalled();
+        expect(context.createBufferSource).not.toHaveBeenCalled();
+    });
 });

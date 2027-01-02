@@ -75,7 +75,10 @@ function assertStereoReplay(
 ) {
     expect(replay.launchCount).toBe(1);
     expect(replay.launch.frame).toBeGreaterThanOrEqual(expected.end);
-    expect(replay.launch).toMatchObject({ frames: expected.period, channels: 2, offset: 0 });
+    expect(replay.launch).toMatchObject({ frames: expected.period, channels: 2 });
+    expect(Math.round(replay.launch.offset * expected.rate)).toBe(
+        (replay.launch.frame - expected.end) % expected.period
+    );
     expect(
         replay.reference.map(({ from, until, left, right }) => ({
             frame: from,
@@ -100,7 +103,7 @@ function assertStereoReplay(
         const input = index % 2 === 0 ? first : second;
         const pass = Math.floor(index / 2);
         expect(marker.from).toBe(
-            replay.launch.frame + pass * expected.period + input.from - expected.start - replay.offset
+            expected.end + pass * expected.period + input.from - expected.start - replay.offset
         );
         expect(marker.until - marker.from).toBe(input.until - input.from);
         expect(Math.sign(marker.left)).toBe(Math.sign(input.left));

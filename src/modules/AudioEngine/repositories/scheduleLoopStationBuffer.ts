@@ -8,9 +8,11 @@ type ScheduleLoopStationBufferInput = {
     trackId: string;
     buffer: AudioBuffer;
     volume: number;
+    anchorFrame?: number;
 };
 
 type PreviewOwner = ReturnType<typeof ownLoopStationPlaybackPreviews>;
+type LaunchPlan = { frame: number; offsetSeconds: number };
 type ScheduledSource = { source: AudioBufferSourceNode; frame: number };
 
 // Headroom past baseLatency for graph connection and start command dispatch to the render thread.
@@ -19,12 +21,12 @@ const LAUNCH_LEAD_SECONDS = 0.01;
 type LoopStationEngine = Pick<AudioEngine, 'context' | 'getTrackStrip' | 'isAudioAvailable'>;
 
 export function scheduleLoopStationBuffer(
-    { trackId, buffer, volume }: ScheduleLoopStationBufferInput,
+    { trackId, buffer, volume, anchorFrame }: ScheduleLoopStationBufferInput,
     audioEngine: LoopStationEngine
 ) {
     const context = audioEngine.context;
     const strip = requireLoopRoute(trackId, audioEngine);
-    requirePlayableLoop(buffer, volume);
+    requirePlayableLoop(buffer, volume, anchorFrame);
 
     const { sampleRate } = context;
     const { length: period, sampleRate: bufferRate } = buffer;
@@ -36,13 +38,29 @@ export function scheduleLoopStationBuffer(
         gain,
         previews
     );
-    let current = startFirstSource(buffer, strip.gainNode, frameWithLead);
-    const startFrame = current.frame;
+    let current = startFirstSource(buffer, strip.gainNode, planFirstLaunch);
+    const startFrame = anchorFrame ?? current.frame;
 
     function frameWithLead(): number {
         // Exclude outputLatency: it sits downstream of the render clock.
         const leadSeconds = readContextBaseLatency(context) + LAUNCH_LEAD_SECONDS;
         return Math.ceil((context.currentTime + leadSeconds) * sampleRate);
+    }
+
+    function planFirstLaunch(): LaunchPlan {
+        const earliestFrame = frameWithLead();
+        if (anchorFrame === undefined) {
+            return { frame: earliestFrame, offsetSeconds: 0 };
+        }
+        if (anchorFrame >= earliestFrame) {
+            return { frame: anchorFrame, offsetSeconds: 0 };
+        }
+        const elapsedFrames = earliestFrame - anchorFrame;
+        const offsetSeconds =
+            bufferRate === sampleRate
+                ? (elapsedFrames % period) / sampleRate
+                : (elapsedFrames / sampleRate) % (period / bufferRate);
+        return { frame: earliestFrame, offsetSeconds };
     }
 
     function isSounding(): boolean {
@@ -122,12 +140,12 @@ function ownScheduledLoopSources(context: AudioContext, gain: GainNode, previews
         runAllEffects([() => detachSource(sources, source), () => output?.disconnect()]);
     }
 
-    function scheduleSource(pcm: AudioBuffer, nextFrame: () => number, output = gain): ScheduledSource {
+    function scheduleSource(pcm: AudioBuffer, nextLaunch: () => LaunchPlan, output = gain): ScheduledSource {
         const launched = launchSource({
             context,
             gain: output,
             pcm,
-            nextFrame,
+            nextLaunch,
             ended: (source) => runAllEffects([() => detach(source), () => previews.ended(source)]),
         });
         sources.add(launched.source);
@@ -137,11 +155,15 @@ function ownScheduledLoopSources(context: AudioContext, gain: GainNode, previews
         return launched;
     }
 
-    function startFirstSource(pcm: AudioBuffer, destination: AudioNode, nextFrame: () => number): ScheduledSource {
+    function startFirstSource(
+        pcm: AudioBuffer,
+        destination: AudioNode,
+        nextLaunch: () => LaunchPlan
+    ): ScheduledSource {
         try {
             return scheduleSource(pcm, () => {
                 gain.connect(destination);
-                return nextFrame();
+                return nextLaunch();
             });
         } catch (error) {
             gain.disconnect();
@@ -180,7 +202,7 @@ type MutedReplacementInput = {
     gain: GainNode;
     outgoing: AudioBufferSourceNode;
     previews: PreviewOwner;
-    scheduleSource: (pcm: AudioBuffer, nextFrame: () => number, output: GainNode) => ScheduledSource;
+    scheduleSource: (pcm: AudioBuffer, nextLaunch: () => LaunchPlan, output: GainNode) => ScheduledSource;
     cancelSource: (source: AudioBufferSourceNode) => void;
     nextWrapFrame: () => number;
 };
@@ -202,7 +224,7 @@ function stageMutedReplacement({
     let candidate: ScheduledSource;
     try {
         output.connect(gain);
-        candidate = scheduleSource(pcm, nextWrapFrame, output);
+        candidate = scheduleSource(pcm, () => ({ frame: nextWrapFrame(), offsetSeconds: 0 }), output);
     } catch (error) {
         output.disconnect();
         throw error;
@@ -241,19 +263,19 @@ type LaunchSourceInput = {
     context: AudioContext;
     gain: GainNode;
     pcm: AudioBuffer;
-    nextFrame: () => number;
+    nextLaunch: () => LaunchPlan;
     ended: (source: AudioBufferSourceNode) => void;
 };
 
-function launchSource({ context, gain, pcm, nextFrame, ended }: LaunchSourceInput): ScheduledSource {
+function launchSource({ context, gain, pcm, nextLaunch, ended }: LaunchSourceInput): ScheduledSource {
     const source = context.createBufferSource();
     try {
         source.buffer = pcm;
         source.loop = true;
         source.onended = () => ended(source);
         source.connect(gain);
-        const frame = nextFrame();
-        source.start(frame / context.sampleRate, 0);
+        const { frame, offsetSeconds } = nextLaunch();
+        source.start(frame / context.sampleRate, offsetSeconds);
         return { source, frame };
     } catch (error) {
         source.onended = null;
@@ -268,7 +290,7 @@ type ReplacementInput = {
     nextWrapFrame: () => number;
     outgoing: AudioBufferSourceNode;
     previews: PreviewOwner;
-    scheduleSource: (pcm: AudioBuffer, nextFrame: () => number) => ScheduledSource;
+    scheduleSource: (pcm: AudioBuffer, nextLaunch: () => LaunchPlan) => ScheduledSource;
     detach: (source: AudioBufferSourceNode) => void;
 };
 
@@ -288,7 +310,7 @@ function stageReplacement({
             swapFrame = nextWrapFrame();
             // Mute the additive branch before arming the new source at the same boundary.
             previews.silenceAt(swapFrame);
-            return swapFrame;
+            return { frame: swapFrame, offsetSeconds: 0 };
         });
         outgoing.stop(replacement.frame / context.sampleRate);
     } catch (error) {
@@ -326,9 +348,12 @@ function requireLoopRoute(trackId: string, engine: LoopStationEngine) {
     return strip;
 }
 
-function requirePlayableLoop(buffer: AudioBuffer, volume: number): void {
+function requirePlayableLoop(buffer: AudioBuffer, volume: number, anchorFrame?: number): void {
     if (buffer.length === 0 || !Number.isFinite(volume) || volume < 0 || volume > 1) {
         throw new Error('The loop has no playable audio or has an invalid level.');
+    }
+    if (anchorFrame !== undefined && (!Number.isSafeInteger(anchorFrame) || anchorFrame < 0)) {
+        throw new Error('The loop anchor frame must be a non-negative safe integer.');
     }
 }
 
