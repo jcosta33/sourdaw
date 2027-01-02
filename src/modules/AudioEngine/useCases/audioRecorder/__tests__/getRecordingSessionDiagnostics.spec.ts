@@ -33,6 +33,7 @@ function makeSession(overrides: Partial<RecordingSession> & Pick<RecordingSessio
         recordingNode: null,
         recordingWorker: { postMessage() {} } as unknown as Worker,
         captureSampleRate: 48_000,
+        channelCount: 1,
         status: 'recording',
         onTerminal: () => {},
         stopFlushTimer: null,

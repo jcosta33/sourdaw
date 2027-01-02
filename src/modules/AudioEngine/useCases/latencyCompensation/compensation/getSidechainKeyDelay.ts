@@ -16,11 +16,13 @@ export type GetSidechainKeyDelayInput = {
  * FX-5 — seconds of delay the sidechain key needs so it lands on the detector
  * at the same instant as the program signal it is judging.
  *
- * The key is tapped post-fader off the source strip, so by the time it reaches
- * the detector it carries the source track's PDC shift plus its whole device
- * chain. The program arriving on the detector's main input carries the *target*
- * track's PDC shift plus only the devices sitting upstream of the detector.
- * Aligning the two is the difference:
+ * The key is tapped off the source strip after its device chain (`preFaderTap`
+ * for pre-fader or `analyserNode` for post-fader — neither the fader, pan, nor
+ * mute adds sample latency), so by the time it reaches the detector it carries
+ * the source track's PDC shift plus its whole device chain. The program arriving
+ * on the detector's main input carries the *target* track's PDC shift plus only
+ * the devices sitting upstream of the detector. Aligning the two is the
+ * difference:
  *
  *     keyDelay = (comp(target) + upstreamOf(detector)) − (comp(source) + chain(source))
  *

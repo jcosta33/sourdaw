@@ -10,9 +10,12 @@
  * publishes, so under Electron it takes its native paths through the surface
  * below.
  */
+import { homedir } from 'node:os';
+
 import { BaseWindow, BrowserWindow, app, dialog, Menu, powerSaveBlocker } from 'electron';
 
 import {
+    registerDiagnosticReportChannels,
     registerDialogChannels,
     registerNativeMenuChannels,
     registerPathChannels,
@@ -27,6 +30,7 @@ import {
     RENDERER_SESSION_QUIESCE_CANCEL_CHANNEL,
     RENDERER_SESSION_QUIESCE_CHANNEL,
 } from './channels.js';
+import { createDiagnosticLogBuffer } from './diagnosticLog.js';
 import { createHostedPluginDocument } from './hostedPluginDocument.js';
 import { createMainWindow } from './mainWindow.js';
 import { createQuiesceApprovedMainWindow } from './mainWindowQuiescence.js';
@@ -64,6 +68,8 @@ const {
     isAllowedNavigation,
     isAllowedFrameUrl,
 } = await startShellStartup();
+
+const diagnosticLog = createDiagnosticLogBuffer({ homeDir: homedir() });
 
 let mainWindow: BrowserWindow | undefined;
 let pluginWindowHost: PluginWindowHost | undefined;
@@ -248,7 +254,9 @@ shellComposition = createProductionShellComposition({
         exit: (code) => app.exit(code),
         report: (outcome) => {
             if (outcome.status !== 'completed') {
-                console.error(`[shell] shutdown ${outcome.status}: ${JSON.stringify(outcome)}`);
+                const message = `[shell] shutdown ${outcome.status}: ${JSON.stringify(outcome)}`;
+                console.error(message);
+                diagnosticLog.record('error', message);
             }
         },
         quiesceBeforeQuit: quiesceApprovedMainWindow,
@@ -298,15 +306,19 @@ if (isPrimaryApplicationInstance) {
         registerWindowControlChannels,
         registerNativeMenuChannels,
         registerSafeStartChannels,
+        registerDiagnosticReportChannels,
+        diagnosticLog,
         onSafeStartCrashPromoterReady: (promote) => {
             promoteSafeStartOnRendererCrash = promote;
         },
     });
     void startup.catch((error: unknown) => {
+        const message = `[shell] private runtime startup refused: ${String(error)}`;
+        diagnosticLog.record('error', message);
         if (runtimeScope === undefined) {
             throw error;
         }
-        console.error(`[shell] private runtime startup refused: ${String(error)}`);
+        console.error(message);
         app.exit(1);
     });
 }
@@ -353,7 +365,9 @@ const rendererCrashRecovery = createRendererCrashRecovery({
 });
 
 app.on('render-process-gone', (_event, contents, details) => {
-    console.error(`[shell] render process gone: ${details.reason} (exitCode ${details.exitCode})`);
+    const goneMessage = `[shell] render process gone: ${details.reason} (exitCode ${details.exitCode})`;
+    console.error(goneMessage);
+    diagnosticLog.record(details.reason === 'clean-exit' ? 'warn' : 'error', goneMessage);
     if (details.reason === 'clean-exit') {
         return;
     }
@@ -379,7 +393,9 @@ app.on('render-process-gone', (_event, contents, details) => {
     };
 
     rendererCrashRecovery.recover(crashedWindow, destroyCrashedWindow, () => {
-        console.error(`[shell] renderer crashed repeatedly, not recreating`);
+        const repeatedMessage = '[shell] renderer crashed repeatedly, not recreating';
+        console.error(repeatedMessage);
+        diagnosticLog.record('error', repeatedMessage);
         // Deliberately ends with no window. `showErrorBox` is modal, so the
         // user reads the reason first; afterwards `window-all-closed` quits on
         // Windows and Linux, and on macOS the app sits windowless, which is
@@ -395,9 +411,9 @@ app.on('render-process-gone', (_event, contents, details) => {
 // and stay up: killing the app here would throw away unsaved work over a
 // process the app can do without.
 app.on('child-process-gone', (_event, details) => {
-    console.error(
-        `[shell] child process gone: type=${details.type} reason=${details.reason} name=${details.name ?? 'unknown'}`
-    );
+    const message = `[shell] child process gone: type=${details.type} reason=${details.reason} name=${details.name ?? 'unknown'}`;
+    console.error(message);
+    diagnosticLog.record('error', message);
 });
 
 app.on('window-all-closed', () => {

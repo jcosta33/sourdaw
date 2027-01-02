@@ -26,6 +26,7 @@ const ROUTE = {
     targetDeviceId: 'compressor',
     targetParameterId: 'threshold',
     gain: 0.57,
+    tap: 'pre-fader' as const,
 };
 
 type RawDevice = Pick<Track['devices'][number], 'id' | 'name' | 'type'> &

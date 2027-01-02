@@ -42,6 +42,11 @@ export type ResolvePrintReachabilityInput = Readonly<{
      */
     isSoloGated?: (trackId: string) => boolean;
     /**
+     * Whether a strip's direct output is silenced (send/sidechain audition
+     * feeder under solo) without closing its taps or sidechain key outputs.
+     */
+    isDirectOutputMuted?: (trackId: string) => boolean;
+    /**
      * Effective mute predicate (defaults to `track.muted`). Mixdown supplies
      * track mute OR active canonical VCA mute so a VCA-muted strip's post-fader
      * output and post-fader sends do not count as contributing while its
@@ -79,24 +84,31 @@ function isTrackMuted(track: Track, isMuted?: (track: Track) => boolean): boolea
     return isMuted ? isMuted(track) : track.muted;
 }
 
-export function resolvePrintReachability({
-    tracks,
-    honorMuted,
-    sendsRendered,
-    resolveOutputRoute,
-    detectorRoutes,
-    isSoloGated,
-    isMuted,
-}: ResolvePrintReachabilityInput): ReadonlySet<string> {
-    const detectorTargetsBySourceId = new Map<string, Set<string>>();
+function buildDetectorTargetsBySourceId(
+    detectorRoutes: readonly WiredSidechainDetectorRoute[]
+): Map<string, Array<{ targetTrackId: string; tap: 'pre-fader' | 'post-fader' }>> {
+    const detectorTargetsBySourceId = new Map<
+        string,
+        Array<{ targetTrackId: string; tap: 'pre-fader' | 'post-fader' }>
+    >();
     for (const route of detectorRoutes) {
-        const targets = detectorTargetsBySourceId.get(route.sourceTrackId) ?? new Set<string>();
-        targets.add(route.targetTrackId);
+        const targets = detectorTargetsBySourceId.get(route.sourceTrackId) ?? [];
+        targets.push({ targetTrackId: route.targetTrackId, tap: route.tap });
         detectorTargetsBySourceId.set(route.sourceTrackId, targets);
     }
+    return detectorTargetsBySourceId;
+}
 
+function collectTrackGateSets({
+    tracks,
+    honorMuted,
+    isSoloGated,
+    isDirectOutputMuted,
+    isMuted,
+}: Pick<ResolvePrintReachabilityInput, 'tracks' | 'honorMuted' | 'isSoloGated' | 'isDirectOutputMuted' | 'isMuted'>) {
     const tapClosed = new Set<string>();
     const silentOutput = new Set<string>();
+    const directOutputMuted = new Set<string>();
     for (const track of tracks) {
         const soloGated = isSoloGated?.(track.id) ?? false;
         if (soloGated) {
@@ -105,12 +117,36 @@ export function resolvePrintReachability({
         if (soloGated || (honorMuted(track.id) && isTrackMuted(track, isMuted))) {
             silentOutput.add(track.id);
         }
+        if (isDirectOutputMuted?.(track.id)) {
+            directOutputMuted.add(track.id);
+        }
     }
+    return { tapClosed, silentOutput, directOutputMuted };
+}
+
+export function resolvePrintReachability({
+    tracks,
+    honorMuted,
+    sendsRendered,
+    resolveOutputRoute,
+    detectorRoutes,
+    isSoloGated,
+    isDirectOutputMuted,
+    isMuted,
+}: ResolvePrintReachabilityInput): ReadonlySet<string> {
+    const detectorTargetsBySourceId = buildDetectorTargetsBySourceId(detectorRoutes);
+    const { tapClosed, silentOutput, directOutputMuted } = collectTrackGateSets({
+        tracks,
+        honorMuted,
+        isSoloGated,
+        isDirectOutputMuted,
+        isMuted,
+    });
 
     const reachesPrint = new Set<string>();
 
     const outputReachesPrint = (track: Track): boolean => {
-        if (silentOutput.has(track.id)) {
+        if (silentOutput.has(track.id) || directOutputMuted.has(track.id)) {
             return false;
         }
         const route = resolveOutputRoute(track);
@@ -138,14 +174,17 @@ export function resolvePrintReachability({
     };
 
     const aDetectorReachesPrintedOutput = (track: Track): boolean => {
-        if (silentOutput.has(track.id)) {
+        if (tapClosed.has(track.id)) {
             return false;
         }
         const targets = detectorTargetsBySourceId.get(track.id);
         if (!targets) {
             return false;
         }
-        for (const targetTrackId of targets) {
+        for (const { targetTrackId, tap } of targets) {
+            if (tap === 'post-fader' && silentOutput.has(track.id)) {
+                continue;
+            }
             if (reachesPrint.has(targetTrackId)) {
                 return true;
             }

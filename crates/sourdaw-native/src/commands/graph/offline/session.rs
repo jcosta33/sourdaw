@@ -114,7 +114,12 @@ pub(crate) async fn begin_graph_offline_with(
     )
     .await
     .map_err(GraphRefusal::OfflineRender)?;
-    let mut renderer = build_offline_renderer(ops, sample_rate as f32, Some(&plugins))?;
+    let mut renderer = build_offline_renderer(
+        ops,
+        sample_rate as f32,
+        Some(&plugins),
+        hosted.offline_vst3_detector(),
+    )?;
     let head_frames = settle_offline_head(&mut renderer, head);
     // The session may have been cancelled, or its renderer replaced, while it
     // mapped or settled. The final lock-held check below closes the window

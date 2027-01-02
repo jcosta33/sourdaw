@@ -246,6 +246,7 @@ export type ArrangementDeviceAppAction =
               targetDeviceId?: string;
               targetParameterId?: string;
               gain?: number;
+              tap?: 'pre-fader' | 'post-fader';
               clapDetector?: {
                   pluginId: string;
                   /** The loaded CLAP class's own ID, which the plug-in registry reports separately from its key. */
@@ -272,6 +273,7 @@ export type ArrangementDeviceAppAction =
               targetDeviceId?: string;
               targetParameterId?: string;
               gain?: number;
+              tap?: 'pre-fader' | 'post-fader';
               clapDetector?: {
                   pluginId: string;
                   /** The loaded CLAP class's own ID, which the plug-in registry reports separately from its key. */

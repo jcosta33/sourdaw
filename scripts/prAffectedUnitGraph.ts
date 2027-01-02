@@ -19,6 +19,12 @@ import type { TestSpecification, VCSProvider } from 'vitest/node';
 /** The only source root v1 selects unit specs from. */
 export const V1_UNIT_SPEC_ROOT = 'src/';
 
+const STYLESHEET_READER = 'src/styles/testing/readStylesheet.ts';
+
+function isStylesheetInput(path: string): boolean {
+    return path.startsWith('src/styles/') && path.endsWith('.css');
+}
+
 /**
  * Unit specs the existing static job already runs on every applicable PR. Keeping them out of
  * the denominator stops the affected job from double-running them or claiming them as skipped.
@@ -220,7 +226,11 @@ export async function openAffectedUnitGraph(root: string): Promise<AffectedUnitG
             const matchedSpecifications = await vitest.globTestSpecifications(filterPaths);
             assertSpecFilterPopulation(root, canonicalRoot, matchedSpecifications, unitSpecs);
 
-            queryState.changedPaths = paths.map((path) => relatedAbsolute(canonicalRoot, path));
+            const relatedPaths = new Set(paths);
+            if (paths.some(isStylesheetInput)) {
+                relatedPaths.add(STYLESHEET_READER);
+            }
+            queryState.changedPaths = Array.from(relatedPaths, (path) => relatedAbsolute(canonicalRoot, path));
             queryState.dependencyFiles = undefined;
             queryState.providerRan = false;
             queryState.dependenciesCaptured = false;

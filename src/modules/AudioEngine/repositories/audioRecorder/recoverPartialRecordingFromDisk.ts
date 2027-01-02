@@ -59,7 +59,7 @@ export function recoverPartialRecordingFromDisk(
         session,
         {
             sampleRate: session.captureSampleRate,
-            channelCount: 1,
+            channelCount: session.channelCount,
             expectedFrameCount: session.producerStopFrameCount ?? undefined,
             prefixFrames,
             headerPatched: false,

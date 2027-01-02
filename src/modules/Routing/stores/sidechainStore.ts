@@ -2,7 +2,7 @@ import { createStore } from '#/infra/store/createStore';
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
 
 import { copyClapDetectorRoute, isClapDetectorRoute, type ClapDetectorRoute } from '../models/ClapDetectorRoute';
-import { type SidechainRoute } from '../models/SidechainRoute';
+import { isSidechainTapPoint, LEGACY_SIDECHAIN_TAP, type SidechainRoute } from '../models/SidechainRoute';
 import { copyVst3DetectorRoute, isVst3DetectorRoute, type Vst3DetectorRoute } from '../models/Vst3DetectorRoute';
 
 const DOC_PREFIX_ROOT = 'root';
@@ -29,6 +29,7 @@ const SIDECHAIN_ROUTE_KEYS = [
     'targetDeviceId',
     'targetParameterId',
     'gain',
+    'tap',
 ] as const;
 
 function has_exact_keys(value: object, keys: readonly string[]): boolean {
@@ -61,24 +62,21 @@ function get_route_values(value: unknown): unknown[] | null {
     return record.routes;
 }
 
+const ROUTE_STRING_FIELDS = ['id', 'sourceTrackId', 'targetTrackId', 'targetDeviceId', 'targetParameterId'] as const;
+
+function has_valid_route_tap(record: Record<string, unknown>): boolean {
+    return !Object.hasOwn(record, 'tap') || record.tap === undefined || isSidechainTapPoint(record.tap);
+}
+
 function is_valid_sidechain_route(value: unknown): value is SidechainRoute {
-    return (
-        value !== null &&
-        typeof value === 'object' &&
-        'id' in value &&
-        typeof value.id === 'string' &&
-        'sourceTrackId' in value &&
-        typeof value.sourceTrackId === 'string' &&
-        'targetTrackId' in value &&
-        typeof value.targetTrackId === 'string' &&
-        'targetDeviceId' in value &&
-        typeof value.targetDeviceId === 'string' &&
-        'targetParameterId' in value &&
-        typeof value.targetParameterId === 'string' &&
-        'gain' in value &&
-        typeof value.gain === 'number' &&
-        Number.isFinite(value.gain)
-    );
+    const record = get_record(value);
+    if (!record) {
+        return false;
+    }
+    if (!ROUTE_STRING_FIELDS.every((field) => typeof record[field] === 'string')) {
+        return false;
+    }
+    return typeof record.gain === 'number' && Number.isFinite(record.gain) && has_valid_route_tap(record);
 }
 
 function normalize_sidechain_route(route: SidechainRoute): SidechainRoute {
@@ -89,6 +87,7 @@ function normalize_sidechain_route(route: SidechainRoute): SidechainRoute {
         targetDeviceId: route.targetDeviceId,
         targetParameterId: route.targetParameterId,
         gain: route.gain,
+        tap: isSidechainTapPoint(route.tap) ? route.tap : LEGACY_SIDECHAIN_TAP,
     };
 }
 
@@ -104,6 +103,7 @@ function get_sidechain_route_sort_key(route: SidechainRoute): string {
         route.targetDeviceId,
         route.targetParameterId,
         route.gain,
+        route.tap,
     ]);
 }
 
@@ -152,7 +152,12 @@ function canonicalize_sidechain_routes(values: readonly unknown[]): SidechainRou
 }
 
 function is_exact_sidechain_route_array(routes: unknown[]): routes is SidechainRoute[] {
-    return routes.every((route) => is_valid_sidechain_route(route) && has_exact_keys(route, SIDECHAIN_ROUTE_KEYS));
+    return routes.every(
+        (route) =>
+            is_valid_sidechain_route(route) &&
+            isSidechainTapPoint(route.tap) &&
+            has_exact_keys(route, SIDECHAIN_ROUTE_KEYS)
+    );
 }
 
 function is_exact_clap_detector_route(record: Record<string, unknown>, routes: readonly SidechainRoute[]): boolean {

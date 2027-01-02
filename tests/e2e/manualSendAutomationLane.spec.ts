@@ -2,6 +2,7 @@ import { type Locator, type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { openBottomDock } from './helpers/bottomDock';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const SEND_POSITION = '63';
@@ -63,10 +64,7 @@ test('manual send lane picker, point editing, and history preserve the assigned 
     await tracks.getByText('Audio 1', { exact: true }).click();
     await expectSendPreserved(inspector);
 
-    const dock = page.getByRole('button', { name: 'Toggle bottom dock', exact: true });
-    if ((await dock.getAttribute('aria-pressed')) !== 'true') {
-        await dock.click();
-    }
+    await openBottomDock(page);
     const tab = page.getByRole('tablist', { name: 'Bottom dock' }).getByRole('tab', {
         name: 'Automation',
         exact: true,

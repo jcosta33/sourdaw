@@ -95,7 +95,10 @@ type FinalizedRecordingWorkerMessage = {
     sampleZeroContextFrame: number | null;
     sampleRate: number;
 };
-type MockMediaStream = { getTracks: () => { stop: () => void }[] };
+type MockMediaStream = {
+    getTracks: () => { stop: () => void }[];
+    getAudioTracks: () => { getSettings: () => { channelCount: number } }[];
+};
 type MockGetUserMedia = (constraints: MediaStreamConstraints) => Promise<MockMediaStream>;
 
 const hardware = vi.hoisted(() => ({
@@ -455,7 +458,12 @@ describe('real recorder first-frame capture placement', () => {
         setGestureClockSource({ getAudioTimeSeconds: () => hardware.now, readNativeCursorBeats: () => null });
         Object.defineProperty(navigator, 'mediaDevices', {
             configurable: true,
-            value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] }) },
+            value: {
+                getUserMedia: vi.fn().mockResolvedValue({
+                    getTracks: () => [{ stop: vi.fn() }],
+                    getAudioTracks: () => [{ getSettings: () => ({ channelCount: 1 }) }],
+                }),
+            },
         });
         Object.defineProperty(navigator, 'storage', {
             configurable: true,
@@ -623,7 +631,10 @@ describe('real recorder first-frame capture placement', () => {
                 );
             }
             let admitSecond!: (stream: MockMediaStream) => void;
-            const stream: MockMediaStream = { getTracks: () => [{ stop: vi.fn() }] };
+            const stream: MockMediaStream = {
+                getTracks: () => [{ stop: vi.fn() }],
+                getAudioTracks: () => [{ getSettings: () => ({ channelCount: 1 }) }],
+            };
             const getUserMedia = vi.fn<MockGetUserMedia>();
             Object.defineProperty(navigator, 'mediaDevices', {
                 configurable: true,
@@ -1185,7 +1196,10 @@ describe('real recorder first-frame capture placement', () => {
 
     it('keeps automatic punch sample zero on a seam sounded before recorder admission settles', async () => {
         let admitMedia!: () => void;
-        const mediaStream = { getTracks: () => [{ stop: vi.fn() }] };
+        const mediaStream = {
+            getTracks: () => [{ stop: vi.fn() }],
+            getAudioTracks: () => [{ getSettings: () => ({ channelCount: 1 }) }],
+        };
         const mediaAdmission = new Promise<typeof mediaStream>((resolve) => {
             admitMedia = () => resolve(mediaStream);
         });

@@ -54,6 +54,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { findActiveVcaTrack, soloModeStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
+import { sidechainStore } from '#/modules/Routing/stores';
 
 import {
     type AudioGraphAddSendCommand,
@@ -226,6 +227,7 @@ function readStripValues(stripTracks: readonly Track[]): LiveAutomationWriterPas
         projectTracks: project,
         stripTracks,
         soloMode: soloModeStore.value?.soloMode ?? 'sip',
+        sidechainRoutes: sidechainStore.value?.routes,
     });
     return new Map(
         currentStripTracks(stripTracks).map((track) => {
@@ -304,6 +306,7 @@ function readSendSoloGates(
         projectTracks,
         stripTracks,
         soloMode: soloModeStore.value?.soloMode ?? 'sip',
+        sidechainRoutes: sidechainStore.value?.routes,
     });
     const gates = new Map<AudioGraphAddSendCommand, boolean>();
     for (const installed of installedSends) {
@@ -456,6 +459,7 @@ function observeInputs(pass: LiveAutomationWriterPass): void {
         modulationStore.subscribe(changed),
         trackStore.subscribe(changed),
         soloModeStore.subscribe(changed),
+        sidechainStore.subscribe(changed),
     ];
 }
 

@@ -27,9 +27,9 @@ describe('wireSidechainRoute', () => {
     });
 
     it('forwards the route to the engine', () => {
-        wireSidechainRoute('kick', 'bass', 'dev-sc');
+        wireSidechainRoute('kick', 'bass', 'dev-sc', 'pre-fader');
 
-        expect(audioEngine.wireSidechainRoute).toHaveBeenCalledWith('kick', 'bass', 'dev-sc');
+        expect(audioEngine.wireSidechainRoute).toHaveBeenCalledWith('kick', 'bass', 'dev-sc', 'pre-fader');
     });
 
     // FX-5 — a freshly wired route's alignment line starts at zero; without this

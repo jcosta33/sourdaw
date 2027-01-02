@@ -1004,6 +1004,7 @@ describe('projectTrackToLiveStrip', () => {
                 targetDeviceId: 'absent',
                 targetParameterId: 'threshold',
                 gain: 1,
+                tap: 'pre-fader',
             },
         ]);
         if (mode === 'sends') {
@@ -1038,6 +1039,7 @@ describe('projectTrackToLiveStrip', () => {
                 targetDeviceId: 'detector',
                 targetParameterId: 'threshold',
                 gain: 1,
+                tap: 'pre-fader',
             },
         ]);
         if (mode === 'sends') {

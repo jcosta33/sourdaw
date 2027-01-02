@@ -3,6 +3,7 @@ use super::notes::{offline_note_store, ScheduledNoteEvents};
 use super::registry::InFlightRender;
 use super::seams::{construct_unless_cancelled, OfflinePluginSeams, OFFLINE_CONTROL_TIMEOUT};
 use crate::commands::graph::BoundHostedInstance;
+use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::plugins::{
     activation_refusal_reason, construct_runtime_on_ui_thread, hold_plugin_runtime_gate,
     host_backend, PreOpenChecks, VettedRegistryEntry,
@@ -56,6 +57,51 @@ impl OfflinePluginInstances {
             })
             .ok()
             .flatten()
+    }
+
+    pub(crate) fn prepare_vst3_detector(
+        &self,
+        effect_id: usize,
+        descriptor_id: &str,
+        port_name: &str,
+    ) -> Result<daw_engine::timeline::DetectorPort, GraphRefusal> {
+        let instance = self
+            .instances
+            .iter()
+            .find(|instance| instance.bound.engine_plugin_id == effect_id)
+            .ok_or(GraphRefusal::DetectorOfflinePort)?;
+        let visit = instance
+            .runtime
+            .control_visit()
+            .map_err(|_| GraphRefusal::DetectorUnavailable)?;
+        let descriptor_id = descriptor_id.to_owned();
+        let port_name = port_name.to_owned();
+        let identity = visit
+            .on_ui_thread_within(
+                self.ui.as_ref(),
+                OFFLINE_CONTROL_TIMEOUT,
+                OFFLINE_CONTROL_TIMEOUT,
+                move |plugin| {
+                    if plugin.vst3_descriptor_id() != Some(descriptor_id.as_str()) {
+                        return Err(GraphRefusal::DetectorStale);
+                    }
+                    let identity = plugin
+                        .resolve_vst3_detector_input_by_name(&port_name)
+                        .ok_or(GraphRefusal::DetectorPort)?;
+                    let prepared = plugin
+                        .prepare_vst3_detector_input(identity)
+                        .map_err(|error| GraphRefusal::DetectorVst3Setup(error.to_string()))?
+                        .ok_or(GraphRefusal::DetectorPort)?;
+                    if !plugin.has_vst3_detector_input(prepared.identity()) {
+                        return Err(GraphRefusal::DetectorStale);
+                    }
+                    Ok(prepared.identity())
+                },
+            )
+            .map_err(|_| GraphRefusal::DetectorUnavailable)??;
+        Ok(daw_engine::timeline::DetectorPort::Vst3 {
+            token: identity.token(),
+        })
     }
 
     /// Register every instance in `renderer` ahead of the mapped batch: the

@@ -821,7 +821,7 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
         expect((await readAnchor()).beat).toBeLessThan(expected.startBeat + 3);
         await region.getByRole('button', { name: `Finish slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
         await expect(region.getByText('Finish queued', { exact: true })).toBeVisible();
-        await expect(region.getByText('Ready', { exact: true })).toBeVisible();
+        await expect(region.getByText('Playing', { exact: true })).toBeVisible();
     } catch (error) {
         try {
             const receipt = await page.evaluate(async () => {
@@ -862,19 +862,22 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
         }
         throw error;
     }
-    expect(await page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.launches.length)).toBe(0);
-
-    await region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
-    await expect(region.getByText('Playing', { exact: true })).toBeVisible();
     await expect
         .poll(
             () =>
-                page.evaluate((period) => {
-                    const witness = (window as WitnessWindow).__firstPassWitness;
-                    const first = witness?.launches[0];
-                    return !!first && witness.outputFrames() >= first.frame + 2 * period;
-                }, expected.period),
-            { timeout: 12_000 }
+                page.evaluate(
+                    ({ end, period }) => {
+                        const witness = (window as WitnessWindow).__firstPassWitness;
+                        const first = witness?.launches[0];
+                        if (!witness || !first) {
+                            return false;
+                        }
+                        const firstFullPassStart = end + Math.ceil((first.frame - end) / period) * period;
+                        return witness.outputFrames() >= firstFullPassStart + 2 * period;
+                    },
+                    { end: expected.end, period: expected.period }
+                ),
+            { timeout: 16_000 }
         )
         .toBe(true);
 
@@ -1011,9 +1014,10 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
         }
         const onset = onsetEvidence();
         try {
+            const firstFullPassStart = end + Math.ceil((launch.frame - end) / period) * period;
             const reference = scan(4, start - rate, end + rate);
             const input = scan(2, start - rate, end);
-            const output = scan(0, launch.frame, launch.frame + 2 * period);
+            const output = scan(0, firstFullPassStart, firstFullPassStart + 2 * period);
             let nativeFrameClock: ReturnType<typeof snapshot>['nativeFrameClock'] | null = null;
             let nativeFrameClockError: string | null = null;
             try {
@@ -1030,6 +1034,7 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
                     nativeFrameClock,
                     nativeFrameClockError,
                     launch,
+                    firstFullPassStart,
                     finalized: witness.finalized,
                     actual: capture.readFrames(),
                     stoppedSamples: capture.stoppedSamples,
@@ -1106,7 +1111,13 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
         rate: expected.rate,
         channels: 2,
     });
-    expect(measured.launch).toMatchObject({ frames: expected.period, channels: 2, offset: 0 });
+    expect(measured.launch).toMatchObject({ frames: expected.period, channels: 2 });
+    expect(measured.launch.frame).toBeGreaterThanOrEqual(expected.end);
+    expect(measured.firstFullPassStart).toBeGreaterThanOrEqual(measured.launch.frame);
+    expect((measured.firstFullPassStart - expected.end) % expected.period).toBe(0);
+    expect(Math.round(measured.launch.offset * expected.rate)).toBe(
+        (measured.launch.frame - expected.end) % expected.period
+    );
 
     expect(measured.input).toHaveLength(3);
     const before = measured.input.at(0);
@@ -1123,7 +1134,7 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
         const pass = Math.floor(index / 2);
         const input = index % 2 === 0 ? insideStart : insideEnd;
         const inputFrameInLoop = input.from - expected.start - measured.offset;
-        expect(heard.from).toBe(measured.launch.frame + pass * expected.period + inputFrameInLoop);
+        expect(heard.from).toBe(measured.firstFullPassStart + pass * expected.period + inputFrameInLoop);
         expect(heard.until - heard.from).toBe(input.until - input.from);
         expect(Math.sign(heard.left)).toBe(Math.sign(input.left));
         expect(Math.sign(heard.right)).toBe(Math.sign(input.right));

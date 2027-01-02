@@ -6,6 +6,15 @@
  * shape and translate at the boundary.
  */
 
+export type SidechainTapPoint = 'pre-fader' | 'post-fader';
+
+export const DEFAULT_SIDECHAIN_TAP: SidechainTapPoint = 'pre-fader';
+export const LEGACY_SIDECHAIN_TAP: SidechainTapPoint = 'post-fader';
+
+export function isSidechainTapPoint(value: unknown): value is SidechainTapPoint {
+    return value === 'pre-fader' || value === 'post-fader';
+}
+
 export type SidechainRoute = {
     id: string;
     sourceTrackId: string;
@@ -13,6 +22,7 @@ export type SidechainRoute = {
     targetDeviceId: string;
     targetParameterId: string;
     gain: number;
+    tap: SidechainTapPoint;
 };
 
 export function sidechainRoutesMatch(left: SidechainRoute, right: SidechainRoute): boolean {
@@ -22,7 +32,8 @@ export function sidechainRoutesMatch(left: SidechainRoute, right: SidechainRoute
         left.targetTrackId === right.targetTrackId &&
         left.targetDeviceId === right.targetDeviceId &&
         left.targetParameterId === right.targetParameterId &&
-        left.gain === right.gain
+        left.gain === right.gain &&
+        left.tap === right.tap
     );
 }
 
@@ -31,7 +42,8 @@ export function createSidechainRoute(
     targetTrackId: string,
     targetDeviceId: string,
     targetParameterId = 'threshold',
-    gain = 1
+    gain = 1,
+    tap: SidechainTapPoint = DEFAULT_SIDECHAIN_TAP
 ): SidechainRoute {
     return {
         id: `sidechain-${crypto.randomUUID()}`,
@@ -40,5 +52,6 @@ export function createSidechainRoute(
         targetDeviceId,
         targetParameterId,
         gain,
+        tap,
     };
 }

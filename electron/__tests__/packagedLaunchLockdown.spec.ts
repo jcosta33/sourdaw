@@ -121,6 +121,7 @@ vi.mock('electron', () => ({
     },
     BaseWindow: { getFocusedWindow: vi.fn() },
     BrowserWindow: MockBrowserWindow,
+    crashReporter: { start: vi.fn() },
     dialog: { showErrorBox: vi.fn() },
     ipcMain: {
         handle: vi.fn((channel: string, handler: IpcHandler) => {

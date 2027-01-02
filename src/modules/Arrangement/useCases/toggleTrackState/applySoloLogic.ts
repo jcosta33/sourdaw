@@ -1,4 +1,5 @@
 import { hostsPadOutputs, setTrackGain, setTrackMute, setTrackSoloGate } from '#/modules/AudioEngine/useCases';
+import { sidechainStore } from '#/modules/Routing/stores';
 
 import {
     applySoloLogic as calculateSoloLogic,
@@ -136,6 +137,7 @@ export function applySoloLogic({
         soloMode: soloModeStore.value?.soloMode ?? 'sip',
         unityHeldTrackIds,
         liveStripTrackIds,
+        sidechainRoutes: sidechainStore.value?.routes,
     });
 
     const nextUnityHeldTrackIds = applyStripActions({

@@ -29,6 +29,6 @@ export function wireSidechainRoutes(): void {
         if (targetTrack && !getTrackEligibility(targetTrack.kind).acceptsRoutingEndpoint) {
             continue;
         }
-        wireSidechainRoute(route.sourceTrackId, route.targetTrackId, route.targetDeviceId);
+        wireSidechainRoute(route.sourceTrackId, route.targetTrackId, route.targetDeviceId, route.tap);
     }
 }

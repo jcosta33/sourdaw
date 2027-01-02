@@ -22,5 +22,10 @@ export function reconcileSidechainRouteRuntime({
     }
 
     const durableRoute = durableRoutes[0]!;
-    wireSidechainRoute(durableRoute.sourceTrackId, durableRoute.targetTrackId, durableRoute.targetDeviceId);
+    wireSidechainRoute(
+        durableRoute.sourceTrackId,
+        durableRoute.targetTrackId,
+        durableRoute.targetDeviceId,
+        durableRoute.tap
+    );
 }

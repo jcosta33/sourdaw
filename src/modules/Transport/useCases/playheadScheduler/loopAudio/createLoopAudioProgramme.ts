@@ -12,6 +12,7 @@ import {
 } from '../../../models/LoopAudioScheduleState';
 import { type SourceWithFade } from '../../../models/SourceWithFade';
 import { type TransportState } from '../../../models/TransportState';
+import { collectPreFaderSidechainSourceIds } from '../../scheduling/hasActivePreFaderSidechainFeed';
 import { scheduledAudioPartKeys } from '../../scheduling/scheduledAudioPartKeys';
 
 import { type createLoopAudioPasses } from './createLoopAudioPasses';
@@ -51,13 +52,16 @@ const CLIP_FIELDS = [
 function readProgramme(state: LoopAudioScheduleState, transport: TransportState) {
     const tracks = trackStore.value?.tracks ?? [];
     const buses = new Set(tracks.filter((track) => track.kind === 'bus' && !track.disabled).map((track) => track.id));
+    const preFaderSidechainSourceIds = collectPreFaderSidechainSourceIds(tracks);
     const eligible = tracks.filter(
         (track) =>
             !track.disabled &&
             (track.kind === 'audio' ||
                 (track.kind === 'midi' &&
                     (track.freezeState.status !== 'frozen' || !track.freezeState.frozenBufferId || midiStore.value))) &&
-            (!track.muted || track.sends.some((send) => send.preFader && buses.has(send.busId)))
+            (!track.muted ||
+                track.sends.some((send) => send.preFader && buses.has(send.busId)) ||
+                preFaderSidechainSourceIds.has(track.id))
     );
     const cached = new Map<string, AudioBuffer | null>();
     let available = true;

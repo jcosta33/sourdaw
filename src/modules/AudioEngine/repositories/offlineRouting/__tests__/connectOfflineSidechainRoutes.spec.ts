@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { connectOfflineSidechainRoutes } from '../connectOfflineSidechainRoutes';
 
-function makeStrip(outputNode: AudioNode): { outputNode: AudioNode } {
-    return { outputNode };
+function makeStrip(outputNode: AudioNode, preFaderTap?: AudioNode): { outputNode: AudioNode; preFaderTap?: AudioNode } {
+    return preFaderTap ? { outputNode, preFaderTap } : { outputNode };
 }
 
 function makeDeviceEntry(inputNode: AudioNode) {
@@ -140,4 +140,76 @@ describe('connectOfflineSidechainRoutes', () => {
             expect(connector.connect).not.toHaveBeenCalled();
         }
     );
+
+    it('taps preFaderTap for pre-fader routes and outputNode for post-fader routes', () => {
+        const preConnect = vi.fn();
+        const postConnect = vi.fn();
+        const preFaderTap = { connect: preConnect } as unknown as AudioNode;
+        const outputNode = { connect: postConnect } as unknown as AudioNode;
+        const targetNode = { numberOfInputs: 2 } as AudioNode;
+        const makeGain = () => ({ gain: { value: 0 }, connect: vi.fn() }) as unknown as GainNode;
+        const createGain = vi.fn(makeGain);
+        const preDelay = { delayTime: { value: -1 }, connect: vi.fn() } as unknown as DelayNode;
+        const postDelay = { delayTime: { value: -1 }, connect: vi.fn() } as unknown as DelayNode;
+        const createDelay = vi.fn().mockReturnValueOnce(preDelay).mockReturnValueOnce(postDelay);
+        const connector = { connect: vi.fn() };
+
+        connectOfflineSidechainRoutes({
+            offlineCtx: { createGain, createDelay } as unknown as OfflineAudioContext,
+            connector,
+            routes: [
+                {
+                    sourceTrackId: 'kick',
+                    targetTrackId: 'bass',
+                    targetDeviceId: 'comp-pre',
+                    tap: 'pre-fader',
+                },
+                {
+                    sourceTrackId: 'kick',
+                    targetTrackId: 'pad',
+                    targetDeviceId: 'comp-post',
+                    tap: 'post-fader',
+                },
+            ],
+            trackStripsById: new Map([['kick', makeStrip(outputNode, preFaderTap)]]),
+            deviceEntriesByTrack: new Map([
+                ['bass', [{ ...makeDeviceEntry(targetNode), deviceId: 'comp-pre' }]],
+                ['pad', [{ ...makeDeviceEntry(targetNode), deviceId: 'comp-post' }]],
+            ]),
+            keyDelaySecFor: () => 0,
+        });
+
+        expect(preConnect).toHaveBeenCalledExactlyOnceWith(preDelay);
+        expect(postConnect).toHaveBeenCalledExactlyOnceWith(postDelay);
+    });
+
+    it('skips a pre-fader route when source strip lacks preFaderTap', () => {
+        const postConnect = vi.fn();
+        const outputNode = { connect: postConnect } as unknown as AudioNode;
+        const createGain = vi.fn();
+        const createDelay = vi.fn();
+        const connector = { connect: vi.fn() };
+        const targetNode = { numberOfInputs: 2 } as AudioNode;
+
+        connectOfflineSidechainRoutes({
+            offlineCtx: { createGain, createDelay } as unknown as OfflineAudioContext,
+            connector,
+            routes: [
+                {
+                    sourceTrackId: 'kick',
+                    targetTrackId: 'bass',
+                    targetDeviceId: 'compressor-1',
+                    tap: 'pre-fader',
+                },
+            ],
+            trackStripsById: new Map([['kick', makeStrip(outputNode)]]),
+            deviceEntriesByTrack: new Map([['bass', [makeDeviceEntry(targetNode)]]]),
+            keyDelaySecFor: () => 0,
+        });
+
+        expect(postConnect).not.toHaveBeenCalled();
+        expect(createGain).not.toHaveBeenCalled();
+        expect(createDelay).not.toHaveBeenCalled();
+        expect(connector.connect).not.toHaveBeenCalled();
+    });
 });

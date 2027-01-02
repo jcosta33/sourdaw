@@ -173,6 +173,10 @@ test('launches a project through the window.sourdaw desktop-runtime contract', a
                 beginPluginLoad: async () => undefined,
                 endPluginLoad: async () => undefined,
             },
+            diagnosticReport: {
+                collect: () => Promise.reject(new Error('Unexpected native diagnosticReport call: collect')),
+                save: () => Promise.reject(new Error('Unexpected native diagnosticReport call: save')),
+            },
         };
 
         Reflect.set(window, '__SOURDAW_BRIDGE_CALLS__', calls);

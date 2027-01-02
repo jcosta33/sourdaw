@@ -25,8 +25,8 @@ export function stopInputMonitoring(): void {
     for (const key of keys) {
         const capture = inputMonitoringSession.captures.get(key);
         if (capture) {
-            for (const destination of capture.monitorEdges.values()) {
-                effects.push(() => capture.monitorSource.disconnect(destination));
+            for (const edge of capture.monitorEdges.values()) {
+                effects.push(() => edge.disconnect());
             }
             capture.monitorEdges.clear();
         }

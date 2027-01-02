@@ -7,6 +7,7 @@ import { type TransportState } from '../../models/TransportState';
 import { type TempoChange, tempoMapStore } from '../../stores/tempoMapStore';
 import { retireSupersededMidiMedia } from '../playheadScheduler/retireSupersededMidiMedia';
 
+import { collectPreFaderSidechainSourceIds } from './hasActivePreFaderSidechainFeed';
 import { rejoinEmissionFromBeat } from './rejoinEmissionFromBeat';
 import { type PartProgramme, type ResolvedAudioPart } from './scheduledAudioPartIdentity';
 import { scheduledAudioPartKeys } from './scheduledAudioPartKeys';
@@ -111,6 +112,7 @@ type PlanAudioWindowState = {
     ctx: BaseAudioContext;
     changes: readonly TempoChange[];
     busTrackIds: ReadonlySet<string>;
+    preFaderSidechainSourceIds: ReadonlySet<string>;
     unfrozenTracks: Track[];
     audioTracks: AudioTrackSelection[];
     compensationByTrack: Map<string, number>;
@@ -132,13 +134,21 @@ function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
 }
 
 // #3651 — the live twin of the offline mixdown's FX-8 cue-send rule. A muted
-// track is still scheduled when a pre-fader send can reach a bus; the strip's
-// own mute keeps the direct path silent.
-function canScheduleTrackAudio(track: Track, busTrackIds: ReadonlySet<string>): boolean {
+// track is still scheduled when a pre-fader send or pre-fader sidechain route
+// can feed a live destination; the strip's own mute keeps the direct path silent.
+function canScheduleTrackAudio(
+    track: Track,
+    busTrackIds: ReadonlySet<string>,
+    preFaderSidechainSourceIds: ReadonlySet<string>
+): boolean {
     if (track.disabled) {
         return false;
     }
-    return !track.muted || track.sends.some((send) => send.preFader && busTrackIds.has(send.busId));
+    return (
+        !track.muted ||
+        track.sends.some((send) => send.preFader && busTrackIds.has(send.busId)) ||
+        preFaderSidechainSourceIds.has(track.id)
+    );
 }
 
 function isWindowTrack(track: Track, onlyTrackId: string | undefined): boolean {
@@ -163,7 +173,7 @@ function frozenBufferIdOf(track: Track): string | null {
 
 function admitFrozenTrack(state: PlanAudioWindowState, track: Track, frozenBufferId: string): boolean {
     const frozenKey = `${track.id}:${frozenBufferId}`;
-    const maySound = canScheduleTrackAudio(track, state.busTrackIds);
+    const maySound = canScheduleTrackAudio(track, state.busTrackIds, state.preFaderSidechainSourceIds);
     if (track.kind === 'audio' && maySound && !state.scheduledFrozenTracks.has(frozenKey)) {
         let windowStartBeat: number | null = null;
         if (state.floorsToWindowStart) {
@@ -204,7 +214,7 @@ function admitAudioTracks(state: PlanAudioWindowState): boolean {
             continue;
         }
         state.unfrozenTracks.push(track);
-        if (!canScheduleTrackAudio(track, state.busTrackIds)) {
+        if (!canScheduleTrackAudio(track, state.busTrackIds, state.preFaderSidechainSourceIds)) {
             continue;
         }
         const parts = resolveClipsWithComping(track.id, track.clips);
@@ -354,6 +364,7 @@ function createPlanState(input: PlanAudioWindowInput, tracks: readonly Track[]):
         ctx,
         changes,
         busTrackIds: collectEnabledBusIds(tracks),
+        preFaderSidechainSourceIds: collectPreFaderSidechainSourceIds(tracks),
         unfrozenTracks: [],
         audioTracks: [],
         compensationByTrack: new Map(),

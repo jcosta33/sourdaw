@@ -58,6 +58,7 @@ const route = {
     targetDeviceId: 'sidechain-device',
     targetParameterId: 'threshold',
     gain: 0.75,
+    tap: 'pre-fader' as const,
 };
 
 const savedDetectorRoute = {
@@ -110,7 +111,7 @@ describe('sidechain route action use cases', () => {
         await result.afterCommit?.();
         await result.afterCommit?.();
 
-        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('source', 'target', 'sidechain-device');
+        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('source', 'target', 'sidechain-device', 'pre-fader');
         expect(mocks.wireSidechainRoute).toHaveBeenCalledTimes(1);
     });
 
@@ -225,7 +226,7 @@ describe('sidechain route action use cases', () => {
         await result.afterCommit?.();
 
         expect(mocks.unwireSidechainRoute).toHaveBeenCalledWith('source', 'sidechain-device');
-        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('source', 'target', 'sidechain-device');
+        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('source', 'target', 'sidechain-device', 'pre-fader');
     });
 
     it('rejects stale removal snapshots', () => {
@@ -256,8 +257,14 @@ describe('sidechain route action use cases', () => {
         await result.afterAmbiguousCommit?.();
 
         expect(mocks.unwireSidechainRoute).toHaveBeenCalledWith('source', 'sidechain-device');
-        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('source', 'target', 'sidechain-device');
+        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('source', 'target', 'sidechain-device', 'pre-fader');
         expect(mocks.wireSidechainRoute).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects an invalid tap value on addSidechainRouteSnapshot', () => {
+        const invalidTap = { ...route, tap: 'bogus' } as unknown as Parameters<typeof addSidechainRouteSnapshot>[0];
+        expect(addSidechainRouteSnapshot(invalidTap)).toEqual({ status: 'conflict' });
+        expect(mocks.storeSet).not.toHaveBeenCalled();
     });
 
     it('accepts a saved CLAP detector route keyed by an audio track', () => {

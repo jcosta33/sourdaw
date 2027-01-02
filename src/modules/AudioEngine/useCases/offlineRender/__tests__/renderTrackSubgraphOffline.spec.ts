@@ -1717,6 +1717,7 @@ describe('renderTrackSubgraphOffline', () => {
                         targetDeviceId: 'sc-1',
                         targetParameterId: 'threshold',
                         gain: 1,
+                        tap: 'post-fader',
                     },
                 ],
             });
@@ -2063,7 +2064,7 @@ describe('renderTrackSubgraphOffline', () => {
             });
         }
 
-        async function seedKeyRoute(): Promise<void> {
+        async function seedKeyRoute(tap: 'pre-fader' | 'post-fader' = 'post-fader'): Promise<void> {
             const { sidechainStore } = await import('#/modules/Routing/stores');
             sidechainStore.set({
                 ...sidechainStore.value!,
@@ -2075,6 +2076,7 @@ describe('renderTrackSubgraphOffline', () => {
                         targetDeviceId: 'comp-1',
                         targetParameterId: 'threshold',
                         gain: 1,
+                        tap,
                     },
                 ],
             });
@@ -2082,7 +2084,7 @@ describe('renderTrackSubgraphOffline', () => {
 
         it('honors a muted sidechain key mute at the strip the detector is fed from', async () => {
             const tracks = createKeySubgraph();
-            await seedKeyRoute();
+            await seedKeyRoute('post-fader');
             mockCompressorEntry();
 
             await renderTrackSubgraphOffline({
@@ -2092,15 +2094,30 @@ describe('renderTrackSubgraphOffline', () => {
                 endBeat: 4,
             });
 
-            // Live taps the key post-fader, after the mute zeroes it, so a muted
-            // key feeds the detector silence. The offline strip must gate the
-            // same node or the print carries compression the monitored sound
-            // does not have.
+            // Live taps the post-fader key after the mute zeroes it, so a muted
+            // post-fader key feeds the detector silence.
             expect(mocks.builtStripsById.get('kick-key')!.postFaderGain.gain.value).toBe(0);
             // The target's own mute stays ignored, exactly as before.
             expect(mocks.builtStripsById.get('comp-target')!.postFaderGain.gain.value).toBe(1);
             // And a muted track whose role here is content, not key, keeps the
             // force-unmute the deliverable-print rule gives it.
+            expect(mocks.builtStripsById.get('muted-upstream')!.postFaderGain.gain.value).toBe(1);
+        });
+
+        it('keeps a muted pre-fader sidechain key open because preFaderTap sits upstream of mute', async () => {
+            const tracks = createKeySubgraph();
+            await seedKeyRoute('pre-fader');
+            mockCompressorEntry();
+
+            await renderTrackSubgraphOffline({
+                targetTrackId: 'comp-target',
+                renderTracks: tracks,
+                startBeat: 0,
+                endBeat: 4,
+            });
+
+            expect(mocks.builtStripsById.get('kick-key')!.postFaderGain.gain.value).toBe(1);
+            expect(mocks.builtStripsById.get('comp-target')!.postFaderGain.gain.value).toBe(1);
             expect(mocks.builtStripsById.get('muted-upstream')!.postFaderGain.gain.value).toBe(1);
         });
 
@@ -2227,7 +2244,11 @@ describe('renderTrackSubgraphOffline', () => {
             };
         }
 
-        async function seedSidechainRoute(sourceTrackId: string, targetTrackId: string): Promise<void> {
+        async function seedSidechainRoute(
+            sourceTrackId: string,
+            targetTrackId: string,
+            tap: 'pre-fader' | 'post-fader' = 'post-fader'
+        ): Promise<void> {
             const { sidechainStore } = await import('#/modules/Routing/stores');
             sidechainStore.set({
                 ...sidechainStore.value!,
@@ -2239,6 +2260,7 @@ describe('renderTrackSubgraphOffline', () => {
                         targetDeviceId: 'comp-1',
                         targetParameterId: 'threshold',
                         gain: 1,
+                        tap,
                     },
                 ],
             });
@@ -2307,6 +2329,35 @@ describe('renderTrackSubgraphOffline', () => {
 
             expect(buffer).not.toBeNull();
             expect(pluginWarningFor(onWarning, 'Kick Key')).toBe(true);
+        });
+
+        it('refuses a loaded plugin on a muted pre-fader key source, whose pre-fader tap prints into the detector', async () => {
+            const target = TrackDummy.create({
+                id: 'comp-target',
+                name: 'Comp Target',
+                kind: 'audio',
+                devices: [COMPRESSOR_DEVICE],
+            });
+            const key = TrackDummy.create({
+                id: 'kick-key',
+                name: 'Kick Key',
+                kind: 'audio',
+                muted: true,
+                outputId: 'master',
+                devices: [pluginDevice('plugin-1')],
+            });
+            trackStore.set({ tracks: [target, key], selectedTrackId: null, ghostClips: [] });
+            await seedSidechainRoute('kick-key', 'comp-target', 'pre-fader');
+
+            await expect(
+                renderTrackSubgraphOffline({
+                    targetTrackId: 'comp-target',
+                    renderTracks: [target, key],
+                    startBeat: 0,
+                    endBeat: 4,
+                    onWarning: vi.fn(),
+                })
+            ).rejects.toThrow('Bypass or remove the plugin');
         });
 
         it('refuses a loaded plugin on an unmuted key source, whose detector feed the print carries', async () => {
@@ -2433,6 +2484,7 @@ describe('renderTrackSubgraphOffline', () => {
                         targetDeviceId: 'comp-1',
                         targetParameterId: 'threshold',
                         gain: 1,
+                        tap: 'post-fader' as const,
                     })),
                 });
             }

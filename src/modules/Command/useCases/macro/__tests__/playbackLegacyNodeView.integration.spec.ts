@@ -52,6 +52,7 @@ describe('stored node view macros', () => {
                 targetDeviceId: 'compressor',
                 targetParameterId: 'threshold',
                 gain: 0.5,
+                tap: 'pre-fader' as const,
             },
         ];
 

@@ -35,6 +35,7 @@ describe('createApplicationMenuTemplate', () => {
         ['View', 'Zoom to Fit', undefined, { action: 'view:zoom-fit' }],
         ['View', 'Zoom to Selection', undefined, { action: 'view:zoom-selection' }],
         ['Help', 'Show Tour Again', undefined, { action: 'help:show-tour' }],
+        ['Help', 'Save Diagnostic Report…', undefined, { action: 'help:save-diagnostic-report' }],
     ])('routes %s > %s with its product intent and accelerator', (menuLabel, itemLabel, accelerator, intent) => {
         const send = vi.fn();
         const template = createApplicationMenuTemplate({ appName: 'Sourdaw', send });

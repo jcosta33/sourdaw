@@ -81,6 +81,7 @@ mod serial_hosted_latency;
 mod support;
 mod ui_thread;
 mod vst3_detector;
+mod vst3_detector_offline;
 
 /// Set once a watched capture's gate wait has read the cancel and found none.
 pub(super) use self::cancel_construction::note_gate_wait_cancel_read;

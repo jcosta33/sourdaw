@@ -8,10 +8,12 @@ export function resolveNativeLiveSoloState({
     projectTracks,
     stripTracks,
     soloMode,
+    sidechainRoutes,
 }: Readonly<{
     projectTracks: readonly Track[];
     stripTracks: readonly Track[];
     soloMode: SoloMode;
+    sidechainRoutes?: readonly { sourceTrackId: string; targetTrackId: string }[];
 }>): Readonly<{
     soloGatedTrackIds: ReadonlySet<string>;
     directOutputMutedTrackIds: ReadonlySet<string>;
@@ -29,6 +31,7 @@ export function resolveNativeLiveSoloState({
         tracks: projectTracks,
         soloMode,
         stripTrackIds,
+        sidechainRoutes,
     });
     const soloGatedTrackIds = new Set(
         stripTracks

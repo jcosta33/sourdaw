@@ -114,6 +114,7 @@ describe('helpers', () => {
                         targetDeviceId: 'sc-1',
                         targetParameterId: 'threshold',
                         gain: 1,
+                        tap: 'pre-fader',
                     },
                 ],
             };
@@ -163,6 +164,7 @@ describe('helpers', () => {
                         targetDeviceId: 'sc-1',
                         targetParameterId: 'threshold',
                         gain: 1,
+                        tap: 'pre-fader',
                     },
                 ],
             };
@@ -187,6 +189,7 @@ describe('helpers', () => {
                         targetDeviceId: 'd',
                         targetParameterId: 't',
                         gain: 1,
+                        tap: 'pre-fader',
                     },
                     {
                         id: 'r2',
@@ -195,6 +198,7 @@ describe('helpers', () => {
                         targetDeviceId: 'd',
                         targetParameterId: 't',
                         gain: 1,
+                        tap: 'pre-fader',
                     },
                 ],
             };

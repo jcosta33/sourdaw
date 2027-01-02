@@ -550,6 +550,7 @@ describe('analysis.measure', () => {
                     targetDeviceId: 'sidechain-1',
                     targetParameterId: 'threshold',
                     gain: 1,
+                    tap: 'pre-fader',
                 },
             ],
         });

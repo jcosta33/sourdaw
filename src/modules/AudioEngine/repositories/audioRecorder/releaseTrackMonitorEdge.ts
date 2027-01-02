@@ -1,5 +1,7 @@
 import { runAllEffects } from '#/utils/runEffects';
 
+import { parseAudioInputSelection } from '../../models/AudioInputSelection';
+
 import { inputMonitoringSession, monitorOwnersFor, type MonitorCaptureKey } from './inputMonitoringSession';
 import { releaseMonitorCapture } from './releaseMonitorCapture';
 
@@ -13,23 +15,22 @@ import { releaseMonitorCapture } from './releaseMonitorCapture';
  * settlement, where no owner remains by definition.
  */
 export function releaseTrackMonitorEdge(trackId: string, key: MonitorCaptureKey): void {
-    const capture = inputMonitoringSession.captures.get(key);
+    const deviceKey = parseAudioInputSelection(key).deviceId;
+    const capture = inputMonitoringSession.captures.get(deviceKey);
     if (!capture) {
         return;
     }
-    const destination = capture.monitorEdges.get(trackId);
-    if (destination !== undefined) {
+    const edge = capture.monitorEdges.get(trackId);
+    if (edge !== undefined) {
         capture.monitorEdges.delete(trackId);
     }
     runAllEffects([
         () => {
-            if (destination !== undefined) {
-                capture.monitorSource.disconnect(destination);
-            }
+            edge?.disconnect();
         },
         () => {
-            if (monitorOwnersFor(key).size === 0) {
-                releaseMonitorCapture(key);
+            if (monitorOwnersFor(deviceKey).size === 0) {
+                releaseMonitorCapture(deviceKey);
             }
         },
     ]);

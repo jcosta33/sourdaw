@@ -36,6 +36,7 @@ async function loadFreshModules() {
         collaboration,
         collaborationStores,
         commandInterface,
+        commandInterfacePorts,
         controlSurface,
         controlSurfaceStores,
         crdtDocument,
@@ -53,6 +54,7 @@ async function loadFreshModules() {
         setlistStores,
         transport,
         transportPorts,
+        workspaceShell,
     ] = await Promise.all([
         import('#/modules/AiRuntime/ports'),
         import('#/modules/Arrangement/useCases'),
@@ -60,6 +62,7 @@ async function loadFreshModules() {
         import('#/modules/Collaboration/useCases'),
         import('#/modules/Collaboration/stores'),
         import('#/modules/CommandInterface/useCases'),
+        import('#/modules/CommandInterface/ports'),
         import('#/modules/ControlSurface/useCases'),
         import('#/modules/ControlSurface/stores'),
         import('#/modules/CrdtDocument/useCases'),
@@ -77,6 +80,7 @@ async function loadFreshModules() {
         import('#/modules/Setlist/stores'),
         import('#/modules/Transport/useCases'),
         import('#/modules/Transport/ports'),
+        import('#/modules/WorkspaceShell/useCases'),
     ]);
     return {
         aiRuntimePorts,
@@ -84,11 +88,13 @@ async function loadFreshModules() {
         setlistStores,
         transport,
         transportPorts,
+        workspaceShell,
         arrangement,
         browserAi,
         collaboration,
         collaborationStores,
         commandInterface,
+        commandInterfacePorts,
         controlSurface,
         controlSurfaceStores,
         crdtDocument,
@@ -133,6 +139,10 @@ describe('registerSupportingServicePorts before registration', () => {
             ['cvGateCaller', () => project.cvGateProjection.read('cvGateCaller')],
             ['noteEditCaller', () => browserAi.midiNoteEditSource.read('noteEditCaller')],
             ['tourCaller', () => commandInterface.onboardingTourLauncher.read('tourCaller')],
+            [
+                'diagnosticOpenerCaller',
+                () => modules.commandInterfacePorts.diagnosticReportOpenerPort.read('diagnosticOpenerCaller'),
+            ],
             ['discoveryCaller', () => project.sampleDiscoverySource.read('discoveryCaller')],
             ['captureCaller', () => modules.transportPorts.loopStationCapturePort.read('captureCaller')],
             ['loopSlotsCaller', () => modules.projectPorts.committedLoopSlotsPort.read('loopSlotsCaller')],
@@ -353,6 +363,14 @@ describe('registerSupportingServicePorts after registration', () => {
         expect(commandInterface.onboardingTourLauncher.read('spec').startTour).toBe(onboarding.startOnboardingTour);
     });
 
+    it("opens WorkspaceShell's diagnostic report dialog from the palette", () => {
+        const { commandInterfacePorts, workspaceShell } = modules;
+
+        expect(commandInterfacePorts.diagnosticReportOpenerPort.read('spec').open).toBe(
+            workspaceShell.openDiagnosticReportDialog
+        );
+    });
+
     it("discovers samples through SampleLibrary's own library state and catalog search", () => {
         const { project, sampleLibrary, sampleLibraryStores } = modules;
         const source = project.sampleDiscoverySource.read('spec');
@@ -386,6 +404,7 @@ describe('registerSupportingServicePorts after registration', () => {
         const cvGate = project.cvGateProjection.read('spec');
         const noteEdits = browserAi.midiNoteEditSource.read('spec');
         const tour = commandInterface.onboardingTourLauncher.read('spec');
+        const diagnosticOpener = modules.commandInterfacePorts.diagnosticReportOpenerPort.read('spec');
         const source = project.sampleDiscoverySource.read('spec');
 
         expect(() => app.registerSupportingServicePorts()).not.toThrow();
@@ -397,6 +416,7 @@ describe('registerSupportingServicePorts after registration', () => {
         expect(project.cvGateProjection.read('spec')).toBe(cvGate);
         expect(browserAi.midiNoteEditSource.read('spec')).toBe(noteEdits);
         expect(commandInterface.onboardingTourLauncher.read('spec')).toBe(tour);
+        expect(modules.commandInterfacePorts.diagnosticReportOpenerPort.read('spec')).toBe(diagnosticOpener);
         expect(project.sampleDiscoverySource.read('spec')).toBe(source);
     });
 
@@ -409,6 +429,7 @@ describe('registerSupportingServicePorts after registration', () => {
         const cvGate = project.cvGateProjection.read('spec');
         const noteEdits = browserAi.midiNoteEditSource.read('spec');
         const tour = commandInterface.onboardingTourLauncher.read('spec');
+        const diagnosticOpener = modules.commandInterfacePorts.diagnosticReportOpenerPort.read('spec');
         const source = project.sampleDiscoverySource.read('spec');
 
         expect(() =>
@@ -432,6 +453,9 @@ describe('registerSupportingServicePorts after registration', () => {
         expect(() => commandInterface.onboardingTourLauncher.configure({ startTour: () => undefined })).toThrow(
             /onboardingTourLauncher\.configure: .*differs/
         );
+        expect(() =>
+            modules.commandInterfacePorts.diagnosticReportOpenerPort.configure({ open: () => undefined })
+        ).toThrow(/diagnosticReportOpenerPort\.configure: .*differs/);
         expect(() => project.sampleDiscoverySource.configure({ ...source, readLibrary: () => null })).toThrow(
             /sampleDiscoverySource\.configure: .*differs/
         );
@@ -443,6 +467,7 @@ describe('registerSupportingServicePorts after registration', () => {
         expect(project.cvGateProjection.read('spec')).toBe(cvGate);
         expect(browserAi.midiNoteEditSource.read('spec')).toBe(noteEdits);
         expect(commandInterface.onboardingTourLauncher.read('spec')).toBe(tour);
+        expect(modules.commandInterfacePorts.diagnosticReportOpenerPort.read('spec')).toBe(diagnosticOpener);
         expect(project.sampleDiscoverySource.read('spec')).toBe(source);
     });
 });

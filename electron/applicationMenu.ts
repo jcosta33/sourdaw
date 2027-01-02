@@ -29,6 +29,7 @@ export const NATIVE_MENU_ACTIONS = [
     'view:zoom-in',
     'view:zoom-out',
     'help:show-tour',
+    'help:save-diagnostic-report',
 ] as const;
 
 export type NativeMenuAction = (typeof NATIVE_MENU_ACTIONS)[number];
@@ -306,5 +307,12 @@ export const createApplicationMenuTemplate = ({
         ],
     },
     { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }] },
-    { label: 'Help', submenu: [action('Show Tour Again', undefined, send, 'help:show-tour')] },
+    {
+        label: 'Help',
+        submenu: [
+            action('Show Tour Again', undefined, send, 'help:show-tour'),
+            { type: 'separator' },
+            action('Save Diagnostic Report…', undefined, send, 'help:save-diagnostic-report'),
+        ],
+    },
 ];

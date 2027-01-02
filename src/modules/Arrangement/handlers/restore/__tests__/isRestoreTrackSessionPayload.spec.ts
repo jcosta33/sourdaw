@@ -143,6 +143,7 @@ describe('isRestoreTrackSessionPayload', () => {
                     targetDeviceId: 'comp-1',
                     targetParameterId: 'threshold',
                     gain: 0.75,
+                    tap: 'pre-fader',
                 },
             ],
             ownedModulatorSnapshots: [
@@ -314,6 +315,25 @@ describe('isRestoreTrackSessionPayload', () => {
                             targetDeviceId: 'comp-1',
                             targetParameterId: 'threshold',
                             gain: 1,
+                            tap: 'pre-fader',
+                        },
+                    ],
+                })
+            )
+        ).toBe(false);
+
+        expect(
+            isRestoreTrackSessionPayload(
+                makeRestorePayload({
+                    sidechainRouteSnapshots: [
+                        {
+                            id: 'sc-1',
+                            sourceTrackId: 'track-1',
+                            targetTrackId: 'track-2',
+                            targetDeviceId: 'comp-1',
+                            targetParameterId: 'threshold',
+                            gain: 1,
+                            tap: 'bogus' as never,
                         },
                     ],
                 })
@@ -435,6 +455,7 @@ describe('isRestoreTracksSessionPayload', () => {
             targetDeviceId: 'comp-b',
             targetParameterId: 'threshold',
             gain: 1,
+            tap: 'pre-fader' as const,
         };
         const restoreA = makeRestorePayload({
             trackId: 'track-a',

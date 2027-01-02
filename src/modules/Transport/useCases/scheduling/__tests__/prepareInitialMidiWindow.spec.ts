@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { sidechainStore } from '#/modules/Routing/stores';
 
 import { defaultTransportState } from '../../../models/TransportState';
 import { prepareInitialMidiWindow } from '../prepareInitialMidiWindow';
@@ -117,6 +119,7 @@ function makeProgramme(tracks: Track[]) {
 describe('prepareInitialMidiWindow', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        sidechainStore.set({ routes: [] });
         vi.mocked(prepareYeastTrackNotes).mockImplementation(async (track): Promise<PreparedYeastTrackNotes> => ({
             yeastDevice: track.devices[0],
             liveYeastNotesByRoute: new Map(),
@@ -156,6 +159,10 @@ describe('prepareInitialMidiWindow', () => {
         expect(result?.yeastByTrack.has(enabledTrack.id)).toBe(true);
         expect(prepareYeastTrackNotes).toHaveBeenCalledTimes(1);
         expect(vi.mocked(prepareYeastTrackNotes).mock.calls[0]?.[0].id).toBe(enabledTrack.id);
+    });
+
+    afterEach(() => {
+        sidechainStore.set({ routes: [] });
     });
 
     it('skips a muted Yeast track whose pre-fader send targets a disabled bus, and prepares when the bus is enabled', async () => {
@@ -205,5 +212,71 @@ describe('prepareInitialMidiWindow', () => {
         expect(enabledResult?.yeastByTrack.has(mutedYeastTrack.id)).toBe(true);
         expect(prepareYeastTrackNotes).toHaveBeenCalledTimes(1);
         expect(vi.mocked(prepareYeastTrackNotes).mock.calls[0]?.[0].id).toBe(mutedYeastTrack.id);
+    });
+
+    it('prepares a muted Yeast track with a pre-fader sidechain feed into a live compressor and skips post-fader', async () => {
+        const mutedYeastTrack = makeTrack({
+            id: 'yeast-muted',
+            muted: true,
+            devices: [makeYeastDevice('dev-muted')],
+            clips: [makeMidiClip({ id: 'clip-muted', trackId: 'yeast-muted' })],
+        });
+        const targetBass = makeTrack({
+            id: 'bass',
+            kind: 'audio',
+            devices: [
+                {
+                    id: 'comp-1',
+                    name: 'Sidechain',
+                    type: 'builtin-sidechain-compressor',
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ],
+        });
+
+        sidechainStore.set({
+            routes: [
+                {
+                    id: 'sc-post',
+                    sourceTrackId: 'yeast-muted',
+                    targetTrackId: 'bass',
+                    targetDeviceId: 'comp-1',
+                    targetParameterId: 'threshold',
+                    gain: 1,
+                    tap: 'post-fader',
+                },
+            ],
+        });
+        const postResult = await prepareInitialMidiWindow(
+            0,
+            4,
+            defaultTransportState,
+            makeCancellation(),
+            makeProgramme([mutedYeastTrack, targetBass])
+        );
+        expect(postResult?.yeastByTrack.has(mutedYeastTrack.id)).toBe(false);
+
+        sidechainStore.set({
+            routes: [
+                {
+                    id: 'sc-pre',
+                    sourceTrackId: 'yeast-muted',
+                    targetTrackId: 'bass',
+                    targetDeviceId: 'comp-1',
+                    targetParameterId: 'threshold',
+                    gain: 1,
+                    tap: 'pre-fader',
+                },
+            ],
+        });
+        const preResult = await prepareInitialMidiWindow(
+            0,
+            4,
+            defaultTransportState,
+            makeCancellation(),
+            makeProgramme([mutedYeastTrack, targetBass])
+        );
+        expect(preResult?.yeastByTrack.has(mutedYeastTrack.id)).toBe(true);
     });
 });

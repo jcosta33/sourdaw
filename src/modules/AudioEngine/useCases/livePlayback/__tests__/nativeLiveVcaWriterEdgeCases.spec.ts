@@ -757,6 +757,7 @@ describe('Native live VCA writer & offline VCA edge cases', () => {
             targetDeviceId: 'comp-1',
             targetParameterId: 'threshold',
             gain: 1,
+            tap: 'post-fader' as const,
         };
         const projectTracks = [vca, keyTrack, target];
         const reachable = resolvePrintReachability({
@@ -765,7 +766,9 @@ describe('Native live VCA writer & offline VCA edge cases', () => {
             isMuted: (track) =>
                 track.muted || Boolean(projectTracks.find((t) => t.kind === 'vca' && t.id === track.vcaGroupId)?.muted),
             sendsRendered: () => true,
-            detectorRoutes: [{ sourceTrackId: 'key', targetTrackId: 'pad', targetDevice: compDevice }],
+            detectorRoutes: [
+                { sourceTrackId: 'key', targetTrackId: 'pad', targetDevice: compDevice, tap: 'post-fader' },
+            ],
             resolveOutputRoute: (track) => (track.id === 'pad' ? { kind: 'prints' } : { kind: 'outside-render' }),
         });
         expect(reachable.has('key')).toBe(false);

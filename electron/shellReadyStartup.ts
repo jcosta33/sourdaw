@@ -1,8 +1,10 @@
-import { totalmem } from 'node:os';
+import { writeFile } from 'node:fs/promises';
+import { cpus, release, totalmem } from 'node:os';
 import { join } from 'node:path';
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, session, type WebContents } from 'electron';
+import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, session, type WebContents } from 'electron';
 
+import { CRASH_DUMPS_EXCLUDED_REASON, readLocalCrashDumps, startLocalCrashReporter } from './crashDumps.js';
 import { readGpuMemoryBudget, type NativeAddon, type NativeHost } from './native.js';
 import { PACKAGED_RUNTIME_MARKER } from './packagedRuntimeVersion.js';
 import { handleAppProtocol, resolveContentRoots } from './protocol.js';
@@ -10,6 +12,7 @@ import { createSafeStartMarkerStore, type SafeStartMarkerStore } from './safeSta
 import { applyPermissionPolicy } from './security.js';
 
 import type {
+    registerDiagnosticReportChannels,
     registerDialogChannels,
     registerNativeMenuChannels,
     registerPathChannels,
@@ -18,6 +21,8 @@ import type {
     registerSystemChannels,
     registerWindowControlChannels,
 } from './appIpc.js';
+import type { DiagnosticReportCrashContext, DiagnosticReportShellSnapshot } from './channels.js';
+import type { DiagnosticLogBuffer } from './diagnosticLog.js';
 import type { createNativeMenuActionDispatcher } from './nativeMenuActionDispatcher.js';
 import type { createNativeMenuProjectStateController } from './nativeMenuProjectState.js';
 import type { createRendererSessionQuiescer } from './rendererSessionQuiescer.js';
@@ -44,7 +49,94 @@ export type StartShellReadyInput = {
     readonly registerWindowControlChannels: typeof registerWindowControlChannels;
     readonly registerNativeMenuChannels: typeof registerNativeMenuChannels;
     readonly registerSafeStartChannels: typeof registerSafeStartChannels;
+    readonly registerDiagnosticReportChannels?: typeof registerDiagnosticReportChannels;
+    readonly diagnosticLog?: DiagnosticLogBuffer;
     readonly onSafeStartCrashPromoterReady?: (promote: () => void) => void;
+};
+
+const safeAppVersion = (): string => {
+    const getVersion: unknown = Reflect.get(app, 'getVersion');
+    if (typeof getVersion !== 'function') {
+        return 'unknown';
+    }
+    const version: unknown = Reflect.apply(getVersion, app, []);
+    return typeof version === 'string' && version.length > 0 ? version : 'unknown';
+};
+
+const safeGetPath = (name: Parameters<typeof app.getPath>[0]): string | undefined => {
+    const getPath: unknown = Reflect.get(app, 'getPath');
+    if (typeof getPath !== 'function') {
+        return undefined;
+    }
+    try {
+        const pathValue: unknown = Reflect.apply(getPath, app, [name]);
+        return typeof pathValue === 'string' && pathValue.length > 0 ? pathValue : undefined;
+    } catch (error) {
+        console.warn('[diagnostic-report] Failed to read app path:', error);
+        return undefined;
+    }
+};
+
+const readVersion = (key: string): string => {
+    const value: unknown = Reflect.get(process.versions, key);
+    return typeof value === 'string' && value.length > 0 ? value : 'unknown';
+};
+
+const buildCrashContext = (safeStartStore: SafeStartMarkerStore): DiagnosticReportCrashContext => {
+    const marker = safeStartStore.getLastCrashMarker();
+    if (marker === null) {
+        return { crashedPreviously: false, loadingPlugins: [] };
+    }
+    const context: {
+        crashedPreviously: true;
+        startedAt?: string;
+        projectOpen: boolean;
+        loadingPlugins: DiagnosticReportCrashContext['loadingPlugins'];
+    } = {
+        crashedPreviously: true,
+        projectOpen: marker.projectOpen,
+        loadingPlugins: marker.loadingPlugins,
+    };
+    const startedAtDate = new Date(marker.startedAtMs);
+    if (!Number.isNaN(startedAtDate.getTime())) {
+        context.startedAt = startedAtDate.toISOString();
+    }
+    return context;
+};
+
+const collectDiagnosticSnapshot = (
+    input: StartShellReadyInput,
+    safeStartStore: SafeStartMarkerStore,
+    crashReporterEnabled: boolean
+): DiagnosticReportShellSnapshot => {
+    const cpuList = cpus();
+    const crashDumpsDir = safeGetPath('crashDumps');
+    return {
+        collectedAt: new Date().toISOString(),
+        appVersion: safeAppVersion(),
+        versions: {
+            electron: readVersion('electron'),
+            chrome: readVersion('chrome'),
+            node: readVersion('node'),
+            v8: readVersion('v8'),
+        },
+        system: {
+            platform: process.platform,
+            release: release(),
+            arch: process.arch,
+            cpuModel: cpuList[0]?.model ?? 'unknown',
+            cpuCores: cpuList.length,
+            totalMemoryBytes: totalmem(),
+            gpuMemoryBudget: readGpuMemoryBudget(input.getNativeAddon()),
+        },
+        crashContext: buildCrashContext(safeStartStore),
+        crashDumps: {
+            enabled: crashReporterEnabled,
+            excludedByDefaultReason: CRASH_DUMPS_EXCLUDED_REASON,
+            dumps: crashDumpsDir !== undefined ? readLocalCrashDumps(crashDumpsDir) : [],
+        },
+        recentMainErrors: input.diagnosticLog?.snapshot() ?? [],
+    };
 };
 
 const windowOfSender = (sender: unknown): BrowserWindow | null => {
@@ -54,7 +146,11 @@ const windowOfSender = (sender: unknown): BrowserWindow | null => {
     return null;
 };
 
-const registerShellIpcChannels = (input: StartShellReadyInput, safeStartStore: SafeStartMarkerStore): void => {
+const registerShellIpcChannels = (
+    input: StartShellReadyInput,
+    safeStartStore: SafeStartMarkerStore,
+    crashReporterEnabled: boolean
+): void => {
     const {
         getMainWindow,
         getNativeHost,
@@ -71,6 +167,7 @@ const registerShellIpcChannels = (input: StartShellReadyInput, safeStartStore: S
         registerWindowControlChannels,
         registerNativeMenuChannels,
         registerSafeStartChannels,
+        registerDiagnosticReportChannels,
     } = input;
 
     registerDialogChannels({
@@ -137,6 +234,13 @@ const registerShellIpcChannels = (input: StartShellReadyInput, safeStartStore: S
         isTrustedFrameUrl: isAllowedFrameUrl,
         store: safeStartStore,
     });
+    registerDiagnosticReportChannels?.({
+        ipcMain,
+        isTrustedFrameUrl: isAllowedFrameUrl,
+        collectSnapshot: () => collectDiagnosticSnapshot(input, safeStartStore, crashReporterEnabled),
+        dialogs: dialog,
+        writeTextFile: (filePath, content) => writeFile(filePath, content, 'utf8'),
+    });
 };
 
 export const startShellReady = (input: StartShellReadyInput): Promise<void> => {
@@ -168,13 +272,15 @@ export const startShellReady = (input: StartShellReadyInput): Promise<void> => {
             rebuildMacApplicationMenu();
         }
 
+        const crashReporterEnabled = startLocalCrashReporter(crashReporter);
+
         const safeStartStore = createSafeStartMarkerStore({
             markerPath: join(app.getPath('userData'), 'safe-start-marker.json'),
             requestedByLaunch: app.commandLine.hasSwitch('safe-start'),
         });
         input.onSafeStartCrashPromoterReady?.(() => safeStartStore.promoteActiveMarkerOnRendererCrash());
 
-        registerShellIpcChannels(input, safeStartStore);
+        registerShellIpcChannels(input, safeStartStore, crashReporterEnabled);
         startNativeSurface();
 
         createAndActivateWindow(() => safeStartStore.noteLaunchSafeStartRequested());

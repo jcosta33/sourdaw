@@ -28,6 +28,7 @@ export type SafeStartProjectOpenInput = {
 
 export type SafeStartMarkerStore = {
     readonly getLaunchState: () => SafeStartLaunchState;
+    readonly getLastCrashMarker: () => SafeStartMarker | null;
     readonly noteLaunchSafeStartRequested: () => void;
     readonly dismissLaunchState: () => void;
     readonly beginProjectOpen: (input?: SafeStartProjectOpenInput) => void;
@@ -276,6 +277,7 @@ export const createSafeStartMarkerStore = ({
     now = () => Date.now(),
 }: CreateSafeStartMarkerStoreInput): SafeStartMarkerStore => {
     let pendingCrashMarker = readExistingMarker(markerPath, now);
+    let lastCrashMarker: SafeStartMarker | null = pendingCrashMarker;
     let pendingRequestedByLaunch = requestedByLaunch;
     let launchDismissed = false;
     let hasProjectOpenStarted = false;
@@ -296,6 +298,8 @@ export const createSafeStartMarkerStore = ({
             crashMarker: pendingCrashMarker,
             requestedByLaunch: pendingRequestedByLaunch,
         }),
+
+        getLastCrashMarker: () => lastCrashMarker,
 
         noteLaunchSafeStartRequested: () => {
             if (!launchDismissed && !hasProjectOpenStarted) {
@@ -353,6 +357,7 @@ export const createSafeStartMarkerStore = ({
                 return;
             }
             pendingCrashMarker = buildActiveMarker(active, now);
+            lastCrashMarker = pendingCrashMarker;
             active.projectOpen = false;
             active.loadingPlugins.clear();
             active.activeStartedAtMs = undefined;

@@ -4,7 +4,7 @@ import { type HandlerExecutionResult } from '#/utils/handlerContract';
 import { wouldCreateRoutingCycle } from '#/utils/routingCycle';
 
 import { type ClapDetectorRoute } from '../../models/ClapDetectorRoute';
-import { sidechainRoutesMatch, type SidechainRoute } from '../../models/SidechainRoute';
+import { isSidechainTapPoint, sidechainRoutesMatch, type SidechainRoute } from '../../models/SidechainRoute';
 import { type Vst3DetectorRoute } from '../../models/Vst3DetectorRoute';
 import { sidechainStore } from '../../stores/sidechainStore';
 
@@ -20,7 +20,12 @@ function supportsStockRoute(
     if (!capability) {
         return false;
     }
-    return route.targetParameterId === capability.targetParameterId && Boolean(route.id) && Number.isFinite(route.gain);
+    return (
+        route.targetParameterId === capability.targetParameterId &&
+        Boolean(route.id) &&
+        Number.isFinite(route.gain) &&
+        isSidechainTapPoint(route.tap)
+    );
 }
 
 function resolveEligibleStockTracks(route: SidechainRoute): NonNullable<typeof trackStore.value>['tracks'] | null {

@@ -70,7 +70,7 @@ export { readSoloPadWithholding, readSoloWithheldPadTrackIds } from './readSoloW
 export type { EffectiveAudibility, EffectiveAudibilityInput } from './effectiveAudibility';
 export { soloModeStore, defaultSoloModeState } from './soloModeStore';
 export type { SoloModeState } from './soloModeStore';
-export type { SoloMode } from './effectiveAudibility';
+export type { SendAuditionFeederPlan, SoloMode } from './effectiveAudibility';
 
 export { adjustmentLayerStore, EFFECT_PRESETS, LAYER_COLORS } from './adjustmentLayer';
 export type {

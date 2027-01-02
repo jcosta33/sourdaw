@@ -201,7 +201,7 @@ it('renders stock key ducking, recovery and isolation through live readiness and
             };
         }
 
-        async function render(carrier: 'live' | 'offline', programAmplitude: number) {
+        async function render(carrier: 'live' | 'offline', tap: 'pre-fader' | 'post-fader', programAmplitude: number) {
             const ctx = new OfflineAudioContext(1, frames, sampleRate);
             const warnings: string[] = [];
             await api.prepareOfflineSidechainCompressor({
@@ -220,11 +220,13 @@ it('renders stock key ducking, recovery and isolation through live readiness and
             ratio.value = 8;
             attack.value = 0.005;
             const key = makeStrip(ctx, 'key');
-            key.faderNode.gain.value = 0.5;
+            // Zero fader/mute downstream of preFaderTap must not attenuate pre-fader keys,
+            // while 0.5 fader must attenuate post-fader keys.
+            key.faderNode.gain.value = tap === 'pre-fader' ? 0 : 0.5;
             key.preFaderTap.connect(key.faderNode);
             key.faderNode.connect(key.analyserNode);
             const target = makeStrip(ctx, 'program');
-            const route = { sourceTrackId: 'key', targetTrackId: 'program', targetDeviceId: 'stock' };
+            const route = { sourceTrackId: 'key', targetTrackId: 'program', targetDeviceId: 'stock', tap };
 
             if (carrier === 'live') {
                 const placeholder = ctx.createGain();
@@ -248,7 +250,7 @@ it('renders stock key ducking, recovery and isolation through live readiness and
                         mutation();
                     },
                 });
-                routing.wireRoute('key', 'program', 'stock');
+                routing.wireRoute('key', 'program', 'stock', tap);
                 routing.refreshAlignment(() => keyDelaySeconds);
                 target.deviceNodes = [{ ...entry, ...detector }];
                 routing.reconnectTrack('program', target);
@@ -257,7 +259,7 @@ it('renders stock key ducking, recovery and isolation through live readiness and
                     offlineCtx: ctx,
                     connector: api.offlineDeterministicSum(ctx),
                     routes: [route],
-                    trackStripsById: new Map([['key', { outputNode: key.analyserNode }]]),
+                    trackStripsById: new Map([['key', { preFaderTap: key.preFaderTap, outputNode: key.analyserNode }]]),
                     deviceEntriesByTrack: new Map([
                         [
                             'program',
@@ -297,6 +299,7 @@ it('renders stock key ducking, recovery and isolation through live readiness and
             }
             return {
                 carrier,
+                tap,
                 warnings,
                 before: rms(12_000, 21_600),
                 beforeArrival: rms(24_720, 29_520),
@@ -308,12 +311,18 @@ it('renders stock key ducking, recovery and isolation through live readiness and
 
         const results = [];
         for (const carrier of ['live', 'offline'] as const) {
-            results.push({ program: await render(carrier, 0.04), keyOnly: await render(carrier, 0) });
+            for (const tap of ['pre-fader', 'post-fader'] as const) {
+                results.push({
+                    tap,
+                    program: await render(carrier, tap, 0.04),
+                    keyOnly: await render(carrier, tap, 0),
+                });
+            }
         }
         return results;
     });
 
-    for (const { program, keyOnly } of results) {
+    for (const { tap, program, keyOnly } of results) {
         const diagnostic = JSON.stringify({ browser: browser?.version(), program, keyOnly });
         expect(program.warnings, diagnostic).toEqual([]);
         expect(keyOnly.warnings, diagnostic).toEqual([]);
@@ -321,8 +330,9 @@ it('renders stock key ducking, recovery and isolation through live readiness and
         expect(program.beforeArrival / program.before, diagnostic).toBeCloseTo(1, 3);
         expect(program.during / program.before, diagnostic).toBeLessThan(0.6);
         expect(program.during / program.before, diagnostic).toBeGreaterThan(0.1);
-        const expectedPostFaderGain = (0.1 / ((0.8 * 0.5) / Math.SQRT2)) ** (1 - 1 / 8);
-        expect(program.during / program.before, diagnostic).toBeCloseTo(expectedPostFaderGain, 1);
+        const keyScale = tap === 'pre-fader' ? 1 : 0.5;
+        const expectedGain = (0.1 / ((0.8 * keyScale) / Math.SQRT2)) ** (1 - 1 / 8);
+        expect(program.during / program.before, diagnostic).toBeCloseTo(expectedGain, 1);
         expect(program.after / program.before, diagnostic).toBeCloseTo(1, 2);
         expect(keyOnly.peak, diagnostic).toBeLessThan(1e-7);
     }

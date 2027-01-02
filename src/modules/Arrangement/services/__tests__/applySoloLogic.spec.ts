@@ -1173,4 +1173,56 @@ describe('applySoloLogic', () => {
             expect(releasedResult.unityHeldTrackIds.has('room')).toBe(false);
         });
     });
+
+    describe('sidechain destination solo parity', () => {
+        it('keeps a sidechain source ungated with direct output muted and unrelated sends gated when destination is soloed', () => {
+            const tracks = [
+                TrackDummy.create({
+                    id: 'kick',
+                    outputId: 'master',
+                    sends: [{ busId: 'reverb', level: 0.4, preFader: false }],
+                }),
+                TrackDummy.create({ id: 'bass', outputId: 'master', soloed: true }),
+                TrackDummy.create({ id: 'reverb', kind: 'bus', soloSafe: true }),
+                TrackDummy.create({ id: 'other', outputId: 'master' }),
+            ];
+
+            const result = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                unityHeldTrackIds: new Set(),
+                liveStripTrackIds: new Set(['kick', 'bass', 'reverb', 'other']),
+                sidechainRoutes: [{ sourceTrackId: 'kick', targetTrackId: 'bass' }],
+            });
+
+            expect(result.actions).toContainEqual({ type: 'setMute', trackId: 'kick', muted: true });
+            expect(result.actions).toContainEqual({ type: 'setMute', trackId: 'other', muted: true });
+            expect(result.sendAudition.ungatedFeederTrackIds).toEqual(new Set(['kick']));
+            expect(result.sendAudition.feederMutedByTrackId.get('kick')).toBe(false);
+            expect(result.sendAudition.directOutputMutedTrackIds).toEqual(new Set(['kick']));
+            expect(result.sendAudition.allowedSendBusIdsByTrackId.get('kick')?.has('reverb')).toBe(false);
+            expect(result.soloGatedTrackIds.has('kick')).toBe(true);
+            expect(result.soloGatedTrackIds.has('bass')).toBe(false);
+        });
+
+        it('keeps direct output unmuted when the sidechain source also feeds a soloed bus', () => {
+            const tracks = [
+                TrackDummy.create({ id: 'kick', outputId: 'drum-bus' }),
+                TrackDummy.create({ id: 'drum-bus', kind: 'bus', soloSafe: true, soloed: true }),
+                TrackDummy.create({ id: 'bass', outputId: 'master', soloed: true }),
+            ];
+
+            const result = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                unityHeldTrackIds: new Set(),
+                liveStripTrackIds: new Set(['kick', 'drum-bus', 'bass']),
+                sidechainRoutes: [{ sourceTrackId: 'kick', targetTrackId: 'bass' }],
+            });
+
+            expect(result.actions).toContainEqual({ type: 'setMute', trackId: 'kick', muted: false });
+            expect(result.sendAudition.directOutputMutedTrackIds.has('kick')).toBe(false);
+            expect(result.soloGatedTrackIds.has('kick')).toBe(false);
+        });
+    });
 });

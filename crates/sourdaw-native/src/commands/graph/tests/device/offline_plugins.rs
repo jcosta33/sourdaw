@@ -402,6 +402,7 @@ fn offline_stock_eq_and_hosted_effect_render_in_rack_order() {
             OfflineRenderHead::MasterCompensationTrimmed,
             48_000.0,
             None,
+            None,
             &InFlightRender::uncancellable(),
         )
         .unwrap()

@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -13,10 +13,15 @@ import { defaultOnboardingState, onboardingStore } from '#/modules/Onboarding/st
 import { TrackDummy } from '../../../../__tests__/TrackDummy';
 import { defaultWorkspaceState, workspaceStore } from '../../../../stores/workspaceStore';
 import { toggleBranchManager } from '../../../../useCases/togglePanel/panelToggles/toggleBranchManager';
+import { setWorkspaceEventBus, type WorkspaceEventBus } from '../../../../useCases/workspaceEventBus';
 import { useWorkspaceState } from '../../../hooks/useWorkspaceState';
-import { AppShellDialogs, type ShellDialogs, useOnboardingStart } from '../AppShellDialogs';
+import { AppShellDialogs, type ShellDialogs, useOnboardingStart, useShellDialogs } from '../AppShellDialogs';
 
 let branchManagerShouldThrow = true;
+
+vi.mock('../../../../useCases/diagnosticReport/buildDiagnosticReport', () => ({
+    buildDiagnosticReport: vi.fn(async () => 'Sourdaw Diagnostic Report\nCrashSynth'),
+}));
 
 const mockVoiceToggleEventBus = {
     emit: vi.fn().mockResolvedValue(undefined),
@@ -49,12 +54,15 @@ const masterOnlyTrack = (): ReturnType<typeof TrackDummy.create> =>
 
 const closedShellDialogs: ShellDialogs = {
     allProjectsOpen: false,
+    diagnosticReportOpen: false,
     exportOpen: false,
     prefsOpen: false,
     prefsSection: undefined,
     cheatSheetOpen: false,
     anyDialogOpen: false,
     closeAllProjects: () => {},
+    openDiagnosticReport: () => {},
+    closeDiagnosticReport: () => {},
     closeExport: () => {},
     closePreferences: () => {},
     setCheatSheetOpen: () => {},
@@ -172,5 +180,135 @@ describe('AppShellDialogs BranchManager error boundary', () => {
 
         expect(await screen.findByTestId('branch-manager-recovered')).toBeInTheDocument();
         expect(screen.queryByRole('dialog', { name: "The branch window couldn't be shown." })).not.toBeInTheDocument();
+    });
+});
+
+function createFakeWorkspaceEventBus(): WorkspaceEventBus & { fire: (event: string, payload?: unknown) => void } {
+    const handlersByEvent = new Map<string, Set<(payload: unknown) => void | Promise<void>>>();
+    return {
+        emit: vi.fn().mockResolvedValue(undefined),
+        on: vi.fn((event: string, handler: (payload: unknown) => void | Promise<void>) => {
+            const set = handlersByEvent.get(event) ?? new Set();
+            set.add(handler);
+            handlersByEvent.set(event, set);
+            return () => {
+                handlersByEvent.get(event)?.delete(handler);
+            };
+        }),
+        fire(event: string, payload?: unknown) {
+            for (const handler of handlersByEvent.get(event) ?? []) {
+                void handler(payload);
+            }
+        },
+    };
+}
+
+type SafeStartDiagnosticHarnessProps = {
+    readonly onOpenWithoutPlugins?: () => void;
+};
+
+const SafeStartDiagnosticHarness = ({
+    onOpenWithoutPlugins = vi.fn(),
+}: SafeStartDiagnosticHarnessProps): ReactElement => {
+    const dialogs = useShellDialogs({
+        branchManagerOpen: false,
+        commandPaletteOpen: false,
+        showAlphaNotice: false,
+        isProjectLoading: false,
+        showLaunch: false,
+        onboardingActive: false,
+        hasLoadFailure: false,
+        hasSafeStartPrompt: true,
+    });
+
+    return (
+        <AppShellDialogs
+            dialogs={dialogs}
+            showAlphaNotice={false}
+            showLaunch={false}
+            launchExiting={false}
+            branchManagerOpen={false}
+            safeStartPrompt={{
+                reason: 'crash',
+                loadingPlugins: [{ instanceId: 'inst-1', pluginId: 'vst3:crash', pluginName: 'CrashSynth' }],
+            }}
+            safeStartChoice={{
+                onOpenWithoutPlugins,
+                onOpenWithoutCrashingPlugins: vi.fn(),
+                onOpenNormally: vi.fn(),
+                onGoToStartScreen: vi.fn(),
+            }}
+        />
+    );
+};
+
+describe('AppShellDialogs diagnostic report integration', () => {
+    let bus: ReturnType<typeof createFakeWorkspaceEventBus>;
+
+    beforeEach(() => {
+        Container.clear();
+        fillAudioEngineToken();
+        setVoiceToggleEventBus(mockVoiceToggleEventBus);
+        bus = createFakeWorkspaceEventBus();
+        setWorkspaceEventBus(bus);
+    });
+
+    afterEach(() => {
+        cleanup();
+        Container.clear();
+        vi.clearAllMocks();
+    });
+
+    it('opens DiagnosticReportDialog on dialog.openDiagnosticReport and updates anyDialogOpen', () => {
+        const { result } = renderHook(() =>
+            useShellDialogs({
+                branchManagerOpen: false,
+                commandPaletteOpen: false,
+                showAlphaNotice: false,
+                isProjectLoading: false,
+                showLaunch: false,
+                onboardingActive: false,
+                hasLoadFailure: false,
+            })
+        );
+
+        expect(result.current.diagnosticReportOpen).toBe(false);
+        expect(result.current.anyDialogOpen).toBe(false);
+
+        act(() => {
+            bus.fire('dialog.openDiagnosticReport');
+        });
+
+        expect(result.current.diagnosticReportOpen).toBe(true);
+        expect(result.current.anyDialogOpen).toBe(true);
+
+        act(() => {
+            result.current.closeDiagnosticReport();
+        });
+
+        expect(result.current.diagnosticReportOpen).toBe(false);
+        expect(result.current.anyDialogOpen).toBe(false);
+    });
+
+    it('opens DiagnosticReportDialog from SafeStartDialog and returns to SafeStartDialog on close', async () => {
+        const onOpenWithoutPlugins = vi.fn();
+        render(<SafeStartDiagnosticHarness onOpenWithoutPlugins={onOpenWithoutPlugins} />);
+
+        expect(screen.getByRole('dialog', { name: 'Safe Start' })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Save diagnostic report…' }));
+
+        expect(await screen.findByRole('dialog', { name: 'Diagnostic Report' })).toBeInTheDocument();
+        expect(await screen.findByRole('textbox', { name: 'Diagnostic report preview' })).toHaveValue(
+            'Sourdaw Diagnostic Report\nCrashSynth'
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+        expect(screen.queryByRole('dialog', { name: 'Diagnostic Report' })).not.toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'Safe Start' })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Open without plug-ins' }));
+        expect(onOpenWithoutPlugins).toHaveBeenCalledTimes(1);
     });
 });

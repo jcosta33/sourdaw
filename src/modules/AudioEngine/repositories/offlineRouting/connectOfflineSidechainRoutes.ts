@@ -9,10 +9,12 @@ type OfflineSidechainRoute = {
     sourceTrackId: string;
     targetTrackId: string;
     targetDeviceId: string;
+    tap?: 'pre-fader' | 'post-fader';
 };
 
 type OfflineSidechainStrip = {
     outputNode: AudioNode;
+    preFaderTap?: AudioNode;
 };
 
 type OfflineSidechainDeviceEntry = {
@@ -54,8 +56,10 @@ export function connectOfflineSidechainRoutes({
         const targetDevice = deviceEntriesByTrack
             .get(route.targetTrackId)
             ?.find((entry) => entry.deviceId === route.targetDeviceId);
+        const sourceNode = route.tap === 'pre-fader' ? sourceStrip?.preFaderTap : sourceStrip?.outputNode;
         if (
             !sourceStrip ||
+            !sourceNode ||
             connectedRoutes.has(routeKey) ||
             !targetDevice ||
             !resolveSidechainInput(targetDevice.deviceType) ||
@@ -74,7 +78,7 @@ export function connectOfflineSidechainRoutes({
         // value is set once rather than ramped.
         const keyDelay = offlineCtx.createDelay(OFFLINE_KEY_MAX_DELAY_SECONDS);
         keyDelay.delayTime.value = Math.min(Math.max(keyDelaySecFor(route), 0), OFFLINE_KEY_MAX_DELAY_SECONDS);
-        sourceStrip.outputNode.connect(keyDelay);
+        sourceNode.connect(keyDelay);
         keyDelay.connect(routeGain);
         connector.connect(routeGain, targetDevice.node.inputNode, 1);
         connectedRoutes.add(routeKey);
