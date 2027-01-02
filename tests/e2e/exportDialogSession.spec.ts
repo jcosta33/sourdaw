@@ -28,14 +28,21 @@ async function expectEditableSession(dialog: Locator): Promise<void> {
 }
 
 async function configureWav(dialog: Locator): Promise<void> {
-    await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
+    const wav = dialog.getByTestId('export-format-wav');
+    await expect(wav).toBeChecked();
     for (const format of ['mp3', 'flac', 'ogg', 'opus']) {
-        await expect(dialog.getByTestId(`export-format-${format}`)).toHaveAttribute('aria-checked', 'false');
+        await expect(dialog.getByTestId(`export-format-${format}`)).not.toBeChecked();
     }
+    const mp3 = dialog.getByTestId('export-format-mp3');
+    await mp3.check();
+    await expect(mp3).toBeChecked();
+    await mp3.uncheck();
+    await expect(mp3).not.toBeChecked();
+    await expect(wav).toBeChecked();
     await dialog.getByRole('radio', { name: 'Loop region (beat 0.00 → 1.00)', exact: true }).check();
     await dialog.getByLabel('Auto-detect', { exact: true }).uncheck();
     await dialog.getByLabel('Tail seconds', { exact: true }).fill('0');
-    await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
+    await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
 }
 
 async function openWithShortcut(page: Page): Promise<void> {
