@@ -5,6 +5,7 @@ import {
     isBeatInClipLoopWindow,
     resolveClipLoopOriginAdvance,
     resolveClipLoopPassGrid,
+    resolveClipSongGridOrigin,
     resolveLoopAnchoredStartBeat,
     resolveLoopedOffsetBeats,
 } from '../clipLoopOrigin';
@@ -277,5 +278,99 @@ describe('resolveClipLoopPassGrid', () => {
 
     it('keeps a real partial last pass after a mid-loop head', () => {
         expect(passesOf(1 / 3, 1, 5, 16)).toBe(4);
+    });
+});
+
+describe('resolveClipSongGridOrigin', () => {
+    it('returns startBeat for an unlooped off-grid clip', () => {
+        expect(resolveClipSongGridOrigin({ startBeat: 5.37 })).toBe(5.37);
+    });
+
+    it('subtracts positive midiOffsetBeats for a start-trimmed clip', () => {
+        expect(resolveClipSongGridOrigin({ startBeat: 6.37, midiOffsetBeats: 1 })).toBeCloseTo(5.37, 10);
+    });
+
+    it('handles negative midiOffsetBeats', () => {
+        expect(resolveClipSongGridOrigin({ startBeat: 5.37, midiOffsetBeats: -1 })).toBeCloseTo(6.37, 10);
+    });
+
+    it('returns startBeat - midiOffsetBeats for an unanchored looped clip', () => {
+        expect(
+            resolveClipSongGridOrigin({
+                startBeat: 5.37,
+                endBeat: 13.37,
+                loopEnabled: true,
+                loopLength: 4,
+            })
+        ).toBe(5.37);
+    });
+
+    it('keeps the anchored origin for a looped clip trimmed inside its first loop', () => {
+        expect(
+            resolveClipSongGridOrigin({
+                startBeat: 6.37,
+                endBeat: 14.37,
+                midiOffsetBeats: 1,
+                loopEnabled: true,
+                loopLength: 4,
+                loopOriginBeat: 5.37,
+            })
+        ).toBeCloseTo(5.37, 10);
+    });
+
+    it('aligns a looped clip trimmed past a whole loop on a non-integer loop length', () => {
+        expect(
+            resolveClipSongGridOrigin({
+                startBeat: 9.87,
+                endBeat: 16.87,
+                midiOffsetBeats: 1,
+                loopEnabled: true,
+                loopLength: 3.5,
+                loopOriginBeat: 5.37,
+            })
+        ).toBeCloseTo(12.37, 10);
+    });
+
+    it('keeps headOnSeam trims just before or after a loop seam on the same grid', () => {
+        expect(
+            resolveClipSongGridOrigin({
+                startBeat: 5.37 - 5e-10,
+                endBeat: 12.37,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 3.5,
+                loopOriginBeat: 5.37,
+            })
+        ).toBeCloseTo(5.37 - 5e-10, 12);
+
+        expect(
+            resolveClipSongGridOrigin({
+                startBeat: 3.5 - 5e-10,
+                endBeat: 10.5,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 3.5,
+                loopOriginBeat: 0,
+            })
+        ).toBeCloseTo(7.0 - 5e-10, 12);
+
+        expect(
+            resolveClipSongGridOrigin({
+                startBeat: 5.37 + 5e-10,
+                endBeat: 12.37,
+                midiOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 3.5,
+                loopOriginBeat: 5.37,
+            })
+        ).toBeCloseTo(5.37 + 5e-10, 12);
+    });
+
+    it('returns 0 for absent or non-finite clip inputs and normalizes -0', () => {
+        expect(resolveClipSongGridOrigin(undefined)).toBe(0);
+        expect(resolveClipSongGridOrigin(null)).toBe(0);
+        expect(resolveClipSongGridOrigin({ startBeat: Number.NaN })).toBe(0);
+        expect(resolveClipSongGridOrigin({ startBeat: Number.POSITIVE_INFINITY })).toBe(0);
+        expect(Object.is(resolveClipSongGridOrigin({ startBeat: -0 }), 0)).toBe(true);
     });
 });

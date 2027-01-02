@@ -16,6 +16,7 @@ type PrepareMidiNoteTransformUndoInput = {
     transform: (notes: readonly MidiNote[]) => MidiNote[];
     /** When given with batch prefix fields, the notes are read as the batch's earlier actions leave them. */
     context?: HandlerValidationContext | HandlerNoopContext;
+    expectedGridOriginBeat?: number;
 };
 
 type PrepareMidiNoteTransformUndoOutput = {
@@ -39,6 +40,7 @@ export function prepareMidiNoteTransformUndo({
     label,
     transform,
     context,
+    expectedGridOriginBeat,
 }: PrepareMidiNoteTransformUndoInput): PrepareMidiNoteTransformUndoOutput {
     const batchContext = hasBatchPrefixContext(context) ? context : undefined;
     const notes = batchContext ? readProjectedNotes(clipId, batchContext) : getMidiClipNotesSnapshot(clipId);
@@ -50,9 +52,22 @@ export function prepareMidiNoteTransformUndo({
     if (midiNotesEqual(notes, expectedNotes)) {
         return { description: { label }, isNoop: true };
     }
-    const noteTransformReplayGuard = getWritableMidiClipReplayGuardForBatch(clipId, batchContext);
-    if (!noteTransformReplayGuard) {
+    const baseGuard = getWritableMidiClipReplayGuardForBatch(clipId, batchContext);
+    if (!baseGuard) {
         return { description: { label }, isNoop: false };
+    }
+    let noteTransformReplayGuard: {
+        trackId: string;
+        expectedTrackFrozen: false;
+        expectedClipLocked: false;
+        expectedGridOriginBeat?: number;
+    } = baseGuard;
+    if (
+        expectedGridOriginBeat !== undefined &&
+        Number.isFinite(expectedGridOriginBeat) &&
+        expectedGridOriginBeat !== 0
+    ) {
+        noteTransformReplayGuard = { ...baseGuard, expectedGridOriginBeat };
     }
 
     return {

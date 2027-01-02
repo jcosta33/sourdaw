@@ -57,7 +57,9 @@ function setClips(clips: Clip[]): void {
 
 function search(query: string): HTMLElement {
     fireEvent.change(screen.getByRole('combobox'), { target: { value: query } });
-    return screen.getByRole('option', { name: new RegExp(query) });
+    const option = screen.getByRole('option', { name: query });
+    expect(option).toHaveAccessibleName(query);
+    return option;
 }
 
 describe('CommandPalette live context', () => {
@@ -87,7 +89,7 @@ describe('CommandPalette live context', () => {
         act(() => setClips([]));
 
         expect(option).toHaveAttribute('aria-disabled', 'true');
-        expect(option).toHaveAccessibleName(/Select a MIDI clip first/);
+        expect(option).toHaveAccessibleDescription(/Select a MIDI clip first/);
         fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
@@ -118,7 +120,7 @@ describe('CommandPalette live context', () => {
             })
         );
         expect(option).toHaveAttribute('aria-disabled', 'true');
-        expect(option).toHaveAccessibleName(/Select a MIDI clip first/);
+        expect(option).toHaveAccessibleDescription(/Select a MIDI clip first/);
 
         act(() =>
             clipSelectionStore.set({
@@ -138,7 +140,7 @@ describe('CommandPalette live context', () => {
         expect(option).toHaveAttribute('aria-disabled', 'false');
         act(() => automationStore.set({ lanes: [] }));
         expect(option).toHaveAttribute('aria-disabled', 'true');
-        expect(option).toHaveAccessibleName(/Create an automation lane on the selected track first/);
+        expect(option).toHaveAccessibleDescription(/Create an automation lane on the selected track first/);
     });
 
     it('refreshes automation availability when only the selected track changes', () => {
@@ -152,14 +154,14 @@ describe('CommandPalette live context', () => {
         render(<CommandPalette />);
         const option = search('Scale Automation');
         expect(option).toHaveAttribute('aria-disabled', 'true');
-        expect(option).toHaveAccessibleName(/Create an automation lane on the selected track first/);
+        expect(option).toHaveAccessibleDescription(/Create an automation lane on the selected track first/);
 
         act(() => selectTrack('track'));
         expect(option).toHaveAttribute('aria-disabled', 'false');
 
         act(() => selectTrack(null));
         expect(option).toHaveAttribute('aria-disabled', 'true');
-        expect(option).toHaveAccessibleName(/Select a track first/);
+        expect(option).toHaveAccessibleDescription(/Select a track first/);
         fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
@@ -172,7 +174,9 @@ describe('CommandPalette live context', () => {
 
         act(() => timelineEditingStore.set({ ...defaultTimelineEditingState, automationVisibility: 'overlay' }));
         expect(option).toHaveAttribute('aria-disabled', 'true');
-        expect(option).toHaveAccessibleName(/Turn off Inline automation and expand only the lane you want to change/);
+        expect(option).toHaveAccessibleDescription(
+            /Turn off Inline automation and expand only the lane you want to change/
+        );
 
         act(() => timelineEditingStore.set(defaultTimelineEditingState));
         expect(option).toHaveAttribute('aria-disabled', 'false');

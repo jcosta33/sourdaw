@@ -63,6 +63,7 @@ export type DrawNoteGridInput = {
     /** Device pixels per CSS pixel, for lines that fall on whole device pixels. */
     dpr: number;
     originBeat?: number;
+    gridOriginBeat?: number;
 };
 
 function drawRows(input: DrawNoteGridInput): void {
@@ -86,7 +87,18 @@ function drawRows(input: DrawNoteGridInput): void {
 }
 
 function drawTimeLines(input: DrawNoteGridInput): void {
-    const { ctx, visiblePitches, startPx, widthPx, beatWidth, gridSnap, rowHeight, dpr, originBeat = 0 } = input;
+    const {
+        ctx,
+        visiblePitches,
+        startPx,
+        widthPx,
+        beatWidth,
+        gridSnap,
+        rowHeight,
+        dpr,
+        originBeat = 0,
+        gridOriginBeat = 0,
+    } = input;
     const barLine = resolveToken('--color-piano-roll-line-bar', 'rgba(255, 240, 218, 0.24)');
     const beatLine = resolveToken('--color-piano-roll-line-beat', 'rgba(255, 240, 218, 0.09)');
     const snapLine = resolveToken('--color-piano-roll-line-snap', 'rgba(255, 240, 218, 0.03)');
@@ -94,17 +106,24 @@ function drawTimeLines(input: DrawNoteGridInput): void {
     const stepsPerBeat = resolveSnapStepsPerBeat({ beatWidth, gridSnap });
     const lineWidth = resolveTimeLineWidth(dpr);
 
-    const firstBeat = Math.floor(startPx / beatWidth + originBeat);
-    const lastBeat = Math.ceil((startPx + widthPx) / beatWidth + originBeat);
-    for (let beat = firstBeat; beat <= lastBeat; beat++) {
-        const x = beatToPianoRollX(beat, beatWidth, originBeat);
-        const isBar = ((beat % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR === 0;
-        ctx.fillStyle = isBar ? barLine : beatLine;
-        ctx.fillRect(toDevicePixel(x, dpr), 0, lineWidth, height);
+    const songOrigin = Number.isFinite(gridOriginBeat) ? gridOriginBeat : 0;
+    const firstSongBeat = Math.floor(startPx / beatWidth + originBeat + songOrigin);
+    const lastSongBeat = Math.ceil((startPx + widthPx) / beatWidth + originBeat + songOrigin);
+    for (let songBeat = firstSongBeat; songBeat <= lastSongBeat; songBeat++) {
+        const x = beatToPianoRollX(songBeat - songOrigin, beatWidth, originBeat);
+        const isBar = ((songBeat % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR === 0;
+        const beatLineX = toDevicePixel(x, dpr);
+        if (beatLineX >= 0) {
+            ctx.fillStyle = isBar ? barLine : beatLine;
+            ctx.fillRect(beatLineX, 0, lineWidth, height);
+        }
 
         ctx.fillStyle = snapLine;
         for (let step = 1; step < stepsPerBeat; step++) {
-            ctx.fillRect(toDevicePixel(x + (step * beatWidth) / stepsPerBeat, dpr), 0, lineWidth, height);
+            const snapLineX = toDevicePixel(x + (step * beatWidth) / stepsPerBeat, dpr);
+            if (snapLineX >= 0) {
+                ctx.fillRect(snapLineX, 0, lineWidth, height);
+            }
         }
     }
 }

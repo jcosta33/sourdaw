@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 
+import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { clearClipSelection, selectAllClips, zoomTimelineBy } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction, executeUserRedo, executeUserUndo } from '#/modules/Command/useCases';
@@ -12,6 +13,7 @@ import {
     discardProjectChanges,
     getRecentProjects,
     getProjectSnapshotKey,
+    importProjectFromPath,
     isOpenProjectKey,
     pendingProjectReplacements,
     loadRecentProject,
@@ -34,6 +36,7 @@ import { openAllProjectsDialog } from '../../useCases/dialogs/openAllProjectsDia
 import { openDiagnosticReportDialog } from '../../useCases/dialogs/openDiagnosticReportDialog';
 import { openExportDialog } from '../../useCases/dialogs/openExportDialog';
 import { openPreferencesDialog } from '../../useCases/dialogs/openPreferencesDialog';
+import { importExternalMediaFile } from '../../useCases/importExternalMediaFile';
 import { nativeApplicationMenu } from '../../useCases/nativeApplicationMenu';
 import { toggleAutomationPanel } from '../../useCases/togglePanel/panelToggles/toggleAutomationPanel';
 import { toggleChatPanel } from '../../useCases/togglePanel/panelToggles/toggleChatPanel';
@@ -272,6 +275,38 @@ type SimpleMenuAction = keyof typeof SIMPLE_MENU_ACTIONS;
 const isSimpleMenuAction = (action: NativeMenuIntent['action']): action is SimpleMenuAction =>
     Object.hasOwn(SIMPLE_MENU_ACTIONS, action);
 
+const PROJECT_IMPORT_MENU_ACTIONS = {
+    'project:import-project': async () => {
+        await pickAndImportProjectFile();
+    },
+    'project:import-audio': async () => {
+        await executeUserAppAction({ type: 'importAudioFile' });
+    },
+    'project:import-midi': async () => {
+        await executeUserAppAction({ type: 'importMidiFile' });
+    },
+    'project:open-file': async (intent: NativeMenuIntent) => {
+        if (intent.filePath !== undefined) {
+            await importProjectFromPath(intent.filePath);
+        }
+    },
+    'project:open-audio-file': async (intent: NativeMenuIntent) => {
+        if (intent.filePath !== undefined) {
+            await importExternalMediaFile('audio', intent.filePath);
+        }
+    },
+    'project:open-midi-file': async (intent: NativeMenuIntent) => {
+        if (intent.filePath !== undefined) {
+            await importExternalMediaFile('midi', intent.filePath);
+        }
+    },
+} as const satisfies Partial<Record<NativeMenuIntent['action'], (intent: NativeMenuIntent) => Promise<void>>>;
+
+type ProjectImportMenuAction = keyof typeof PROJECT_IMPORT_MENU_ACTIONS;
+
+const isProjectImportMenuAction = (action: NativeMenuIntent['action']): action is ProjectImportMenuAction =>
+    Object.hasOwn(PROJECT_IMPORT_MENU_ACTIONS, action);
+
 const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
     const { action } = intent;
     const deviceHistory =
@@ -298,12 +333,13 @@ const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
         SIMPLE_MENU_ACTIONS[action]();
         return;
     }
+    if (isProjectImportMenuAction(action)) {
+        await PROJECT_IMPORT_MENU_ACTIONS[action](intent);
+        return;
+    }
     switch (action) {
         case 'project:new':
             await createNewProject();
-            return;
-        case 'project:import-project':
-            await pickAndImportProjectFile();
             return;
         case 'project:save':
             await handleSaveProjectMenuAction(intent);
@@ -332,12 +368,6 @@ const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
             if (intent.recentKey !== undefined) {
                 await openRecentProject(intent.recentKey);
             }
-            return;
-        case 'project:import-audio':
-            await executeUserAppAction({ type: 'importAudioFile' });
-            return;
-        case 'project:import-midi':
-            await executeUserAppAction({ type: 'importMidiFile' });
             return;
         case 'project:export-file':
             await exportProjectFile();
@@ -382,9 +412,16 @@ export const useNativeApplicationMenu = (project: ProjectStoreState): void => {
             if (
                 intent.action === 'project:new' ||
                 intent.action === 'project:open-recent' ||
-                intent.action === 'project:import-project'
+                intent.action === 'project:import-project' ||
+                intent.action === 'project:open-file' ||
+                intent.action === 'project:open-audio-file' ||
+                intent.action === 'project:open-midi-file'
             ) {
-                projectTransition.current = projectTransition.current.then(() => runMenuAction(intent));
+                projectTransition.current = projectTransition.current
+                    .then(() => runMenuAction(intent))
+                    .catch((error: unknown) => {
+                        logger.error(new Error('Native menu transition failed', { cause: error }));
+                    });
                 return;
             }
             void runMenuAction(intent);

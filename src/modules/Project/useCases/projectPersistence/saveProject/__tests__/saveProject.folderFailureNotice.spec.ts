@@ -131,7 +131,9 @@ vi.mock('../../fileIO/exportProjectFile', () => ({
 }));
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    captureDurableDocumentWitness: vi.fn(() => ''),
     captureProjectIdentity: mocks.captureProjectIdentity,
+    durableDocumentMatchesLiveIgnoringSaveWrites: vi.fn(() => true),
     exportSdawFile: vi.fn(() => new Blob([new Uint8Array([1, 2, 3])])),
     captureProjectMutationAuthorization: vi.fn(() => () => true),
     captureProjectRevision: mocks.captureProjectRevision,

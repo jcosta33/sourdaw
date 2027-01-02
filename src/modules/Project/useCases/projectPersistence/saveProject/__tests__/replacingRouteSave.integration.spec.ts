@@ -306,7 +306,7 @@ describe.each(ROUTES)('%s saves the open project first', (_route, open) => {
         expect(await loadProject({ transaction: runProjectLoadTransaction() })).toBe(true);
         await settleFrames();
         expect(midiStore.value?.notesByClipId.riff).toHaveLength(1);
-        expect(projectStore.value?.dirty).toBe(false);
+        expect(projectStore.value?.dirty).toBe(true);
         expect(await savedCopy(createdAt)).not.toContain('"pitch":101');
 
         await open();

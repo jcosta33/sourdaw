@@ -402,13 +402,7 @@ export const transportStore = createStore<TransportState>({
     storage: createAutomergeStorage<TransportState, readonly TempoWriteIntent[]>(DOC_PREFIX_ROOT, 'transport', {
         isLocalRuntimeStateUpdate: ({ currentValue, nextValue }) =>
             !hasPendingTempoClockIntent() &&
-            !nextValue.isPlaying &&
-            !nextValue.isRecording &&
-            (currentValue.isPlaying !== nextValue.isPlaying ||
-                currentValue.isRecording !== nextValue.isRecording ||
-                currentValue.playheadPosition !== nextValue.playheadPosition) &&
-            currentValue.overdubEnabled === nextValue.overdubEnabled &&
-            currentValue.scheduleGrainMs === nextValue.scheduleGrainMs &&
+            RUNTIME_TRANSPORT_KEYS.some((key) => currentValue[key] !== nextValue[key]) &&
             DURABLE_TRANSPORT_KEYS.every((key) => currentValue[key] === nextValue[key]) &&
             (!isAutomergeStorageMutationOwned() || !hasForeignPendingAutomergeStorageWrites(DOC_PREFIX_ROOT)) &&
             !hasOwnedPendingAutomergeStorageWrites(DOC_PREFIX_ROOT),

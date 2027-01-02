@@ -424,6 +424,9 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
             case 'connect-clap-aux-return':
             case 'disconnect-clap-aux-return':
                 throw new Error('CLAP auxiliary return command escaped whole-batch refusal');
+            case 'connect-clap-detector':
+            case 'connect-vst3-detector':
+                throw new Error('Hosted detector route command escaped whole-batch refusal');
             case 'set-device-parameters':
                 // An immediate patch load addresses a native built-in, and only
                 // a strip the native engine carries holds one — so a producer

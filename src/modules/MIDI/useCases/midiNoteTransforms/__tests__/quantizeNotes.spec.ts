@@ -1,7 +1,33 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { type Clip, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 
 import { midiStore } from '../../../stores/midiStore';
 import { quantizeNotes } from '../quantizeNotes';
+
+function makeClip(overrides: Partial<Clip> & Pick<Clip, 'id' | 'startBeat' | 'endBeat'>): Clip {
+    return {
+        trackId: 'track-1',
+        name: overrides.id,
+        type: 'midi',
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        gain: 1,
+        color: '#00aaff',
+        locked: false,
+        muted: false,
+        ...overrides,
+    };
+}
+
+function seedClipPlacement(clip: Clip): void {
+    const track = {
+        ...createTrack({ id: 'track-1', kind: 'midi', name: 'Track 1', withoutDefaultDevice: true }),
+        clips: [clip],
+    };
+    trackStore.set({ ...defaultTrackState, tracks: [track] });
+}
 
 function note(id: string, startBeat: number) {
     return {
@@ -15,6 +41,7 @@ function note(id: string, startBeat: number) {
 
 describe('quantizeNotes', () => {
     beforeEach(() => {
+        trackStore.set(structuredClone(defaultTrackState));
         midiStore.set({
             notesByClipId: {
                 clip1: [note('a', 0.11), note('b', 0.47)],
@@ -22,6 +49,10 @@ describe('quantizeNotes', () => {
             ccByClipId: {},
             pitchBendByClipId: {},
         });
+    });
+
+    afterEach(() => {
+        trackStore.set(structuredClone(defaultTrackState));
     });
 
     it('should snap start beats to the grid', () => {
@@ -77,5 +108,55 @@ describe('quantizeNotes', () => {
         });
         quantizeNotes('clip1', 0.25, 1, 1); // beat 1 -> step 4 on a 0.25 grid, an even step (no swing)
         expect(midiStore.value?.notesByClipId.clip1?.[0]?.startBeat).toBe(1);
+    });
+
+    it('quantizes an unlooped clip placed at startBeat 5.37 onto the song grid', () => {
+        seedClipPlacement(makeClip({ id: 'clip1', startBeat: 5.37, endBeat: 9.37 }));
+        midiStore.set({
+            notesByClipId: { clip1: [note('late', 0.65)] },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+
+        quantizeNotes('clip1', 0.25);
+
+        expect(midiStore.value?.notesByClipId.clip1?.[0]?.startBeat).toBeCloseTo(0.63, 10);
+    });
+
+    it('quantizes a start-trimmed clip onto the song grid using its pre-trim origin', () => {
+        seedClipPlacement(makeClip({ id: 'clip1', startBeat: 5.47, endBeat: 9.47, midiOffsetBeats: 0.1 }));
+        midiStore.set({
+            notesByClipId: { clip1: [note('late', 0.65)] },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+
+        quantizeNotes('clip1', 0.25);
+
+        expect(midiStore.value?.notesByClipId.clip1?.[0]?.startBeat).toBeCloseTo(0.63, 10);
+    });
+
+    it('quantizes an anchored looped clip trimmed past a whole loop on a non-integer loop length', () => {
+        seedClipPlacement(
+            makeClip({
+                id: 'clip1',
+                startBeat: 9.87,
+                endBeat: 16.87,
+                midiOffsetBeats: 1,
+                loopEnabled: true,
+                loopLength: 3.5,
+                loopOriginBeat: 5.37,
+            })
+        );
+        midiStore.set({
+            // Origin is 12.37; stored -3.35 plays at song beat 9.02 and snaps to 9.00 (-3.37).
+            notesByClipId: { clip1: [note('late', -3.35)] },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+
+        quantizeNotes('clip1', 1);
+
+        expect(midiStore.value?.notesByClipId.clip1?.[0]?.startBeat).toBeCloseTo(-3.37, 10);
     });
 });

@@ -76,7 +76,7 @@
             {
                 "path": "electron-builder.yml",
                 "projection": "whole-file",
-                "sha256": "72512799dab54c8876adc84e80aae090a54eb7528f1334a7571b88307ec6ef5f"
+                "sha256": "7673cc95af5a18948dd84199385b8d3ca013b1b6ce536c6a8382dc67fe76dfa8"
             },
             {
                 "path": "package.json",

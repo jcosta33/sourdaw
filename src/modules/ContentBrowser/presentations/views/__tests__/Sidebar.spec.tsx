@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { decodeAudioFile } from '#/modules/AudioEngine/useCases';
+import { decodeAudioFileBuffer } from '#/modules/AudioEngine/useCases';
 import { defaultLibraryState, libraryStore } from '#/modules/SampleLibrary/stores';
 import { searchSamples } from '#/modules/SampleLibrary/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -13,8 +13,6 @@ const previewStop = vi.hoisted(() => vi.fn());
 const executeAddDeviceActionMock = vi.hoisted(() =>
     vi.fn().mockResolvedValue({ status: 'applied', deviceId: 'device-1' })
 );
-type DecodeAudioFileFn = typeof import('#/modules/AudioEngine/useCases').decodeAudioFile;
-type ImportedSampleDecodeHold = NonNullable<Parameters<DecodeAudioFileFn>[1]>;
 
 // Mock hooks
 vi.mock('../../hooks/useTracks', () => ({
@@ -113,8 +111,8 @@ vi.mock('../Sidebar/EffectsTab', () => ({
 }));
 
 vi.mock('../Sidebar/SamplesTab', () => ({
-    SamplesTab: ({ samples }: { samples: unknown[] }) => (
-        <div data-testid="samples-tab">
+    SamplesTab: ({ samples, status }: { samples: unknown[]; status: string }) => (
+        <div data-testid="samples-tab" data-status={status}>
             {samples.length} {samples.length === 1 ? 'sample' : 'samples'}
         </div>
     ),
@@ -133,31 +131,23 @@ vi.mock('#/modules/SampleLibrary/presentations/views', () => ({
     LibrarySourceBpmDraftsProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 
-const holdLifecycle = vi.hoisted(() => ({ released: false }));
-
 const audioEngineMocks = vi.hoisted(() => {
-    const decodeImportedFile = async (
-        file: File,
-        residencyHold?: ImportedSampleDecodeHold
-    ): Promise<{ id: string; buffer: { duration: number } }> => {
-        const id = `buffer-${file.name}`;
-        residencyHold?.retain(id);
-        return { id, buffer: { duration: 1.5 } };
-    };
-    const hold: ImportedSampleDecodeHold = {
-        release: vi.fn(() => {
-            holdLifecycle.released = true;
-        }),
-        retain: vi.fn((_id: string) => {
-            if (holdLifecycle.released) {
-                throw new Error('An audio buffer residency hold cannot retain after its release.');
-            }
-        }),
-    };
-    const openCachedAudioBufferHold = vi.fn(() => hold);
-    const decodeAudioFileMock = vi.fn(decodeImportedFile);
-    return { hold, openCachedAudioBufferHold, decodeAudioFileMock, decodeImportedFile };
+    const decodeImportedFile = async (_file: File) => ({ duration: 1.5 });
+    return { decodeImportedFile, decode: vi.fn(decodeImportedFile) };
 });
+
+const importedRows = vi.hoisted(() => [] as { id: string; filename: string; durationSeconds: number }[]);
+vi.mock('#/modules/SampleLibrary/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/SampleLibrary/useCases')>()),
+    importedSampleLibrary: () => ({
+        list: async () => ({ rows: [...importedRows], unreadableCount: 0 }),
+        import: async (file: File, durationSeconds: number) => {
+            const row = { id: `imported:${file.name}`, filename: file.name, durationSeconds };
+            importedRows.push(row);
+            return row;
+        },
+    }),
+}));
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: vi.fn(),
@@ -165,8 +155,7 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
-    decodeAudioFile: audioEngineMocks.decodeAudioFileMock,
-    openCachedAudioBufferHold: audioEngineMocks.openCachedAudioBufferHold,
+    decodeAudioFileBuffer: audioEngineMocks.decode,
 }));
 
 describe('Sidebar panel search on the Library Folders view', () => {
@@ -327,9 +316,11 @@ describe('Sidebar', () => {
     const importedOpusFile = (name: string): File =>
         new File([new Uint8Array([0])], name, { type: 'application/octet-stream' });
 
-    const openImportedFileInput = (): HTMLInputElement => {
+    const openImportedFileInput = async (): Promise<HTMLInputElement> => {
         fireEvent.click(screen.getByText('Library'));
         fireEvent.click(screen.getByText('Imported'));
+
+        await waitFor(() => expect(screen.getByTestId('samples-tab')).toHaveAttribute('data-status', 'ready'));
         const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]');
         if (!fileInput) {
             throw new Error('Expected the Imported tab to render a file input');
@@ -341,8 +332,8 @@ describe('Sidebar', () => {
         vi.clearAllMocks();
         vi.mocked(useTracks).mockReturnValue({ tracks: [], selectedTrackId: null });
         window.localStorage.clear();
-        holdLifecycle.released = false;
-        audioEngineMocks.decodeAudioFileMock.mockImplementation(audioEngineMocks.decodeImportedFile);
+        importedRows.length = 0;
+        audioEngineMocks.decode.mockImplementation(audioEngineMocks.decodeImportedFile);
     });
 
     it('stops the active or preparing preview through the actual main-tab handler', () => {
@@ -351,6 +342,14 @@ describe('Sidebar', () => {
             fireEvent.click(screen.getByRole('tab', { name }));
             expect(previewStop).toHaveBeenCalledTimes(['Effects', 'Library', 'Instruments'].indexOf(name) + 1);
         }
+    });
+
+    it('stops an active or preparing preview when changing Library sections', () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+        previewStop.mockClear();
+        fireEvent.click(screen.getByRole('tab', { name: 'Imported' }));
+        expect(previewStop).toHaveBeenCalledOnce();
     });
 
     it('should render Instruments tab by default', () => {
@@ -618,6 +617,7 @@ describe('Sidebar', () => {
         render(<Sidebar />);
         fireEvent.click(screen.getByText('Library'));
         fireEvent.click(screen.getByText('Imported'));
+        await waitFor(() => expect(screen.getByTestId('samples-tab')).toHaveAttribute('data-status', 'ready'));
 
         const fileInput = document.querySelector('input[type="file"]');
         if (!fileInput) {
@@ -639,16 +639,16 @@ describe('Sidebar', () => {
             fireEvent.change(fileInput, { target: { files: [opus, wave, rejected] } });
         });
 
-        expect(decodeAudioFile).toHaveBeenCalledTimes(2);
-        expect(decodeAudioFile).toHaveBeenCalledWith(
+        expect(decodeAudioFileBuffer).toHaveBeenCalledTimes(2);
+        expect(decodeAudioFileBuffer).toHaveBeenCalledWith(
             expect.objectContaining({ name: 'beat.opus' }),
-            audioEngineMocks.hold
+            expect.anything()
         );
-        expect(decodeAudioFile).toHaveBeenCalledWith(
+        expect(decodeAudioFileBuffer).toHaveBeenCalledWith(
             expect.objectContaining({ name: 'loop.wave' }),
-            audioEngineMocks.hold
+            expect.anything()
         );
-        expect(decodeAudioFile).not.toHaveBeenCalledWith(
+        expect(decodeAudioFileBuffer).not.toHaveBeenCalledWith(
             expect.objectContaining({ name: 'notes.txt' }),
             expect.anything()
         );
@@ -659,6 +659,7 @@ describe('Sidebar', () => {
         render(<Sidebar />);
         fireEvent.click(screen.getByText('Library'));
         fireEvent.click(screen.getByText('Imported'));
+        await waitFor(() => expect(screen.getByTestId('samples-tab')).toHaveAttribute('data-status', 'ready'));
         const content = screen.getByTestId('browser-imported-content');
         const opus = importedOpusFile('dropped.opus');
         const rejected = new File([new Uint8Array([0])], 'notes.txt', { type: 'text/plain' });
@@ -668,12 +669,12 @@ describe('Sidebar', () => {
             expect(fireEvent.drop(content, { dataTransfer: { files: [opus, rejected] } })).toBe(false);
         });
 
-        expect(decodeAudioFile).toHaveBeenCalledTimes(1);
-        expect(decodeAudioFile).toHaveBeenCalledWith(
+        expect(decodeAudioFileBuffer).toHaveBeenCalledTimes(1);
+        expect(decodeAudioFileBuffer).toHaveBeenCalledWith(
             expect.objectContaining({ name: 'dropped.opus' }),
-            audioEngineMocks.hold
+            expect.anything()
         );
-        expect(decodeAudioFile).not.toHaveBeenCalledWith(
+        expect(decodeAudioFileBuffer).not.toHaveBeenCalledWith(
             expect.objectContaining({ name: 'notes.txt' }),
             expect.anything()
         );
@@ -689,10 +690,10 @@ describe('Sidebar', () => {
             throw new Error('Expected render to assign unmountSidebar');
         };
 
-        audioEngineMocks.decodeAudioFileMock.mockImplementation(async (file, residencyHold) => {
+        audioEngineMocks.decode.mockImplementation(async (file) => {
             if (file.name === 'fast.opus') {
                 await fastDone;
-                const decoded = await audioEngineMocks.decodeImportedFile(file, residencyHold);
+                const decoded = await audioEngineMocks.decodeImportedFile(file);
                 unmountSidebar();
                 return decoded;
             }
@@ -702,67 +703,64 @@ describe('Sidebar', () => {
         const { unmount } = render(<Sidebar />);
         unmountSidebar = unmount;
 
-        const fileInput = openImportedFileInput();
+        const fileInput = await openImportedFileInput();
         const fast = importedOpusFile('fast.opus');
         const after = importedOpusFile('after.opus');
 
         await act(async () => {
             fireEvent.change(fileInput, { target: { files: [fast, after] } });
         });
-        await waitFor(() => expect(decodeAudioFile).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(decodeAudioFileBuffer).toHaveBeenCalledTimes(1));
         await act(async () => {
             finishFast();
             await Promise.resolve();
         });
 
-        expect(audioEngineMocks.openCachedAudioBufferHold).toHaveBeenCalledTimes(1);
-        expect(decodeAudioFile).toHaveBeenCalledTimes(1);
-        expect(decodeAudioFile).toHaveBeenCalledWith(
+        expect(decodeAudioFileBuffer).toHaveBeenCalledTimes(1);
+        expect(decodeAudioFileBuffer).toHaveBeenCalledWith(
             expect.objectContaining({ name: 'fast.opus' }),
-            audioEngineMocks.hold
+            expect.anything()
         );
-        expect(decodeAudioFile).not.toHaveBeenCalledWith(
+        expect(decodeAudioFileBuffer).not.toHaveBeenCalledWith(
             expect.objectContaining({ name: 'after.opus' }),
             expect.anything()
         );
         expect(vi.mocked(notifyUser)).not.toHaveBeenCalled();
     });
 
-    it('stays silent when the hold is released while an import is decoding', async () => {
+    it('stays silent when the sidebar unmounts while an import is decoding', async () => {
         let releaseInFlight!: () => void;
         const inFlightGate = new Promise<void>((resolve) => {
             releaseInFlight = resolve;
         });
 
-        audioEngineMocks.decodeAudioFileMock.mockImplementation(async (file, residencyHold) => {
+        audioEngineMocks.decode.mockImplementation(async (file) => {
             if (file.name === 'pending.opus') {
                 await inFlightGate;
             }
-            return audioEngineMocks.decodeImportedFile(file, residencyHold);
+            return audioEngineMocks.decodeImportedFile(file);
         });
 
         const { unmount } = render(<Sidebar />);
-        const fileInput = openImportedFileInput();
+        const fileInput = await openImportedFileInput();
         const pending = importedOpusFile('pending.opus');
         const after = importedOpusFile('after.opus');
 
         await act(async () => {
             fireEvent.change(fileInput, { target: { files: [pending, after] } });
         });
-        await waitFor(() => expect(decodeAudioFile).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(decodeAudioFileBuffer).toHaveBeenCalledTimes(1));
         unmount();
         await act(async () => {
             releaseInFlight();
             await Promise.resolve();
         });
 
-        expect(audioEngineMocks.openCachedAudioBufferHold).toHaveBeenCalledTimes(1);
-        expect(decodeAudioFile).toHaveBeenCalledTimes(1);
-        expect(decodeAudioFile).not.toHaveBeenCalledWith(
+        expect(decodeAudioFileBuffer).toHaveBeenCalledTimes(1);
+        expect(decodeAudioFileBuffer).not.toHaveBeenCalledWith(
             expect.objectContaining({ name: 'after.opus' }),
             expect.anything()
         );
-        expect(audioEngineMocks.hold.retain).toHaveBeenCalledWith('buffer-pending.opus');
         expect(vi.mocked(notifyUser)).not.toHaveBeenCalled();
     });
 });

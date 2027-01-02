@@ -110,6 +110,79 @@ export function resolveClipBeatOrigin(clip: ClipAudibleWindowInput | undefined |
     return Math.min(0, window.startBeat) || 0;
 }
 
+export type ClipSongGridOriginInput = Readonly<{
+    startBeat: number;
+    endBeat?: number;
+    midiOffsetBeats?: number;
+    loopEnabled?: boolean;
+    loopLength?: number;
+    loopOriginBeat?: number;
+}>;
+
+function resolveAnchoredHeadOrigin(
+    clipStartBeat: number,
+    midiOffsetBeats: number,
+    window: ClipAudibleWindow,
+    advanceBeats: number
+): number {
+    const anchorGeometry = resolveClipLoopAnchorGeometry({
+        clipStartBeat,
+        midiOffsetBeats,
+        loopLengthBeats: window.windowLengthBeats,
+        loopAdvanceBeats: advanceBeats,
+    });
+    if (anchorGeometry.headOnSeam && anchorGeometry.remainderBeats > 0) {
+        let origin = anchorGeometry.firstPassStartBeat - anchorGeometry.entryOffsetBeat;
+        if (anchorGeometry.remainderBeats > CLIP_LOOP_WINDOW_BEAT_TOLERANCE) {
+            origin += window.windowLengthBeats;
+        }
+        return origin || 0;
+    }
+    return anchorGeometry.firstPassStartBeat - window.startBeat || 0;
+}
+
+function resolveAnchoredLoopSongGridOrigin(clip: ClipSongGridOriginInput, midiOffsetBeats: number): number | undefined {
+    if (clip.loopEnabled !== true || clip.endBeat === undefined || !Number.isFinite(clip.endBeat)) {
+        return undefined;
+    }
+    const window = resolveClipAudibleWindow({
+        startBeat: clip.startBeat,
+        endBeat: clip.endBeat,
+        midiOffsetBeats,
+        loopEnabled: true,
+        loopLength: clip.loopLength,
+        loopOriginBeat: clip.loopOriginBeat,
+    });
+    const advanceBeats = resolveClipLoopOriginAdvance({
+        startBeat: clip.startBeat,
+        loopOriginBeat: clip.loopOriginBeat,
+        loopEnabled: true,
+    });
+    if (window === undefined || advanceBeats === 0) {
+        return undefined;
+    }
+    return resolveAnchoredHeadOrigin(clip.startBeat, midiOffsetBeats, window, advanceBeats);
+}
+
+/**
+ * Song-beat offset added to a clip-relative beat to land on the song grid:
+ * the first pass's origin in playback coordinates.
+ */
+export function resolveClipSongGridOrigin(clip: ClipSongGridOriginInput | undefined | null): number {
+    if (!clip || !Number.isFinite(clip.startBeat)) {
+        return 0;
+    }
+    let midiOffsetBeats = 0;
+    if (clip.midiOffsetBeats !== undefined && Number.isFinite(clip.midiOffsetBeats)) {
+        midiOffsetBeats = clip.midiOffsetBeats;
+    }
+    const anchoredOrigin = resolveAnchoredLoopSongGridOrigin(clip, midiOffsetBeats);
+    if (anchoredOrigin !== undefined) {
+        return anchoredOrigin;
+    }
+    return clip.startBeat - midiOffsetBeats || 0;
+}
+
 /**
  * The source-anchored start the occurrence index and comping resolvers stamp:
  * the anchor's start while the loop is on, the clip's own start otherwise —

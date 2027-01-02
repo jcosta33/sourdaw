@@ -5,7 +5,7 @@ import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { takeLaneStore, trackStore, type Clip, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import { projectPianoRollTakeNotes } from '#/modules/MIDI/useCases';
-import { resolveClipBeatOrigin } from '#/utils/clipLoopOrigin';
+import { resolveClipBeatOrigin, resolveClipSongGridOrigin } from '#/utils/clipLoopOrigin';
 
 import { type MidiNote } from '../../../../models/MidiNoteViewTypes';
 import { getMpeExpressionLanesForDeviceTypes } from '../../../helpers/mpeAvailability';
@@ -191,6 +191,7 @@ export type PianoRollEditorProjection = {
     openedClipNotes: Record<string, MidiNote[]> | undefined;
     contentWidth: number;
     originBeat: number;
+    gridOriginBeat: number;
     mpeExpressionLanes: ReturnType<typeof getMpeExpressionLanesForDeviceTypes>;
 };
 
@@ -248,7 +249,9 @@ export function usePianoRollEditorProjection(input: PianoRollEditorProjectionInp
     const ids = new Set(props.openedClipIds ?? []);
     ids.add(props.clipId);
     const editedClips = buildEditedClips(trackState, ids);
-    const originBeat = resolveClipBeatOrigin(editedClips.get(props.clipId));
+    const primaryClip = editedClips.get(props.clipId);
+    const originBeat = resolveClipBeatOrigin(primaryClip);
+    const gridOriginBeat = resolveClipSongGridOrigin(primaryClip);
     const takeProjections = buildTakeProjections({
         editedClips,
         laneState,
@@ -318,6 +321,7 @@ export function usePianoRollEditorProjection(input: PianoRollEditorProjectionInp
         openedClipNotes,
         contentWidth,
         originBeat,
+        gridOriginBeat,
         mpeExpressionLanes: getMpeExpressionLanesForDeviceTypes(trackDeviceTypes),
     };
 }

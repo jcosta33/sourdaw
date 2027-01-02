@@ -168,4 +168,54 @@ describe('quantizeMidiNotes', () => {
         expect(result[0]?.startBeat).toBe(0);
         expect(result[1]?.startBeat).toBe(0.5);
     });
+
+    it('quantizes to the song grid when gridOriginBeat is provided (#11425)', () => {
+        const result = quantizeMidiNotes({
+            notes: [note(0.65)],
+            gridSize: 0.25,
+            gridOriginBeat: 5.37,
+        });
+
+        expect(result[0]?.startBeat).toBeCloseTo(0.63, 10);
+    });
+
+    it('applies partial strength toward the song-grid target when gridOriginBeat is provided', () => {
+        const result = quantizeMidiNotes({
+            notes: [note(0.65)],
+            gridSize: 0.25,
+            strength: 0.5,
+            gridOriginBeat: 5.37,
+        });
+
+        expect(result[0]?.startBeat).toBeCloseTo(0.64, 10);
+    });
+
+    it('aligns swing odd steps to the song grid when gridOriginBeat is provided', () => {
+        const result = quantizeMidiNotes({
+            notes: [note(0.63), note(1.13)],
+            gridSize: 0.5,
+            swing: 1.0,
+            gridOriginBeat: 5.37,
+        });
+
+        // 0.63 + 5.37 = 6.0 (step 12, even -> stays at 6.0 -> 0.63)
+        // 1.13 + 5.37 = 6.5 (step 13, odd -> delayed by 0.25 to 6.75 -> 1.38)
+        expect(result[0]?.startBeat).toBeCloseTo(0.63, 10);
+        expect(result[1]?.startBeat).toBeCloseTo(1.38, 10);
+    });
+
+    it('scopes gridOriginBeat quantization to matching noteIds', () => {
+        const target = note(0.65);
+        const untouched = note(0.4);
+
+        const result = quantizeMidiNotes({
+            notes: [target, untouched],
+            gridSize: 0.25,
+            noteIds: [target.id],
+            gridOriginBeat: 5.37,
+        });
+
+        expect(result[0]?.startBeat).toBeCloseTo(0.63, 10);
+        expect(result[1]?.startBeat).toBe(0.4);
+    });
 });

@@ -6,6 +6,7 @@ import * as barrelApi from '#/modules/AudioEngine/useCases';
 import { auditionOutputStore } from '#/modules/ControlRoom/stores';
 import { readSampleOutline } from '#/utils/sampleOutline';
 
+import { previewImportedSample } from '../previewImportedSample';
 import { usePreviewAudio } from '../usePreviewAudio';
 
 const preset = vi.hoisted(() => ({
@@ -215,6 +216,31 @@ describe('usePreviewAudio', () => {
         expect(mockContext.source.start).not.toHaveBeenCalled();
         expect(result.current.playingId).toBeNull();
         expect(engineApi.audioEngine.getCueAvailability()).toBe('native');
+    });
+
+    it('reports an imported audition when Cue is unavailable', () => {
+        auditionOutputStore.set('cue');
+        engineApi.audioEngine.setCueNativeOwned(true);
+        const { result } = renderHook(() => usePreviewAudio());
+        act(() => {
+            previewImportedSample('imported:123', 'Kick', result.current);
+        });
+        expect(preset.notify).toHaveBeenCalledWith('Could not preview "Kick" from your imported library.', 'warning');
+        expect(preset.notify).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not report a Cue refusal superseded during admission', () => {
+        auditionOutputStore.set('cue');
+        const { result } = renderHook(() => usePreviewAudio());
+        vi.spyOn(engineApi.audioEngine, 'admitCuePreview').mockImplementationOnce(() => {
+            result.current.play('new', previewBuffer());
+            return false;
+        });
+        act(() => {
+            previewImportedSample('imported:123', 'Kick', result.current);
+        });
+        expect(preset.notify).not.toHaveBeenCalled();
+        expect(result.current.playingId).toBe('new');
     });
 
     it('stops an active Cue preview when the selected pair changes', () => {
@@ -1009,7 +1035,7 @@ describe('usePreviewAudio', () => {
         act(() => result.current.stop());
         await act(async () => {
             held.reject(error);
-            await held.promise.catch(() => undefined);
+            await expect(held.promise).rejects.toBe(error);
         });
         expect(preset.notify).not.toHaveBeenCalled();
         expect(result.current.playingId).toBeNull();
@@ -1107,6 +1133,55 @@ describe('usePreviewAudio', () => {
         expect(warn).toHaveBeenCalledWith(
             expect.objectContaining({ message: 'Browser audio preview failed', cause: error })
         );
+    });
+
+    it('reports an imported playback that releases its current intent and returns null', async () => {
+        vi.spyOn(barrelApi, 'playAudioBufferPreview').mockImplementation((input) => {
+            input.intent?.release();
+            return null;
+        });
+        const { result } = renderHook(() => usePreviewAudio());
+        act(() => {
+            result.current.library
+                .begin({ failureMessage: 'Imported preview failed.' })
+                ?.play('imported:1', previewBuffer());
+        });
+        await waitFor(() => expect(preset.notify).toHaveBeenCalledWith('Imported preview failed.', 'error'));
+        expect(preset.notify).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports an imported source start failure through the real playback owner', async () => {
+        mockContext.source.start.mockImplementationOnce(() => {
+            throw new Error('start failed');
+        });
+        const { result } = renderHook(() => usePreviewAudio());
+        act(() => {
+            result.current.library
+                .begin({ failureMessage: 'Imported preview failed.' })
+                ?.play('imported:1', previewBuffer());
+        });
+        await waitFor(() => expect(preset.notify).toHaveBeenCalledWith('Imported preview failed.', 'error'));
+        expect(preset.notify).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays silent when an imported preview is stopped before resume rejects', async () => {
+        const resume = Promise.withResolvers<void>();
+        mockContext.ctx.state = 'suspended';
+        mockContext.ctx.resume.mockReturnValueOnce(resume.promise);
+        const { result } = renderHook(() => usePreviewAudio());
+        act(() => {
+            result.current.library
+                .begin({ failureMessage: 'Imported preview failed.' })
+                ?.play('imported:1', previewBuffer());
+            result.current.stop();
+        });
+        const error = new Error('late resume failure');
+        await act(async () => {
+            resume.reject(error);
+            await expect(resume.promise).rejects.toBe(error);
+        });
+        expect(preset.notify).not.toHaveBeenCalled();
+        expect(mockContext.source.start).not.toHaveBeenCalled();
     });
 
     it('visibly reports a genuine source start failure through the real playback owner', async () => {
@@ -1240,7 +1315,7 @@ describe('usePreviewAudio', () => {
             const error = new Error('Listening output failed before preparation settled');
             await act(async () => {
                 ready.reject(error);
-                await ready.promise.catch(() => undefined);
+                await expect(ready.promise).rejects.toBe(error);
             });
             const earlyNotifications = preset.notify.mock.calls.length;
             const earlyWarnings = warn.mock.calls.length;
@@ -1290,9 +1365,10 @@ describe('usePreviewAudio', () => {
         }
         const newer = previewBuffer();
         original.signal.addEventListener('abort', () => result.current.play('b', newer), { once: true });
+        const error = new Error('Current A render failed before reentrant cleanup');
         await act(async () => {
-            held.reject(new Error('Current A render failed before reentrant cleanup'));
-            await held.promise.catch(() => undefined);
+            held.reject(error);
+            await expect(held.promise).rejects.toBe(error);
         });
         expect(mockContext.source.buffer).toBe(newer);
         expect(mockContext.source.start).toHaveBeenCalledTimes(1);

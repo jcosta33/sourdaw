@@ -104,16 +104,18 @@ export const NotePropertyLane = ({
     ...writer
 }: NotePropertyLaneProps & NotePropertyWriter): ReactElement => {
     const { hasActiveDrag, beginDrag, dragHandlers } = useLaneDragSession();
-    const { laneNotes, selectedEntries, sortedSelected, colorForClip, originBeat } = useNotePropertyLaneNotes({
-        clipId,
-        primaryClipNotes,
-        openedClipNotes,
-        selectedNoteIds,
-    });
+    const { laneNotes, selectedEntries, sortedSelected, colorForClip, originBeat, gridOriginBeat } =
+        useNotePropertyLaneNotes({
+            clipId,
+            primaryClipNotes,
+            openedClipNotes,
+            selectedNoteIds,
+        });
     const laneShared = { laneNotes, selectedNoteIds, beatWidth, originBeat, getValue };
     const { canvasRef, containerRef, height, width } = useNotePropertyLaneRenderer({
         scrollRef,
         ...laneShared,
+        gridOriginBeat,
         colorForClip,
         getCurve,
         label,

@@ -10,10 +10,12 @@ import {
 import { panLawState } from '../engineAccess/panLawState';
 
 import { buildActiveVcaTrackCommands } from './buildActiveVcaTrackCommands';
+import { buildNativeOfflineDetectorCommands } from './buildNativeOfflineDetectorCommands';
 import { isTrackMutedWithVca } from './isTrackMutedWithVca';
 import { type TargetMixerDisposition } from './projectStripTrack';
 import { resolveContributorVcaMultiplier } from './resolveContributorVcaMultiplier';
 import { resolveOutputTarget } from './resolveOutputTarget';
+import { type SavedOfflineDetectorRoute } from './resolveSavedOfflineDetectorRoute';
 
 type BuildNativeSubgraphGraphCommandsInput = Readonly<{
     /** Subgraph tracks already shaped by `projectStripTrack` and the target's send option. */
@@ -26,6 +28,8 @@ type BuildNativeSubgraphGraphCommandsInput = Readonly<{
     includeTargetVca: boolean;
     contributingTrackIds: ReadonlySet<string>;
     honorMutedTrackIds: ReadonlySet<string>;
+    savedDetectorRoute?: SavedOfflineDetectorRoute | null;
+    engineIncarnation?: string;
     projectDevice: (device: Track['devices'][number]) => AudioGraphDevice;
 }>;
 
@@ -207,6 +211,14 @@ function buildSubgraphRoutingCommands(
         }
     }
     routing.push({ kind: 'set-track-output', trackId: sets.silentSinkBusId, target: { kind: 'master' } });
+    routing.push(
+        ...buildNativeOfflineDetectorCommands({
+            savedDetectorRoute: input.savedDetectorRoute,
+            renderableTracks: input.renderableTracks,
+            contributingTrackIds: input.contributingTrackIds,
+            engineIncarnation: input.engineIncarnation ?? '',
+        })
+    );
     return routing;
 }
 

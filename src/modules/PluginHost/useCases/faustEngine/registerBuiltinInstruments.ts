@@ -189,7 +189,7 @@ const HAMMOND_B3_PARAMS: FaustParamDescriptor[] = [
     },
 ];
 
-// 3 detuned saws through Moog ladder filter with self-oscillation
+// 3 detuned saws through Moog ladder filter with bounded peak resonance
 const MINIMOOG_LEAD_PARAMS: FaustParamDescriptor[] = [
     {
         address: '/Minimoog_Lead/glide',

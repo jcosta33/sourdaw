@@ -24,6 +24,7 @@ import {
     isStampedCell,
     pushMembershipUndo,
     resolveInteractionClipFloor,
+    resolveInteractionSongGridOrigin,
     resolveTrackIdForClip,
     snapPitchToScale,
     snapToGrid,
@@ -168,9 +169,10 @@ function preparePendingStamp(ctx: PianoRollInteractionContext, pitch: number, be
 function beginDefaultGridGesture(ctx: PianoRollInteractionContext, x: number, pitch: number, noteY: number): void {
     const { args, refs, targets } = ctx;
     const floor = resolveInteractionClipFloor(args, targets.targetClipId);
+    const gridOrigin = resolveInteractionSongGridOrigin(args, targets.targetClipId);
     const beat = Math.max(
         floor,
-        cellStartAtPointer(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0))
+        cellStartAtPointer(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0), gridOrigin)
     );
     if (args.chordMode) {
         refs.pendingStampRef.current = {

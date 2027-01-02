@@ -1,6 +1,6 @@
 import { type DragEvent, type ReactElement } from 'react';
 
-import { Star } from 'lucide-react';
+import { Star, Trash2 } from 'lucide-react';
 
 import {
     BROWSER_ROW_EDGE_CLASS_NAME,
@@ -29,19 +29,32 @@ type SamplesTabProps = {
     onToggleFavorite: (id: string) => void;
     onImport: () => void;
     preview: PreviewHandle;
+    onPreviewImported: (sample: SampleItem) => boolean;
+    onRemove?: (sample: SampleItem) => void;
+    status?: 'loading' | 'ready' | 'failed';
+    unreadableCount?: number;
 };
 
 type SampleRowProps = {
     sample: SampleItem;
     isFavorite: boolean;
     onToggleFavorite: (id: string) => void;
-    preview: PreviewHandle;
+    preview: SamplesTabProps['preview'];
+    onRemove?: (sample: SampleItem) => void;
+    onPreviewImported: (sample: SampleItem) => boolean;
 };
 
 /** The category every imported sample gets; alone, it needs no heading. */
 const DEFAULT_IMPORT_CATEGORY = 'Imported';
 
-const playSamplePreview = (sample: SampleItem, preview: PreviewHandle): void => {
+const playSamplePreview = (
+    sample: SampleItem,
+    preview: PreviewHandle,
+    onPreviewImported: SamplesTabProps['onPreviewImported']
+): void => {
+    if (onPreviewImported(sample)) {
+        return;
+    }
     const buffer = sample.audioBufferId ? getCachedAudioBuffer({ bufferId: sample.audioBufferId }) : undefined;
     if (buffer) {
         preview.play(sample.id, buffer);
@@ -62,7 +75,46 @@ const writeSampleDragData = (event: DragEvent<HTMLDivElement>, sample: SampleIte
     event.dataTransfer.effectAllowed = 'copy';
 };
 
-const SampleRow = ({ sample, isFavorite, onToggleFavorite, preview }: SampleRowProps): ReactElement => (
+function SampleFavorite({
+    sample,
+    isFavorite,
+    onToggleFavorite,
+}: Pick<SampleRowProps, 'sample' | 'isFavorite' | 'onToggleFavorite'>): ReactElement {
+    return (
+        <Button
+            variant="bare"
+            size="bare"
+            type="button"
+            className={cn(
+                'size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100',
+                isFavorite && 'opacity-100'
+            )}
+            onClick={(event) => {
+                event.stopPropagation();
+                onToggleFavorite(sample.id);
+            }}
+            aria-label={isFavorite ? `Remove ${sample.name} from favorites` : `Add ${sample.name} to favorites`}
+        >
+            <Star
+                className={cn(
+                    'size-3',
+                    isFavorite
+                        ? 'text-[var(--color-accent-peach)] fill-[var(--color-accent-peach)]'
+                        : 'text-muted-foreground'
+                )}
+            />
+        </Button>
+    );
+}
+
+const SampleRow = ({
+    sample,
+    isFavorite,
+    onToggleFavorite,
+    preview,
+    onRemove,
+    onPreviewImported,
+}: SampleRowProps): ReactElement => (
     <div
         draggable
         className={cn('group', BROWSER_ROW_EDGE_CLASS_NAME, BROWSER_ROW_HOVER_CLASS_NAME, FORCED_EDGE_CLASS_NAME)}
@@ -73,7 +125,7 @@ const SampleRow = ({ sample, isFavorite, onToggleFavorite, preview }: SampleRowP
             <PreviewButton
                 isPlaying={preview.playingId === sample.id}
                 itemName={sample.name}
-                onPlay={() => playSamplePreview(sample, preview)}
+                onPlay={() => playSamplePreview(sample, preview, onPreviewImported)}
                 onStop={preview.stop}
             />
             <Button
@@ -97,33 +149,50 @@ const SampleRow = ({ sample, isFavorite, onToggleFavorite, preview }: SampleRowP
             >
                 <span className="truncate">{sample.name}</span>
             </Button>
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                className={cn(
-                    'size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100',
-                    isFavorite && 'opacity-100'
-                )}
-                onClick={(event) => {
-                    event.stopPropagation();
-                    onToggleFavorite(sample.id);
-                }}
-                aria-label={isFavorite ? `Remove ${sample.name} from favorites` : `Add ${sample.name} to favorites`}
-            >
-                <Star
-                    className={cn(
-                        'size-3',
-                        isFavorite
-                            ? 'text-[var(--color-accent-peach)] fill-[var(--color-accent-peach)]'
-                            : 'text-muted-foreground'
-                    )}
-                />
-            </Button>
+            <SampleFavorite sample={sample} isFavorite={isFavorite} onToggleFavorite={onToggleFavorite} />
+            {onRemove ? (
+                <Button
+                    variant="bare"
+                    size="bare"
+                    type="button"
+                    aria-label={`Remove ${sample.name} from Imported`}
+                    onClick={() => onRemove(sample)}
+                    className="size-4 shrink-0"
+                >
+                    <Trash2 className="size-3" />
+                </Button>
+            ) : null}
             <span className="shrink-0 font-sans tabular-nums text-[11px] text-text-tertiary">{sample.duration}</span>
         </Row>
     </div>
 );
+
+function ImportedStatus({
+    status,
+    unreadableCount,
+    hasSamples,
+}: {
+    status: NonNullable<SamplesTabProps['status']>;
+    unreadableCount: number;
+    hasSamples: boolean;
+}): ReactElement {
+    return (
+        <>
+            {unreadableCount > 0 ? (
+                <p role="status" className="px-1 text-[11px] text-muted-foreground">
+                    Some imported samples could not be read.
+                </p>
+            ) : null}
+            {status === 'loading' ? <EmptyState message="Loading imported samples…" /> : null}
+            {status === 'failed' ? (
+                <EmptyState message="Could not read imported samples. Reload to try again." />
+            ) : null}
+            {status === 'ready' && !hasSamples && unreadableCount === 0 ? (
+                <EmptyState message="No samples yet" />
+            ) : null}
+        </>
+    );
+}
 
 export const SamplesTab = ({
     samples,
@@ -131,6 +200,10 @@ export const SamplesTab = ({
     onToggleFavorite,
     onImport,
     preview,
+    onRemove,
+    status = 'ready',
+    unreadableCount = 0,
+    onPreviewImported,
 }: SamplesTabProps): ReactElement => {
     const categories = [...new Set(samples.map((state) => state.category))];
     const onlyDefaultCategory = categories.length === 1 && categories[0] === DEFAULT_IMPORT_CATEGORY;
@@ -145,6 +218,8 @@ export const SamplesTab = ({
                     isFavorite={favorites.has(sample.id)}
                     onToggleFavorite={onToggleFavorite}
                     preview={preview}
+                    onRemove={onRemove}
+                    onPreviewImported={onPreviewImported}
                 />
             ));
 
@@ -158,12 +233,12 @@ export const SamplesTab = ({
                         {samples.length} {samples.length === 1 ? 'sample' : 'samples'}
                     </span>
                 ) : null}
-                <LatchButton size="sm" className="h-7 gap-1" onClick={onImport}>
+                <LatchButton size="sm" className="h-7 gap-1" onClick={onImport} disabled={status !== 'ready'}>
                     Import
                 </LatchButton>
             </Row>
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-                {samples.length === 0 ? <EmptyState message="No samples yet" /> : null}
+                <ImportedStatus status={status} unreadableCount={unreadableCount} hasSamples={hasSamples} />
                 {categories.map((category) => {
                     const rows = renderCategoryRows(category);
                     if (onlyDefaultCategory) {
@@ -176,7 +251,9 @@ export const SamplesTab = ({
                     );
                 })}
             </div>
-            <p className="px-1 pt-1 text-[11px] text-muted-foreground">Drop audio files here, or use Import.</p>
+            <p className="px-1 pt-1 text-[11px] text-muted-foreground">
+                Saved in this app profile. Clearing local data removes copies. Drop files here, or use Import.
+            </p>
         </Stack>
     );
 };

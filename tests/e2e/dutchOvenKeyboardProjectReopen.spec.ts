@@ -22,7 +22,7 @@ async function openDutchOven(page: Page): Promise<void> {
 async function saveProject(page: Page): Promise<void> {
     await page.keyboard.press(`${MOD}+k`);
     await page.getByPlaceholder('Type a command...', { exact: true }).fill('Save Project');
-    await page.getByRole('option', { name: /^Save ProjectSave project to local storage/ }).click();
+    await page.getByRole('option', { name: 'Save Project', exact: true }).click();
     await expect(page.getByTitle('Unsaved changes')).toHaveCount(0);
 }
 

@@ -196,4 +196,47 @@ describe('drawNoteGrid time lines', () => {
         const beatLine = fills.find((fill) => fill.left === 72 / 1.75);
         expect(beatLine?.width).toBe(2 / 1.75);
     });
+
+    it('aligns beat, bar, and snap lines to the song grid when gridOriginBeat is 5.37 without drawing at negative x', () => {
+        const root = document.documentElement.style;
+        root.setProperty('--color-piano-roll-line-bar', '#111111');
+        root.setProperty('--color-piano-roll-line-beat', '#222222');
+        root.setProperty('--color-piano-roll-line-snap', '#333333');
+        resetResolvedTokenCache();
+        const ctx = createCanvasStub();
+        const lines: Array<{ style: unknown; left: number }> = [];
+        vi.spyOn(ctx, 'fillRect').mockImplementation((left, _top, width, height) => {
+            if (width === 1 && height === 32) {
+                lines.push({ style: ctx.fillStyle, left });
+            }
+        });
+
+        drawNoteGrid({
+            ctx,
+            visiblePitches: [61, 60],
+            startPx: 0,
+            widthPx: 160,
+            beatWidth: 48,
+            gridSnap: 0.25,
+            scaleType: 'chromatic',
+            scaleRoot: 0,
+            rowHeight: 16,
+            dpr: 1,
+            gridOriginBeat: 5.37,
+        });
+
+        const beatLefts = lines.filter((line) => line.style === '#222222').map((line) => line.left);
+        const barLefts = lines.filter((line) => line.style === '#111111').map((line) => line.left);
+        const snapLefts = lines.filter((line) => line.style === '#333333').map((line) => line.left);
+
+        // Song beat 6 lands at clipBeat 0.63 (30.24px -> 30px); song beat 8 (bar) lands at clipBeat 2.63 (126.24px -> 126px).
+        expect(beatLefts).toContain(30);
+        expect(barLefts).toContain(126);
+        // Song beat 5's visible 1/16 snap steps in (0, 0.63): 5.5 (6.24 -> 6) and 5.75 (18.24 -> 18).
+        expect(snapLefts).toContain(6);
+        expect(snapLefts).toContain(18);
+        for (const line of lines) {
+            expect(line.left).toBeGreaterThanOrEqual(0);
+        }
+    });
 });

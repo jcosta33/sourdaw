@@ -6323,6 +6323,7 @@ const schemaDefinitions = [
         type: 'object',
         properties: {
             expectedClipLocked: 13,
+            expectedGridOriginBeat: 0,
             expectedTempo: 0,
             expectedTrackFrozen: 13,
             requiresEditableBaseClip: 43,

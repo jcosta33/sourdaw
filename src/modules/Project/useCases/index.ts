@@ -67,6 +67,7 @@ export { getAgentProjectModelContract } from './getAgentProjectModelContract';
 export { getDurableProjectOwnerId } from './getDurableProjectOwnerId';
 
 export { exportProjectFile } from './projectPersistence/fileIO/exportProjectFile';
+export { importProjectFromPath } from './projectPersistence/fileIO/importProjectFromPath';
 export { pickAndImportProjectFile } from './projectPersistence/fileIO/pickAndImportProjectFile';
 
 export { buildProjectData } from './projectPersistence/fileIO/buildProjectData'; // interchange contract

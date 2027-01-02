@@ -4,6 +4,7 @@ import {
     applyNativeTextEdit,
     createApplicationMenuTemplate,
     dispatchFocusedNativeMenuIntent,
+    isNativeMenuIntent,
 } from '../applicationMenu.js';
 
 describe('createApplicationMenuTemplate', () => {
@@ -226,5 +227,18 @@ describe('createApplicationMenuTemplate', () => {
 
         expect(zoomToFit).not.toHaveProperty('accelerator');
         expect(zoomToSelection).not.toHaveProperty('accelerator');
+    });
+
+    it('validates external-open filePath intents strictly', () => {
+        expect(isNativeMenuIntent({ action: 'project:open-file', filePath: '/projects/song.sourdaw' })).toBe(true);
+        expect(isNativeMenuIntent({ action: 'project:open-audio-file', filePath: '/audio/kick.wav' })).toBe(true);
+        expect(isNativeMenuIntent({ action: 'project:open-midi-file', filePath: '/midi/lead.mid' })).toBe(true);
+
+        expect(isNativeMenuIntent({ action: 'project:open-file' })).toBe(false);
+        expect(isNativeMenuIntent({ action: 'project:open-file', filePath: '' })).toBe(false);
+        expect(isNativeMenuIntent({ action: 'project:open-file', filePath: '   ' })).toBe(false);
+        expect(isNativeMenuIntent({ action: 'project:open-audio-file', filePath: 42 })).toBe(false);
+        expect(isNativeMenuIntent({ action: 'project:open-midi-file' })).toBe(false);
+        expect(isNativeMenuIntent({ action: 'project:new', filePath: '/projects/song.sourdaw' })).toBe(false);
     });
 });

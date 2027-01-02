@@ -170,6 +170,7 @@ type DrawNotePropertyLaneInput = LaneCanvasTarget & {
     selectedNoteIds: ReadonlySet<string>;
     beatWidth: number;
     originBeat?: number;
+    gridOriginBeat?: number;
     label: string;
     getValue: (note: MidiNote) => number;
     getCurve?: (note: MidiNote) => readonly NoteCurvePoint[] | undefined;
@@ -226,6 +227,7 @@ export const drawNotePropertyLane = ({
     selectedNoteIds,
     beatWidth,
     originBeat = 0,
+    gridOriginBeat = 0,
     label,
     getValue,
     getCurve,
@@ -236,7 +238,7 @@ export const drawNotePropertyLane = ({
         return;
     }
     const { ctx, height, viewportWidth, scrollPx } = surface;
-    drawLaneGround({ ...surface, beatWidth, midY: laneYForValue(64, height), originBeat });
+    drawLaneGround({ ...surface, beatWidth, midY: laneYForValue(64, height), originBeat, gridOriginBeat });
 
     const inks = resolveLaneInks();
     ctx.font = canvasFont({ family: 'sans', sizePx: 11 });

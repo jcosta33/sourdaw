@@ -3,6 +3,8 @@
  * of the native graph repository root.
  */
 
+import { readNativeEngineIncarnation } from '../nativeEngineIncarnation';
+
 import { isNativeGraphRuntime } from './isNativeGraphRuntime';
 import { createDesktopNativeGraphTransport, type NativeGraphTransport } from './nativeGraphTransport';
 
@@ -11,6 +13,7 @@ export type NativeGraphAvailability =
           available: true;
           transport: NativeGraphTransport;
           graphCapabilities?: Readonly<{ fractionalClipFadeIntervals: true }>;
+          engineIncarnation?: string;
       }>
     | Readonly<{
           available: false;
@@ -23,6 +26,24 @@ export type NativeGraphAvailability =
            */
           runtime: 'browser' | 'desktop';
       }>;
+
+function buildAvailableResult(
+    transport: NativeGraphTransport,
+    engineIncarnation: string | undefined,
+    fractionalFades: boolean
+): NativeGraphAvailability {
+    if (fractionalFades) {
+        const capabilities = { fractionalClipFadeIntervals: true as const };
+        if (engineIncarnation !== undefined) {
+            return { available: true, transport, graphCapabilities: capabilities, engineIncarnation };
+        }
+        return { available: true, transport, graphCapabilities: capabilities };
+    }
+    if (engineIncarnation !== undefined) {
+        return { available: true, transport, engineIncarnation };
+    }
+    return { available: true, transport };
+}
 
 /**
  * Two facts, both owned by this repository root: the desktop bridge exists
@@ -37,6 +58,7 @@ export async function probeNativeGraphTransport(): Promise<NativeGraphAvailabili
         return { available: false, reason: 'no desktop bridge (browser runtime)', runtime: 'browser' };
     }
     const transport = createDesktopNativeGraphTransport();
+    let engineIncarnation: string | undefined;
     try {
         const correlation = { appRevision: 0, projectRevision: crypto.randomUUID() };
         const response = await transport.mapGraphBatch({
@@ -44,14 +66,15 @@ export async function probeNativeGraphTransport(): Promise<NativeGraphAvailabili
             batch: { schemaVersion: 1, correlation, commands: [] },
             sampleRate: 48_000,
         });
+        engineIncarnation = isRecord(response) ? readNativeEngineIncarnation(response.engineIncarnation) : undefined;
         if (isTrustedFractionalFadeCapability(response, correlation)) {
-            return { available: true, transport, graphCapabilities: { fractionalClipFadeIntervals: true } };
+            return buildAvailableResult(transport, engineIncarnation, true);
         }
     } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         return { available: false, reason: `native graph commands unavailable: ${reason}`, runtime: 'desktop' };
     }
-    return { available: true, transport };
+    return buildAvailableResult(transport, engineIncarnation, false);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

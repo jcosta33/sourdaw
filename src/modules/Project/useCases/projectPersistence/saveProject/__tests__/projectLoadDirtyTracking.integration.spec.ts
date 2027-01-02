@@ -228,6 +228,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     >(() => () => undefined),
     hasForeignPendingProjectWrites: vi.fn(() => false),
     captureDurableDocumentWitness: vi.fn(() => ''),
+    durableDocumentMatchesLiveIgnoringSaveWrites: vi.fn(() => true),
     captureProjectMutationAuthorization: vi.fn(() => () => true),
     captureProjectRootIdentity: vi.fn<() => string>(() => 'root-identity'),
     captureProjectIdentity: vi.fn<() => string>(() => `document-identity-${documentIdentity.epoch}`),
@@ -259,7 +260,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     readDocumentOrigins: vi.fn(() => []),
     setupProjectionBridge: vi.fn(),
     startCrdtAutoSave: mockStartCrdtAutoSave,
-    subscribeToCrdtChanges: vi.fn(),
+    subscribeToCrdtChanges: vi.fn(() => () => undefined),
     waitForCrdtDocumentTransition: vi.fn(),
 }));
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
