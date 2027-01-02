@@ -186,7 +186,8 @@ describe('handleRemoveSidechainRoute', () => {
             type: 'addSidechainRoute',
             payload: removeAction.payload,
         });
-        expect(handleRemoveSidechainRoute.validate?.(removeAction)).toBe(true);
+        const removeContext = { actions: [removeAction], actionIndex: 0 };
+        expect(handleRemoveSidechainRoute.validate?.(removeAction, removeContext)).toBe(true);
 
         mocks.removeSidechainRouteSnapshot.mockReturnValue({ status: 'written' });
         expect(handleRemoveSidechainRoute.execute(removeAction)).toEqual({ status: 'written' });
@@ -202,7 +203,7 @@ describe('handleRemoveSidechainRoute', () => {
             ...removeAction,
             payload: { ...removeAction.payload, vst3Detector: { ...vst3Detector, portName: '' } },
         };
-        expect(handleRemoveSidechainRoute.validate?.(emptyPort)).toBe(false);
+        expect(handleRemoveSidechainRoute.validate?.(emptyPort, { actions: [emptyPort], actionIndex: 0 })).toBe(false);
         expect(handleRemoveSidechainRoute.execute(emptyPort)).toEqual({ status: 'conflict' });
 
         const mixed: Extract<AppAction, { type: 'removeSidechainRoute' }> = {
@@ -217,7 +218,7 @@ describe('handleRemoveSidechainRoute', () => {
                 },
             },
         };
-        expect(handleRemoveSidechainRoute.validate?.(mixed)).toBe(false);
+        expect(handleRemoveSidechainRoute.validate?.(mixed, { actions: [mixed], actionIndex: 0 })).toBe(false);
         expect(handleRemoveSidechainRoute.execute(mixed)).toEqual({ status: 'conflict' });
     });
 });

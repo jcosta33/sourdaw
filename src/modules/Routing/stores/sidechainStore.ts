@@ -155,10 +155,7 @@ function is_exact_sidechain_route_array(routes: unknown[]): routes is SidechainR
     return routes.every((route) => is_valid_sidechain_route(route) && has_exact_keys(route, SIDECHAIN_ROUTE_KEYS));
 }
 
-function is_exact_clap_detector_route(
-    record: Record<string, unknown>,
-    routes: readonly SidechainRoute[]
-): boolean {
+function is_exact_clap_detector_route(record: Record<string, unknown>, routes: readonly SidechainRoute[]): boolean {
     const route = record.clapDetectorRoute;
     return (
         has_exact_keys(record, HOSTED_SIDECHAIN_STORE_STATE_KEYS) &&
@@ -169,10 +166,7 @@ function is_exact_clap_detector_route(
     );
 }
 
-function is_exact_vst3_detector_route(
-    record: Record<string, unknown>,
-    routes: readonly SidechainRoute[]
-): boolean {
+function is_exact_vst3_detector_route(record: Record<string, unknown>, routes: readonly SidechainRoute[]): boolean {
     const route = record.vst3DetectorRoute;
     return (
         has_exact_keys(record, VST3_SIDECHAIN_STORE_STATE_KEYS) &&

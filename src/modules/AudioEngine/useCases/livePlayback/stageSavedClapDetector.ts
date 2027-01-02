@@ -148,7 +148,7 @@ function settleDetectorRoll(
     publishStatus(capture, 'connected');
 }
 
-async function applyDetectorRoute(input: {
+function applyDetectorRoute(input: {
     backend: ReturnType<typeof createNativeLiveGraphBackend>;
     route: SavedDetectorStart['route'];
     instanceId: string;

@@ -248,7 +248,7 @@ describe('handleAddSidechainRoute', () => {
                 vst3Detector,
             },
         });
-        expect(handleAddSidechainRoute.validate?.(addAction)).toBe(true);
+        expect(handleAddSidechainRoute.validate?.(addAction, { actions: [addAction], actionIndex: 0 })).toBe(true);
 
         mocks.addSidechainRouteSnapshot.mockReturnValue({ status: 'written' });
         expect(handleAddSidechainRoute.execute(addAction)).toEqual({ status: 'written' });
@@ -264,7 +264,7 @@ describe('handleAddSidechainRoute', () => {
             ...addAction,
             payload: { ...addAction.payload, vst3Detector: { ...vst3Detector, portName: '' } },
         };
-        expect(handleAddSidechainRoute.validate?.(emptyPort)).toBe(false);
+        expect(handleAddSidechainRoute.validate?.(emptyPort, { actions: [emptyPort], actionIndex: 0 })).toBe(false);
         expect(handleAddSidechainRoute.execute(emptyPort)).toEqual({ status: 'conflict' });
 
         const mixed: Extract<AppAction, { type: 'addSidechainRoute' }> = {
@@ -279,7 +279,7 @@ describe('handleAddSidechainRoute', () => {
                 },
             },
         };
-        expect(handleAddSidechainRoute.validate?.(mixed)).toBe(false);
+        expect(handleAddSidechainRoute.validate?.(mixed, { actions: [mixed], actionIndex: 0 })).toBe(false);
         expect(handleAddSidechainRoute.execute(mixed)).toEqual({ status: 'conflict' });
     });
 });
