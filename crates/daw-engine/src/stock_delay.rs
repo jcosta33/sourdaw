@@ -190,7 +190,7 @@ mod tests {
         assert!(left[1..128].iter().all(|sample| *sample == 0.0));
         assert_eq!((left[128], right[128]), (0.75, -0.375));
         assert!(left[129..256].iter().all(|sample| *sample == 0.0));
-        assert!(left[256] > 0.0 && left[256] < 0.375);
+        assert!(left[256] > 0.05 && left[256] < 0.375);
         assert_eq!(right, left.map(|sample| -0.5 * sample));
     }
 
@@ -384,17 +384,18 @@ mod tests {
         assert!(toggle.set_param("time_ms", 250.0));
         assert!(toggle.set_param("mix", 0.3));
         assert!(toggle.set_param("feedback", 0.95));
-        let toggle_summary =
-            render_delay_summary(&mut toggle, 12, 12_000, 12_024, |d, block, _| {
-                let (lowcut, highcut) = if block % 2 == 1 {
-                    (1_000.0, 2_000.0)
-                } else {
-                    (80.0, 12_000.0)
-                };
-                assert!(d.set_param("lowcut_hz", lowcut));
-                assert!(d.set_param("highcut_hz", highcut));
-            });
+        let toggle_summary = render_delay_summary(&mut toggle, 12, 12_000, 12_024, |d, block, _| {
+            let (lowcut, highcut) = if block % 2 == 1 {
+                (1_000.0, 2_000.0)
+            } else {
+                (80.0, 12_000.0)
+            };
+            assert!(d.set_param("lowcut_hz", lowcut));
+            assert!(d.set_param("highcut_hz", highcut));
+        });
         assert!(toggle_summary.all_finite);
+        assert!(toggle_summary.global_left < 1.0);
+        assert!(toggle_summary.global_right < 1.0);
         assert!(toggle_summary.first_second_left > 0.0);
         assert!(toggle_summary.first_second_right > 0.0);
         assert!(toggle_summary.last_second_left < toggle_summary.first_second_left * 0.05);

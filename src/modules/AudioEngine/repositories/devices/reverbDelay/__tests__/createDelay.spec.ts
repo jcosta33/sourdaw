@@ -94,12 +94,8 @@ function createBiquadState(): BiquadState {
 }
 
 function stepBiquad(state: BiquadState, input: number, coeffs: BiquadCoeffs): number {
-    const output =
-        coeffs.b0 * input +
-        coeffs.b1 * state.x1 +
-        coeffs.b2 * state.x2 -
-        coeffs.a1 * state.y1 -
-        coeffs.a2 * state.y2;
+    const feedforward = coeffs.b0 * input + coeffs.b1 * state.x1 + coeffs.b2 * state.x2;
+    const output = feedforward - coeffs.a1 * state.y1 - coeffs.a2 * state.y2;
     state.x2 = state.x1;
     state.x1 = input;
     state.y2 = state.y1;
@@ -128,18 +124,8 @@ function simulateDelayGraph(options: {
     const lowcutStateR = createBiquadState();
     const highcutStateR = createBiquadState();
 
-    let lowcutCoeffs = webAudioBiquadCoeffs(
-        fbLowcut.type,
-        fbLowcut.frequency.value,
-        fbLowcut.Q.value,
-        SAMPLE_RATE
-    );
-    let highcutCoeffs = webAudioBiquadCoeffs(
-        fbHighcut.type,
-        fbHighcut.frequency.value,
-        fbHighcut.Q.value,
-        SAMPLE_RATE
-    );
+    let lowcutCoeffs = webAudioBiquadCoeffs(fbLowcut.type, fbLowcut.frequency.value, fbLowcut.Q.value, SAMPLE_RATE);
+    let highcutCoeffs = webAudioBiquadCoeffs(fbHighcut.type, fbHighcut.frequency.value, fbHighcut.Q.value, SAMPLE_RATE);
 
     let writeIndex = 0;
     let allFinite = true;
@@ -155,12 +141,7 @@ function simulateDelayGraph(options: {
         if (options.onBlock && frame % BLOCK_SIZE === 0) {
             const updatedParams = options.onBlock(Math.floor(frame / BLOCK_SIZE), blockCount);
             applyDelayParams(device, updatedParams);
-            lowcutCoeffs = webAudioBiquadCoeffs(
-                fbLowcut.type,
-                fbLowcut.frequency.value,
-                fbLowcut.Q.value,
-                SAMPLE_RATE
-            );
+            lowcutCoeffs = webAudioBiquadCoeffs(fbLowcut.type, fbLowcut.frequency.value, fbLowcut.Q.value, SAMPLE_RATE);
             highcutCoeffs = webAudioBiquadCoeffs(
                 fbHighcut.type,
                 fbHighcut.frequency.value,
@@ -175,16 +156,8 @@ function simulateDelayGraph(options: {
         const delayedL = bufferL[readIndex] ?? 0;
         const delayedR = bufferR[readIndex] ?? 0;
 
-        const filteredL = stepBiquad(
-            highcutStateL,
-            stepBiquad(lowcutStateL, delayedL, lowcutCoeffs),
-            highcutCoeffs
-        );
-        const filteredR = stepBiquad(
-            highcutStateR,
-            stepBiquad(lowcutStateR, delayedR, lowcutCoeffs),
-            highcutCoeffs
-        );
+        const filteredL = stepBiquad(highcutStateL, stepBiquad(lowcutStateL, delayedL, lowcutCoeffs), highcutCoeffs);
+        const filteredR = stepBiquad(highcutStateR, stepBiquad(lowcutStateR, delayedR, lowcutCoeffs), highcutCoeffs);
 
         bufferL[writeIndex] = inputL + feedback.gain.value * filteredL;
         bufferR[writeIndex] = inputR + feedback.gain.value * filteredR;
@@ -231,6 +204,11 @@ describe('createDelay', () => {
         expect(device.outputNode).toBe(merger);
         expect(device.nodes).toEqual([splitter, dry, wet, delay, feedback, merger, fbLowcut, fbHighcut]);
 
+        expect(dry.gain.value).toBe(0.7);
+        expect(wet.gain.value).toBe(0.3);
+        expect(delay.delayTime.value).toBe(0.25);
+        expect(feedback.gain.value).toBe(0.4);
+
         expect(fbLowcut.type).toBe('highpass');
         expect(fbLowcut.frequency.value).toBe(80);
         expect(fbLowcut.Q.value).toBeCloseTo(BUTTERWORTH_Q_DB, 10);
@@ -239,10 +217,15 @@ describe('createDelay', () => {
         expect(fbHighcut.frequency.value).toBe(12_000);
         expect(fbHighcut.Q.value).toBeCloseTo(BUTTERWORTH_Q_DB, 10);
 
+        expect(splitter.connectedTo).toContain(dry);
+        expect(splitter.connectedTo).toContain(delay);
         expect(delay.connectedTo).toContain(fbLowcut);
         expect(fbLowcut.connectedTo).toContain(fbHighcut);
         expect(fbHighcut.connectedTo).toContain(feedback);
         expect(feedback.connectedTo).toContain(delay);
+        expect(delay.connectedTo).toContain(wet);
+        expect(dry.connectedTo).toContain(merger);
+        expect(wet.connectedTo).toContain(merger);
     });
 
     it('keeps a quiet stereo impulse bounded and decaying at 0.95 feedback across fixed cutoff pairs', () => {
@@ -305,13 +288,17 @@ describe('createDelay', () => {
         const toggleStats = simulateDelayGraph({
             seconds: 12,
             initialParams: baseParams,
-            onBlock: (blockIndex) =>
-                blockIndex % 2 === 1
-                    ? { 'delay-lowcut': 1_000, 'delay-highcut': 2_000 }
-                    : { 'delay-lowcut': 80, 'delay-highcut': 12_000 },
+            onBlock: (blockIndex) => {
+                if (blockIndex % 2 === 1) {
+                    return { 'delay-lowcut': 1_000, 'delay-highcut': 2_000 };
+                }
+                return { 'delay-lowcut': 80, 'delay-highcut': 12_000 };
+            },
         });
 
         expect(toggleStats.allFinite).toBe(true);
+        expect(toggleStats.globalPeakL).toBeLessThan(1);
+        expect(toggleStats.globalPeakR).toBeLessThan(1);
         expect(toggleStats.firstSecondPeakL).toBeGreaterThan(0);
         expect(toggleStats.firstSecondPeakR).toBeGreaterThan(0);
         expect(toggleStats.lastSecondPeakL).toBeLessThan(toggleStats.firstSecondPeakL * 0.05);
