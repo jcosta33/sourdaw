@@ -1,6 +1,7 @@
 //! Engine lifecycle tests, grouped by subject with shared slot and retirement
 //! fixtures in `support`.
 
+mod buffer_reconfigure;
 mod locks;
 mod recovery;
 mod replacement;

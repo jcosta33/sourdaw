@@ -25,7 +25,7 @@ pub(crate) mod device;
 pub mod retrospective;
 /// Why an engine has no capture side. The device seam itself stays internal;
 /// its refusal is the one part of it a host has to be able to name.
-pub use device::InputOpenRefusal;
+pub use device::{BufferSizeRange, InputOpenRefusal};
 pub mod engine_events;
 mod float_mode;
 pub mod hosted_touch;
@@ -50,6 +50,7 @@ pub use audio_thread::AudioThreadError;
 pub use engine_handle::CommandError;
 pub use engine_handle::DefaultPeriodRetryError;
 pub use engine_handle::EngineBootError;
+pub use engine_handle::EngineOpenOptions;
 pub use engine_handle::EngineStartError;
 pub use engine_handle::GraphBatchError;
 pub use engine_handle::GroupedProjectTake;
@@ -276,4 +277,8 @@ pub struct EngineHandle {
     /// nothing, so what crosses is what the device was actually handed.
     master_pcm_left_rx: Consumer<f32>,
     master_pcm_right_rx: Consumer<f32>,
+    requested_buffer_frames: Option<usize>,
+    negotiated_buffer_frames: Option<usize>,
+    supported_buffer_size_range: Option<BufferSizeRange>,
+    active_project_takes: Vec<Arc<AtomicBool>>,
 }

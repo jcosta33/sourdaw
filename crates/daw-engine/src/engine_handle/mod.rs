@@ -10,7 +10,7 @@ mod timeline;
 
 pub use capture::PreparedCaptureRegistration;
 pub use commands::{CommandError, GraphBatchError};
-pub use startup::{DefaultPeriodRetryError, EngineBootError, EngineStartError};
+pub use startup::{DefaultPeriodRetryError, EngineBootError, EngineOpenOptions, EngineStartError};
 pub use take_requests::{
     GroupedProjectTake, GroupedProjectTakeRequest, GroupedProjectTakeRoute,
     GroupedProjectTakeTicket, GroupedProjectTakeTrack, ProjectTake, ProjectTakeEndpoint,

@@ -118,6 +118,8 @@ pub struct AppState {
     /// The offline renders in flight, by the id their caller named, and the
     /// cancels that arrived before their render did.
     pub offline_renders: Arc<Mutex<crate::commands::offline_plugins::OfflineRenders>>,
+    /// User-preferred audio output buffer size in frames (`None` = backend default).
+    pub preferred_buffer_frames: Arc<Mutex<Option<usize>>>,
 }
 
 impl AppState {
@@ -211,6 +213,7 @@ impl Default for AppState {
             offline_renders: Arc::new(Mutex::new(
                 crate::commands::offline_plugins::OfflineRenders::default(),
             )),
+            preferred_buffer_frames: Arc::new(Mutex::new(None)),
         }
     }
 }

@@ -8,9 +8,12 @@ use super::capture::{
 use super::MAX_CALLBACK_FRAMES;
 use super::{AudioThreadError, DeviceRenderer, OwnerCommand, RenderLiveness};
 use crate::capture_clock::CaptureClock;
+#[cfg(any(not(windows), test))]
+use crate::device::BufferSizeRange;
 use crate::device::{
-    DeviceOpenRequest, InputBackend, OpenInput, OpenOutput, OutputBackend, OutputTiming,
-    PlatformInputStream, PlatformOutputBackend, PlatformStream, RenderFn, StreamErrorFn,
+    DeviceOpenRequest, InputBackend, NegotiatedOutput, OpenInput, OpenOutput, OutputBackend,
+    OutputTiming, PlatformInputStream, PlatformOutputBackend, PlatformStream, RenderFn,
+    StreamErrorFn,
 };
 use crate::engine_events::{EngineEvent, StreamErrorKind, StreamSide};
 use crate::midi::diagnostics::ActiveMidiRtDiagnosticsSnapshot;
@@ -89,10 +92,24 @@ pub(crate) fn negotiated_buffer_size(supported: &cpal::SupportedBufferSize) -> c
 #[cfg(any(not(windows), test))]
 pub(crate) fn effective_buffer_size(
     supported: &cpal::SupportedBufferSize,
+    requested_buffer_frames: Option<usize>,
     force_default: bool,
 ) -> cpal::BufferSize {
     if force_default {
         return cpal::BufferSize::Default;
+    }
+
+    if let Some(requested) = requested_buffer_frames.filter(|&frames| frames > 0) {
+        return match *supported {
+            cpal::SupportedBufferSize::Range { min, max } => {
+                BufferSizeRange::new(min as usize, max as usize, 1)
+                    .and_then(|range| range.clamp_request(requested, MAX_CALLBACK_FRAMES))
+                    .map_or(cpal::BufferSize::Default, |frames| {
+                        cpal::BufferSize::Fixed(frames as cpal::FrameCount)
+                    })
+            }
+            cpal::SupportedBufferSize::Unknown => cpal::BufferSize::Default,
+        };
     }
 
     super::negotiated_buffer_size(supported)
@@ -354,6 +371,30 @@ impl Drop for OwnedDeviceStreams {
     }
 }
 
+pub(super) fn open_negotiated_output<B: OutputBackend>(
+    requested_buffer_frames: Option<usize>,
+    force_default_buffer: bool,
+    negotiated_out: &OnceLock<NegotiatedOutput>,
+) -> Result<(B::Open, NegotiatedOutput), AudioThreadError> {
+    let open = B::open_default_output(DeviceOpenRequest {
+        force_default_period: force_default_buffer,
+        requested_buffer_frames,
+        // WASAPI Exclusive is an explicit user opt-in. No engine setting is
+        // wired to it yet, so every open today takes the shared default; the
+        // flag exists on the seam so wiring the setting is a one-line change
+        // here and nowhere else.
+        exclusive: false,
+    })?;
+
+    let negotiated = open.negotiated();
+    if negotiated.channels == 0 {
+        return Err(AudioThreadError::ZeroOutputChannels);
+    }
+
+    let _ = negotiated_out.set(negotiated);
+    Ok((open, negotiated))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_audio_stream(
     command_rx: Consumer<GraphCommand>,
@@ -365,8 +406,9 @@ pub(super) fn build_audio_stream(
     meter_tx: Input<MeterSnapshot>,
     engine_event_tx: Producer<EngineEvent>,
     capture_event_tx: Option<Producer<EngineEvent>>,
+    requested_buffer_frames: Option<usize>,
     force_default_buffer: bool,
-    sample_rate_out: &OnceLock<f32>,
+    negotiated_out: &OnceLock<NegotiatedOutput>,
     input_latency_slot: &Arc<AtomicUsize>,
     output_buffer_frames_slot: &Arc<AtomicUsize>,
     output_path_frames_slot: &Arc<AtomicUsize>,
@@ -381,22 +423,13 @@ pub(super) fn build_audio_stream(
     master_pcm_left_tx: Producer<f32>,
     master_pcm_right_tx: Producer<f32>,
 ) -> Result<OwnedDeviceStreams, AudioThreadError> {
-    let open = PlatformOutputBackend::open_default_output(DeviceOpenRequest {
-        force_default_period: force_default_buffer,
-        // WASAPI Exclusive is an explicit user opt-in. No engine setting is
-        // wired to it yet, so every open today takes the shared default; the
-        // flag exists on the seam so wiring the setting is a one-line change
-        // here and nowhere else.
-        exclusive: false,
-    })?;
-
-    let negotiated = open.negotiated();
-    if negotiated.channels == 0 {
-        return Err(AudioThreadError::ZeroOutputChannels);
-    }
+    let (open, negotiated) = open_negotiated_output::<PlatformOutputBackend>(
+        requested_buffer_frames,
+        force_default_buffer,
+        negotiated_out,
+    )?;
 
     let sample_rate = negotiated.sample_rate;
-    let _ = sample_rate_out.set(sample_rate);
     let scheduler = AudioScheduler::with_rt_diagnostics(
         command_rx,
         retired_tx,

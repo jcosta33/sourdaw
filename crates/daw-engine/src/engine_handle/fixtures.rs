@@ -13,7 +13,7 @@ use crate::timeline::{timeline_rt_diagnostics_channel, TimelineRtDiagnosticsRead
 use crate::EngineHandle;
 use crate::MASTER_PCM_RING_CAPACITY;
 use rtrb::{Consumer, Producer, RingBuffer};
-use std::sync::atomic::{AtomicBool, AtomicU8};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
@@ -81,7 +81,31 @@ pub(crate) fn engine_handle_fixture(
         retrospective: crate::retrospective::retrospective_capture().0,
         master_pcm_left_rx,
         master_pcm_right_rx,
+        requested_buffer_frames: None,
+        negotiated_buffer_frames: None,
+        supported_buffer_size_range: None,
+        active_project_takes: Vec::new(),
     })
+}
+
+#[cfg(any(test, feature = "command-capture-fixture"))]
+impl EngineHandle {
+    pub fn set_negotiated_buffer_for_test(
+        &mut self,
+        requested: Option<usize>,
+        negotiated: Option<usize>,
+        supported: Option<crate::BufferSizeRange>,
+    ) {
+        self.requested_buffer_frames = requested;
+        self.negotiated_buffer_frames = negotiated;
+        self.supported_buffer_size_range = supported;
+    }
+
+    pub fn push_active_project_take_for_test(&mut self, active: Arc<AtomicBool>) {
+        self.active_project_takes
+            .retain(|flag| flag.load(Ordering::Acquire));
+        self.active_project_takes.push(active);
+    }
 }
 
 /// A command-capture handle, the consumer its commands land in, and the

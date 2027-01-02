@@ -323,6 +323,51 @@ pub fn drain_pending_recording_commits(instance: &mut CrumbsInstanceData) {
     }
 }
 
+/// Whether any Crumbs instance currently holds an incomplete recording take.
+pub(crate) fn has_active_recording(crumbs: &CrumbsState) -> bool {
+    let instances = crumbs
+        .instances
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    instances.values().any(|instance| {
+        instance
+            .recording()
+            .take
+            .as_ref()
+            .is_some_and(|take| !take.complete.load(Ordering::Acquire))
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn insert_active_take_for_test(
+    crumbs: &CrumbsState,
+    instance_id: &str,
+) -> Arc<NativeTakeSession> {
+    let take = Arc::new(NativeTakeSession::new(
+        instance_id.to_string(),
+        1,
+        1,
+        Arc::new(AtomicU64::new(0)),
+        Arc::new(CrumbsSlotLifetime::default()),
+        std::sync::Weak::<crate::events::NoopEventSink>::new(),
+    ));
+    let mut writes = DormantCrumbsWrites::default();
+    writes.recording.take = Some(Arc::clone(&take));
+    let instance = CrumbsInstanceData {
+        samples: HashMap::new(),
+        metering: Arc::new(CrumbsMetering::default()),
+        engine_slot: CrumbsEngineSlot::Dormant(writes),
+        next_sample_id: 1,
+        pending_mirror: Vec::new(),
+    };
+    crumbs
+        .instances
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(instance_id.to_string(), instance);
+    take
+}
+
 /// Managed state for crumbs instances.
 pub struct CrumbsState {
     pub instances: Arc<Mutex<HashMap<String, CrumbsInstanceData>>>,

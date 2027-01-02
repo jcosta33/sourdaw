@@ -17,8 +17,8 @@ use super::policy::{
 use super::transaction::{run_buffer_transaction, BufferTransaction};
 use crate::capture_clock::PresentationTime;
 use crate::device::{
-    DeviceOpenRequest, NegotiatedOutput, OpenOutput, OutputBackend, OutputDeviceError,
-    OutputTiming, RenderFn, StreamErrorFn,
+    BufferSizeRange, DeviceOpenRequest, NegotiatedOutput, OpenOutput, OutputBackend,
+    OutputDeviceError, OutputTiming, RenderFn, StreamErrorFn,
 };
 use crate::engine_events::StreamErrorKind;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -930,6 +930,7 @@ struct StreamRuntime {
     lease: RenderLease,
     format: DeviceFormat,
     buffer_frames: u32,
+    supported_buffer_size_range: Option<BufferSizeRange>,
     exclusive: bool,
     scratch: Vec<f32>,
     submitted_frames: Arc<AtomicU64>,
@@ -985,6 +986,8 @@ impl StreamRuntime {
         NegotiatedOutput {
             sample_rate: self.format.rate as f32,
             channels: usize::from(self.format.channels),
+            granted_buffer_frames: Some(self.buffer_frames as usize),
+            supported_buffer_size_range: self.supported_buffer_size_range,
         }
     }
 
@@ -1264,8 +1267,11 @@ fn attach_owned_stream(
         &mut negotiation,
         request.exclusive,
         request.force_default_period,
+        request.requested_buffer_frames,
     )
     .map_err(|failure| WasapiOutputError::Negotiation(NegotiationError(failure)))?;
+    let supported_buffer_size_range =
+        policy::supported_buffer_size_range_from_periods(plan.supported_periods);
     report_negotiated_plan(&plan);
     let initialized = negotiation
         .initialized
@@ -1311,6 +1317,7 @@ fn attach_owned_stream(
         lease,
         format: initialized.format,
         buffer_frames,
+        supported_buffer_size_range,
         exclusive: initialized.exclusive,
         scratch,
         submitted_frames,

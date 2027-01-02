@@ -88,12 +88,147 @@ fn the_fallback_build_asks_for_nothing_even_where_negotiation_would_intervene() 
     let negotiable = SupportedBufferSize::Range { min: 64, max: 8192 };
 
     assert_eq!(
-        super::effective_buffer_size(&negotiable, false),
+        super::effective_buffer_size(&negotiable, None, false),
         BufferSize::Fixed(super::PREFERRED_BUFFER_FRAMES)
     );
     assert_eq!(
-        super::effective_buffer_size(&negotiable, true),
+        super::effective_buffer_size(&negotiable, Some(0), false),
+        BufferSize::Fixed(super::PREFERRED_BUFFER_FRAMES)
+    );
+    assert_eq!(
+        super::effective_buffer_size(&negotiable, None, true),
         BufferSize::Default
+    );
+}
+
+struct FakeOutputBackend;
+struct FakeOpenOutput {
+    negotiated: crate::device::NegotiatedOutput,
+}
+
+std::thread_local! {
+    static FAKE_SUPPORTED_BUFFER_SIZE: std::cell::Cell<SupportedBufferSize> =
+        const { std::cell::Cell::new(SupportedBufferSize::Range { min: 128, max: 2048 }) };
+}
+
+impl crate::device::OutputBackend for FakeOutputBackend {
+    type Open = FakeOpenOutput;
+
+    fn open_default_output(
+        request: crate::device::DeviceOpenRequest,
+    ) -> Result<Self::Open, crate::device::OutputDeviceError> {
+        let supported = FAKE_SUPPORTED_BUFFER_SIZE.with(|slot| slot.get());
+        let buffer_size = super::effective_buffer_size(
+            &supported,
+            request.requested_buffer_frames,
+            request.force_default_period,
+        );
+        let supported_buffer_size_range = match supported {
+            SupportedBufferSize::Range { min, max } => {
+                crate::device::BufferSizeRange::new(min as usize, max as usize, 1)
+            }
+            SupportedBufferSize::Unknown => None,
+        };
+        let granted_buffer_frames = match buffer_size {
+            BufferSize::Fixed(frames) => Some(frames as usize),
+            BufferSize::Default => None,
+        };
+        Ok(FakeOpenOutput {
+            negotiated: crate::device::NegotiatedOutput {
+                sample_rate: 48_000.0,
+                channels: 2,
+                granted_buffer_frames,
+                supported_buffer_size_range,
+            },
+        })
+    }
+}
+
+impl crate::device::OpenOutput for FakeOpenOutput {
+    type Stream = ();
+
+    fn negotiated(&self) -> crate::device::NegotiatedOutput {
+        self.negotiated
+    }
+
+    fn start(
+        self,
+        _render: crate::device::RenderFn,
+        _on_error: crate::device::StreamErrorFn,
+    ) -> Result<Self::Stream, crate::device::OutputDeviceError> {
+        Ok(())
+    }
+}
+
+fn open_fake_output(
+    supported: SupportedBufferSize,
+    requested_buffer_frames: Option<usize>,
+    force_default_buffer: bool,
+) -> crate::device::NegotiatedOutput {
+    FAKE_SUPPORTED_BUFFER_SIZE.with(|slot| slot.set(supported));
+    let out = std::sync::OnceLock::new();
+    let (_open, negotiated) = super::super::stream::open_negotiated_output::<FakeOutputBackend>(
+        requested_buffer_frames,
+        force_default_buffer,
+        &out,
+    )
+    .expect("fake output opens");
+    assert_eq!(out.get().copied(), Some(negotiated));
+    negotiated
+}
+
+#[test]
+fn requesting_a_buffer_size_clamps_to_the_supported_range_and_reports_bounds() {
+    let bounded = SupportedBufferSize::Range {
+        min: 128,
+        max: 2048,
+    };
+    let expected_range = crate::device::BufferSizeRange::new(128, 2048, 1);
+
+    for (requested, expected_granted) in [(64, 128), (256, 256), (4096, 2048)] {
+        let negotiated = open_fake_output(bounded, Some(requested), false);
+        assert_eq!(negotiated.granted_buffer_frames, Some(expected_granted));
+        assert_eq!(negotiated.supported_buffer_size_range, expected_range);
+    }
+
+    let wide = SupportedBufferSize::Range { min: 64, max: 8192 };
+    let clamped_to_ceiling = open_fake_output(wide, Some(8192), false);
+    assert_eq!(
+        clamped_to_ceiling.granted_buffer_frames,
+        Some(super::MAX_CALLBACK_FRAMES)
+    );
+    assert_eq!(
+        clamped_to_ceiling.supported_buffer_size_range,
+        crate::device::BufferSizeRange::new(64, 8192, 1)
+    );
+}
+
+#[test]
+fn unrequested_or_unknown_or_fallback_opens_preserve_default_non_intervention() {
+    let bounded = SupportedBufferSize::Range { min: 64, max: 2048 };
+    let unrequested = open_fake_output(bounded, None, false);
+    assert_eq!(unrequested.granted_buffer_frames, None);
+    assert_eq!(
+        unrequested.supported_buffer_size_range,
+        crate::device::BufferSizeRange::new(64, 2048, 1)
+    );
+
+    let unknown = open_fake_output(SupportedBufferSize::Unknown, Some(256), false);
+    assert_eq!(unknown.granted_buffer_frames, None);
+    assert_eq!(unknown.supported_buffer_size_range, None);
+
+    let fallback = open_fake_output(
+        SupportedBufferSize::Range {
+            min: 128,
+            max: 2048,
+        },
+        Some(256),
+        true,
+    );
+    assert_eq!(fallback.granted_buffer_frames, None);
+    assert_eq!(
+        fallback.supported_buffer_size_range,
+        crate::device::BufferSizeRange::new(128, 2048, 1)
     );
 }
 
