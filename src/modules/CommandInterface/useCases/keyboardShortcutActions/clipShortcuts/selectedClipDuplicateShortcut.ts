@@ -1,18 +1,19 @@
+import { logger } from '#/infra/logger/appLogger';
 import { clipSelectionStore } from '#/modules/Arrangement/stores';
-import { executeUndoableDuplicateTimeRange } from '#/modules/Arrangement/useCases';
-import { pushUndoEntry } from '#/modules/Command/useCases';
+import { executeUserAppAction } from '#/modules/Command/useCases';
 
 import { enqueueClipDuplicate } from './enqueueClipDuplicate';
 
 import type { AppAction } from '#/utils/handlerContract';
 
 function duplicateTimeRange(startBeat: number, endBeat: number): void {
-    const transaction = executeUndoableDuplicateTimeRange(startBeat, endBeat);
-    if (!transaction) {
-        return;
-    }
-    pushUndoEntry('Duplicate Time Range', transaction.undo, transaction.redo, {
-        restoresBufferIds: transaction.restoresBufferIds,
+    void Promise.resolve(
+        executeUserAppAction({
+            type: 'duplicateTimeRange',
+            payload: { startBeat, endBeat },
+        })
+    ).catch((error: unknown) => {
+        logger.error(new Error('Keyboard shortcut duplicate time range failed', { cause: error }));
     });
 }
 
