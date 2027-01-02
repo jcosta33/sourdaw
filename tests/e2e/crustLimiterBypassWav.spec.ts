@@ -218,24 +218,24 @@ async function exportWav(page: Page, path: string): Promise<Wav> {
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
+        const wav = dialog.getByTestId('export-format-wav');
+        await expect(wav).toBeChecked();
         for (const name of ['MP3', 'FLAC', 'Ogg Vorbis', 'Opus']) {
-            await expect(dialog.getByRole('checkbox', { name: new RegExp(name) })).toHaveAttribute(
-                'aria-checked',
-                'false'
-            );
+            await expect(dialog.getByRole('checkbox', { name: new RegExp(name) })).not.toBeChecked();
         }
+        const mp3 = dialog.getByRole('checkbox', { name: 'MP3', exact: true });
+        await mp3.check();
+        await expect(mp3).toBeChecked();
+        await mp3.uncheck();
+        await expect(mp3).not.toBeChecked();
+        await expect(wav).toBeChecked();
         await dialog.getByRole('radio', { name: 'Whole project', exact: true }).check();
-        await dialog.getByLabel('Output channels', { exact: true }).selectOption('2');
-        await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
-        await dialog.getByRole('button', { name: '32-bit', exact: true }).click();
-        await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
-        await dialog.getByRole('button', { name: 'Off', exact: true }).click();
-        await expect(dialog.getByRole('button', { name: 'As mixed', exact: true })).toHaveAttribute(
-            'aria-pressed',
-            'true'
-        );
-        await expect(dialog.getByRole('button', { name: 'Off', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        await dialog.getByRole('radio', { name: 'Stereo', exact: true }).check();
+        for (const name of ['48.0k', '32-bit', 'As mixed', 'Off']) {
+            await dialog.getByRole('radio', { name, exact: true }).click();
+        }
+        await expect(dialog.getByRole('radio', { name: 'As mixed', exact: true })).toBeChecked();
+        await expect(dialog.getByRole('radio', { name: 'Off', exact: true })).toBeChecked();
         await dialog.getByLabel('Auto-detect', { exact: true }).setChecked(false);
         await dialog.getByLabel('Tail seconds', { exact: true }).fill('0');
         await dialog.getByRole('button', { name: 'Export mixdown', exact: true }).click();
