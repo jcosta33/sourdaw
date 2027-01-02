@@ -46,7 +46,7 @@ function makeTrack(overrides: {
             bypassed: device.bypassed ?? false,
             parameterValues: {},
         })),
-        sends: overrides.sends ?? [],
+        sends: (overrides.sends ?? []).map((send) => ({ busId: send.busId, level: 1, preFader: false })),
     };
 }
 
