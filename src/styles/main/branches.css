@@ -1,5 +1,10 @@
 /* Branches modal dialog: lifted sheet, lineage rail graph, branch lanes, and footer form. */
 .branches-dialog-surface {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 100%;
+    overflow-y: auto;
     width: 640px;
     max-width: calc(100vw - 2rem);
     border-radius: 6px;
@@ -38,6 +43,7 @@
 
 .branches-header {
     display: flex;
+    flex-shrink: 0;
     align-items: center;
     height: 62px;
     padding: 3px 16px 0 24px;
@@ -53,6 +59,9 @@
 
 .branches-lanes {
     position: relative;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 0 24px;
 }
 
@@ -123,6 +132,7 @@
 }
 
 .branches-note {
+    flex-shrink: 0;
     padding: 12px 24px 18px;
     font-size: 11px;
     line-height: 15px;
@@ -131,11 +141,13 @@
 }
 
 .branches-hair {
+    flex-shrink: 0;
     height: 1px;
     background: var(--color-border-soft);
 }
 
 .branches-footer {
+    flex-shrink: 0;
     padding: 16px 24px 20px;
 }
 

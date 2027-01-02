@@ -211,7 +211,7 @@ describe('NotificationToast placement over modal dialogs', () => {
         expect(toast.style.left).toBe('50%');
         expect(toast.style.right).toBe('auto');
         expect(toast.style.transform).toBe('translateX(-50%)');
-        expect(toast.style.width).toBe('min(640px, calc(100vw - 24px))');
+        expect(toast.style.width).toBe('min(640px, -24px + 100vw)');
         expect(toast.style.maxWidth).toBe('none');
         expect(toast.style.maxHeight).toBe('180px');
         expect(toast.style.opacity).not.toBe('0');
@@ -291,6 +291,9 @@ describe('NotificationToast placement over modal dialogs', () => {
         await settle();
         expect(dialog).not.toHaveAttribute('data-notice-top-clearance');
         expect(dialog.style.getPropertyValue('--notice-top-clearance')).toBe('');
+        expect(toast.style.top).toBe('');
+        expect(toast.style.width).toBe('');
+        expect(toast.style.maxHeight).toBe('');
     });
 
     it('clears the previous dialog inset when a narrower dialog opens on top', async () => {
@@ -333,8 +336,9 @@ describe('NotificationToast placement over modal dialogs', () => {
         expect(dialog.style.getPropertyValue('--notice-top-clearance')).toBe('116px');
 
         boxes.card = new DOMRect(320, 12, 640, 72);
-        emitNotice('Updated warning message');
+        emitNotice('Critical export error', 'error');
         await settle();
+        expect(toast).toHaveTextContent('Critical export error');
         expect(dialog.style.getPropertyValue('--notice-top-clearance')).toBe('92px');
     });
 

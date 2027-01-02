@@ -82,9 +82,9 @@ const settle = async (): Promise<void> => {
 
 describe('ExportDialog notice placement integration', () => {
     beforeEach(() => {
-        fillAudioEngineToken();
         localStorage.removeItem(exportSettingsKey);
         injectDependencies(onNotification, { eventBus: mockEventBus });
+        fillAudioEngineToken();
         sizeWatches.length = 0;
         viewport.width = 1280;
         viewport.height = 720;

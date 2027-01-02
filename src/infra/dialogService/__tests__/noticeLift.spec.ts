@@ -131,10 +131,6 @@ describe('findNoticePlacement', () => {
         });
 
         expect(placement).toEqual({ kind: 'top-dock', maxHeight: 180, topClearance: 80 });
-        if (placement.kind === 'top-dock') {
-            const dockedBottom = 12 + Math.min(60, placement.maxHeight);
-            expect(placement.topClearance).toBeGreaterThanOrEqual(dockedBottom + 8);
-        }
     });
 
     it('top-docks for Preferences (920x640) at 1280x720', () => {
