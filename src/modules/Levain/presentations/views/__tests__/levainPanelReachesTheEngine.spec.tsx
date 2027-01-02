@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { initDeviceStateReconciliation } from '#/app/initDeviceStateReconciliation';
@@ -208,6 +209,7 @@ describe('LevainPanel edits reach the live engine', () => {
             writeNativeBuiltinParameters,
             sendNativeLiveMidiControl,
         });
+        fillAudioEngineToken();
         setNotificationEventBus({ emit: vi.fn(() => Promise.resolve()), on: vi.fn() });
 
         trackStore.set({ ...defaultTrackState, tracks: makeLevainTracks() });
@@ -277,6 +279,7 @@ describe('LevainPanel edits reach the live engine', () => {
             writeNativeBuiltinParameters,
             sendNativeLiveMidiControl,
         });
+        fillAudioEngineToken();
         setNotificationEventBus({ emit: vi.fn(() => Promise.resolve()), on: vi.fn() });
         render(<LevainPanel deviceId={DEVICE_ID} />);
 

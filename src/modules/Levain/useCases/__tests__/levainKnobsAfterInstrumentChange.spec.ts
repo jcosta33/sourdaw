@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { initDeviceStateReconciliation } from '#/app/initDeviceStateReconciliation';
@@ -254,13 +255,14 @@ describe('Levain knobs across an instrument change', () => {
         registerHandlerMap(getArrangementHandlers());
         registerHandlerMap(getLevainHandlers());
         clearUndoHistory();
-        setNotificationEventBus({ emit: vi.fn(() => Promise.resolve()), on: vi.fn() });
         mocks.autoLoadLevainSamples.mockReset();
         mocks.autoLoadLevainSamples.mockResolvedValue(BANK_MICS);
         worklet = freshCarrier();
         native = freshCarrier();
         workletPort = port();
         injectCarriers();
+        fillAudioEngineToken();
+        setNotificationEventBus({ emit: vi.fn(() => Promise.resolve()), on: vi.fn() });
         seedViolins();
         levainStore.set({});
         await registerLevainDevice(DEVICE_ID, workletDevice(worklet), workletPort);
