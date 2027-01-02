@@ -133,10 +133,10 @@ export function removeDeliveredLane(root: string, expected: DeliveredLane): void
             }
         }
     };
-    const ref = 'refs/heads/' + branch;
+    const ref = `refs/heads/${branch}`;
     const assertDirectRef = () => {
         const state = shell.capture('git', ['for-each-ref', '--format=%(refname) %(objectname) %(symref)', ref]);
-        if (state !== ref + ' ' + expected.head) {
+        if (state !== `${ref} ${expected.head}`) {
             throw new CleanupRefusal('local branch changed; branch retained');
         }
     };

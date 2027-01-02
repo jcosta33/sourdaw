@@ -32,9 +32,7 @@ const RELEASE_TOOLING_METADATA = new Set([
 
 const TRUSTED_TOOLING_METADATA = new Set(['scripts/trusted-github/command-closures.json']);
 
-const OPERATIONAL_PACKAGE_SCRIPTS = new Map([
-    ['retarget:plan', 'node scripts/retargetCapabilitySnapshot.ts'],
-]);
+const OPERATIONAL_PACKAGE_SCRIPTS = new Map([['retarget:plan', 'node scripts/retargetCapabilitySnapshot.ts']]);
 
 export type ValidationPlan = {
     version: 2;

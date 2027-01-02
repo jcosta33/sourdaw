@@ -257,7 +257,7 @@ export async function coordinateDelivery(
             dependencies.cleanupAfterDelivery(primaryRoot, cleanupLane);
         } catch (error) {
             const reason = error instanceof CleanupRefusal ? error.message : 'Git or filesystem operation failed';
-            const path = cleanupLane.path.replace(/[\x00-\x1f\x7f]/g, '?').slice(0, 240);
+            const path = cleanupLane.path.replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '?').slice(0, 240);
             dependencies.reportCleanupFailure?.(
                 `Delivery completed; local cleanup stopped for ${path}: ${reason}. Inspect the lane and branch before manual cleanup.`
             );
