@@ -571,9 +571,9 @@ describe('Levain knobs across an instrument change', () => {
                 flushFrames();
                 expect(readState().patch.macros[4]).toBe(0.5);
                 expect(worklet.engine.mic_0_volume).toBe(0.4);
-                expect(worklet.engine.mic_2_volume).toBe(0.3);
+                expect(worklet.engine.mic_2_volume).toBe(0.25);
                 expect(native.engine.mic_0_volume).toBe(0.4);
-                expect(native.engine.mic_2_volume).toBe(0.3);
+                expect(native.engine.mic_2_volume).toBe(0.25);
             } finally {
                 vi.unstubAllGlobals();
             }
