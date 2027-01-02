@@ -30,6 +30,7 @@ export type PullRequestSnapshot = {
     createdAt: string;
     state: string;
     isDraft: boolean;
+    isCrossRepository?: boolean;
     title: string;
     body: string | null;
     headRefName: string;
@@ -265,7 +266,7 @@ export type DeliveryAuthentication = {
 export type DeliverySerialization = PullRequestMutationSerialization;
 
 export type DeliveryCoordinatorDependencies = {
-    cleanupAfterDelivery?: (primaryRoot: string, head: string) => Promise<void>;
+    prepareCleanup?: (primaryRoot: string, snapshot: PullRequestSnapshot) => () => void;
     reportCleanupFailure?: (message: string) => void;
     refreshCommitGraph?: (primaryRoot: string) => void;
     primaryRoot: () => string;

@@ -272,11 +272,8 @@ is blocked, hand off the lane path, tip, branch if present and blocker to an acc
   A `--relates` issue stays open. After native cleanup, follow
   [issue handback](references/lane-publication.md#issue-filing-and-reconciliation) for the original claim.
   An issueless PR skips this step.
-- Delivery attempts lane cleanup after receipt and tracker writes and release of its lock. If
-  cleanup is pending, run `pnpm lane:cleanup --status`; the scheduled worker retries. Manual
-  removal is `pnpm lane:remove <path>` from outside the lane.
-- Remove the leftover local branch with the applicable authority. Cleanup and `lane:remove`
-  leave it in place. See [remove or strand a lane](references/lane-operations.md#remove-or-strand-a-lane).
+- Follow [local cleanup after delivery](references/lane-operations.md#local-cleanup-after-delivery)
+  for the exact-lane attempt and pending cleanup handling.
 
 #### Local cleanup after delivery
 

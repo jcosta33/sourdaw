@@ -501,6 +501,7 @@ function pullRequestSnapshot(overrides: Partial<PullRequestSnapshot> = {}): Pull
         createdAt: '2026-09-18T12:00:00Z',
         state: 'OPEN',
         isDraft: false,
+        isCrossRepository: false,
         title: 'fix(delivery): keep recovery fenced',
         body: [
             '### 🎯 What does this PR do?',
@@ -733,8 +734,8 @@ async function coordinateMovedDeliveryHead(
         }),
         completeIssue: () => expect.fail('there is no closing issue'),
         deliver: deliverPullRequest,
-        cleanupAfterDelivery: async (_root, head) => {
-            queuedHeads.push(head);
+        prepareCleanup: (_root, snapshot) => () => {
+            queuedHeads.push(snapshot.headRefOid);
         },
     };
 
@@ -2142,7 +2143,7 @@ describe('package scripts and gitignore', () => {
         30_000
     );
 
-    it('sweeps and queues the verified merged recovery head after its preliminary classification moved', async () => {
+    it('sweeps the verified merged recovery head without binding local cleanup', async () => {
         const result = await coordinateMovedDeliveryHead('ordinary', true);
 
         expect(result.selectedHead).not.toBe(result.preliminaryHead);
@@ -2151,7 +2152,7 @@ describe('package scripts and gitignore', () => {
         expect(result.receiptPermissions).toEqual([]);
         expect(result.sweptHeads).toEqual([result.selectedHead]);
         expect(result.deletedRefs).toEqual([result.measurementRef]);
-        expect(result.queuedHeads).toEqual([result.selectedHead]);
+        expect(result.queuedHeads).toEqual([]);
         expect(result.mintedPermissions.every((permissions) => permissions.workflows === undefined)).toBe(true);
     }, 30_000);
 
@@ -2429,8 +2430,6 @@ describe('package scripts and gitignore', () => {
             'scripts/deliverLedgerMeasurement.ts',
             'scripts/deliverLedgerMeasurementShell.ts',
             'scripts/canonicalRecord.ts',
-            'scripts/cleanupLaneBookkeeping.ts',
-            'scripts/cleanupLanes.ts',
             'scripts/customLanePath.ts',
             'scripts/deliveryGit.ts',
             'scripts/deliveryLockLegacyIncidents.ts',
@@ -2464,8 +2463,6 @@ describe('package scripts and gitignore', () => {
             'scripts/lane-removal/removal.ts',
             'scripts/lane-removal/strand.ts',
             'scripts/lane-removal/shell.ts',
-            'scripts/lane-removal/cli.ts',
-            'scripts/removeLane.ts',
             'scripts/resource-guard/cli-args.ts',
             'scripts/resource-guard/contracts.ts',
             'scripts/resource-guard/lane.ts',
@@ -2659,8 +2656,6 @@ describe('package scripts and gitignore', () => {
                     'scripts/deliverLedgerMeasurement.ts',
                     'scripts/deliverLedgerMeasurementShell.ts',
                     'scripts/canonicalRecord.ts',
-                    'scripts/cleanupLaneBookkeeping.ts',
-                    'scripts/cleanupLanes.ts',
                     'scripts/customLanePath.ts',
                     'scripts/deliveryGit.ts',
                     'scripts/deliveryLockLegacyIncidents.ts',
@@ -2694,8 +2689,6 @@ describe('package scripts and gitignore', () => {
                     'scripts/lane-removal/removal.ts',
                     'scripts/lane-removal/strand.ts',
                     'scripts/lane-removal/shell.ts',
-                    'scripts/lane-removal/cli.ts',
-                    'scripts/removeLane.ts',
                     'scripts/resource-guard/cli-args.ts',
                     'scripts/resource-guard/contracts.ts',
                     'scripts/resource-guard/lane.ts',

@@ -1,4 +1,3 @@
-import { runCleanup } from '../cleanupLanes.ts';
 import {
     dispatchRequiredLedgerMeasurement,
     LedgerMeasurementDispatchRequired,
@@ -22,17 +21,24 @@ import {
     assertRequiredRepository,
     authenticateRole,
     authenticateTrackerAuthor,
+    githubAuthorizationGitEnv,
     isAuthorBotNodeId,
     resolvePrimaryRoot,
     spawnCapture,
     spawnRun,
 } from '../githubAppIdentity.ts';
-import { fail } from '../prContract.ts';
+import { captureDeliveredLane, removeDeliveredLane } from '../lane-removal/removal.ts';
+import { fail, PR_STATE } from '../prContract.ts';
 import { type PullRequestRemoteMutationBoundary, withPullRequestMutationLock } from '../pullRequestMutationLock.ts';
 import { shellPort as trackerIssueShellPort } from '../reconcileTrackerIssue.ts';
 import { completeTrackerIssue, type ReconcileTrackerIssuePort } from '../trackerIssueReconciliation.ts';
 
-import { type DeliveryAuthentication, type DeliveryCoordinatorDependencies, type ShellRunner } from './contracts.ts';
+import {
+    type DeliveryAuthentication,
+    type DeliveryCoordinatorDependencies,
+    type PullRequestSnapshot,
+    type ShellRunner,
+} from './contracts.ts';
 import { deliverPullRequest } from './delivery-flow.ts';
 import { shellPort } from './shell-port.ts';
 
@@ -62,8 +68,22 @@ function deliveryCaptureOptions(
 function defaultDeliveryCoordinatorDependencies(cwd: string): DeliveryCoordinatorDependencies {
     return {
         primaryRoot: () => resolvePrimaryRoot(),
-        cleanupAfterDelivery: async (primaryRoot, head) => {
-            await runCleanup(primaryRoot, head);
+        prepareCleanup: (primaryRoot, snapshot) => {
+            const shell = {
+                capture: (command: string, args: string[], options?: { preserveStdout?: true }) =>
+                    spawnCapture(command, args, {
+                        cwd: primaryRoot,
+                        env: githubAuthorizationGitEnv(),
+                        trim: options?.preserveStdout !== true,
+                    }),
+                run: (command: string, args: string[]) =>
+                    spawnRun(command, args, {
+                        cwd: primaryRoot,
+                        env: githubAuthorizationGitEnv(),
+                    }),
+            };
+            const lane = captureDeliveredLane(primaryRoot, snapshot, shell);
+            return () => removeDeliveredLane(primaryRoot, lane, shell);
         },
         reportCleanupFailure: (message) => console.error(message),
         refreshCommitGraph,
@@ -159,14 +179,108 @@ function countLedgerMeasurementWrites(
     };
 }
 
+type LocalCleanup = { kind: 'bound'; remove: () => void } | { kind: 'pending'; reason: string } | { kind: 'disabled' };
+
+function prepareLocalCleanup(
+    dependencies: DeliveryCoordinatorDependencies,
+    primaryRoot: string,
+    snapshot: PullRequestSnapshot,
+    classification: ReturnType<typeof classifyDeliveryTarget>
+): LocalCleanup {
+    if (dependencies.prepareCleanup === undefined) {
+        return { kind: 'disabled' };
+    }
+    if (classification.kind !== 'open') {
+        return { kind: 'pending', reason: 'no same-attempt lane binding' };
+    }
+    try {
+        return { kind: 'bound', remove: dependencies.prepareCleanup(primaryRoot, snapshot) };
+    } catch {
+        return { kind: 'pending', reason: 'could not bind the delivered lane' };
+    }
+}
+
+function trackSuccessfulMerge(port: ReturnType<typeof classifiedDeliveryPort>, number: number) {
+    const merge: { head: string | undefined; snapshot: PullRequestSnapshot | undefined } = {
+        head: undefined,
+        snapshot: undefined,
+    };
+    const trackedPort = {
+        ...port,
+        merge: (...args: Parameters<typeof port.merge>) => {
+            port.merge(...args);
+            merge.head = args[1].head;
+        },
+        pullRequest: (requestedNumber: number) => {
+            const snapshot = port.pullRequest(requestedNumber);
+            if (requestedNumber === number && merge.head !== undefined && snapshot.state === PR_STATE.MERGED) {
+                merge.snapshot = snapshot;
+            }
+            return snapshot;
+        },
+    };
+    return { merge, trackedPort };
+}
+
+function proveLocalCleanup(
+    cleanup: LocalCleanup,
+    merge: ReturnType<typeof trackSuccessfulMerge>['merge'],
+    snapshot: PullRequestSnapshot,
+    number: number,
+    verifiedHead: string
+): LocalCleanup {
+    if (
+        cleanup.kind === 'bound' &&
+        (merge.head !== verifiedHead ||
+            snapshot.number !== number ||
+            merge.snapshot?.number !== number ||
+            merge.snapshot.headRefOid !== snapshot.headRefOid ||
+            merge.snapshot.headRefOid !== verifiedHead ||
+            merge.snapshot.headRefName !== snapshot.headRefName ||
+            merge.snapshot.isCrossRepository !== false)
+    ) {
+        return { kind: 'pending', reason: 'no matching same-attempt successful merge' };
+    }
+    return cleanup;
+}
+
+function finishLocalDelivery(
+    result: LocalCleanup,
+    dependencies: DeliveryCoordinatorDependencies,
+    primaryRoot: string
+): void {
+    // Cleanup is local follow-up work. A retained lane must never turn a completed merge into failure.
+    if (result.kind === 'bound') {
+        try {
+            result.remove();
+        } catch {
+            dependencies.reportCleanupFailure?.('Delivery completed; local cleanup remains pending: removal failed');
+        }
+    } else if (result.kind === 'pending') {
+        dependencies.reportCleanupFailure?.(`Delivery completed; local cleanup remains pending: ${result.reason}`);
+    }
+    // Best-effort like cleanup: a busy commit-graph lock or an I/O error must not fail a completed merge.
+    if (dependencies.refreshCommitGraph !== undefined) {
+        try {
+            dependencies.refreshCommitGraph(primaryRoot);
+        } catch (error) {
+            const firstLine = (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
+            dependencies.reportCleanupFailure?.(`Delivery completed; the commit-graph refresh failed: ${firstLine}`);
+        }
+    }
+}
+
 export async function coordinateDelivery(
     number: number,
     dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd()),
     manualTestReport?: ManualTestReport
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
-    const deliveredHead = await dependencies.serializeDelivery(primaryRoot, number, (boundary) => {
-        async function deliverAttempt(writes: DeliveryWriteMarkers, observedPair?: DeliveryPair): Promise<string> {
+    const result = await dependencies.serializeDelivery(primaryRoot, number, (boundary) => {
+        async function deliverAttempt(
+            writes: DeliveryWriteMarkers,
+            observedPair?: DeliveryPair
+        ): Promise<LocalCleanup> {
             let authorAuth = await dependencies.authenticateAuthor(primaryRoot, AUTHOR_MINT_PERMISSIONS);
             let trackerAuth: DeliveryAuthentication | undefined;
             try {
@@ -194,16 +308,19 @@ export async function coordinateDelivery(
                     writes.markRemoteMutationAttempt
                 );
                 const ledger = countLedgerMeasurementWrites(dependencies, writes);
+                const cleanup = prepareLocalCleanup(dependencies, primaryRoot, mergeSnapshot, classification);
+                const deliveryPort = classifiedDeliveryPort(
+                    number,
+                    primaryRoot,
+                    classification,
+                    dependencies.deliveryPort(repository, authorAuth, primaryRoot, writes)
+                );
+                const { merge, trackedPort } = trackSuccessfulMerge(deliveryPort, number);
                 let verifiedHead: string;
                 try {
                     verifiedHead = dependencies.deliver(
                         number,
-                        classifiedDeliveryPort(
-                            number,
-                            primaryRoot,
-                            classification,
-                            dependencies.deliveryPort(repository, authorAuth, primaryRoot, writes)
-                        ),
+                        trackedPort,
                         {
                             complete: (issueNumber) =>
                                 dependencies.completeIssue(
@@ -222,7 +339,7 @@ export async function coordinateDelivery(
                     return await dispatchRequiredLedgerMeasurement(error, repository, primaryRoot, ledger);
                 }
                 sweepLedgerMeasurementRefsAfterDelivery(verifiedHead, repository, authorAuth, primaryRoot, ledger);
-                return verifiedHead;
+                return proveLocalCleanup(cleanup, merge, mergeSnapshot, number, verifiedHead);
             } finally {
                 trackerAuth?.session.dispose();
                 authorAuth.session.dispose();
@@ -231,23 +348,5 @@ export async function coordinateDelivery(
 
         return retryDeliveryClassification(deliverAttempt, boundary, number);
     });
-    // Cleanup is local follow-up work. A retained lane must never turn a completed merge into failure.
-    if (dependencies.cleanupAfterDelivery !== undefined) {
-        try {
-            await dependencies.cleanupAfterDelivery(primaryRoot, deliveredHead);
-        } catch {
-            dependencies.reportCleanupFailure?.(
-                'Delivery completed; lane cleanup attempt failed; cleanup queue enrollment is unverified. Inspect pnpm lane:cleanup --status and worker-error.log.'
-            );
-        }
-    }
-    // Best-effort like cleanup: a busy commit-graph lock or an I/O error must not fail a completed merge.
-    if (dependencies.refreshCommitGraph !== undefined) {
-        try {
-            dependencies.refreshCommitGraph(primaryRoot);
-        } catch (error) {
-            const firstLine = (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
-            dependencies.reportCleanupFailure?.(`Delivery completed; the commit-graph refresh failed: ${firstLine}`);
-        }
-    }
+    finishLocalDelivery(result, dependencies, primaryRoot);
 }

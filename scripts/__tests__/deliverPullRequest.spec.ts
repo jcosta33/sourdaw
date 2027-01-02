@@ -732,6 +732,7 @@ function pullRequest(overrides: Partial<PullRequestSnapshot> = {}): PullRequestS
         createdAt: PRE_RISK_PLAN_CREATED_AT,
         state: 'OPEN',
         isDraft: false,
+        isCrossRepository: false,
         title: 'feat(delivery): add gate',
         body,
         headRefName: 'feat/gate',
@@ -11978,17 +11979,16 @@ describe('delivery author authentication', () => {
         ]);
     }, 30_000);
     it.each([
-        ['success', undefined, true, undefined],
-        ['already merged', undefined, true, undefined],
-        ['delivery failure', undefined, false, undefined],
-        ['cleanup coded failure before enrollment', 'EACCES', false, true],
-        ['cleanup generic failure before enrollment', undefined, false, true],
-        ['cleanup non-Error failure before enrollment', null, false, true],
-        ['cleanup unreadable code before enrollment', 'THROWING_ACCESSOR', false, true],
-        ['cleanup reported queued before unknown failure', 'PRIVATE_CODE', true, true],
+        'success',
+        'recovery',
+        'changed branch',
+        'unknown repository',
+        'foreign repository',
+        'delivery failure',
+        'cleanup failure',
     ] as const)(
-        'post-delivery cleanup: %s preserves the delivery boundary',
-        async (scenario, cleanupCode, reportedQueued, cleanupFails) => {
+        'preserves the delivery boundary for %s',
+        async (scenario) => {
             const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-cleanup-'));
             const events: string[] = [];
             try {
@@ -12014,84 +12014,79 @@ describe('delivery author authentication', () => {
                         events.push('released');
                     }
                 };
-                if (scenario === 'already merged') {
-                    const snapshot = pullRequest({
-                        state: 'MERGED',
-                        body: relationshipBody('None.'),
-                        mergedByActorNodeId: AUTHOR_BOT_NODE_ID,
-                        baseRefOid: baseSha,
-                        headRefOid: headSha,
-                    });
-                    const merged = fakePort({
-                        // Classification consumes one snapshot before the real merged-recovery route.
-                        primary: [snapshot, snapshot],
-                        dependentSets: [[]],
-                        receipts: [],
-                        persistedReceiptAuthority: undefined,
-                    });
-                    dependencies.deliveryPort = () => merged.port;
-                    dependencies.deliver = (number, port) => {
-                        const deliveredHead = deliverPullRequest(number, port, merged.tracker);
-                        expect(merged.calls).toContain('PR #42 was already merged; repaired 0 remaining dependent(s)');
-                        events.push('recovered merged delivery');
-                        return deliveredHead;
+                const deliveryPort = dependencies.deliveryPort;
+                let merged = false;
+                dependencies.deliveryPort = (...args) => {
+                    const port = deliveryPort(...args);
+                    return {
+                        ...port,
+                        merge: () => {
+                            merged = true;
+                        },
+                        pullRequest: (number) => {
+                            const snapshot = port.pullRequest(number);
+                            if (!merged) {
+                                return snapshot;
+                            }
+                            return {
+                                ...snapshot,
+                                state: 'MERGED',
+                                headRefName: scenario === 'changed branch' ? 'feat/other' : snapshot.headRefName,
+                                isCrossRepository:
+                                    scenario === 'unknown repository' ? undefined : scenario === 'foreign repository',
+                            };
+                        },
                     };
-                } else {
-                    dependencies.deliver = () => {
-                        events.push('delivered');
-                        if (scenario === 'delivery failure') {
-                            throw new Error('delivery refused');
-                        }
-                        return headSha;
-                    };
-                }
-                dependencies.cleanupAfterDelivery = async (primary, head) => {
-                    expect(locked).toBe(false);
-                    expect(primary).toBe(root);
-                    expect(head).toBe(headSha);
-                    expect(events.at(-1)).toBe('released');
-                    events.push('cleanup attempted');
-                    if (reportedQueued) {
-                        events.push('cleanup queued');
+                };
+                dependencies.deliver = (number, port) => {
+                    if (scenario === 'delivery failure') {
+                        throw new Error('delivery refused');
                     }
-                    if (cleanupFails === true) {
-                        if (cleanupCode === undefined) {
-                            throw new Error('private diagnostic\nsecond line');
-                        }
-                        if (cleanupCode === null) {
-                            const rejectCleanup = vi.fn<() => Promise<void>>();
-                            rejectCleanup.mockRejectedValue('private diagnostic\nsecond line');
-                            await rejectCleanup();
-                            return;
-                        }
-                        if (cleanupCode === 'THROWING_ACCESSOR') {
-                            const error = new Error('private diagnostic\nsecond line');
-                            Object.defineProperty(error, 'code', {
-                                get: () => {
-                                    throw new Error('private accessor failure');
-                                },
-                            });
-                            throw error;
-                        }
-                        throw Object.assign(new Error('private diagnostic\nsecond line'), { code: cleanupCode });
+                    if (scenario !== 'recovery') {
+                        port.merge(number, { head: headSha, main: baseSha }, false);
+                        port.pullRequest(number);
+                    }
+                    return headSha;
+                };
+                dependencies.prepareCleanup = (_primary, snapshot) => () => {
+                    expect(locked).toBe(false);
+                    expect(snapshot.headRefOid).toBe(headSha);
+                    expect(events.at(-1)).toBe('released');
+                    events.push('cleanup');
+                    if (scenario === 'cleanup failure') {
+                        const error = new Error();
+                        Object.defineProperty(error, 'message', {
+                            get: () => {
+                                throw new Error('private diagnostic');
+                            },
+                        });
+                        throw error;
                     }
                 };
                 dependencies.reportCleanupFailure = (message) => events.push(message);
-                const warning =
-                    'Delivery completed; lane cleanup attempt failed; cleanup queue enrollment is unverified. Inspect pnpm lane:cleanup --status and worker-error.log.';
                 if (scenario === 'delivery failure') {
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).rejects.toThrow('delivery refused');
-                    expect(events).not.toContain('cleanup attempted');
+                    expect(events).not.toContain('cleanup');
                 } else {
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).resolves.toBeUndefined();
-                    expect(events.includes('cleanup queued')).toBe(reportedQueued);
-                    if (cleanupFails === true) {
-                        expect(events.at(-1)).toBe(warning);
+                    const unmatched = [
+                        'recovery',
+                        'changed branch',
+                        'unknown repository',
+                        'foreign repository',
+                    ].includes(scenario);
+                    expect(events.includes('cleanup')).toBe(!unmatched);
+                    if (unmatched) {
+                        expect(events.at(-1)).toBe(
+                            'Delivery completed; local cleanup remains pending: no matching same-attempt successful merge'
+                        );
+                    }
+                    if (scenario === 'cleanup failure') {
+                        expect(events.at(-1)).toBe(
+                            'Delivery completed; local cleanup remains pending: removal failed'
+                        );
                     }
                 }
-                expect(events.join('\n')).not.toContain('private diagnostic');
-                expect(events.join('\n')).not.toContain('private accessor failure');
-                expect(events.join('\n')).not.toContain('PRIVATE_CODE');
             } finally {
                 rmSync(root, { recursive: true, force: true });
             }
@@ -12114,13 +12109,30 @@ describe('delivery author authentication', () => {
                 events,
                 authorMints: [],
             });
-            dependencies.deliver = () => {
+            const deliveryPort = dependencies.deliveryPort;
+            let merged = false;
+            dependencies.deliveryPort = (...args) => {
+                const port = deliveryPort(...args);
+                return {
+                    ...port,
+                    merge: () => {
+                        merged = true;
+                    },
+                    pullRequest: (number) => {
+                        const snapshot = port.pullRequest(number);
+                        return merged ? { ...snapshot, state: 'MERGED', isCrossRepository: false } : snapshot;
+                    },
+                };
+            };
+            dependencies.deliver = (number, port) => {
                 if (options.deliveryFails) {
                     throw new Error('delivery refused');
                 }
+                port.merge(number, { head: headSha, main: baseSha }, false);
+                port.pullRequest(number);
                 return headSha;
             };
-            dependencies.cleanupAfterDelivery = async () => {
+            dependencies.prepareCleanup = () => () => {
                 events.push('cleanup');
             };
             dependencies.refreshCommitGraph = (primary) => {
