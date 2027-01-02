@@ -8,6 +8,7 @@ import {
     defaultPluginScanState,
     externalPluginActivationStore,
     pluginScanStore,
+    type ExternalPluginActivationState,
     type PluginScanState,
 } from '#/modules/PluginHost/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
@@ -23,18 +24,22 @@ import { safeStartPromptStore } from '../../stores/safeStartStore';
 
 type ScannedPlugin = PluginScanState['scannedPlugins'][number];
 
+function readNonEmptyString(target: object, key: string, fallback: string): string {
+    const value: unknown = Reflect.get(target, key);
+    return typeof value === 'string' && value.length > 0 ? value : fallback;
+}
+
 function readWebRuntimeInfo(): DiagnosticWebRuntimeInfo {
-    if (typeof navigator === 'undefined') {
+    const nav: unknown = Reflect.get(globalThis, 'navigator');
+    if (typeof nav !== 'object' || nav === null) {
         return { userAgent: 'unknown', platform: 'unknown', hardwareConcurrency: null };
     }
-    const cores =
-        typeof navigator.hardwareConcurrency === 'number' && Number.isFinite(navigator.hardwareConcurrency)
-            ? navigator.hardwareConcurrency
-            : null;
+    const rawCores: unknown = Reflect.get(nav, 'hardwareConcurrency');
+    const hardwareConcurrency = typeof rawCores === 'number' && Number.isFinite(rawCores) ? rawCores : null;
     return {
-        userAgent: navigator.userAgent || 'unknown',
-        platform: navigator.platform || 'unknown',
-        hardwareConcurrency: cores,
+        userAgent: readNonEmptyString(nav, 'userAgent', 'unknown'),
+        platform: readNonEmptyString(nav, 'platform', 'unknown'),
+        hardwareConcurrency,
     };
 }
 
@@ -84,6 +89,28 @@ function formatFromPortableId(portableId: string | undefined): string | undefine
     return separator > 0 ? portableId.slice(0, separator) : undefined;
 }
 
+function toDiagnosticPluginInUse(
+    device: Device,
+    scanState: PluginScanState,
+    activations: ExternalPluginActivationState
+): DiagnosticPluginInUse | null {
+    if (device.externalPluginId === undefined && device.externalPluginPortableId === undefined) {
+        return null;
+    }
+    const scanned = findScannedPlugin(device, scanState.scannedPlugins);
+    const activation =
+        device.externalInstanceId !== undefined ? activations.byInstanceId[device.externalInstanceId] : undefined;
+    return {
+        name: scanned?.name ?? device.name,
+        vendor: scanned?.vendor ?? 'unknown',
+        format: scanned?.format ?? formatFromPortableId(device.externalPluginPortableId) ?? 'unknown',
+        version: scanned?.version ?? 'unknown',
+        pluginId: device.externalPluginId ?? device.externalPluginPortableId ?? 'unknown',
+        status: activation?.status ?? 'unknown',
+        statusMessage: activation?.message,
+    };
+}
+
 function collectPluginsInUse(scanState: PluginScanState): DiagnosticPluginInUse[] {
     const tracks = trackStore.value?.tracks ?? [];
     const activations = externalPluginActivationStore.value ?? defaultExternalPluginActivationState;
@@ -91,23 +118,10 @@ function collectPluginsInUse(scanState: PluginScanState): DiagnosticPluginInUse[
 
     for (const track of tracks) {
         for (const device of track.devices) {
-            if (device.externalPluginId === undefined && device.externalPluginPortableId === undefined) {
-                continue;
+            const entry = toDiagnosticPluginInUse(device, scanState, activations);
+            if (entry !== null) {
+                result.push(entry);
             }
-            const scanned = findScannedPlugin(device, scanState.scannedPlugins);
-            const activation =
-                device.externalInstanceId !== undefined
-                    ? activations.byInstanceId[device.externalInstanceId]
-                    : undefined;
-            result.push({
-                name: scanned?.name ?? device.name,
-                vendor: scanned?.vendor ?? 'unknown',
-                format: scanned?.format ?? formatFromPortableId(device.externalPluginPortableId) ?? 'unknown',
-                version: scanned?.version ?? 'unknown',
-                pluginId: device.externalPluginId ?? device.externalPluginPortableId ?? 'unknown',
-                status: activation?.status ?? 'unknown',
-                statusMessage: activation?.message,
-            });
         }
     }
     return result;

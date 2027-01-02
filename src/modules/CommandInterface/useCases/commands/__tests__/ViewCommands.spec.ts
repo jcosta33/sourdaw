@@ -12,7 +12,6 @@ import {
 } from '#/modules/WorkspaceShell/useCases';
 
 import { diagnosticReportOpenerPort } from '../../../ports/diagnosticReportOpenerPort';
-
 import { onboardingTourLauncher } from '../../onboardingTourLauncher';
 import { viewCommands } from '../ViewCommands';
 

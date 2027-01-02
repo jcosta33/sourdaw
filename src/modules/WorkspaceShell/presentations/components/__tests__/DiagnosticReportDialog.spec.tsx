@@ -72,5 +72,11 @@ describe('DiagnosticReportDialog', () => {
             'Could not collect diagnostic information.',
             'Could not save the diagnostic report.',
         ]);
+
+        cleanup();
+
+        render(<DiagnosticReportDialog {...createProps({ saving: true })} />);
+        const savingButton = screen.getByRole('button', { name: 'Saving…' });
+        expect(savingButton).toBeDisabled();
     });
 });

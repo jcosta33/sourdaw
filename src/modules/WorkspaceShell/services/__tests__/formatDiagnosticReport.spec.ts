@@ -149,29 +149,53 @@ describe('formatDiagnosticReport', () => {
         expect(report).toContain('[shell] render process gone: crashed');
     });
 
-    it('redacts home paths, provider API keys, headers, and URL credentials across all sections', () => {
+    it('redacts home paths, spaced usernames, JSON-escaped paths, API keys, Basic auth, and query keys across all sections', () => {
         const openAiKey = ['sk', 'proj', 'DiagnosticSecret123456'].join('-');
         const googleKey = ['AIza', 'SyDiagnosticSecret1234567890'].join('');
+        const basicSecret = ['dXNlcjpw', 'YXNzMTIz'].join('');
+        const querySecret = ['query', 'key', 'secret', '77'].join('_');
         const authUrl = ['https://', 'anna', ':', 'mysecretpass', '@relay.example.com/upload'].join('');
         const input = createBaseInput();
 
         const report = formatDiagnosticReport({
             ...input,
+            quarantinedPlugins: [
+                {
+                    path: '/Users/Jane Doe/Library/Audio/Plug-Ins/CLAP/Bad.clap',
+                    reason: 'C:\\\\Users\\\\alice\\\\song.sdaw failed',
+                    quarantined_at_ms: 1_700_000_000_000,
+                },
+            ],
             recentRendererErrors: [
                 {
                     timestamp: '2027-01-02T00:00:00.000Z',
                     level: 'error',
-                    message: `key=${openAiKey} g=${googleKey} url=${authUrl} path=/home/anna/song`,
+                    message: [
+                        `key=${openAiKey}`,
+                        `g=${googleKey}`,
+                        `url=${authUrl}`,
+                        `q=https://api.example.com/search?key=${querySecret}&v=1`,
+                        `{"Authorization":"Basic ${basicSecret}"}`,
+                        'path=/users/anna/song',
+                    ].join(' '),
                 },
             ],
         });
 
         expect(report).not.toContain(openAiKey);
         expect(report).not.toContain(googleKey);
+        expect(report).not.toContain(basicSecret);
+        expect(report).not.toContain(querySecret);
         expect(report).not.toContain('mysecretpass');
-        expect(report).not.toContain('/home/anna');
+        expect(report).not.toContain('/users/anna');
+        expect(report).not.toContain('/Users/Jane Doe');
+        expect(report).not.toContain('C:\\\\Users\\\\alice');
         expect(report).not.toContain('/Users/alice');
+        expect(report).toContain('~/Library/Audio/Plug-Ins/CLAP/Bad.clap');
+        expect(report).toContain('~\\\\song.sdaw');
         expect(report).toContain('https://[REDACTED]:[REDACTED]@relay.example.com/upload');
+        expect(report).toContain('?key=[REDACTED]&v=1');
+        expect(report).toContain('"Authorization":"[REDACTED]"');
         expect(report).toContain('~/song');
     });
 

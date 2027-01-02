@@ -292,4 +292,31 @@ describe('safeStartMarker', () => {
             { instanceId: 'inst-live-crash', pluginId: 'vst3:midfault', pluginName: 'MidFault' },
         ]);
     });
+
+    it('promotes a mid-session plugin crash into getLastCrashMarker after a clean start', () => {
+        const markerPath = makeMarkerPath();
+        const store = createSafeStartMarkerStore({ markerPath, now });
+
+        expect(store.getLastCrashMarker()).toBeNull();
+
+        store.beginPluginLoad({
+            instanceId: 'inst-clean-mid',
+            pluginId: 'clap:com.example.mid',
+            pluginName: 'CleanMidCrash',
+        });
+        store.promoteActiveMarkerOnRendererCrash();
+
+        expect(store.getLastCrashMarker()).toEqual({
+            version: 1,
+            startedAtMs: 1_700_000_000_100,
+            projectOpen: false,
+            loadingPlugins: [
+                {
+                    instanceId: 'inst-clean-mid',
+                    pluginId: 'clap:com.example.mid',
+                    pluginName: 'CleanMidCrash',
+                },
+            ],
+        });
+    });
 });

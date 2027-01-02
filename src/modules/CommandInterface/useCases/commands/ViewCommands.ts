@@ -11,7 +11,6 @@ import {
 } from '#/modules/WorkspaceShell/useCases';
 
 import { diagnosticReportOpenerPort } from '../../ports/diagnosticReportOpenerPort';
-
 import { executeCommandAction } from '../executeCommandAction';
 import { onboardingTourLauncher } from '../onboardingTourLauncher';
 import { type CallableCommandEntry } from '../searchCommandRegistry';

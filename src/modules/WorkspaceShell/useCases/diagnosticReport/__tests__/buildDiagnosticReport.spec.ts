@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { clearRecentErrorLogs, logger } from '#/infra/logger/appLogger';
+import { logger } from '#/infra/logger/appLogger';
+import { clearRecentErrorLogs } from '#/infra/logger/recentErrorLog';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { defaultEngineRtDiagnosticsState, engineRtDiagnosticsStore } from '#/modules/AudioEngine/stores';
 import {

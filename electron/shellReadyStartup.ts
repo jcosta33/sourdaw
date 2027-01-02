@@ -54,14 +54,31 @@ export type StartShellReadyInput = {
     readonly onSafeStartCrashPromoterReady?: (promote: () => void) => void;
 };
 
-const safeAppVersion = (): string => (typeof app.getVersion === 'function' ? app.getVersion() : 'unknown');
+const safeAppVersion = (): string => {
+    const getVersion: unknown = Reflect.get(app, 'getVersion');
+    if (typeof getVersion !== 'function') {
+        return 'unknown';
+    }
+    const version: unknown = Reflect.apply(getVersion, app, []);
+    return typeof version === 'string' && version.length > 0 ? version : 'unknown';
+};
 
 const safeGetPath = (name: Parameters<typeof app.getPath>[0]): string | undefined => {
+    const getPath: unknown = Reflect.get(app, 'getPath');
+    if (typeof getPath !== 'function') {
+        return undefined;
+    }
     try {
-        return typeof app.getPath === 'function' ? app.getPath(name) : undefined;
+        const pathValue: unknown = Reflect.apply(getPath, app, [name]);
+        return typeof pathValue === 'string' && pathValue.length > 0 ? pathValue : undefined;
     } catch {
         return undefined;
     }
+};
+
+const readVersion = (key: string): string => {
+    const value: unknown = Reflect.get(process.versions, key);
+    return typeof value === 'string' && value.length > 0 ? value : 'unknown';
 };
 
 const buildCrashContext = (safeStartStore: SafeStartMarkerStore): DiagnosticReportCrashContext => {
@@ -88,10 +105,10 @@ const collectDiagnosticSnapshot = (
         collectedAt: new Date().toISOString(),
         appVersion: safeAppVersion(),
         versions: {
-            electron: process.versions.electron ?? 'unknown',
-            chrome: process.versions.chrome ?? 'unknown',
-            node: process.versions.node ?? 'unknown',
-            v8: process.versions.v8 ?? 'unknown',
+            electron: readVersion('electron'),
+            chrome: readVersion('chrome'),
+            node: readVersion('node'),
+            v8: readVersion('v8'),
         },
         system: {
             platform: process.platform,

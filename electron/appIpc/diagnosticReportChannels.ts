@@ -78,7 +78,7 @@ export const registerDiagnosticReportChannels = ({
                     defaultPath: sanitizedFileName,
                     filters: [{ name: 'Text Files', extensions: ['txt'] }],
                 });
-                if (result.canceled || result.filePath === '') {
+                if (result.canceled || !result.filePath) {
                     return { status: 'cancelled' };
                 }
                 await writeTextFile(result.filePath, validatedContent);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 
 import { buildDiagnosticReport } from '../../useCases/diagnosticReport/buildDiagnosticReport';
 import { saveDiagnosticReport } from '../../useCases/diagnosticReport/saveDiagnosticReport';
@@ -15,6 +15,160 @@ export type DiagnosticReportDialogController = {
     onSave: () => void;
     onCopy: () => void;
 };
+
+type StatusSetter = {
+    setStatusMessage: (message: string | null) => void;
+    setStatusKind: (kind: 'info' | 'error' | null) => void;
+};
+
+type SaveReportInput = StatusSetter & {
+    reportText: string | null;
+    savingRef: RefObject<boolean>;
+    mountedRef: RefObject<boolean>;
+    generationRef: RefObject<number>;
+    setSaving: (saving: boolean) => void;
+};
+
+type CopyReportInput = StatusSetter & {
+    reportText: string | null;
+    mountedRef: RefObject<boolean>;
+    generationRef: RefObject<number>;
+};
+
+type ClipboardWriteText = (text: string) => Promise<void>;
+
+function readClipboardWriteText(): ClipboardWriteText | null {
+    const nav: unknown = Reflect.get(globalThis, 'navigator');
+    if (typeof nav !== 'object' || nav === null) {
+        return null;
+    }
+    const clipboard: unknown = Reflect.get(nav, 'clipboard');
+    if (typeof clipboard !== 'object' || clipboard === null) {
+        return null;
+    }
+    const writeText: unknown = Reflect.get(clipboard, 'writeText');
+    if (typeof writeText !== 'function') {
+        return null;
+    }
+    return (text: string) => {
+        const result: unknown = Reflect.apply(writeText, clipboard, [text]);
+        return Promise.resolve(result).then(() => undefined);
+    };
+}
+
+function runSaveReport({
+    reportText,
+    savingRef,
+    mountedRef,
+    generationRef,
+    setSaving,
+    setStatusMessage,
+    setStatusKind,
+}: SaveReportInput): void {
+    if (reportText === null || savingRef.current) {
+        return;
+    }
+    savingRef.current = true;
+    const capturedGeneration = generationRef.current;
+    setSaving(true);
+    setStatusMessage(null);
+    setStatusKind(null);
+
+    void saveDiagnosticReport(reportText, DEFAULT_REPORT_FILE_NAME)
+        .then(
+            (result) => {
+                if (!mountedRef.current || generationRef.current !== capturedGeneration) {
+                    return;
+                }
+                if (result.status === 'saved') {
+                    setStatusMessage(`Saved as ${result.fileName}.`);
+                    setStatusKind('info');
+                }
+            },
+            () => {
+                if (!mountedRef.current || generationRef.current !== capturedGeneration) {
+                    return;
+                }
+                setStatusMessage('Could not save the diagnostic report.');
+                setStatusKind('error');
+            }
+        )
+        .finally(() => {
+            if (generationRef.current === capturedGeneration) {
+                savingRef.current = false;
+            }
+            if (mountedRef.current && generationRef.current === capturedGeneration) {
+                setSaving(false);
+            }
+        });
+}
+
+function runCopyReport({
+    reportText,
+    mountedRef,
+    generationRef,
+    setStatusMessage,
+    setStatusKind,
+}: CopyReportInput): void {
+    if (reportText === null) {
+        return;
+    }
+    const writeText = readClipboardWriteText();
+    if (writeText === null) {
+        setStatusMessage('Clipboard access is unavailable in this environment.');
+        setStatusKind('error');
+        return;
+    }
+    const capturedGeneration = generationRef.current;
+    let writePromise: Promise<void>;
+    try {
+        writePromise = writeText(reportText);
+    } catch {
+        setStatusMessage('Could not copy the diagnostic report to the clipboard.');
+        setStatusKind('error');
+        return;
+    }
+
+    void writePromise.then(
+        () => {
+            if (mountedRef.current && generationRef.current === capturedGeneration) {
+                setStatusMessage('Diagnostic report copied to clipboard.');
+                setStatusKind('info');
+            }
+        },
+        () => {
+            if (mountedRef.current && generationRef.current === capturedGeneration) {
+                setStatusMessage('Could not copy the diagnostic report to the clipboard.');
+                setStatusKind('error');
+            }
+        }
+    );
+}
+
+async function loadDiagnosticReport({
+    signal,
+    setReportText,
+    setLoadError,
+    setLoading,
+}: {
+    signal: AbortSignal;
+    setReportText: (text: string | null) => void;
+    setLoadError: (error: string | null) => void;
+    setLoading: (loading: boolean) => void;
+}): Promise<void> {
+    try {
+        const text = await buildDiagnosticReport();
+        if (!signal.aborted) {
+            setReportText(text);
+            setLoading(false);
+        }
+    } catch {
+        if (!signal.aborted) {
+            setLoadError('Could not collect diagnostic information.');
+            setLoading(false);
+        }
+    }
+}
 
 /** Manage loading, preview, saving, and synchronous clipboard copy for DiagnosticReportDialog. */
 export function useDiagnosticReportDialog(open: boolean): DiagnosticReportDialogController {
@@ -53,107 +207,10 @@ export function useDiagnosticReportDialog(open: boolean): DiagnosticReportDialog
         if (!open) {
             return undefined;
         }
-
         const controller = new AbortController();
-        void (async () => {
-            try {
-                const text = await buildDiagnosticReport();
-                if (!controller.signal.aborted) {
-                    setReportText(text);
-                    setLoading(false);
-                }
-            } catch {
-                if (!controller.signal.aborted) {
-                    setLoadError('Could not collect diagnostic information.');
-                    setLoading(false);
-                }
-            }
-        })();
-
-        return () => {
-            controller.abort();
-        };
+        void loadDiagnosticReport({ signal: controller.signal, setReportText, setLoadError, setLoading });
+        return () => controller.abort();
     }, [open]);
-
-    const onSave = (): void => {
-        if (reportText === null || savingRef.current) {
-            return;
-        }
-        savingRef.current = true;
-        const capturedText = reportText;
-        const capturedGeneration = generationRef.current;
-        setSaving(true);
-        setStatusMessage(null);
-        setStatusKind(null);
-
-        void saveDiagnosticReport(capturedText, DEFAULT_REPORT_FILE_NAME)
-            .then(
-                (result) => {
-                    if (!mountedRef.current || generationRef.current !== capturedGeneration) {
-                        return;
-                    }
-                    if (result.status === 'saved') {
-                        setStatusMessage(`Saved as ${result.fileName}.`);
-                        setStatusKind('info');
-                    }
-                },
-                () => {
-                    if (!mountedRef.current || generationRef.current !== capturedGeneration) {
-                        return;
-                    }
-                    setStatusMessage('Could not save the diagnostic report.');
-                    setStatusKind('error');
-                }
-            )
-            .finally(() => {
-                if (generationRef.current === capturedGeneration) {
-                    savingRef.current = false;
-                }
-                if (mountedRef.current && generationRef.current === capturedGeneration) {
-                    setSaving(false);
-                }
-            });
-    };
-
-    const onCopy = (): void => {
-        if (reportText === null) {
-            return;
-        }
-        if (
-            typeof navigator === 'undefined' ||
-            navigator.clipboard === undefined ||
-            typeof navigator.clipboard.writeText !== 'function'
-        ) {
-            setStatusMessage('Clipboard access is unavailable in this environment.');
-            setStatusKind('error');
-            return;
-        }
-        const capturedText = reportText;
-        const capturedGeneration = generationRef.current;
-        let writePromise: Promise<void>;
-        try {
-            writePromise = navigator.clipboard.writeText(capturedText);
-        } catch {
-            setStatusMessage('Could not copy the diagnostic report to the clipboard.');
-            setStatusKind('error');
-            return;
-        }
-
-        void writePromise.then(
-            () => {
-                if (mountedRef.current && generationRef.current === capturedGeneration) {
-                    setStatusMessage('Diagnostic report copied to clipboard.');
-                    setStatusKind('info');
-                }
-            },
-            () => {
-                if (mountedRef.current && generationRef.current === capturedGeneration) {
-                    setStatusMessage('Could not copy the diagnostic report to the clipboard.');
-                    setStatusKind('error');
-                }
-            }
-        );
-    };
 
     return {
         loading,
@@ -162,7 +219,9 @@ export function useDiagnosticReportDialog(open: boolean): DiagnosticReportDialog
         saving,
         statusMessage,
         statusKind,
-        onSave,
-        onCopy,
+        onSave: () =>
+            runSaveReport({ reportText, savingRef, mountedRef, generationRef, setSaving, setStatusMessage, setStatusKind }),
+        onCopy: () =>
+            runCopyReport({ reportText, mountedRef, generationRef, setStatusMessage, setStatusKind }),
     };
 }

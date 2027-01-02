@@ -1,16 +1,51 @@
 import { type RecentErrorLogEntry } from '#/infra/logger/recentErrorLog';
-import { type EngineRtDiagnosticsState } from '#/modules/AudioEngine/stores';
-import { type getEngineDiagnostics } from '#/modules/AudioEngine/useCases';
-import { type PluginScanState } from '#/modules/PluginHost/stores';
-
-import { type AudioDeviceKindCounts } from '../repositories/countAudioDevicesByKind';
 
 import { redactDiagnosticText } from './redactDiagnosticText';
 
-type WebAudioDiagnostics = ReturnType<typeof getEngineDiagnostics>;
-type NativeEngineRtReading = NonNullable<EngineRtDiagnosticsState['latest']>;
-type NativeEngineEvent = EngineRtDiagnosticsState['events'][number];
-type QuarantinedPluginEntry = PluginScanState['quarantined'][number];
+export type DiagnosticAudioDeviceKindCounts = {
+    readonly inputs: number;
+    readonly outputs: number;
+};
+
+export type DiagnosticWebAudioInfo = {
+    readonly context: {
+        readonly state: string;
+        readonly sampleRate: number;
+        readonly baseLatency: number;
+        readonly outputLatency: number;
+        readonly latencyProfile: string | null;
+        readonly latencyHint: string | null;
+    };
+};
+
+export type DiagnosticNativeEngineEvent = {
+    readonly type: string;
+    readonly side: string;
+    readonly kind: string;
+};
+
+export type DiagnosticNativeEngineRtReading = {
+    readonly running: boolean;
+    readonly schedulerEventBufferOverflows: number;
+    readonly arpeggiatorActiveNoteExhaustions: number;
+    readonly effectIdCollisions: number;
+    readonly unsupportedEffectAdditions: number;
+    readonly unmappedSetParamCalls: number;
+    readonly captureConsumerRefusals: number;
+    readonly captureBlocksDropped: number;
+    readonly captureInputUnderruns: number;
+    readonly inputLatencyFrames: number;
+    readonly sampleRate: number;
+    readonly outputBufferFrames: number;
+    readonly outputPathFrames: number;
+    readonly outputStreamFault: string | null;
+};
+
+export type DiagnosticQuarantinedPlugin = {
+    readonly path: string;
+    readonly reason: string;
+    readonly quarantined_at_ms: number;
+};
 
 export type DiagnosticPluginInUse = {
     readonly name: string;
@@ -34,12 +69,12 @@ export type DiagnosticReportInput = {
     readonly webRuntime: DiagnosticWebRuntimeInfo;
     readonly fallbackCrashContext: SourdawDiagnosticReportCrashContext;
     readonly audioLatencyProfile: string;
-    readonly webAudioDiagnostics: WebAudioDiagnostics | null;
-    readonly audioDeviceCounts: AudioDeviceKindCounts | null;
-    readonly nativeRtDiagnostics: NativeEngineRtReading | null;
-    readonly nativeRtEvents: readonly NativeEngineEvent[];
+    readonly webAudioDiagnostics: DiagnosticWebAudioInfo | null;
+    readonly audioDeviceCounts: DiagnosticAudioDeviceKindCounts | null;
+    readonly nativeRtDiagnostics: DiagnosticNativeEngineRtReading | null;
+    readonly nativeRtEvents: readonly DiagnosticNativeEngineEvent[];
     readonly pluginsInUse: readonly DiagnosticPluginInUse[];
-    readonly quarantinedPlugins: readonly QuarantinedPluginEntry[];
+    readonly quarantinedPlugins: readonly DiagnosticQuarantinedPlugin[];
     readonly recentRendererErrors: readonly RecentErrorLogEntry[];
 };
 
@@ -137,7 +172,10 @@ function formatCrashContextSection(input: DiagnosticReportInput): string[] {
     return lines;
 }
 
-function formatNativeRtLines(rt: NativeEngineRtReading, events: readonly NativeEngineEvent[]): string[] {
+function formatNativeRtLines(
+    rt: DiagnosticNativeEngineRtReading,
+    events: readonly DiagnosticNativeEngineEvent[]
+): string[] {
     const lines = [
         `Native engine running: ${rt.running ? 'yes' : 'no'}`,
         `Native sample rate: ${String(rt.sampleRate)} Hz`,

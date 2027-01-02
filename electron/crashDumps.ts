@@ -25,7 +25,7 @@ type CrashDumpRecord = {
 };
 
 export const startLocalCrashReporter = (reporter?: {
-    readonly start: (options: { uploadToServer: boolean; compress: boolean }) => void;
+    readonly start?: (options: { uploadToServer: boolean; compress: boolean }) => void;
 }): boolean => {
     if (reporter === undefined || typeof reporter.start !== 'function') {
         return false;
