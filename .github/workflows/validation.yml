@@ -1645,12 +1645,10 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Exercise checkpoint and native hooks
-        if: needs.decide.outputs.checkpoint == 'true'
         timeout-minutes: 5
         run: node --test scripts/__tests__/gitCheckpoint.windows.test.cjs
 
       - name: Exercise delivered lane cleanup
-        if: needs.decide.outputs.lane_cleanup == 'true'
         timeout-minutes: 5
         run: node --test scripts/__tests__/laneCleanup.windows.test.cjs
 

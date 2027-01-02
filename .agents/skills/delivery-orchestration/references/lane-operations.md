@@ -66,17 +66,18 @@ with the ordinary environment and hooks, inheriting its output and returning its
 
 ## Local cleanup after delivery
 
-Successful delivery queues local cleanup after merge, receipt and tracker bookkeeping and after the
-delivery lock is released. A delivered PR stays delivered when its lane is protected or cleanup is
-pending. The deterministic `pnpm lane:cleanup` worker also discovers missed deliveries and merged
-legacy detached lanes under `.agents/review-worktrees/`; it never creates review worktrees.
+After merge, receipt and tracker bookkeeping and release of the delivery lock, successful delivery
+attempts removal of the exact bound checkout and local branch. It reports local cleanup pending
+when protection or refusal prevents removal. The deterministic `pnpm lane:cleanup` worker discovers
+missed deliveries and merged legacy detached lanes under `.agents/review-worktrees/`; it never
+creates review worktrees.
 The explicit `pnpm lane:cleanup --retry-queued` retries only existing nonterminal records, respecting
 record and shared inspection deadlines without discovering new lanes.
 It reuses `lane:remove` with fresh exact-head merge or native supersession proof, a directory identity
 fence, clean/untracked/ignored-data checks, no active Git operation, and a complete open-file/process
 inspection. Unknown activity, unavailable GitHub inspection, foreign locks and changed identities
 retain work. Safety refusals recheck on the normal schedule; unavailable inspection uses capped
-backoff. Successful delivery wakes its matching head without bypassing shared inspection backoff.
+backoff.
 An old queued identity never authorizes a replacement
 lane; discovery gives the replacement its own record and fresh proof after a delay.
 Cleanup also retires registered lanes whose folders are gone by binding them to their surviving

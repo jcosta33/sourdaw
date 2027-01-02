@@ -252,7 +252,11 @@ export async function coordinateDelivery(
                     },
                     pullRequest: (requestedNumber: number) => {
                         const snapshot = deliveryPort.pullRequest(requestedNumber);
-                        if (requestedNumber === number && merge.head !== undefined && snapshot.state === PR_STATE.MERGED) {
+                        if (
+                            requestedNumber === number &&
+                            merge.head !== undefined &&
+                            snapshot.state === PR_STATE.MERGED
+                        ) {
                             merge.snapshot = snapshot;
                         }
                         return snapshot;
@@ -289,7 +293,7 @@ export async function coordinateDelivery(
                         merge.snapshot.headRefOid !== mergeSnapshot.headRefOid ||
                         merge.snapshot.headRefOid !== verifiedHead ||
                         merge.snapshot.headRefName !== mergeSnapshot.headRefName ||
-                        merge.snapshot.isCrossRepository === true)
+                        merge.snapshot.isCrossRepository !== false)
                 ) {
                     cleanup = { kind: 'pending', reason: 'no matching same-attempt successful merge' };
                 }

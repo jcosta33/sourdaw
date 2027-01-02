@@ -732,6 +732,7 @@ function pullRequest(overrides: Partial<PullRequestSnapshot> = {}): PullRequestS
         createdAt: PRE_RISK_PLAN_CREATED_AT,
         state: 'OPEN',
         isDraft: false,
+        isCrossRepository: false,
         title: 'feat(delivery): add gate',
         body,
         headRefName: 'feat/gate',
@@ -11977,7 +11978,15 @@ describe('delivery author authentication', () => {
             'dispose',
         ]);
     }, 30_000);
-    it.each(['success', 'recovery', 'changed branch', 'delivery failure', 'cleanup failure'] as const)(
+    it.each([
+        'success',
+        'recovery',
+        'changed branch',
+        'unknown repository',
+        'foreign repository',
+        'delivery failure',
+        'cleanup failure',
+    ] as const)(
         'preserves the delivery boundary for %s',
         async (scenario) => {
             const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-cleanup-'));
@@ -12023,7 +12032,8 @@ describe('delivery author authentication', () => {
                                 ...snapshot,
                                 state: 'MERGED',
                                 headRefName: scenario === 'changed branch' ? 'feat/other' : snapshot.headRefName,
-                                isCrossRepository: false,
+                                isCrossRepository:
+                                    scenario === 'unknown repository' ? undefined : scenario === 'foreign repository',
                             };
                         },
                     };
@@ -12053,9 +12063,14 @@ describe('delivery author authentication', () => {
                     expect(events).not.toContain('cleanup');
                 } else {
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).resolves.toBeUndefined();
-                    expect(events.includes('cleanup')).toBe(scenario !== 'recovery' && scenario !== 'changed branch');
-                    if (scenario === 'recovery' || scenario === 'changed branch') {
-                        expect(events.at(-1)).toBe('Delivery completed; local cleanup remains pending: no matching same-attempt successful merge');
+                    const unmatched = ['recovery', 'changed branch', 'unknown repository', 'foreign repository'].includes(
+                        scenario
+                    );
+                    expect(events.includes('cleanup')).toBe(!unmatched);
+                    if (unmatched) {
+                        expect(events.at(-1)).toBe(
+                            'Delivery completed; local cleanup remains pending: no matching same-attempt successful merge'
+                        );
                     }
                     if (scenario === 'cleanup failure') {
                         expect(events.at(-1)).toBe('Delivery completed; local cleanup remains pending: local removal refused');
@@ -12094,7 +12109,7 @@ describe('delivery author authentication', () => {
                     },
                     pullRequest: (number) => {
                         const snapshot = port.pullRequest(number);
-                        return merged ? { ...snapshot, state: 'MERGED' } : snapshot;
+                        return merged ? { ...snapshot, state: 'MERGED', isCrossRepository: false } : snapshot;
                     },
                 };
             };

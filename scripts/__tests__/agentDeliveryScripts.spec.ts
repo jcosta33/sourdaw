@@ -501,6 +501,7 @@ function pullRequestSnapshot(overrides: Partial<PullRequestSnapshot> = {}): Pull
         createdAt: '2026-09-18T12:00:00Z',
         state: 'OPEN',
         isDraft: false,
+        isCrossRepository: false,
         title: 'fix(delivery): keep recovery fenced',
         body: [
             '### 🎯 What does this PR do?',

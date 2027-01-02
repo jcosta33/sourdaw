@@ -33,7 +33,18 @@ test('delivered lane cleanup preserves custody on unsafe or incomplete removal',
     }
 
     try {
-        for (const scenario of ['clean', 'dirty', 'untracked', 'ignored', 'changed-tip', 'cas-race', 'moved', 'failed', 'partial']) {
+        for (const scenario of [
+            'clean',
+            'dirty',
+            'assume-unchanged',
+            'untracked',
+            'ignored',
+            'changed-tip',
+            'cas-race',
+            'moved',
+            'failed',
+            'partial',
+        ]) {
             const repo = join(root, scenario);
             const lane = join(repo, '.agents', 'worktrees', 'owned lane');
             mkdirSync(repo);
@@ -52,9 +63,22 @@ test('delivered lane cleanup preserves custody on unsafe or incomplete removal',
                 replacementHead = git(['commit-tree', `${head}^{tree}`, '-p', head, '-m', 'new work']);
             }
 
+            let identityReads = 0;
             const shell = {
                 capture: (command, args, options) => {
                     assert.equal(command, 'git');
+                    if (args.includes('--show-toplevel')) {
+                        identityReads += 1;
+                        assert.deepEqual(args.slice(2), [
+                            'rev-parse',
+                            '--show-toplevel',
+                            '--absolute-git-dir',
+                            '--path-format=absolute',
+                            '--git-common-dir',
+                            '--verify',
+                            'HEAD',
+                        ]);
+                    }
                     return git(args, options?.preserveStdout === true);
                 },
                 run: (command, args) => {
@@ -80,7 +104,12 @@ test('delivered lane cleanup preserves custody on unsafe or incomplete removal',
             assert.throws(() => captureDeliveredLane(repo, { ...snapshot, isCrossRepository: true }, shell));
             assert.throws(() => captureDeliveredLane(repo, { ...snapshot, isCrossRepository: undefined }, shell));
             const binding = captureDeliveredLane(repo, snapshot, shell);
+            assert.equal(identityReads, 1);
             if (scenario === 'dirty') {
+                writeFileSync(join(lane, 'tracked.txt'), 'preserve');
+            }
+            if (scenario === 'assume-unchanged') {
+                git(['-C', lane, 'update-index', '--assume-unchanged', 'tracked.txt']);
                 writeFileSync(join(lane, 'tracked.txt'), 'preserve');
             }
             if (scenario === 'untracked' || scenario === 'ignored') {
@@ -98,6 +127,7 @@ test('delivered lane cleanup preserves custody on unsafe or incomplete removal',
             }
             if (scenario === 'clean') {
                 removeDeliveredLane(repo, binding, shell);
+                assert.equal(identityReads, 5);
                 assert.equal(existsSync(lane), false);
                 assert.equal(git(['for-each-ref', '--format=%(refname)', 'refs/heads/feature']), '');
             } else if (scenario === 'cas-race') {
@@ -105,11 +135,15 @@ test('delivered lane cleanup preserves custody on unsafe or incomplete removal',
                 assert.equal(existsSync(lane), false);
                 assert.equal(git(['rev-parse', 'refs/heads/feature']), replacementHead);
             } else {
-                assert.throws(() => removeDeliveredLane(repo, binding, shell));
+                if (scenario === 'assume-unchanged') {
+                    assert.throws(() => removeDeliveredLane(repo, binding, shell), /protected index entries/);
+                } else {
+                    assert.throws(() => removeDeliveredLane(repo, binding, shell));
+                }
                 const expectedHead = scenario === 'changed-tip' ? git(['-C', lane, 'rev-parse', 'HEAD']) : head;
                 assert.equal(git(['rev-parse', 'refs/heads/feature']), expectedHead);
                 assert.equal(existsSync(lane), true);
-                if (scenario === 'dirty') {
+                if (scenario === 'dirty' || scenario === 'assume-unchanged') {
                     assert.equal(readFileSync(join(lane, 'tracked.txt'), 'utf8'), 'preserve');
                 }
                 if (scenario === 'untracked' || scenario === 'ignored') {

@@ -1,4 +1,13 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, type BigIntStats } from 'node:fs';
+import {
+    closeSync,
+    constants,
+    fstatSync,
+    lstatSync,
+    openSync,
+    readSync,
+    realpathSync,
+    type BigIntStats,
+} from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { hasNestedWorktree, readCustomLaneId } from '../customLanePath.ts';
@@ -310,12 +319,26 @@ function readDeliveredLane(
         return refuse('worktree administration does not bind the expected checkout');
     }
     const gitAtLane = (args: string[]) => shell.capture('git', ['-C', path, ...args]);
+    const identity = gitAtLane([
+        'rev-parse',
+        '--show-toplevel',
+        '--absolute-git-dir',
+        '--path-format=absolute',
+        '--git-common-dir',
+        '--verify',
+        'HEAD',
+    ]).split(/\r?\n/);
+    const [top, gitDir, commonDir, oid] = identity;
     if (
-        realpathSync(resolve(gitAtLane(['rev-parse', '--show-toplevel']))) !== path ||
-        realpathSync(resolve(gitAtLane(['rev-parse', '--absolute-git-dir']))) !== administration ||
-        realpathSync(resolve(gitAtLane(['rev-parse', '--path-format=absolute', '--git-common-dir']))) !== common ||
+        identity.length !== 4 ||
+        top === undefined ||
+        gitDir === undefined ||
+        commonDir === undefined ||
+        realpathSync(resolve(top.trim())) !== path ||
+        realpathSync(resolve(gitDir.trim())) !== administration ||
+        realpathSync(resolve(commonDir.trim())) !== common ||
+        oid !== head ||
         gitAtLane(['symbolic-ref', '--no-recurse', 'HEAD']) !== `refs/heads/${branch}` ||
-        gitAtLane(['rev-parse', '--verify', 'HEAD']) !== head ||
         directBranchHead(branch, shell) !== head
     ) {
         return refuse('Git does not identify the expected checkout');
@@ -390,15 +413,22 @@ function assertDeliveredLaneRemovable(
         refuse('delivered worktree identity changed');
     }
     if (
-        shell.capture('git', ['--no-optional-locks', '-C', lane.path, 'status', '--porcelain=v1', '--untracked-files=all']) !== '' ||
+        shell.capture('git', ['--no-optional-locks', '-C', lane.path, 'status', '--porcelain=v1', '--untracked-files=all']) !==
+            '' ||
         runningOperation(lane.path, shell, primaryRoot) !== undefined ||
         listIgnored(lane.path, shell).some((path) => !disposableIgnored(path))
     ) {
         refuse('delivered worktree contains changes, protected ignored data, or an active Git operation');
     }
-    const index = shell.capture('git', ['-C', lane.path, 'ls-files', '--stage', '-z'], { preserveStdout: true });
-    if (index.split('\0').some((entry) => entry.startsWith('160000 '))) {
-        refuse('delivered worktree contains submodules');
+    const index = shell.capture('git', ['-C', lane.path, 'ls-files', '-v', '--stage', '-z'], { preserveStdout: true });
+    for (const entry of index.split('\0').filter((value) => value !== '')) {
+        const match = /^([A-Za-z]) ([0-7]{6}) /.exec(entry);
+        if (match === null || match[1] === 'S' || /^[a-z]$/.test(match[1] ?? '')) {
+            refuse('delivered worktree contains protected index entries');
+        }
+        if (match[2] === '160000') {
+            refuse('delivered worktree contains submodules');
+        }
     }
     if (!sameDeliveredLane(lane, readDeliveredLane(primaryRoot, lane.branch, lane.head, shell, locked))) {
         refuse('delivered worktree identity changed');
@@ -429,7 +459,9 @@ export function removeDeliveredLane(primaryRoot: string, lane: DeliveredLane, sh
                 { cause: error }
             );
         }
-        throw new Error(`removal failed for ${lane.path}; branch retained: ${sanitizeFailureReason(error)}`, { cause: error });
+        throw new Error(`removal failed for ${lane.path}; branch retained: ${sanitizeFailureReason(error)}`, {
+            cause: error,
+        });
     }
     const remaining = port.worktrees();
     if (
