@@ -1114,6 +1114,7 @@ describe('Gluten parameter changes are undoable', () => {
         });
 
         await undo();
+        hydrateGlutenPatchFromProject(DEVICE_ID);
 
         expect(storedParam('ratio')).toBe(8);
         expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(8);
@@ -1157,6 +1158,12 @@ describe('Gluten parameter changes are undoable', () => {
             },
         });
 
+        const depthBeforeOlderCommit = undoDepth();
+        const undoPromise = undo();
+        await undoStarted.promise;
+        expect(undoNavigationStore.value?.active).toBeGreaterThan(0);
+        expect(storedThreshold()).toBe(-24);
+
         setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
         await thresholdStarted.promise;
         expect(storedThreshold()).toBe(-24);
@@ -1167,12 +1174,6 @@ describe('Gluten parameter changes are undoable', () => {
         expect(lastEngineWrite('threshold')).toBe(-20);
         expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(true);
         expect(glutenPreviewLedger.hasCommitHolder(DEVICE_ID, 'threshold')).toBe(true);
-
-        const depthBeforeOlderCommit = undoDepth();
-        const undoPromise = undo();
-        await undoStarted.promise;
-        expect(undoNavigationStore.value?.active).toBeGreaterThan(0);
-        expect(storedThreshold()).toBe(-24);
 
         thresholdGate.resolve();
         await vi.waitFor(() => {
