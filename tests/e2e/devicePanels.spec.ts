@@ -118,9 +118,20 @@ test.describe('Device Panels & Inspector', () => {
         const inspectorPanel = page.getByLabel('Inspector panel');
         await expect(inspectorPanel).toBeVisible();
 
-        // Check for basic track inspector elements
-        const colorLabel = inspectorPanel.getByText('Color', { exact: true }).first();
-        await expect(colorLabel).toBeVisible();
+        const colorDisclosure = inspectorPanel.getByRole('button', { name: /Role and Color/ });
+        await expect(colorDisclosure).toHaveAttribute('aria-expanded', 'false');
+        await colorDisclosure.focus();
+        await colorDisclosure.press('Enter');
+        await expect(colorDisclosure).toHaveAttribute('aria-expanded', 'true');
+        await expect(inspectorPanel.getByText('Color', { exact: true })).toBeVisible();
+
+        const steelBlue = inspectorPanel.getByRole('button', { name: 'Set color steel blue', exact: true });
+        const mutedCoral = inspectorPanel.getByRole('button', { name: 'Set color muted coral', exact: true });
+        const colorSwatch = (await steelBlue.getAttribute('aria-pressed')) === 'true' ? mutedCoral : steelBlue;
+        await expect(colorSwatch).toHaveAttribute('aria-pressed', 'false');
+        await colorSwatch.focus();
+        await colorSwatch.press('Space');
+        await expect(colorSwatch).toHaveAttribute('aria-pressed', 'true');
 
         // Close the panel
         await inspectorToggle.click();
