@@ -5,8 +5,12 @@ import { setMixAnalysisDisplayLifecycle } from '../setMixAnalysisDisplayLifecycl
 
 const empty_result: Parameters<typeof mixAnalysisDisplayLifecycle.complete>[0]['result'] = {
     timestamp: 1,
-    status: { availability: 'measured', provenance: 'live-analyser-snapshot' },
-    overallLevel: { peakDb: -6, rmsDb: -12 },
+    status: {
+        availability: 'measured',
+        provenance: 'offline-render',
+        range: { startBeat: 0, endBeat: 16, durationSeconds: 8, truncated: false },
+    },
+    overallLevel: { peakDb: -6, rmsDb: -12, loudnessLufs: -14 },
     frequencyBalance: {
         sub: -80,
         bass: -70,

@@ -62,12 +62,14 @@ describe('BAND_LABELS — structure', () => {
     it('has 6 bands', () => {
         expect(BAND_LABELS).toHaveLength(6);
     });
-    it('includes Sub, Bass, Mid, High', () => {
+    it('includes Sub, Bass, Mid, High with calibrated high bands', () => {
         const labels = BAND_LABELS.map((b) => b.label);
         expect(labels).toContain('Sub');
         expect(labels).toContain('Bass');
         expect(labels).toContain('Mid');
         expect(labels).toContain('High');
+        expect(BAND_LABELS.find((b) => b.key === 'highMid')?.range).toBe('2k–8k Hz');
+        expect(BAND_LABELS.find((b) => b.key === 'high')?.range).toBe('8k–20k Hz');
     });
 });
 
@@ -84,42 +86,68 @@ describe('FrequencyBar — computed text', () => {
     });
 });
 
-describe('EvidenceStatus — insufficient banner', () => {
-    it('renders nothing for measured evidence', () => {
-        const { container } = render(
-            <EvidenceStatus status={{ availability: 'measured', provenance: 'live-analyser-snapshot' }} />
-        );
-        expect(container).toBeEmptyDOMElement();
-    });
-
-    it('explains a no-signal measurement', () => {
-        render(
-            <EvidenceStatus
-                status={{ availability: 'insufficient', reason: 'no-signal', provenance: 'live-analyser-snapshot' }}
-            />
-        );
-        expect(screen.getByRole('status')).toHaveTextContent(/No signal was measured/u);
-    });
-
-    it('explains a suspended engine', () => {
+describe('EvidenceStatus — measured range and insufficient banner', () => {
+    it('renders the stated offline range for measured evidence', () => {
         render(
             <EvidenceStatus
                 status={{
-                    availability: 'insufficient',
-                    reason: 'audio-context-suspended',
-                    provenance: 'live-analyser-snapshot',
+                    availability: 'measured',
+                    provenance: 'offline-render',
+                    range: { startBeat: 0, endBeat: 16, durationSeconds: 8, truncated: false },
                 }}
             />
         );
-        expect(screen.getByRole('status')).toHaveTextContent(/audio engine is not running/u);
+        expect(screen.getByTestId('mix-analysis-range')).toHaveTextContent('Measured offline: beats 0–16 (8.0 s)');
+    });
+
+    it('marks truncated offline ranges as capped', () => {
+        render(
+            <EvidenceStatus
+                status={{
+                    availability: 'measured',
+                    provenance: 'offline-render',
+                    range: { startBeat: 0, endBeat: 1200, durationSeconds: 600, truncated: true },
+                }}
+            />
+        );
+        expect(screen.getByTestId('mix-analysis-range')).toHaveTextContent(
+            'Measured offline: beats 0–1200 (600.0 s) (capped)'
+        );
+    });
+
+    it('explains every insufficient evidence reason', () => {
+        const sampleRange = { startBeat: 0, endBeat: 16, durationSeconds: 8, truncated: false };
+        const cases = [
+            ['no-clips', null, /No clips in the arrangement/u],
+            ['no-signal', sampleRange, /No signal was rendered/u],
+            ['render-busy', sampleRange, /renderer is busy/u],
+            ['render-failed', sampleRange, /render failed/u],
+            ['stale-revision', sampleRange, /Project changed/u],
+        ] as const;
+
+        for (const [reason, range, pattern] of cases) {
+            const { unmount } = render(
+                <EvidenceStatus
+                    status={{ availability: 'insufficient', reason, provenance: 'offline-render', range }}
+                />
+            );
+            expect(screen.getByTestId('mix-analysis-insufficient')).toHaveTextContent(pattern);
+            unmount();
+        }
     });
 });
 
 describe('OverallLevel — display', () => {
-    it('renders peak and RMS values', () => {
-        render(<OverallLevel level={{ peakDb: -1.5, rmsDb: -12 }} />);
-        expect(screen.getByText('-1.5 dB')).toBeInTheDocument();
-        expect(screen.getByText('-12.0 dB')).toBeInTheDocument();
+    it('renders true peak, loudness, and RMS values', () => {
+        render(<OverallLevel level={{ peakDb: -1.5, rmsDb: -12, loudnessLufs: -14.2 }} />);
+        expect(screen.getByText('-1.5 dBTP')).toBeInTheDocument();
+        expect(screen.getByText('-14.2 LUFS')).toBeInTheDocument();
+        expect(screen.getByText('-12.0 dBFS')).toBeInTheDocument();
+    });
+
+    it('renders em dash when integrated loudness is unavailable', () => {
+        render(<OverallLevel level={{ peakDb: -75, rmsDb: -80, loudnessLufs: null }} />);
+        expect(screen.getByText('—')).toBeInTheDocument();
     });
 });
 
@@ -138,7 +166,7 @@ describe('TrackLevelsList — track rendering', () => {
         expect(screen.getByText('No tracks to analyze.')).toBeInTheDocument();
     });
 
-    it('renders track name and peak dB', () => {
+    it('renders track name and peak dBTP', () => {
         render(
             <TrackLevelsList
                 trackLevels={[
@@ -147,6 +175,7 @@ describe('TrackLevelsList — track rendering', () => {
                         trackName: 'Kick',
                         peakDb: -3.5,
                         rmsDb: -15,
+                        loudnessLufs: -16,
                         isMuted: false,
                         isSoloed: false,
                         isClipping: false,
@@ -155,7 +184,7 @@ describe('TrackLevelsList — track rendering', () => {
             />
         );
         expect(screen.getByText('Kick')).toBeInTheDocument();
-        expect(screen.getByText('-3.5 dB')).toBeInTheDocument();
+        expect(screen.getByText('-3.5 dBTP')).toBeInTheDocument();
     });
 
     it('shows M badge for muted track', () => {
@@ -167,6 +196,7 @@ describe('TrackLevelsList — track rendering', () => {
                         trackName: 'Kick',
                         peakDb: -3,
                         rmsDb: -15,
+                        loudnessLufs: null,
                         isMuted: true,
                         isSoloed: false,
                         isClipping: false,
@@ -186,6 +216,7 @@ describe('TrackLevelsList — track rendering', () => {
                         trackName: 'Kick',
                         peakDb: -3,
                         rmsDb: -15,
+                        loudnessLufs: -16,
                         isMuted: false,
                         isSoloed: true,
                         isClipping: false,

@@ -5,23 +5,31 @@ export type MixIssue = {
     trackId?: string;
 };
 
+export type MixMeasurementRange = {
+    startBeat: number;
+    endBeat: number;
+    durationSeconds: number;
+    truncated: boolean;
+};
+
 /**
- * Whether the analysis snapshot carried enough program evidence to advise on.
+ * Whether the offline render carried enough program evidence to advise on.
  * An insufficient measurement never counts as a healthy mix.
  */
 export type MixEvidenceStatus =
-    | { availability: 'measured'; provenance: 'live-analyser-snapshot' }
+    | { availability: 'measured'; provenance: 'offline-render'; range: MixMeasurementRange }
     | {
           availability: 'insufficient';
-          reason: 'audio-context-suspended' | 'no-signal';
-          provenance: 'live-analyser-snapshot';
+          reason: 'no-clips' | 'no-signal' | 'render-busy' | 'render-failed' | 'stale-revision';
+          provenance: 'offline-render';
+          range: MixMeasurementRange | null;
       };
 
 export type MixAnalysis = {
     timestamp: number;
     status: MixEvidenceStatus;
-    overallLevel: { peakDb: number; rmsDb: number };
-    /** Per-band levels in dB; `null` marks a band this analyser cannot resolve. */
+    overallLevel: { peakDb: number; rmsDb: number; loudnessLufs: number | null };
+    /** Per-band pink-noise-calibrated levels in dB; `null` marks an unresolvable band. */
     frequencyBalance: {
         sub: number | null;
         bass: number | null;
@@ -35,6 +43,7 @@ export type MixAnalysis = {
         trackName: string;
         peakDb: number;
         rmsDb: number;
+        loudnessLufs: number | null;
         isMuted: boolean;
         isSoloed: boolean;
         isClipping: boolean;
