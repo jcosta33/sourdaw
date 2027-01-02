@@ -554,11 +554,7 @@ describe('streamingStoreZip and float32WavCodec', () => {
             ev.setUint16(8, options?.eocdTotalEntriesOverride ?? 2, true);
             ev.setUint16(10, options?.eocdTotalEntriesOverride ?? 2, true);
             ev.setUint32(12, centralDir.byteLength, true);
-            ev.setUint32(
-                16,
-                centralOffset >= ZIP64_SENTINEL_32 ? ZIP64_SENTINEL_32 : centralOffset,
-                true
-            );
+            ev.setUint32(16, centralOffset >= ZIP64_SENTINEL_32 ? ZIP64_SENTINEL_32 : centralOffset, true);
 
             const tailBytes = concatChunks([local2, centralDir, zip64End, eocd]);
             const tailBase = entry2Offset;
@@ -654,13 +650,10 @@ describe('streamingStoreZip and float32WavCodec', () => {
             })
         ).rejects.toThrow(/Multi-disk/i);
 
-        const mismatchReader = await readRandomAccessZip(
-            buildSparseZip64Source({ localEntry2Zip64Mismatch: true }),
-            {
-                maxArchiveBytes: Number.MAX_SAFE_INTEGER,
-                maxEntryBytes: Number.MAX_SAFE_INTEGER,
-            }
-        );
+        const mismatchReader = await readRandomAccessZip(buildSparseZip64Source({ localEntry2Zip64Mismatch: true }), {
+            maxArchiveBytes: Number.MAX_SAFE_INTEGER,
+            maxEntryBytes: Number.MAX_SAFE_INTEGER,
+        });
         await expect(mismatchReader.readEntryBytes('manifest.json')).rejects.toThrow(/metadata disagree/i);
     });
 

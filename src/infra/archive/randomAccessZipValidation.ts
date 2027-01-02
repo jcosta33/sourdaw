@@ -1,10 +1,6 @@
 import { strFromU8 } from 'fflate';
 
-import {
-    parseZip64ExtraField,
-    ZIP64_SENTINEL_16,
-    ZIP64_SENTINEL_32,
-} from './zip64';
+import { parseZip64ExtraField, ZIP64_SENTINEL_16, ZIP64_SENTINEL_32 } from './zip64';
 
 export const MAX_GUARDED_ZIP_BYTES = 2 * 1024 * 1024 * 1024;
 export const MAX_ENTRIES = 10_000;

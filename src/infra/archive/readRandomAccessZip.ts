@@ -373,7 +373,8 @@ async function resolveZip64EndRecord(input: {
     maxCentralDirectoryBytes: number;
     checkContinue?: () => void;
 }): Promise<{ totalEntries: number; centralSize: number; centralOffset: number }> {
-    const { source, tail, tailStart, locatorBytes, locatorOffset, eocd, maxCentralDirectoryBytes, checkContinue } = input;
+    const { source, tail, tailStart, locatorBytes, locatorOffset, eocd, maxCentralDirectoryBytes, checkContinue } =
+        input;
     const { zip64EocdOffset } = parseZip64Locator(locatorBytes);
     if (zip64EocdOffset > locatorOffset - ZIP64_EOCD_FIXED_BYTES) {
         throw new Error('ZIP64 end-of-central-directory offset is out of bounds');
@@ -416,8 +417,7 @@ async function parseEndRecord(input: {
 }): Promise<{ totalEntries: number; centralSize: number; centralOffset: number }> {
     const { source, tail, tailStart, maxCentralDirectoryBytes, checkContinue } = input;
     const eocd = readStandardEocdFields(tail, tailStart);
-    const shouldProbeZip64 =
-        eocd.hasZip64Sentinel || eocd.centralOffset + eocd.centralSize < eocd.eocdOffset;
+    const shouldProbeZip64 = eocd.hasZip64Sentinel || eocd.centralOffset + eocd.centralSize < eocd.eocdOffset;
     const locatorOffset = eocd.eocdOffset - ZIP64_LOCATOR_BYTES;
     let locatorBytes: Uint8Array | null = null;
     if (shouldProbeZip64 && locatorOffset >= 0) {
@@ -505,12 +505,10 @@ export async function readRandomAccessZip(
         centralOffset + centralSize,
         options.checkContinue
     );
-    const { entries, entryOrder, maxDataEndByPath } = parseCentralDirectory(
-        centralBytes,
-        totalEntries,
-        centralOffset,
-        { maxArchiveBytes, maxEntryBytes }
-    );
+    const { entries, entryOrder, maxDataEndByPath } = parseCentralDirectory(centralBytes, totalEntries, centralOffset, {
+        maxArchiveBytes,
+        maxEntryBytes,
+    });
 
     return {
         size: source.size,

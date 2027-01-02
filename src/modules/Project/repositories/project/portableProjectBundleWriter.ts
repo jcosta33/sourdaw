@@ -317,11 +317,14 @@ async function writePortableProjectBundleBytes(
     let documentFile: PortableStoredFile | undefined;
     if (rootDocumentBytes !== null) {
         if (rootDocumentBytes.byteLength > MAX_DOCUMENT_BYTES) {
-            throw new ProjectFileTooLargeError(`Portable project document exceeds ${String(MAX_DOCUMENT_BYTES)} bytes`, {
-                reason: 'project-metadata-limit',
-                limitBytes: MAX_DOCUMENT_BYTES,
-                actualBytes: rootDocumentBytes.byteLength,
-            });
+            throw new ProjectFileTooLargeError(
+                `Portable project document exceeds ${String(MAX_DOCUMENT_BYTES)} bytes`,
+                {
+                    reason: 'project-metadata-limit',
+                    limitBytes: MAX_DOCUMENT_BYTES,
+                    actualBytes: rootDocumentBytes.byteLength,
+                }
+            );
         }
         const docHash = hashBytesSha256(rootDocumentBytes);
         const docPath = `document.${extractSha256Hex(docHash)}.automerge`;

@@ -180,21 +180,21 @@ function formatLargestRecordingClause(largest: LargestRecording | null): string 
 
 function formatLimitClause(error: ProjectFileTooLargeError): string | null {
     const formattedLimit = error.limitBytes !== undefined ? formatBinaryBytes(error.limitBytes) : null;
-    switch (error.reason) {
-        case 'in-memory-download':
-            return formattedLimit !== null ? `the browser download limit is ${formattedLimit}` : null;
-        case 'single-recording-wav-limit':
-            return formattedLimit !== null ? `a single recording exceeds the ${formattedLimit} WAV file limit` : null;
-        case 'project-metadata-limit':
-            return formattedLimit !== null
-                ? `project metadata exceeds the ${formattedLimit} limit`
-                : 'project metadata is too large for one project file';
-        case 'entry-count-limit':
-            return 'it has too many files for one project file';
-        case 'archive-limit':
-        case undefined:
-            return formattedLimit !== null ? `the project file limit is ${formattedLimit}` : null;
+    if (error.reason === 'in-memory-download') {
+        return formattedLimit !== null ? `the browser download limit is ${formattedLimit}` : null;
     }
+    if (error.reason === 'single-recording-wav-limit') {
+        return formattedLimit !== null ? `a single recording exceeds the ${formattedLimit} WAV file limit` : null;
+    }
+    if (error.reason === 'project-metadata-limit') {
+        return formattedLimit !== null
+            ? `project metadata exceeds the ${formattedLimit} limit`
+            : 'project metadata is too large for one project file';
+    }
+    if (error.reason === 'entry-count-limit') {
+        return 'it has too many files for one project file';
+    }
+    return formattedLimit !== null ? `the project file limit is ${formattedLimit}` : null;
 }
 
 function hasDetailedSizeContext(error: ProjectFileTooLargeError, mediaBytes: number): boolean {

@@ -1,9 +1,5 @@
 import { createCrc32, type IncrementalCrc32 } from './crc32';
-import {
-    MAX_ENTRIES,
-    MAX_ENTRY_UNCOMPRESSED_BYTES,
-    MAX_GUARDED_ZIP_BYTES,
-} from './randomAccessZipValidation';
+import { MAX_ENTRIES, MAX_ENTRY_UNCOMPRESSED_BYTES, MAX_GUARDED_ZIP_BYTES } from './randomAccessZipValidation';
 import {
     assertSafeZipInteger,
     buildZip64CentralExtra,
@@ -96,9 +92,7 @@ function buildLocalHeader(
 ): Uint8Array<ArrayBuffer> {
     const zip64Extra = buildZip64LocalExtra(byteLength);
     const useZip64 = zip64Extra.byteLength > 0;
-    const header = new Uint8Array(
-        new ArrayBuffer(LOCAL_HEADER_BYTES + pathBytes.byteLength + zip64Extra.byteLength)
-    );
+    const header = new Uint8Array(new ArrayBuffer(LOCAL_HEADER_BYTES + pathBytes.byteLength + zip64Extra.byteLength));
     const view = new DataView(header.buffer);
     view.setUint32(0, LOCAL_ENTRY_SIGNATURE, true);
     view.setUint16(4, useZip64 ? ZIP64_VERSION : ZIP_VERSION, true);
@@ -253,9 +247,7 @@ async function finishZipArchive(
     );
     assertSafeZipInteger(projectedCentralDirBytes, 'ZIP central directory size');
     const needsZip64End =
-        needsZip64Field32(offset) ||
-        needsZip64Field32(projectedCentralDirBytes) ||
-        needsZip64Field16(records.length);
+        needsZip64Field32(offset) || needsZip64Field32(projectedCentralDirBytes) || needsZip64Field16(records.length);
     const zip64EndBytes = needsZip64End ? ZIP64_EOCD_FIXED_BYTES + ZIP64_LOCATOR_BYTES : 0;
     const projectedArchiveEnd = offset + projectedCentralDirBytes + zip64EndBytes + END_RECORD_BYTES;
     assertSafeZipInteger(projectedArchiveEnd, 'ZIP archive end offset');

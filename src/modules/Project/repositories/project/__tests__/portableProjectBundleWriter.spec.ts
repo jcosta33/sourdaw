@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const beginEntry = vi.hoisted(() =>
-    vi.fn(async () => {
+    vi.fn<() => Promise<void>>(async () => {
         throw new Error('ZIP entry count exceeds 10000');
     })
 );

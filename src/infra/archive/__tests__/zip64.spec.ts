@@ -109,9 +109,7 @@ describe('zip64 helpers', () => {
         expect(() => assertSafeZipInteger(-1, 'offset')).toThrow();
         expect(() => assertSafeZipInteger(1.5, 'offset')).toThrow();
         expect(() => assertSafeZipInteger(Number.MAX_SAFE_INTEGER + 1, 'offset')).toThrow();
-        expect(() => bigUint64ToSafeNumber(BigInt(Number.MAX_SAFE_INTEGER) + 1n, 'size')).toThrow(
-            /MAX_SAFE_INTEGER/
-        );
+        expect(() => bigUint64ToSafeNumber(BigInt(Number.MAX_SAFE_INTEGER) + 1n, 'size')).toThrow(/MAX_SAFE_INTEGER/);
 
         // Truncated TLV header
         expect(() =>
