@@ -181,17 +181,21 @@ function openCapture() {
             sampleZeroContextFrame: number,
             framesOrBuffer: number | AudioBuffer,
             inputLatencySeconds: number | null = null
-        ) =>
+        ) => {
+            let buffer: AudioBuffer;
+            if (typeof framesOrBuffer === 'number') {
+                buffer = createBuffer(2, framesOrBuffer, sampleRate);
+            } else {
+                buffer = framesOrBuffer;
+            }
             terminal.resolve({
                 kind: 'completed',
                 sampleZeroContextFrame,
                 sampleRate,
                 inputLatencySeconds,
-                buffer:
-                    typeof framesOrBuffer === 'number'
-                        ? createBuffer(2, framesOrBuffer, sampleRate)
-                        : framesOrBuffer,
-            }),
+                buffer,
+            });
+        },
         partial: (
             sampleZeroContextFrame: number | null,
             frames: number,
@@ -780,7 +784,13 @@ describe('fixed Loop Station first-pass capture', () => {
 
     it('extends quantized fixed pass by 50 ms latency tail, rejects short captures, and keeps steady-tone level', async () => {
         getCompensationDelay.mockReturnValue(0.015);
-        getAudioContext.mockReturnValue({ sampleRate, currentTime: 20, baseLatency: 0.01, outputLatency: 0.015, createBuffer });
+        getAudioContext.mockReturnValue({
+            sampleRate,
+            currentTime: 20,
+            baseLatency: 0.01,
+            outputLatency: 0.015,
+            createBuffer,
+        });
         transportStore.update((state) => (state ? { ...state, isPlaying: true, tempo: 60 } : state));
         vi.mocked(captureGestureClock).mockReturnValue({
             beat: -0.5,
@@ -819,7 +829,13 @@ describe('fixed Loop Station first-pass capture', () => {
 
     it('extends quantized manual pass by 50 ms latency tail and commits exact loopFrames', async () => {
         getCompensationDelay.mockReturnValue(0.015);
-        getAudioContext.mockReturnValue({ sampleRate, currentTime: 20, baseLatency: 0.01, outputLatency: 0.015, createBuffer });
+        getAudioContext.mockReturnValue({
+            sampleRate,
+            currentTime: 20,
+            baseLatency: 0.01,
+            outputLatency: 0.015,
+            createBuffer,
+        });
         transportStore.update((state) => (state ? { ...state, isPlaying: true, tempo: 60 } : state));
         loopStationStore.update((state) => (state ? { ...state, fixedLoopLengthBars: 0 } : state));
         vi.mocked(captureGestureClock).mockReturnValue({
@@ -847,7 +863,9 @@ describe('fixed Loop Station first-pass capture', () => {
         expect(input.stop).toHaveBeenCalledExactlyOnceWith(23_550);
         input.complete(20_500, createSteadyToneBuffer(2, 3_050, sampleRate, 0.5), 0.01);
 
-        await vi.waitFor(() => expect(readSlot()).toMatchObject({ lengthBeats: 3, recordedBeatsPerBar: 3, state: 'ready' }));
+        await vi.waitFor(() =>
+            expect(readSlot()).toMatchObject({ lengthBeats: 3, recordedBeatsPerBar: 3, state: 'ready' })
+        );
         const cached = cacheAudioBuffer.mock.calls[0]?.[0] as { buffer: AudioBuffer } | undefined;
         expect(cached?.buffer.length).toBe(3_000);
         expect(cached?.buffer.getChannelData(0)[2_999]).toBeCloseTo(0.5, 6);
@@ -855,7 +873,13 @@ describe('fixed Loop Station first-pass capture', () => {
 
     it('extends free-running fixed pass by 50 ms latency tail and commits exact loopFrames', async () => {
         getCompensationDelay.mockReturnValue(0.015);
-        getAudioContext.mockReturnValue({ sampleRate, currentTime: 20, baseLatency: 0.01, outputLatency: 0.015, createBuffer });
+        getAudioContext.mockReturnValue({
+            sampleRate,
+            currentTime: 20,
+            baseLatency: 0.01,
+            outputLatency: 0.015,
+            createBuffer,
+        });
         projectPosition.mockReturnValue({ timeSigNum: 3, timeSigDen: 4, bpm: 120 });
 
         const input = openCapture();
@@ -914,7 +938,13 @@ describe('fixed Loop Station first-pass capture', () => {
 
     it('cancels cleanly when stopSlot runs while waiting for the latency tail after Finish', async () => {
         getCompensationDelay.mockReturnValue(0.015);
-        getAudioContext.mockReturnValue({ sampleRate, currentTime: 20, baseLatency: 0.01, outputLatency: 0.015, createBuffer });
+        getAudioContext.mockReturnValue({
+            sampleRate,
+            currentTime: 20,
+            baseLatency: 0.01,
+            outputLatency: 0.015,
+            createBuffer,
+        });
         transportStore.update((state) => (state ? { ...state, isPlaying: true, tempo: 60 } : state));
         loopStationStore.update((state) => (state ? { ...state, fixedLoopLengthBars: 0 } : state));
         vi.mocked(captureGestureClock).mockReturnValue({

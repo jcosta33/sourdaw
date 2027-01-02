@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { prepareCapturedLoop, resolveCapturedLoopTailFrames } from '../prepareCapturedLoop';
+import { prepareCapturedLoop } from '../prepareCapturedLoop';
+import { resolveCapturedLoopTailFrames } from '../resolveCapturedLoopTailFrames';
 
 function bufferFrom(channels: number[][], sampleRate: number): AudioBuffer {
     const data = channels.map((samples) => new Float32Array(samples));
@@ -21,15 +22,15 @@ function createBuffer(channels: number, length: number, sampleRate: number): Aud
 
 describe('resolveCapturedLoopTailFrames', () => {
     it('returns shiftFrames when latency covers the seam crossfade, and adds fadeFrames otherwise', () => {
-        expect(resolveCapturedLoopTailFrames({ loopFrames: 48_000, compensationSeconds: 0.05, sampleRate: 48_000 })).toBe(
-            2_400
-        );
-        expect(resolveCapturedLoopTailFrames({ loopFrames: 48_000, compensationSeconds: 0.15, sampleRate: 48_000 })).toBe(
-            7_200
-        );
-        expect(resolveCapturedLoopTailFrames({ loopFrames: 48_000, compensationSeconds: 0, sampleRate: 48_000 })).toBe(
-            144
-        );
+        expect(
+            resolveCapturedLoopTailFrames({ loopFrames: 48_000, compensationSeconds: 0.05, sampleRate: 48_000 })
+        ).toBe(2_400);
+        expect(
+            resolveCapturedLoopTailFrames({ loopFrames: 48_000, compensationSeconds: 0.15, sampleRate: 48_000 })
+        ).toBe(7_200);
+        expect(
+            resolveCapturedLoopTailFrames({ loopFrames: 48_000, compensationSeconds: 0, sampleRate: 48_000 })
+        ).toBe(144);
         expect(
             resolveCapturedLoopTailFrames({ loopFrames: 48_000, compensationSeconds: 0.001, sampleRate: 48_000 })
         ).toBe(48 + 144);
@@ -64,7 +65,18 @@ describe('prepareCapturedLoop', () => {
         expect(loop?.numberOfChannels).toBe(2);
         // The 2 pre-start samples [16, 7] crossfade into the last 2 samples [10, 12] of the 10-frame loop.
         expect([...loop!.getChannelData(0)]).toEqual([6, 4, 9, 15, 8, 11, 14, 5, 12, expect.closeTo(26 / 3)]);
-        expect([...loop!.getChannelData(1)]).toEqual([-12, -8, -18, -30, -16, -22, -28, -10, -24, expect.closeTo(-52 / 3)]);
+        expect([...loop!.getChannelData(1)]).toEqual([
+            -12,
+            -8,
+            -18,
+            -30,
+            -16,
+            -22,
+            -28,
+            -10,
+            -24,
+            expect.closeTo(-52 / 3),
+        ]);
         expect([...source.getChannelData(0)]).toEqual(left);
         expect([...source.getChannelData(1)]).toEqual(right);
     });

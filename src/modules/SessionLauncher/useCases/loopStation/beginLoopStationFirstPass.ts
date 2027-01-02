@@ -32,7 +32,8 @@ import { createLoopRecordClock } from './createLoopRecordClock';
 import { describeCommittedLoopSlot } from './describeCommittedLoopSlot';
 import { formatLoopPartialNotice } from './formatLoopPartialNotice';
 import { loopSlotAudio, type LoopSlotCapture } from './loopSlotAudio';
-import { prepareCapturedLoop, resolveCapturedLoopTailFrames } from './prepareCapturedLoop';
+import { prepareCapturedLoop } from './prepareCapturedLoop';
+import { resolveCapturedLoopTailFrames } from './resolveCapturedLoopTailFrames';
 import { publishCommittedLoopTake } from './publishCommittedLoopTake';
 import { resolveFreePassRecordedBeatsPerBar } from './resolveFreePassRecordedBeatsPerBar';
 import { stopSlot } from './stopSlot';
@@ -323,10 +324,11 @@ function finishFirstPass(pass: FirstPass): void {
             requestFinish(pass, end, resolveCaptureStop(pass, end.frame));
             return;
         }
-        const captureStop =
-            pass.firstFrame !== null
-                ? resolveCaptureStop(pass, Math.round(pass.timing.context.currentTime * pass.firstFrame.sampleRate))
-                : undefined;
+        let captureStop: CaptureStop | undefined;
+        if (pass.firstFrame !== null) {
+            const currentFrame = Math.round(pass.timing.context.currentTime * pass.firstFrame.sampleRate);
+            captureStop = resolveCaptureStop(pass, currentFrame);
+        }
         requestFinish(pass, undefined, captureStop);
     } catch (error) {
         failCapture(pass, error);

@@ -7,12 +7,6 @@ type PrepareCapturedLoopInput = {
     loopFrames?: number;
 };
 
-type ResolveCapturedLoopTailFramesInput = {
-    loopFrames: number;
-    compensationSeconds: number;
-    sampleRate: number;
-};
-
 type CrossfadeLoopSeamInput = {
     target: Float32Array;
     targetStart: number;
@@ -33,27 +27,6 @@ function readLoopSeamCrossfadeFrames(loopFrames: number, sampleRate: number): nu
     return Math.floor(clampClipFadeInDurationSeconds(0, (loopFrames - 1) / sampleRate) * sampleRate);
 }
 
-/** Return the extra capture frames needed after the musical loop end for latency and seam crossfading. */
-export function resolveCapturedLoopTailFrames({
-    loopFrames,
-    compensationSeconds,
-    sampleRate,
-}: ResolveCapturedLoopTailFramesInput): number | null {
-    if (
-        !Number.isSafeInteger(loopFrames) ||
-        loopFrames <= 0 ||
-        !Number.isFinite(compensationSeconds) ||
-        compensationSeconds < 0 ||
-        !Number.isFinite(sampleRate) ||
-        sampleRate <= 0
-    ) {
-        return null;
-    }
-    const shiftFrames = Math.round(compensationSeconds * sampleRate);
-    const fadeFrames = readLoopSeamCrossfadeFrames(loopFrames, sampleRate);
-    return shiftFrames >= fadeFrames ? shiftFrames : shiftFrames + fadeFrames;
-}
-
 function crossfadeLoopSeam({
     target,
     targetStart,
@@ -70,9 +43,11 @@ function crossfadeLoopSeam({
             throw new RangeError('Loop seam crossfade falls outside the captured PCM buffer.');
         }
         const blend = (frame + 1) / (spanFrames + 1);
-        target[targetIndex] = sourceFirst
-            ? sourceSample * (1 - blend) + targetSample * blend
-            : targetSample * (1 - blend) + sourceSample * blend;
+        if (sourceFirst) {
+            target[targetIndex] = sourceSample * (1 - blend) + targetSample * blend;
+        } else {
+            target[targetIndex] = targetSample * (1 - blend) + sourceSample * blend;
+        }
     }
 }
 
