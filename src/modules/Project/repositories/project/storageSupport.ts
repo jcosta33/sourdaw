@@ -116,7 +116,7 @@ async function runTransaction<Result>(
 function idbReadValue(key: string): Promise<unknown> {
     return runTransaction<unknown>('readonly', (store) => {
         const request = store.get(key);
-        return () => request.result;
+        return (): unknown => request.result as unknown;
     });
 }
 

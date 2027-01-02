@@ -1,7 +1,6 @@
 import {
     getRecentProjectBranchesKey,
     MAX_RECENT_PROJECT_BRANCHES_BYTES,
-    RECENT_PROJECT_BRANCHES_FORMAT_VERSION,
     type StoredRecentProjectBranchesV1,
 } from '../../models/RecentProjectBranches';
 
@@ -32,12 +31,7 @@ export async function writeNamedProjectJsonByKey(
         await storageSupport.putIndexedDbBatch([{ key, value: json }], [getRecentProjectBranchesKey(key)]);
         return;
     }
-    if (
-        branchBundle.formatVersion !== RECENT_PROJECT_BRANCHES_FORMAT_VERSION ||
-        !(branchBundle.sdaw instanceof Uint8Array) ||
-        branchBundle.sdaw.byteLength === 0 ||
-        branchBundle.sdaw.byteLength > MAX_RECENT_PROJECT_BRANCHES_BYTES
-    ) {
+    if (branchBundle.sdaw.byteLength === 0 || branchBundle.sdaw.byteLength > MAX_RECENT_PROJECT_BRANCHES_BYTES) {
         throw new Error('[writeNamedProjectJsonByKey] Invalid or oversized multi-branch project snapshot');
     }
     await storageSupport.putIndexedDbBatch([

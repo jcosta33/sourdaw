@@ -14,6 +14,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     clearRuntimeCachedAudioBuffers: vi.fn(),
     ensureAudioEngineInitialized: vi.fn(() => Promise.resolve()),
+    ensureCachedAudioBuffersDurable: vi.fn(() =>
+        Promise.resolve({ status: 'durable' as const, isCurrent: () => true, release: vi.fn() })
+    ),
     exportCachedAudioBuffers: vi.fn(() => Promise.resolve({})),
     getAudioContext: vi.fn(() => ({})),
     importCachedAudioBuffers: vi.fn(() => Promise.resolve({ persist: () => Promise.resolve(true), publish: () => 0 })),
@@ -44,7 +47,6 @@ vi.mock('../../../useCases/projectPersistence/saveProject/captureExternalPluginS
 async function boot() {
     const [
         { loadRecentProject },
-        { buildProjectData },
         { getProjectSnapshotKey },
         { stopActiveAutoSave },
         { newProject },
@@ -53,7 +55,6 @@ async function boot() {
         { saveProject },
         { saveProjectBeforeReplacement },
         { projectOriginalMediaPort },
-        { writeNamedProjectJsonByKey },
         { defaultProjectStoreState, projectStore },
         crdt,
         crdtStores,
@@ -77,7 +78,6 @@ async function boot() {
         { registerSupportingServicePorts },
     ] = await Promise.all([
         import('../../../useCases/recentProjects/loadRecentProject'),
-        import('../../../useCases/projectPersistence/fileIO/buildProjectData'),
         import('../../../useCases/projectPersistence/getProjectSnapshotKey'),
         import('../../../useCases/projectPersistence/helpers/stopActiveAutoSave'),
         import('../../../useCases/projectPersistence/newProject'),
@@ -86,7 +86,6 @@ async function boot() {
         import('../../../useCases/projectPersistence/saveProject/saveProject'),
         import('../../../useCases/projectPersistence/saveProject/saveProjectBeforeReplacement'),
         import('../../../ports/projectOriginalMediaPort'),
-        import('../../../repositories/project/writeNamedProjectJsonByKey'),
         import('../../../stores/projectStore'),
         import('#/modules/CrdtDocument/useCases'),
         import('#/modules/CrdtDocument/stores'),
@@ -155,12 +154,10 @@ async function boot() {
 
     return {
         loadRecentProject,
-        buildProjectData,
         getProjectSnapshotKey,
         newProject,
         saveProject,
         saveProjectBeforeReplacement,
-        writeNamedProjectJsonByKey,
         projectStore,
         crdt,
         branchStore: crdtStores.branchStore,
@@ -390,52 +387,44 @@ describe('recent project multi-branch persistence integration', () => {
         }
     );
 
-    it(
-        'does not resurrect a deleted branch after re-saving as single-branch Main',
-        { timeout: 60_000 },
-        async () => {
-            expect(await runtime.newProject('Song')).toBe(true);
-            await addTrack('Main Track');
-            const recentKey = runtime.getProjectSnapshotKey(runtime.projectStore.value!.createdAt);
+    it('does not resurrect a deleted branch after re-saving as single-branch Main', { timeout: 60_000 }, async () => {
+        expect(await runtime.newProject('Song')).toBe(true);
+        await addTrack('Main Track');
+        const recentKey = runtime.getProjectSnapshotKey(runtime.projectStore.value!.createdAt);
 
-            await forkInDialog('Dub');
-            await addTrack('Dub Extra');
-            expect(await runtime.saveProject()).toBe(true);
+        await forkInDialog('Dub');
+        await addTrack('Dub Extra');
+        expect(await runtime.saveProject()).toBe(true);
 
-            const dialog = openBranchDialog();
-            try {
-                await switchInDialog('Main', 'main', () => {
-                    expect(trackNames()).not.toContain('Dub Extra');
-                });
-            } finally {
-                dialog.unmount();
-            }
-
-            await deleteInDialog('Dub');
-            mocks.confirmUser.mockReset();
-
-            expect(await runtime.saveProject()).toBe(true);
-            expect(await runtime.newProject('Other')).toBe(true);
-            expect(await runtime.loadRecentProject(recentKey)).toBe('committed');
-
-            expect(runtime.branchStore.value?.branches.map((branch) => branch.name)).toEqual(['Main']);
-            expect(runtime.branchStore.value?.activeBranchId).toBe('main');
-            expect(trackNames()).toContain('Main Track');
-            expect(trackNames()).not.toContain('Dub Extra');
+        const dialog = openBranchDialog();
+        try {
+            await switchInDialog('Main', 'main', () => {
+                expect(trackNames()).not.toContain('Dub Extra');
+            });
+        } finally {
+            dialog.unmount();
         }
-    );
 
-    it('opens a legacy single-branch Recent entry without a companion branch bundle', { timeout: 60_000 }, async () => {
+        await deleteInDialog('Dub');
+        mocks.confirmUser.mockReset();
+
+        expect(await runtime.saveProject()).toBe(true);
+        expect(await runtime.newProject('Other')).toBe(true);
+        expect(await runtime.loadRecentProject(recentKey)).toBe('committed');
+
+        expect(runtime.branchStore.value?.branches.map((branch) => branch.name)).toEqual(['Main']);
+        expect(runtime.branchStore.value?.activeBranchId).toBe('main');
+        expect(trackNames()).toContain('Main Track');
+        expect(trackNames()).not.toContain('Dub Extra');
+    });
+
+    it('opens a single-branch Recent entry without a companion branch bundle', { timeout: 60_000 }, async () => {
         expect(await runtime.newProject('Legacy Song')).toBe(true);
         await addTrack('Legacy Track');
         const legacyKey = runtime.getProjectSnapshotKey(runtime.projectStore.value!.createdAt);
-        const built = await runtime.buildProjectData();
-        if (!built) {
-            throw new Error('Expected built project snapshot');
-        }
 
+        expect(await runtime.saveProject()).toBe(true);
         expect(await runtime.newProject('Other')).toBe(true);
-        await runtime.writeNamedProjectJsonByKey(legacyKey, JSON.stringify(built.data));
 
         expect(await runtime.loadRecentProject(legacyKey)).toBe('committed');
         expect(runtime.projectStore.value?.name).toBe('Legacy Song');

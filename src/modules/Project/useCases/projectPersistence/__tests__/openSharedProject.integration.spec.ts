@@ -926,15 +926,13 @@ describe('openSharedProject', () => {
         let failSnapshotDelete = false;
         let failedOnce = false;
         spies.push(
-            vi.spyOn(runtime.storageSupport, 'putIndexedDbBatch').mockImplementation(
-                async (writes, deletes = []) => {
-                    if (failSnapshotDelete && deletes.includes(hostKey) && !failedOnce) {
-                        failedOnce = true;
-                        throw new Error('IndexedDB delete failed');
-                    }
-                    return putIndexedDbBatch(writes, deletes);
+            vi.spyOn(runtime.storageSupport, 'putIndexedDbBatch').mockImplementation(async (writes, deletes = []) => {
+                if (failSnapshotDelete && deletes.includes(hostKey) && !failedOnce) {
+                    failedOnce = true;
+                    throw new Error('IndexedDB delete failed');
                 }
-            )
+                return putIndexedDbBatch(writes, deletes);
+            })
         );
         mocks.beforeFolderClear = async () => {
             failSnapshotDelete = true;
@@ -1624,16 +1622,14 @@ describe('openSharedProject across a restart', () => {
         let rejectRecentRestore = false;
         const putIndexedDbBatch = runtime.storageSupport.putIndexedDbBatch;
         spies.push(
-            vi.spyOn(runtime.storageSupport, 'putIndexedDbBatch').mockImplementation(
-                async (writes, deletes = []) => {
-                    if (rejectSnapshotDelete && deletes.includes(hostKey)) {
-                        rejectSnapshotDelete = false;
-                        rejectRecentRestore = true;
-                        throw new Error('IndexedDB delete failed');
-                    }
-                    return putIndexedDbBatch(writes, deletes);
+            vi.spyOn(runtime.storageSupport, 'putIndexedDbBatch').mockImplementation(async (writes, deletes = []) => {
+                if (rejectSnapshotDelete && deletes.includes(hostKey)) {
+                    rejectSnapshotDelete = false;
+                    rejectRecentRestore = true;
+                    throw new Error('IndexedDB delete failed');
                 }
-            )
+                return putIndexedDbBatch(writes, deletes);
+            })
         );
         const setItem = Storage.prototype.setItem;
         spies.push(

@@ -1,6 +1,6 @@
 export const RECENT_PROJECT_BRANCHES_KEY_PREFIX = 'sourdaw:project-branches:';
 
-export const RECENT_PROJECT_BRANCHES_FORMAT_VERSION = 1;
+export const RECENT_PROJECT_BRANCHES_FORMAT_VERSION: 1 = 1;
 
 export const MAX_RECENT_PROJECT_BRANCHES_BYTES = 64 * 1024 * 1024;
 
@@ -23,11 +23,25 @@ export type ParseRecentProjectBranchesResult =
     | { status: 'invalid'; reason: string };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-    if (typeof value !== 'object' || value === null) {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
         return false;
     }
     const prototype = Object.getPrototypeOf(value) as unknown;
-    return prototype === Object.prototype || prototype === null;
+    return (
+        prototype === Object.prototype ||
+        prototype === null ||
+        Object.prototype.toString.call(value) === '[object Object]'
+    );
+}
+
+function toUint8Array(value: unknown): Uint8Array | null {
+    if (value instanceof Uint8Array) {
+        return value;
+    }
+    if (ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === '[object Uint8Array]') {
+        return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    }
+    return null;
 }
 
 function parseFormatVersion(
@@ -55,10 +69,11 @@ function validateBranchBundlePayload(
     if (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt)) {
         return { status: 'invalid', reason: 'Invalid updatedAt' };
     }
-    if (!(sdaw instanceof Uint8Array)) {
+    const normalizedSdaw = toUint8Array(sdaw);
+    if (normalizedSdaw === null) {
         return { status: 'invalid', reason: 'Invalid sdaw payload' };
     }
-    if (sdaw.byteLength === 0 || sdaw.byteLength > MAX_RECENT_PROJECT_BRANCHES_BYTES) {
+    if (normalizedSdaw.byteLength === 0 || normalizedSdaw.byteLength > MAX_RECENT_PROJECT_BRANCHES_BYTES) {
         return { status: 'invalid', reason: 'sdaw payload size out of bounds' };
     }
     if (!isPlainObject(branchState)) {
@@ -70,7 +85,7 @@ function validateBranchBundlePayload(
             formatVersion: RECENT_PROJECT_BRANCHES_FORMAT_VERSION,
             projectId,
             updatedAt,
-            sdaw,
+            sdaw: normalizedSdaw,
             branchState,
         },
     };

@@ -3,7 +3,10 @@ import { prepareExternalProjectDocument } from '#/modules/CrdtDocument/useCases'
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { CURRENT_PROJECT_VERSION } from '../../models/ProjectData';
-import { type ParseRecentProjectBranchesResult, type StoredRecentProjectBranchesV1 } from '../../models/RecentProjectBranches';
+import {
+    type ParseRecentProjectBranchesResult,
+    type StoredRecentProjectBranchesV1,
+} from '../../models/RecentProjectBranches';
 import { readRecentProjectBranches } from '../../repositories/project/readRecentProjectBranches';
 import { writeProjectJson } from '../../repositories/project/writeProjectJson';
 import { projectStore } from '../../stores/projectStore';
@@ -41,6 +44,15 @@ function isTransactionOnlySuperseded(transaction: ProjectLoadTransaction): boole
     return transaction.signal.aborted || !transaction.canActivate();
 }
 
+function abandonAndClassifyFailure(
+    transaction: ProjectLoadTransaction,
+    shouldProceed?: () => boolean
+): MultiBranchLoadOutcome {
+    const superseded = isTransitionSuperseded(transaction, shouldProceed);
+    transaction.abandon();
+    return superseded ? 'aborted' : 'failed';
+}
+
 function reportNewerBranchVersion(
     transaction: ProjectLoadTransaction,
     logMessage: string,
@@ -66,8 +78,7 @@ async function readBranchBundleForLoad(
         branchResult = await readRecentProjectBranches(key);
     } catch (error) {
         logger.error(new Error('Failed to read recent project branches', { cause: error }));
-        transaction.abandon();
-        return { status: 'outcome', outcome: isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed' };
+        return { status: 'outcome', outcome: abandonAndClassifyFailure(transaction, shouldProceed) };
     }
 
     if (branchResult.status === 'none') {
@@ -85,8 +96,7 @@ async function readBranchBundleForLoad(
     }
     if (branchResult.status === 'invalid') {
         logger.error(new Error(`Invalid recent project branches for key ${key}: ${branchResult.reason}`));
-        transaction.abandon();
-        return { status: 'outcome', outcome: isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed' };
+        return { status: 'outcome', outcome: abandonAndClassifyFailure(transaction, shouldProceed) };
     }
     return { status: 'ok', record: branchResult.record };
 }
@@ -105,8 +115,7 @@ async function prepareMultiBranchDocument(input: {
     const { key, data, record, transaction, shouldProceed } = input;
     if (record.projectId !== data.meta.projectId) {
         logger.error(new Error(`Recent project branches identity mismatch for key: ${key}`));
-        transaction.abandon();
-        return { status: 'outcome', outcome: isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed' };
+        return { status: 'outcome', outcome: abandonAndClassifyFailure(transaction, shouldProceed) };
     }
     if (isTransitionSuperseded(transaction, shouldProceed)) {
         transaction.abandon();
@@ -132,8 +141,7 @@ async function prepareMultiBranchDocument(input: {
             };
         }
         logger.error(new Error('Failed to prepare recent project branches', { cause: error }));
-        transaction.abandon();
-        return { status: 'outcome', outcome: isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed' };
+        return { status: 'outcome', outcome: abandonAndClassifyFailure(transaction, shouldProceed) };
     }
 
     if (isTransitionSuperseded(transaction, shouldProceed)) {

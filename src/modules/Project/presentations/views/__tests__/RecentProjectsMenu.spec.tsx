@@ -385,28 +385,31 @@ describe('RecentProjectsMenu', () => {
                 fireEvent.click(screen.getByText('Project One'));
             },
         ],
-    ])('keeps the project when the pre-save fails and the user cancels deleting branches from %s', async (_route, choose) => {
-        mocks.projectStoreValue.value = { dirty: false, createdAt: 1 };
-        branchStore.set(branchListFixture('Idea'));
-        vi.mocked(saveProject).mockResolvedValue(false);
-        const answer = Promise.withResolvers<boolean>();
-        vi.mocked(confirmUser).mockReturnValueOnce(answer.promise);
+    ])(
+        'keeps the project when the pre-save fails and the user cancels deleting branches from %s',
+        async (_route, choose) => {
+            mocks.projectStoreValue.value = { dirty: false, createdAt: 1 };
+            branchStore.set(branchListFixture('Idea'));
+            vi.mocked(saveProject).mockResolvedValue(false);
+            const answer = Promise.withResolvers<boolean>();
+            vi.mocked(confirmUser).mockReturnValueOnce(answer.promise);
 
-        render(projectMenu);
-        openProjectMenu();
-        choose();
+            render(projectMenu);
+            openProjectMenu();
+            choose();
 
-        await waitFor(() =>
-            expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete branch' }))
-        );
-        await act(async () => {
-            answer.resolve(false);
-            await answer.promise;
-        });
-        expect(newProject).not.toHaveBeenCalled();
-        expect(loadRecentProject).not.toHaveBeenCalled();
-        expect(notifyUser).not.toHaveBeenCalled();
-    });
+            await waitFor(() =>
+                expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete branch' }))
+            );
+            await act(async () => {
+                answer.resolve(false);
+                await answer.promise;
+            });
+            expect(newProject).not.toHaveBeenCalled();
+            expect(loadRecentProject).not.toHaveBeenCalled();
+            expect(notifyUser).not.toHaveBeenCalled();
+        }
+    );
 
     it('switches without prompting when the pre-save succeeds cleanly with other branches open', async () => {
         mocks.projectStoreValue.value = { dirty: false, createdAt: 1 };

@@ -91,9 +91,8 @@ describe('writeNamedProjectJsonByKey', () => {
         const controls = installFakeIndexedDb();
         const { writeNamedProjectJsonByKey } = await import('../writeNamedProjectJsonByKey');
         const { readRecentProjectBranches } = await import('../readRecentProjectBranches');
-        const { getRecentProjectBranchesKey, RECENT_PROJECT_BRANCHES_FORMAT_VERSION } = await import(
-            '../../../models/RecentProjectBranches'
-        );
+        const { getRecentProjectBranchesKey, RECENT_PROJECT_BRANCHES_FORMAT_VERSION } =
+            await import('../../../models/RecentProjectBranches');
 
         const bundle = {
             formatVersion: RECENT_PROJECT_BRANCHES_FORMAT_VERSION,
@@ -116,9 +115,8 @@ describe('writeNamedProjectJsonByKey', () => {
         const controls = installFakeIndexedDb();
         const { writeNamedProjectJsonByKey } = await import('../writeNamedProjectJsonByKey');
         const { readRecentProjectBranches } = await import('../readRecentProjectBranches');
-        const { getRecentProjectBranchesKey, RECENT_PROJECT_BRANCHES_FORMAT_VERSION } = await import(
-            '../../../models/RecentProjectBranches'
-        );
+        const { getRecentProjectBranchesKey, RECENT_PROJECT_BRANCHES_FORMAT_VERSION } =
+            await import('../../../models/RecentProjectBranches');
 
         const bundle = {
             formatVersion: RECENT_PROJECT_BRANCHES_FORMAT_VERSION,
@@ -162,22 +160,18 @@ describe('writeNamedProjectJsonByKey', () => {
     });
 
     it('rejects readRecentProjectBranches when IndexedDB is unavailable', async () => {
-        const controls = installFakeIndexedDb({ deferOpen: true });
+        vi.stubGlobal('indexedDB', undefined);
         const { readRecentProjectBranches } = await import('../readRecentProjectBranches');
 
-        const reading = readRecentProjectBranches(KEY);
-        controls.failOpen();
-
-        await expect(reading).rejects.toThrow(/unavailable/i);
+        await expect(readRecentProjectBranches(KEY)).rejects.toThrow(/unavailable/i);
     });
 
     it('atomically deletes both the named JSON and companion branch bundle on removeNamedProjectJsonByKey', async () => {
         const controls = installFakeIndexedDb();
         const { writeNamedProjectJsonByKey } = await import('../writeNamedProjectJsonByKey');
         const { removeNamedProjectJsonByKey } = await import('../removeNamedProjectJsonByKey');
-        const { getRecentProjectBranchesKey, RECENT_PROJECT_BRANCHES_FORMAT_VERSION } = await import(
-            '../../../models/RecentProjectBranches'
-        );
+        const { getRecentProjectBranchesKey, RECENT_PROJECT_BRANCHES_FORMAT_VERSION } =
+            await import('../../../models/RecentProjectBranches');
 
         await writeNamedProjectJsonByKey(KEY, JSON_BODY, {
             formatVersion: RECENT_PROJECT_BRANCHES_FORMAT_VERSION,
