@@ -130,7 +130,7 @@ const MidiLearnMenu = ({
             '[role="menuitem"]:not(:disabled):not([aria-disabled="true"])'
         );
         (firstEnabled ?? menu).focus({ preventScroll: true });
-    }, [mappings, isLearning, hasMidiInput]);
+    });
 
     const run = (command: () => void): void => {
         onClose();

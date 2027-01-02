@@ -724,12 +724,10 @@ describe('handleRemoveMidiMapping — grouped batch prefix projection', () => {
         const removeFirst = { type: 'removeMidiMapping' as const, payload: { mappingId: 'm1' } };
         const duplicateActions = [removeFirst, removeFirst];
 
-        expect(handleRemoveMidiMapping.isNoop?.(removeFirst, { actions: duplicateActions, actionIndex: 0 })).toBe(
-            false
-        );
-        expect(handleRemoveMidiMapping.isNoop?.(removeFirst, { actions: duplicateActions, actionIndex: 1 })).toBe(
-            true
-        );
+        expect(
+            handleRemoveMidiMapping.isNoop?.(removeFirst, { actions: duplicateActions, actionIndex: 0 })
+        ).toBe(false);
+        expect(handleRemoveMidiMapping.isNoop?.(removeFirst, { actions: duplicateActions, actionIndex: 1 })).toBe(true);
 
         // Concurrent removal: m1 was already removed before the batch ran, leaving [mappingB, mappingC].
         setState({
