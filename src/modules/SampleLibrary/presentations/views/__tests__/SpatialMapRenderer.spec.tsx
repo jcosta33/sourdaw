@@ -210,33 +210,45 @@ describe('SpatialMapRenderer', () => {
         expect(onSampleClick).not.toHaveBeenCalled();
     });
 
-    it('paints favorite samples using the declared accent-amber token and repaints on theme change', async () => {
+    it('repaints sample dots and favorite rings with theme colors', async () => {
         styleEl = document.createElement('style');
         styleEl.textContent = [
-            ':root { --color-accent-amber: #aa5500; }',
-            ':root.dark { --color-accent-amber: #00aa55; }',
+            ':root { --color-accent-amber: #aa5500; --color-text-secondary: #123456; --color-text-primary: #234567; }',
+            ':root.dark { --color-accent-amber: #00aa55; --color-text-secondary: #345678; --color-text-primary: #456789; }',
         ].join(' ');
         document.head.append(styleEl);
         resetResolvedTokenCache();
 
         const ctx = document.createElement('canvas').getContext('2d')!;
         const fillStyles: Array<string | CanvasGradient | CanvasPattern> = [];
+        const strokeStyles: Array<string | CanvasGradient | CanvasPattern> = [];
         vi.spyOn(ctx, 'fill').mockImplementation(() => {
             fillStyles.push(ctx.fillStyle);
         });
+        vi.spyOn(ctx, 'stroke').mockImplementation(() => {
+            strokeStyles.push(ctx.strokeStyle);
+        });
         spyOnGetContext(ctx);
-        setLibraryState([createSample({ id: 'fav', x: 0, y: 0, favorite: true })]);
+        setLibraryState([
+            createSample({ id: 'regular', x: 1, y: 1, favorite: false }),
+            createSample({ id: 'fav', x: 0, y: 0, favorite: true }),
+        ]);
 
         render(<SpatialMapRenderer width={100} height={100} />);
         expect(fillStyles).toContain('#aa5500');
+        expect(fillStyles).toContain('#123456');
+        expect(strokeStyles).toContain('#234567');
 
         fillStyles.length = 0;
+        strokeStyles.length = 0;
         act(() => {
             document.documentElement.classList.add('dark');
         });
 
         await waitFor(() => {
             expect(fillStyles).toContain('#00aa55');
+            expect(fillStyles).toContain('#345678');
+            expect(strokeStyles).toContain('#456789');
         });
     });
 });
