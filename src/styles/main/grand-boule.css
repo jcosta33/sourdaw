@@ -213,6 +213,8 @@
 .grand-boule-tuning-screen {
     position: relative;
     overflow: hidden;
+    width: 100%;
+    max-width: 240px;
     height: 114px;
     border-radius: 4px;
     background-color: var(--color-screen);

@@ -16,7 +16,7 @@ export const GrandBouleControls = ({ children }: { children: ReactNode }): React
             </button>
             <div
                 ref={regionRef}
-                className="@container absolute inset-0 grid grid-cols-1 content-start gap-2 overflow-y-auto overscroll-contain px-4 pt-3.5 pb-2 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                className="@container absolute inset-0 grid grid-cols-1 content-start gap-2 overflow-y-auto overscroll-contain px-[15px] pt-3.5 pb-2 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-ring"
                 role="region"
                 aria-label="Grand Boule controls"
                 tabIndex={-1}
