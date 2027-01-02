@@ -8,6 +8,7 @@ import { useStore } from '#/infra/store/useStore';
 import { pluginScanStore, defaultPluginScanState } from '#/modules/PluginHost/stores';
 import {
     addPluginFolder,
+    cancelPluginScan,
     refreshPluginFolderGrants,
     removePluginFolder,
     removeScanPath,
@@ -286,11 +287,26 @@ export const PluginScanSettings = (): ReactElement => {
                     disabled={state.isScanning}
                 >
                     {state.isScanning ? (
-                        <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Scanning...</span>
+                        <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>
+                            {state.scanProgress
+                                ? `Scanning ${state.scanProgress.scanned} of ${state.scanProgress.total}...`
+                                : 'Scanning...'}
+                        </span>
                     ) : (
                         'Scan Now'
                     )}
                 </Button>
+                {state.isScanning ? (
+                    <Button
+                        variant="default"
+                        size="sm"
+                        onClick={() => {
+                            void cancelPluginScan();
+                        }}
+                    >
+                        Cancel
+                    </Button>
+                ) : null}
             </PluginsFoundRow>
 
             <ScanReports state={state} />

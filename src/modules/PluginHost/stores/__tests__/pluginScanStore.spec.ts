@@ -32,6 +32,7 @@ describe('pluginScanStore', () => {
             scannedPlugins: [],
             scanPaths: [],
             isScanning: false,
+            scanProgress: null,
             lastScanTime: null,
             errors: [],
             notices: [],
@@ -235,6 +236,7 @@ describe('pluginScanStore hydration', () => {
         // A scan the process did not survive is not in flight, and the use
         // cases' in-flight guard would refuse to start a real one over it.
         expect(restored?.isScanning).toBe(false);
+        expect(restored?.scanProgress).toBeNull();
         expect(restored?.errors).toEqual([]);
         // Notices go the same way as errors and for the same reason: they
         // describe the run that is gone. Restoring them would show the user a

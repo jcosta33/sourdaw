@@ -2,8 +2,9 @@ import { type ReactElement, type RefObject, useRef, useState } from 'react';
 
 import { Stack } from '#/components/layout';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { type SampleDragTiming } from '#/utils/sampleDragTiming';
 
-import { type SampleRecord } from '../../../models/LibraryTypes';
+import { type Bpm, type SampleRecord } from '../../../models/LibraryTypes';
 import { type SongFitReader } from '../../../models/SampleSongFit';
 import { setFavoritesOnly, setSearchQuery, type LibraryState } from '../../../stores/libraryStore';
 import { canConnectFolder } from '../../../useCases/connectFolder/canConnectFolder';
@@ -14,7 +15,7 @@ import { toggleFavorite } from '../../../useCases/toggleFavorite';
 import { LibraryBrowserToolbar } from '../../components/LibraryBrowserToolbar';
 import { SampleRow } from '../../components/SampleRow';
 import { type LibraryPreview } from '../libraryPreviewTypes';
-import { startSampleDrag } from '../startSampleDrag';
+import { admitSamplePlacementTiming, startSampleDrag } from '../startSampleDrag';
 
 import { buildFileCountIndex, deriveVisibleLibraryEntries, type VisibleLibraryEntries } from './catalog';
 import {
@@ -33,7 +34,13 @@ import { useLibraryPick } from './useLibraryPick';
 import { useSampleWaveform } from './useSampleWaveform';
 import { useSongFitReader } from './useSongFit';
 
-export type AddSamplePlacement = (sample: { id: string; name: string; path: string; libraryRootId: string }) => void;
+export type AddSamplePlacement = (sample: {
+    id: string;
+    name: string;
+    path: string;
+    libraryRootId: string;
+    timing: SampleDragTiming;
+}) => void;
 
 type LibraryBrowserExplorerProps = {
     state: LibraryState;
@@ -54,16 +61,26 @@ function handleFindSimilarSample(sample: SampleRecord): void {
     setSearchQuery(`similar:${sample.id}`);
 }
 
-function createAddToTrackHandler(sample: SampleRecord, onAddSample?: AddSamplePlacement): (() => void) | undefined {
+function createAddToTrackHandler(
+    sample: SampleRecord,
+    syncToProjectTempo: boolean,
+    readSourceBpm: (sample: SampleRecord | undefined) => Bpm | undefined,
+    onAddSample?: AddSamplePlacement
+): (() => void) | undefined {
     if (!onAddSample) {
         return undefined;
     }
     return () => {
+        const timing = admitSamplePlacementTiming(syncToProjectTempo, readSourceBpm(sample));
+        if (timing === null) {
+            return;
+        }
         onAddSample({
             id: sample.id,
             name: sample.displayName,
             path: sample.relativePath,
             libraryRootId: sample.libraryRootId,
+            timing,
         });
     };
 }
@@ -138,7 +155,12 @@ function LibrarySampleRow({
                 void toggleFavorite(sample.id);
             }}
             onFindSimilar={() => handleFindSimilarSample(sample)}
-            onAddToTrack={createAddToTrackHandler(sample, onAddSample)}
+            onAddToTrack={createAddToTrackHandler(
+                sample,
+                syncToProjectTempo,
+                previewController.readSourceBpm,
+                onAddSample
+            )}
             onDragStart={(event) => {
                 startSampleDrag(event, sample, syncToProjectTempo, previewController.readSourceBpm(sample));
             }}

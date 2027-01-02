@@ -28,6 +28,7 @@ import {
     resetCrdtProjectAuthority,
     setupProjectionBridge,
 } from '#/modules/CrdtDocument/useCases';
+import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
 import { FERMENTER_DESCRIPTOR } from '../../../models/PluginDescriptors/FermenterDescriptor';
 import { type Device, type Track, trackStore } from '../../../stores/trackStore';
@@ -180,6 +181,7 @@ beforeEach(async () => {
     stopProjection = setupProjectionBridge();
     projectCrdtToStores();
     trackStore.set({ tracks: [], selectedTrackId: null });
+    transportStore.set({ ...defaultTransportState, isPlaying: false, isRecording: false });
     flushAutomergeStorageWrites();
     clearHandlerRegistry();
     registerHandlerMap(getArrangementHandlers());
@@ -525,6 +527,7 @@ describe('Fermenter sparse project controls with a Yeast device', () => {
             throw new Error('Expected the initialized Fermenter runtime node');
         }
         node.parameterIds = ['foreign-parameter'];
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
         const failure: unknown = await executeAppAction({
             type: 'addDevice',
             payload: { trackId: track.id, deviceId: 'yeast', deviceType: 'yeast' },
@@ -545,7 +548,7 @@ describe('Fermenter sparse project controls with a Yeast device', () => {
                     outcome: {
                         acceptance: 'rejected',
                         application: 'not-applied',
-                        reason: 'Live source strip does not match the compiled device-chain delta',
+                        reason: 'Live source strip does not match the compiled device-chain delta during playback. Stop playback and retry to rebuild the track strip from the project.',
                     },
                 }),
             ])
@@ -676,6 +679,7 @@ describe('modulation insertion source authority', () => {
             throw new Error('Expected the projected Fermenter loading node');
         }
         node.parameterIds = ['foreign-parameter'];
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
         const failure: unknown = await executeAppAction({
             type: 'addDevice',
             payload: { trackId: track.id, deviceId: 'effect', deviceType: 'builtin-phaser' },
@@ -696,7 +700,7 @@ describe('modulation insertion source authority', () => {
                     outcome: {
                         acceptance: 'rejected',
                         application: 'not-applied',
-                        reason: 'Live source strip does not match the compiled device-chain delta',
+                        reason: 'Live source strip does not match the compiled device-chain delta during playback. Stop playback and retry to rebuild the track strip from the project.',
                     },
                 }),
             ])
@@ -881,6 +885,7 @@ describe('Yeast project-only mutations through registered actions', () => {
             throw new Error('Expected initialized EQ node');
         }
         node.parameterIds = ['foreign-parameter'];
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
 
         const addFailure: unknown = await executeAppAction({
             type: 'addDevice',
@@ -902,7 +907,7 @@ describe('Yeast project-only mutations through registered actions', () => {
                     outcome: {
                         acceptance: 'rejected',
                         application: 'not-applied',
-                        reason: 'Live source strip does not match the compiled device-chain delta',
+                        reason: 'Live source strip does not match the compiled device-chain delta during playback. Stop playback and retry to rebuild the track strip from the project.',
                     },
                 }),
             ])
@@ -926,10 +931,11 @@ describe('Yeast project-only mutations through registered actions', () => {
             expect.arrayContaining([
                 expect.objectContaining({
                     message: expect.stringContaining(
-                        'Live source strip does not match the compiled device-chain delta'
+                        'Live source strip does not match the compiled device-chain delta during playback. Stop playback and retry to rebuild the track strip from the project.'
                     ),
                     cause: expect.objectContaining({
-                        message: 'Live source strip does not match the compiled device-chain delta',
+                        message:
+                            'Live source strip does not match the compiled device-chain delta during playback. Stop playback and retry to rebuild the track strip from the project.',
                     }),
                 }),
             ])

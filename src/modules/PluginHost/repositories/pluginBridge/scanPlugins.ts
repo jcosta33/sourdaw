@@ -15,12 +15,22 @@ import { type ScanResult } from './types';
  */
 export type PluginScanAttempt = { ran: true; result: ScanResult } | { ran: false; reason: string };
 
-export async function scanPlugins(paths: string[], retryQuarantined = false): Promise<PluginScanAttempt> {
+export async function scanPlugins(
+    paths: string[],
+    retryQuarantined = false,
+    startOffset?: number
+): Promise<PluginScanAttempt> {
     if (!isDesktopRuntime()) {
         return { ran: false, reason: 'Plugin scanning requires the desktop app' };
     }
-    // Omitted rather than sent as `false`: keeps the ordinary scan call's
-    // argument record identical to before this flag existed.
-    const args = retryQuarantined ? { paths, retryQuarantined } : { paths };
+    // Omitted rather than sent as `false`/`undefined`: keeps the ordinary scan
+    // call's argument record identical to before these options existed.
+    const args: { paths: string[]; retryQuarantined?: boolean; startOffset?: number } = { paths };
+    if (retryQuarantined) {
+        args.retryQuarantined = true;
+    }
+    if (startOffset !== undefined) {
+        args.startOffset = startOffset;
+    }
     return { ran: true, result: (await desktopInvoke('scan_plugins', args)) as ScanResult };
 }

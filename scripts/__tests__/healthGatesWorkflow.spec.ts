@@ -2468,6 +2468,7 @@ print('fixture passed')
                 'End-to-end types',
                 'Desktop shell types',
                 'Health gate infrastructure',
+                'Trusted command closure parity',
                 'Size baseline only shrinks',
                 'List surviving processes',
             ]);
@@ -2550,6 +2551,7 @@ print('fixture passed')
         const STANDING_STATIC_STEPS = [
             'Script types',
             'Health gate infrastructure',
+            'Trusted command closure parity',
             'Size baseline only shrinks',
         ] as const;
 
@@ -2828,6 +2830,17 @@ print('fixture passed')
                     scenario.codeOnlyStaticSelected ? [...CODE_ONLY_STATIC_STEPS] : []
                 );
             }
+        });
+
+        it('runs Trusted command closure parity as a standing fail-closed step in static', () => {
+            const staticJob = getJob(workflows, 'validation.yml', 'static');
+            const staticSteps = toArray(staticJob.steps, 'static steps').map((step) => toObject(step, 'static step'));
+            const matching = staticSteps.filter((step) => step.name === 'Trusted command closure parity');
+            expect(matching).toHaveLength(1);
+            const [step] = matching;
+            expect(step?.run).toBe('node scripts/checkTrustedSnapshotClosure.ts');
+            expect(step?.if).toBeUndefined();
+            expect(step?.['continue-on-error']).toBeUndefined();
         });
 
         it('keeps unknown configuration and unlisted workflow paths unclassified in both filter copies', () => {

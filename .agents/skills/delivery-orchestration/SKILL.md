@@ -310,10 +310,21 @@ repeats. The bundle and the PR can hold these too: tell the reviewer not to read
 records (`review.json`, `dossier.json`, `after-approval/`) in this or any other bundle, or the PR's
 reviews and comments, and to treat `pr.md` as the author's claims, not as proof.
 
-Ask the independent reviewer to examine the complete published diff and judge it against every
-requirement: met, not met or not verifiable, with evidence. An unmet requirement is a finding. The
-list does not narrow the review, so ask for faults outside it too. The reviewer reports findings,
-observed verification and limitations.
+Ask the single independent general reviewer (no extra rounds) to examine the complete published
+diff through four lenses, using the governing merge-base `contracts/` and applicable domain skills
+for rule details:
+
+- **Requirements**: judge each requirement as met, not met or not verifiable, with evidence.
+- **Architecture & boundaries**: layer direction, contract barrels, single owner per rule, no
+  vendor handles in public payloads, and no hidden baseline or ceiling growth.
+- **Code craft & conventions**: explicit control flow, real types, no unsafe casts or silent
+  fallbacks, no unnecessary abstraction or ceremony, and comments only for non-obvious "why".
+- **Test evidence**: tests actually observe the claimed subject and fail when it breaks.
+
+Reserve `REQUEST_CHANGES` for concrete faults (unmet requirement, boundary or invariant violation,
+unsafe cast or swallowed error, real maintainability or complexity hazard, or non-observing test);
+keep pure stylistic taste and optional polish non-blocking. The requirements list does not narrow
+the review; the reviewer reports findings, observed verification and limitations.
 
 ## Freeze
 

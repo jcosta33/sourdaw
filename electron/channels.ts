@@ -32,6 +32,9 @@ export const DIALOG_MESSAGE_CHANNEL = 'sourdaw:dialog:message';
  */
 export const PLUGIN_FOLDER_ADD_CHANNEL = 'sourdaw:plugin-folders:add';
 
+/** Renderer → main, invoke: cancel an active native plugin scan. */
+export const PLUGIN_SCAN_CANCEL_CHANNEL = 'sourdaw:plugin-scan:cancel';
+
 /** Renderer → main, invoke: the two path helpers. */
 export const PATHS_SAMPLES_BASE_CHANNEL = 'sourdaw:paths:samples-base';
 export const PATHS_JOIN_CHANNEL = 'sourdaw:paths:join';
@@ -212,6 +215,9 @@ export type SourdawBridge = {
      */
     pluginFolders: {
         readonly add: () => Promise<PluginFolderAddResult>;
+    };
+    pluginScan?: {
+        readonly cancel: () => Promise<boolean>;
     };
     paths: {
         /** Base URL the bundled sample content is reachable at from the renderer. */

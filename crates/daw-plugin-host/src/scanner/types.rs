@@ -262,6 +262,12 @@ pub struct ScanResult {
     /// needs the same rule, and cannot derive it from `plugins` alone — a
     /// candidate that was reached and failed is absent from `plugins` too.
     pub scanned_paths: Vec<String>,
+    #[serde(default)]
+    pub total_candidates: usize,
+    #[serde(default)]
+    pub scanned_candidates: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_offset: Option<usize>,
 }
 
 /// A plugin binary quarantined after its scan helper crashed or timed out.

@@ -19,6 +19,7 @@ fn scan_plugins_rejects_arbitrary_renderer_raw_path_without_grant() {
     let result = crate::block_on_test(scan_plugins(
         vec![scan_root.display().to_string()],
         false,
+        None,
         &state,
     ))
     .expect("scan command should return policy errors in-band");

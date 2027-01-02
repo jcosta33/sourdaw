@@ -168,7 +168,7 @@ function makeNativeHarness(fixtureDirectory: string, workDirectory: string) {
         if (typeof method !== 'function') {
             throw new TypeError(`Unhandled native command ${command}`);
         }
-        const nativeArgs = command === 'scan_plugins' ? [args[0], args[1] ?? false] : args;
+        const nativeArgs = command === 'scan_plugins' ? [args[0], args[1] ?? false, args[2] ?? undefined] : args;
         return Reflect.apply(method, host, nativeArgs);
     };
 

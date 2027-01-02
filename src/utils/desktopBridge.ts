@@ -377,6 +377,11 @@ export async function desktopAddPluginFolder(): Promise<DesktopPluginFolderAddRe
     return sourdawBridge().pluginFolders.add();
 }
 
+/** Cancel an active native plugin scan in the desktop shell. */
+export async function desktopCancelPluginScan(): Promise<boolean> {
+    return (await sourdawBridge().pluginScan?.cancel()) ?? false;
+}
+
 /** Open a native save dialog. Resolves `null` when the user cancels. */
 export async function desktopSaveDialog(options: DesktopSaveDialogOptions = {}): Promise<string | null> {
     return sourdawBridge().dialog.save(options);
