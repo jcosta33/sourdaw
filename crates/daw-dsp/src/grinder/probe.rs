@@ -212,10 +212,10 @@ fn extract_stage_tap(
 pub(super) fn run_stage_probe(engine: &mut GrinderEngine) -> GrinderStageProbeResult {
     engine.reset();
 
-    let sr = sanitize_sample_rate(engine.sample_rate());
+    let sr = sanitize_sample_rate(engine.sample_rate);
     let stimulus = synthesize_probe_note(sr);
     let n = stimulus.len();
-    let window_len = ((sr * 0.0625).round() as usize).clamp(16, n);
+    let window_len = ((sr * 0.0625).round() as usize).clamp(1, n);
     let window_start = n.saturating_sub(window_len);
 
     let mut input_win = Vec::with_capacity(window_len);
@@ -254,8 +254,8 @@ pub(super) fn run_stage_probe(engine: &mut GrinderEngine) -> GrinderStageProbeRe
     let gate_open = engine.gate_open();
     let gate_envelope_db = engine.gate_envelope_db();
     let latency_samples = engine.latency_samples();
-    let bypassed = engine.is_bypassed();
-    let cab_enabled = engine.is_cab_enabled();
+    let bypassed = engine.bypassed;
+    let cab_enabled = engine.cab_enabled;
     let engine_mode = engine.engine_mode_id();
     let neural_placement = engine.neural_placement_id();
     let pre_slots = engine.pre_pedal_slots_in_order();
@@ -272,13 +272,7 @@ pub(super) fn run_stage_probe(engine: &mut GrinderEngine) -> GrinderStageProbeRe
     let should_run_circuit_rig = !(engine_mode == "capture" && neural_placement == "rig");
 
     let mut stages = Vec::with_capacity(11);
-    stages.push(extract_stage_tap(
-        "guitar",
-        true,
-        !bypassed,
-        &guitar_win,
-        sr,
-    ));
+    stages.push(extract_stage_tap("guitar", true, !bypassed, &guitar_win, sr));
 
     for (slot_idx, (slot_id, slot_enabled)) in pre_slots.into_iter().enumerate() {
         stages.push(extract_stage_tap(
@@ -311,13 +305,7 @@ pub(super) fn run_stage_probe(engine: &mut GrinderEngine) -> GrinderStageProbeRe
         &neural_capture_win,
         sr,
     ));
-    stages.push(extract_stage_tap(
-        "ampBlend",
-        true,
-        !bypassed,
-        &amp_blend_win,
-        sr,
-    ));
+    stages.push(extract_stage_tap("ampBlend", true, !bypassed, &amp_blend_win, sr));
     stages.push(extract_stage_tap(
         "powerAmp",
         should_run_circuit_rig,
@@ -411,7 +399,7 @@ mod tests {
 
     #[test]
     fn probe_output_matches_normal_process_block_sample_for_sample() {
-        let configs: [(&str, &[(&str, f32)]); 11] = [
+        let configs: [(&str, &[(&str, f32)]); 12] = [
             ("live-drive", live_drive_params()),
             (
                 "live-clean",
@@ -513,7 +501,16 @@ mod tests {
             ),
             (
                 "dual-amp",
-                &[("routingMode", 3.0), ("channel", 1.0), ("gain", 6.0), ("master", 5.0)],
+                &[
+                    ("routingMode", 3.0),
+                    ("channel", 1.0),
+                    ("gain", 6.0),
+                    ("master", 5.0),
+                ],
+            ),
+            (
+                "cab-disabled",
+                &[("cabEnabled", 0.0), ("channel", 1.0), ("gain", 6.0)],
             ),
             ("bypassed", &[("bypass", 1.0), ("channel", 2.0), ("gain", 8.0)]),
         ];
@@ -592,14 +589,11 @@ mod tests {
         let second = engine.probe_stages();
         assert_eq!(first, second, "probe_stages must be repeatable");
 
-        let json_res = serde_json::to_string(&first);
-        assert!(json_res.is_ok(), "probe result should serialize to JSON");
-        if let Ok(json) = json_res {
-            assert!(json.contains("\"pointsPerStage\":320"));
-            assert!(json.contains("\"periods\":2"));
-            assert!(json.contains("\"supplyVoltage\""));
-            assert!(json.contains("\"stages\""));
-        }
+        let json = serde_json::to_string(&first).expect("probe result should serialize to JSON");
+        assert!(json.contains("\"pointsPerStage\":320"));
+        assert!(json.contains("\"periods\":2"));
+        assert!(json.contains("\"supplyVoltage\""));
+        assert!(json.contains("\"stages\""));
     }
 
     #[test]
@@ -673,20 +667,12 @@ mod tests {
                 ("powerAmp", expect_circuit_rig),
                 ("cabinet", expect_circuit_rig),
             ] {
-                let stage = find_stage(&result, stage_id);
-                assert!(stage.is_some(), "{label}: missing stage {stage_id}");
-                if let Some(tap) = stage {
-                    assert_eq!(
-                        tap.enabled, expected_flag,
-                        "{label}: {stage_id}.enabled"
-                    );
-                    assert_eq!(
-                        tap.active, expected_flag,
-                        "{label}: {stage_id}.active"
-                    );
-                    assert_eq!(tap.waveform.len(), PROBE_WAVEFORM_POINTS);
-                    assert!(tap.waveform.iter().all(|s| s.is_finite()));
-                }
+                let tap = find_stage(&result, stage_id)
+                    .unwrap_or_else(|| panic!("{label}: missing stage {stage_id}"));
+                assert_eq!(tap.enabled, expected_flag, "{label}: {stage_id}.enabled");
+                assert_eq!(tap.active, expected_flag, "{label}: {stage_id}.active");
+                assert_eq!(tap.waveform.len(), PROBE_WAVEFORM_POINTS);
+                assert!(tap.waveform.iter().all(|s| s.is_finite()));
             }
         }
     }
@@ -697,19 +683,40 @@ mod tests {
         apply_params(&mut engine, clean_twin_params());
 
         let result = engine.probe_stages();
-        let stage = find_stage(&result, "powerAmp");
-        assert!(stage.is_some(), "missing powerAmp stage");
-        if let Some(power_amp) = stage {
-            let max_delta = power_amp
-                .waveform
-                .windows(2)
-                .map(|pair| (pair[1] - pair[0]).abs())
-                .fold(0.0_f32, f32::max);
-            assert!(
-                max_delta > 0.25,
-                "expected crossover discontinuity spike > 0.25 in Clean Twin powerAmp, \
-                 got {max_delta}"
-            );
+        let power_amp = find_stage(&result, "powerAmp").expect("missing powerAmp stage");
+        let max_delta = power_amp
+            .waveform
+            .windows(2)
+            .map(|pair| (pair[1] - pair[0]).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(
+            max_delta > 0.25,
+            "expected crossover discontinuity spike > 0.25 in Clean Twin powerAmp, \
+             got {max_delta}"
+        );
+    }
+
+    #[test]
+    fn probe_stages_handles_disabled_cabinet_and_ultra_low_sample_rate() {
+        let mut engine = GrinderEngine::new(48_000.0);
+        apply_params(
+            &mut engine,
+            &[("cabEnabled", 0.0), ("channel", 1.0), ("gain", 6.0)],
+        );
+        let result = engine.probe_stages();
+        let cabinet = find_stage(&result, "cabinet").expect("missing cabinet stage");
+        assert!(!cabinet.enabled);
+        assert!(!cabinet.active);
+        assert_eq!(cabinet.waveform.len(), PROBE_WAVEFORM_POINTS);
+        assert!(cabinet.waveform.iter().all(|s| s.is_finite()));
+
+        let mut low_sr_engine = GrinderEngine::new(10.0);
+        let low_sr_result = low_sr_engine.probe_stages();
+        assert_eq!(low_sr_result.sample_rate, 10.0);
+        assert_eq!(low_sr_result.stages.len(), 11);
+        for stage in &low_sr_result.stages {
+            assert_eq!(stage.waveform.len(), PROBE_WAVEFORM_POINTS);
+            assert!(stage.waveform.iter().all(|s| s.is_finite()));
         }
     }
 }

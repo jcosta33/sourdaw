@@ -17,6 +17,7 @@ pub mod params;
 pub mod pedals;
 pub mod power_amp;
 pub mod probe;
+mod probe_step;
 pub mod tone_stack;
 pub mod transformer;
 pub mod triode;
