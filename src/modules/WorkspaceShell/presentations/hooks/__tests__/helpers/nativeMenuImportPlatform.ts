@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import type { ApplicationMenuTemplateItem } from '../../../../../../../electron/applicationMenu';
 import type { NativeCommand, NativeHost } from '../../../../../../../electron/native';
 
@@ -16,6 +20,12 @@ const reads: string[] = [];
 const pluginUnloads: unknown[] = [];
 let menu: ApplicationMenuTemplateItem[] = [];
 let selectedFile: string | undefined;
+let userDataDir: string | undefined;
+
+function ensureUserDataDir(): string {
+    userDataDir ??= mkdtempSync(join(tmpdir(), 'sourdaw-native-menu-import-'));
+    return userDataDir;
+}
 
 class PlatformWindow {
     static fromWebContents(contents: unknown): PlatformWindow | null {
@@ -161,11 +171,17 @@ export const nativeMenuImportPlatform = {
         pluginUnloads.length = 0;
         menu = [];
         selectedFile = undefined;
+        if (userDataDir !== undefined) {
+            rmSync(userDataDir, { recursive: true, force: true });
+            userDataDir = undefined;
+        }
     },
     electron: {
         app: {
             isPackaged: false,
             getAppPath: () => '/app',
+            getPath: (name: string) => (name === 'userData' ? ensureUserDataDir() : join(ensureUserDataDir(), name)),
+            commandLine: { hasSwitch: (_switchName: string) => false },
             requestSingleInstanceLock: () => true,
             whenReady: () => Promise.resolve(),
             on: (_event: string, _listener: Listener) => undefined,

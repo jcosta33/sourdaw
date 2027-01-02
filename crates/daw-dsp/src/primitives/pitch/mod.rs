@@ -11,6 +11,6 @@ mod scoring;
 mod pipeline_tests;
 
 pub use mpm::MpmDetector;
-pub use overlap::{yin_frame, YinConfig, YinResult};
+pub use overlap::{yin_frame, yin_frame_fft, OverlapYinScratch, YinConfig, YinResult};
 pub use pipeline::parabolic_minimum;
 pub use scoring::{fft_inplace, max_analysis_window, YinDetector, MAX_FFT, MAX_TAU};

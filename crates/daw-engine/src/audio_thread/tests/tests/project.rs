@@ -128,6 +128,8 @@ fn project_ticket_deadline_waits_for_stream_stop_acknowledgement() {
                 sample_rate: 48_000.0,
                 channels: 2,
                 period_frames: 64,
+                device_id: None,
+                device_name: None,
             }
         }
         fn qualification(&self) -> Option<InputClockObservation> {

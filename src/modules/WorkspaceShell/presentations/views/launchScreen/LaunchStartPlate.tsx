@@ -117,7 +117,7 @@ const LaunchRecents = ({ flow }: FlowProps): ReactElement | null => {
     );
 };
 
-const IMPORT_SOURCES = 'Import from Ableton, Bitwig, Studio One…';
+const IMPORT_SOURCES = 'Import from Bitwig, Studio One, Cubase…';
 
 const LaunchDawImport = ({ flow }: FlowProps): ReactElement => {
     const descriptionId = useId();

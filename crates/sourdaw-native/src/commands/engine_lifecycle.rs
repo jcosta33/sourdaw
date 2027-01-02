@@ -176,7 +176,7 @@ pub async fn retire_native_engine(
     RetireNativeEngineResult::of(RetireOutcome::Retired, retired_instance_ids)
 }
 
-fn finish_retired_engine_drain(
+pub(super) fn finish_retired_engine_drain(
     state: &AppState,
     crumbs: &CrumbsState,
     windows_host: &dyn PluginWindowHost,
@@ -273,28 +273,27 @@ impl ReconfigureBufferResult {
     }
 }
 
-enum BufferReconfigureDrain {
+pub(super) enum ReconfigureDrain {
     Drained {
         handle: Box<EngineHandle>,
         engine_owned_plugins: Vec<(String, EnginePluginInstanceData)>,
         crumbs_work: Vec<crumbs::DrainedCrumbsWork>,
     },
     AppliedStopped,
-    NothingToRetire(ReconfigureBufferOutcome),
+    Unchanged,
+    RefusedWhileRecording,
 }
 
-async fn drain_for_buffer_reconfigure(
-    requested_buffer_frames: Option<usize>,
+pub(super) async fn drain_for_reconfigure(
     state: &AppState,
     crumbs: &CrumbsState,
-) -> BufferReconfigureDrain {
+    apply_preference: impl FnOnce(Option<&EngineHandle>) -> bool,
+) -> ReconfigureDrain {
     let _runtime_guard = hold_plugin_runtime_gate().await;
     let mut registry = locked_or_poisoned(&state.graph);
 
     if crumbs::has_active_recording(crumbs) {
-        return BufferReconfigureDrain::NothingToRetire(
-            ReconfigureBufferOutcome::RefusedWhileRecording,
-        );
+        return ReconfigureDrain::RefusedWhileRecording;
     }
 
     let handle = {
@@ -303,17 +302,13 @@ async fn drain_for_buffer_reconfigure(
             .as_ref()
             .is_some_and(|engine| engine.has_active_recording())
         {
-            return BufferReconfigureDrain::NothingToRetire(
-                ReconfigureBufferOutcome::RefusedWhileRecording,
-            );
+            return ReconfigureDrain::RefusedWhileRecording;
         }
-        let mut preferred = locked_or_poisoned(&state.preferred_buffer_frames);
-        if *preferred == requested_buffer_frames {
-            return BufferReconfigureDrain::NothingToRetire(ReconfigureBufferOutcome::Unchanged);
+        if !apply_preference(slot.as_ref()) {
+            return ReconfigureDrain::Unchanged;
         }
-        *preferred = requested_buffer_frames;
         let Some(handle) = slot.take() else {
-            return BufferReconfigureDrain::AppliedStopped;
+            return ReconfigureDrain::AppliedStopped;
         };
         handle.clear_render_recovery_observer();
         handle
@@ -327,7 +322,7 @@ async fn drain_for_buffer_reconfigure(
     let crumbs_work = crumbs::detach_from_retired_engine(crumbs);
     registry.reset_for_engine_restart();
 
-    BufferReconfigureDrain::Drained {
+    ReconfigureDrain::Drained {
         handle: Box::new(handle),
         engine_owned_plugins,
         crumbs_work,
@@ -350,16 +345,32 @@ pub async fn set_preferred_buffer_frames(
         );
     }
 
-    match drain_for_buffer_reconfigure(requested_buffer_frames, state, crumbs).await {
-        BufferReconfigureDrain::NothingToRetire(outcome) => {
-            ReconfigureBufferResult::of(outcome, requested_buffer_frames, Vec::new())
+    match drain_for_reconfigure(state, crumbs, |_| {
+        let mut preferred = locked_or_poisoned(&state.preferred_buffer_frames);
+        if *preferred == requested_buffer_frames {
+            return false;
         }
-        BufferReconfigureDrain::AppliedStopped => ReconfigureBufferResult::of(
+        *preferred = requested_buffer_frames;
+        true
+    })
+    .await
+    {
+        ReconfigureDrain::RefusedWhileRecording => ReconfigureBufferResult::of(
+            ReconfigureBufferOutcome::RefusedWhileRecording,
+            requested_buffer_frames,
+            Vec::new(),
+        ),
+        ReconfigureDrain::Unchanged => ReconfigureBufferResult::of(
+            ReconfigureBufferOutcome::Unchanged,
+            requested_buffer_frames,
+            Vec::new(),
+        ),
+        ReconfigureDrain::AppliedStopped => ReconfigureBufferResult::of(
             ReconfigureBufferOutcome::Applied,
             requested_buffer_frames,
             Vec::new(),
         ),
-        BufferReconfigureDrain::Drained {
+        ReconfigureDrain::Drained {
             handle,
             engine_owned_plugins,
             crumbs_work,
@@ -543,6 +554,9 @@ fn close_editor_before_retiring(
 
     remove_plugin_window(instance_id, windows_host, state);
 }
+
+mod devices;
+pub use devices::*;
 
 #[cfg(test)]
 mod tests;

@@ -2,6 +2,7 @@
 //! fixtures in `support`.
 
 mod buffer_reconfigure;
+mod device_selection;
 mod locks;
 mod recovery;
 mod replacement;

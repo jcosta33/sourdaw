@@ -1524,6 +1524,9 @@ describe('live Grinder NAM reload hydration', () => {
             selectedTrackId: 'track-1',
             ghostClips: [],
         });
+        reconcileGrinderNeuralModelsFromProject();
+        expect(grinderNeuralHydration.lastBuiltinSlot('grinder-1')).toBe(0);
+        vi.mocked(updateDevicePatch).mockClear();
         const pendingPlay = Promise.withResolvers<void>();
         const applying = applyRectifierHeavyRuntime(
             {

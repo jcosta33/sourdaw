@@ -37,6 +37,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     describeAppActionRefusal: vi.fn(),
     isAppActionAdmissionRefusal: vi.fn(),
     executeUserAppAction: vi.fn(),
+    executeUserAppActionBatch: vi.fn(),
     executeAppAction: (...args: unknown[]) => mockExecuteAppAction(...args),
     executeAppActionBatch: vi.fn(),
     getExecutableAppActionEffect: vi.fn(),

@@ -46,7 +46,10 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { Container } from '#/infra/di/Container';
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction } from '#/modules/Command/useCases';
 import {
@@ -99,6 +102,7 @@ describe('tempo edit autosave integration', () => {
         preferencesStore.set({ ...previousPreferences, autoSave: true, autoSaveIntervalMs: 30_000 });
         previousFirstLoadHint = localStorage.getItem('wd:first-load-hint-shown');
         localStorage.setItem('wd:first-load-hint-shown', '1');
+        flushAutomergeStorageWrites();
         disposeDirtyTracking = initProjectDirtyTracking();
     });
 

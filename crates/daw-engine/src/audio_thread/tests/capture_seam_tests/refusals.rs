@@ -147,6 +147,7 @@ fn a_refused_capture_open_names_what_refused() {
     let slot = new_input_latency_slot();
     let refusal = attach_capture::<AbsentInput>(
         ENGINE_RATE,
+        None,
         error_sink(),
         slot,
         crate::retrospective::RetrospectiveWriter::inert(),
@@ -180,6 +181,7 @@ fn a_refused_capture_open_stores_device_not_available_and_crosses_no_event() {
     let capture = capture_side(
         attach_capture::<AbsentInput>(
             ENGINE_RATE,
+            None,
             super::stream::stream_error_sink(StreamSide::Input, tx, new_output_stream_fault_slot()),
             Arc::clone(&slot),
             crate::retrospective::RetrospectiveWriter::inert(),
@@ -216,6 +218,7 @@ fn a_mismatched_capture_rate_refuses_before_start() {
 
     let attempt = attach_capture::<MismatchedRateInput>(
         ENGINE_RATE,
+        None,
         error_sink(),
         new_input_latency_slot(),
         crate::retrospective::RetrospectiveWriter::inert(),
@@ -246,6 +249,7 @@ fn a_start_refusal_stores_device_busy_and_leaves_no_latency() {
     let capture = capture_side(
         attach_capture::<BusyStartInput>(
             ENGINE_RATE,
+            None,
             error_sink(),
             Arc::clone(&slot),
             crate::retrospective::RetrospectiveWriter::inert(),
