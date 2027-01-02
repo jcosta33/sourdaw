@@ -1,21 +1,16 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Container } from '#/infra/di/Container';
 
 import { resetGrandBouleStores } from '../../../stores/grandBouleStore';
 import { GrandBouleEventBus, setGrandBouleEventBus } from '../../../useCases/grandBouleEventBus';
+import { PER_NOTE_UNAVAILABLE_NOTICE } from '../../helpers/grandBoulePerNoteModel';
 import { GrandBoulePanel } from '../GrandBoulePanel';
 
 // Mount the panel on typed defaults without the global useStore blob.
 vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn((_store, defaultValue) => defaultValue),
-}));
-
-// The per-note editor is the surface under test; a marker lets us assert its
-// presence/absence precisely regardless of the panel's other controls.
-vi.mock('../../components/PerNoteEditor', () => ({
-    PerNoteEditor: () => <div data-testid="per-note-editor" />,
 }));
 
 // The panel subscribes to a MIDI event bus on mount; a silent bus lets it
@@ -37,15 +32,37 @@ describe('GrandBoulePanel per-note honest surface (MD-2)', () => {
         resetGrandBouleStores();
     });
 
-    it('withholds the dead per-note editor while per-note voicing is unavailable (engine set_param has no perNote.* arm)', () => {
+    it('shows the honest switched-off state with all 8 knobs and Reset key disabled', () => {
         render(<GrandBoulePanel deviceId="gb-per-note-gate" />);
         fireEvent.click(screen.getByRole('tab', { name: 'Per note' }));
-        expect(screen.queryByTestId('per-note-editor')).not.toBeInTheDocument();
+
+        expect(screen.getByText(PER_NOTE_UNAVAILABLE_NOTICE)).toBeVisible();
+        expect(screen.getByRole('button', { name: 'Reset key' })).toBeDisabled();
+
+        for (const knobName of [
+            'Hardness',
+            'Mass',
+            'Strike',
+            'Stiffness',
+            'Brightness',
+            'Damper',
+            'Sympathetic',
+            'Bridge',
+        ]) {
+            expect(screen.getByRole('slider', { name: knobName })).toHaveAttribute('aria-disabled', 'true');
+        }
     });
 
-    it('shows an honest unavailable state in place of the per-note editor', () => {
+    it('still allows stepping and keyboard-selecting keys while per-note overrides are unavailable', () => {
         render(<GrandBoulePanel deviceId="gb-per-note-gate" />);
         fireEvent.click(screen.getByRole('tab', { name: 'Per note' }));
-        expect(screen.getByText('Per-note voicing not yet active')).toBeVisible();
+
+        expect(screen.getByText('40 of 88')).toBeVisible();
+        fireEvent.click(screen.getByRole('button', { name: 'Key above' }));
+        expect(screen.getByText('41 of 88')).toBeVisible();
+
+        const keybed = screen.getByRole('slider', { name: 'Selected key' });
+        fireEvent.keyDown(keybed, { key: 'ArrowLeft' });
+        expect(screen.getByText('40 of 88')).toBeVisible();
     });
 });

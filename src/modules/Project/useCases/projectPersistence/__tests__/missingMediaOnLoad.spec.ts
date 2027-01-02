@@ -104,7 +104,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     updateMidiFxParam: vi.fn(),
     wireSidechainRoute: vi.fn(),
 }));
-vi.mock('#/modules/CrdtDocument/useCases', () => ({
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
     getBranchesLostOnReplacement: () => ({ lost: [] }),
     projectRevisionMatchesLiveWithinProjection: vi.fn(() => {
         throw new Error('Unexpected selection render admission in this fixture');

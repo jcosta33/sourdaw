@@ -8,7 +8,7 @@ import { GrandBouleStringsScreen } from '../components/GrandBouleStringsScreen';
 import { GrandBouleControllerTab } from './GrandBouleControllerTab';
 import { GrandBoulePanelHeader } from './GrandBoulePanelHeader';
 import { type EditorSection } from './grandBoulePanelModel';
-import { GrandBoulePerNoteSection } from './GrandBoulePanelSections';
+import { GrandBoulePerNoteTab } from './GrandBoulePerNoteTab';
 import { GrandBoulePianoLeftColumn } from './GrandBoulePianoLeftColumn';
 import { GrandBoulePianoRightColumn } from './GrandBoulePianoRightColumn';
 import { useGrandBoulePanel } from './useGrandBoulePanel';
@@ -59,6 +59,7 @@ export const GrandBoulePanel = ({ deviceId }: { deviceId: string }): ReactElemen
                         sampleRate={panel.engineSampleRate}
                         onPreviewNote={panel.handlePreviewNote}
                         onPreviewHoldChange={panel.setPianoPreviewHeld}
+                        isVisible={panel.editorSection === 'piano'}
                     />
                 </div>
                 <GrandBoulePianoRightColumn panel={panel} />
@@ -77,7 +78,7 @@ export const GrandBoulePanel = ({ deviceId }: { deviceId: string }): ReactElemen
                 aria-labelledby={getDawTabId(panel.editorSectionId, 'per-note')}
                 hidden={panel.editorSection !== 'per-note'}
             >
-                <GrandBoulePerNoteSection panel={panel} />
+                <GrandBoulePerNoteTab panel={panel} isVisible={panel.editorSection === 'per-note'} />
             </div>
         </GrandBouleControls>
     );

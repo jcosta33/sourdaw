@@ -25,6 +25,7 @@ const { cancelPreparedBuffers, prepareCachedAudioBuffersFromIdb, publishPrepared
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        ...actual,
         readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         initializeRetiredCrumbsFromSnapshot: vi.fn(),
         engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
@@ -215,6 +216,7 @@ vi.mock('../projectPersistence/saveProject/markDirty', () => ({ markDirty: vi.fn
 vi.mock('#/modules/Command/useCases', async () => {
     const actual = await vi.importActual<typeof import('#/modules/Command/useCases')>('#/modules/Command/useCases');
     return {
+        ...actual,
         isAppActionConflictError: actual.isAppActionConflictError,
         commitUndoEntry: vi.fn(),
         createUndoEntry: vi.fn(),
@@ -242,6 +244,7 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         '#/modules/Arrangement/useCases'
     );
     return {
+        ...actual,
         applyTempoAudioSources: actual.applyTempoAudioSources,
         captureRecordingCommitRetirement: actual.captureRecordingCommitRetirement,
         hasAutomaticRecordingMidiCapture: actual.hasAutomaticRecordingMidiCapture,

@@ -1502,6 +1502,38 @@
         border: 1px solid CanvasText;
     }
 
+    .proof-dyn-screen svg,
+    .proof-dyn-timing-screen svg,
+    .proof-img-screen svg,
+    .proof-img-corr-screen svg,
+    .proof-exc-screen svg,
+    .proof-lim-scr svg,
+    .proof-lim-dither-scr svg,
+    .proof-met-loud-scr svg,
+    .proof-met-tone-scr svg,
+    .proof-met-gain-scr svg,
+    .proof-met-corr-scr svg {
+        forced-color-adjust: none;
+        --color-screen: Canvas;
+        --color-text-primary: CanvasText;
+        --color-text-secondary: CanvasText;
+        --color-text-tertiary: CanvasText;
+        --proof-b0: CanvasText;
+        --proof-b1: CanvasText;
+        --proof-b2: CanvasText;
+        --proof-b3: CanvasText;
+        --proof-moss: CanvasText;
+        --proof-over: Highlight;
+        --proof-clip: Highlight;
+    }
+
+    .proof-lim-scr svg,
+    .proof-met-loud-scr svg,
+    .proof-met-tone-scr svg,
+    .proof-met-corr-scr svg {
+        --proof-dev: CanvasText;
+    }
+
     .proof-met-unavailable {
         background: Canvas;
         color: CanvasText;

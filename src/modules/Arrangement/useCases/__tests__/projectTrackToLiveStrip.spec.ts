@@ -99,6 +99,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>();
     return {
+        ...actual,
         captureProjectRevision: () => 'project-revision-1',
         captureProjectRootIdentity: actual.captureProjectRootIdentity,
         getCrdtDoc: actual.getCrdtDoc,

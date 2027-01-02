@@ -19,6 +19,7 @@ import { sidechainStore } from '#/modules/Routing/stores';
 import { clearAllReportedLatency } from '../externalLatencyRegistry';
 import { getCompensationDelay } from '../getCompensationDelay';
 import { getMixLatencySeconds } from '../getMixLatencySeconds';
+import { getTrackDeviceLatencyMs } from '../getTrackDeviceLatencyMs';
 import { type LatencyCompensationInput } from '../LatencyCompensationInput';
 import { reportLatency } from '../reportLatency';
 
@@ -65,6 +66,15 @@ describe('getMixLatencySeconds', () => {
         };
 
         expect(getMixLatencySeconds()).toBe(0);
+    });
+
+    it('returns 0 without throwing when a track has undefined devices and sends', () => {
+        mockTrackStore.value = {
+            tracks: [{ id: 'sparse' }, { id: 'sparse-explicit', devices: undefined, sends: undefined }],
+        };
+
+        expect(getMixLatencySeconds()).toBe(0);
+        expect(getTrackDeviceLatencyMs({ track: {}, hostedByEngine: false })).toBe(0);
     });
 
     it('returns bus latency when the armed track sends to a latent bus (while per-track compensation is 0)', () => {
