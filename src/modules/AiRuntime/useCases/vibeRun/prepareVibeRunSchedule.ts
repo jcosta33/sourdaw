@@ -9,6 +9,7 @@ import { planMetricMeasurementRequests } from '../planMetricMeasurementRequests'
 import { readArrangementRange } from '../readArrangementRange';
 import { type CatalogBriefMixIntent } from '../readBriefMixIntent';
 
+import { describeVibeConstraintOmissions } from './describeVibeConstraintOmissions';
 import { readVibeRunCandidates } from './readVibeRunCandidates';
 import { readVibeRunInitialGoals } from './readVibeRunInitialGoals';
 import { readVibeRunWholeFit } from './readVibeRunWholeFit';
@@ -78,11 +79,25 @@ export function prepareVibeRunSchedule(input: PrepareVibeRunStageInput): Prepare
         };
     }
     const candidate = readVibeRunCandidates(
-        { context: input.context, brief: input.brief, descriptors: input.mixIntent.requestedDescriptors },
+        {
+            context: input.context,
+            brief: input.brief,
+            descriptors: input.mixIntent.requestedDescriptors,
+            constraintReading: input.reading,
+        },
         catalog,
         input.protectedTrackIds ?? []
     );
     if (candidate.plan.batches.length === 0) {
+        if (candidate.plan.constraintOmissions.length > 0) {
+            return {
+                status: 'unscheduled',
+                lines: [
+                    'No batches were scheduled after the brief: every requested change conflicts with the constraints the request holds.',
+                    ...describeVibeConstraintOmissions(candidate.plan.constraintOmissions, input.context),
+                ],
+            };
+        }
         return { status: 'none' };
     }
     const arrangementRange = readArrangementRange(input.context);
