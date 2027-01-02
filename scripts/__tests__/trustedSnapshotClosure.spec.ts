@@ -381,19 +381,19 @@ describe('checkTrustedSnapshotClosure', () => {
             const manifestPath = join(tempRoot, TRUSTED_COMMAND_CLOSURES_PATH);
             const rawManifest: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
             if (typeof rawManifest !== 'object' || rawManifest === null || Array.isArray(rawManifest)) {
-                throw new Error('Expected command-closures.json to be a JSON object');
+                throw new TypeError('Expected command-closures.json to be a JSON object');
             }
             const commands: unknown = Reflect.get(rawManifest, 'commands');
             if (typeof commands !== 'object' || commands === null || Array.isArray(commands)) {
-                throw new Error('Expected command-closures.json commands to be an object');
+                throw new TypeError('Expected command-closures.json commands to be an object');
             }
             const publishCommand: unknown = Reflect.get(commands, 'lane:publish');
             if (typeof publishCommand !== 'object' || publishCommand === null || Array.isArray(publishCommand)) {
-                throw new Error('Expected lane:publish command entry to be an object');
+                throw new TypeError('Expected lane:publish command entry to be an object');
             }
             const files: unknown = Reflect.get(publishCommand, 'files');
             if (!Array.isArray(files)) {
-                throw new Error('Expected lane:publish files to be an array');
+                throw new TypeError('Expected lane:publish files to be an array');
             }
             files.push('scripts/staleDeclared.ts');
             writeFileSync(manifestPath, `${JSON.stringify(rawManifest, null, 4)}\n`, 'utf8');
