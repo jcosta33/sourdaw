@@ -1,6 +1,12 @@
 import { isAbsolute, join } from 'node:path';
 
 import {
+    MAX_UNIT_FAILURE_ARTIFACT_BYTES,
+    parseWorkerUnitFailureReport,
+    UNIT_FAILURE_SHARD_DIRECTORY,
+    UNIT_FAILURE_WORKER_JSON,
+} from './nightlyUnitFailures.ts';
+import {
     maxUnitCoverageShardBytes,
     unitCoverageJson,
     unitCoverageShardCount,
@@ -424,6 +430,73 @@ export function exportUnitCoverage(
             sourceRoot: context.workspace,
             elapsedMs,
             coverage,
+        }),
+        0o600
+    );
+}
+
+export function exportUnitFailureShard(
+    ports: UnitIsolationPorts,
+    context: UnitIsolationContext,
+    shard: string,
+    shardOutcome: string | undefined
+): void {
+    const temp = ports.env.RUNNER_TEMP;
+    const runId = ports.env.GITHUB_RUN_ID ?? '';
+    const attempt = ports.env.GITHUB_RUN_ATTEMPT ?? '';
+    if (
+        !isValidUnitShard(shard, unitCoverageShardCount) ||
+        temp === undefined ||
+        !isAbsolute(temp) ||
+        ports.canonical(temp) !== temp ||
+        !ports.metadata(temp).directory ||
+        ports.metadata(temp).uid !== ports.uid ||
+        !/^[1-9]\d*$/.test(runId) ||
+        !/^[1-9]\d*$/.test(attempt)
+    ) {
+        throw new Error('unit failure export identity is invalid');
+    }
+    // Read using the worker's own permissions. The runner never follows a pathname
+    // in worker-owned storage with its wider filesystem privileges.
+    const result = ports.run(
+        '/usr/bin/sudo',
+        [
+            ...droppedIdentity(context),
+            '/usr/bin/env',
+            '-i',
+            '/usr/bin/head',
+            '--bytes',
+            String(MAX_UNIT_FAILURE_ARTIFACT_BYTES + 1),
+            '--',
+            join(context.temp, UNIT_FAILURE_SHARD_DIRECTORY, UNIT_FAILURE_WORKER_JSON),
+        ],
+        { cwd: '/', maxBuffer: MAX_UNIT_FAILURE_ARTIFACT_BYTES + 1 }
+    );
+    const workerReport =
+        result.status === 0 &&
+        result.stderr === '' &&
+        Buffer.byteLength(result.stdout) <= MAX_UNIT_FAILURE_ARTIFACT_BYTES
+            ? parseWorkerUnitFailureReport(result.stdout)
+            : undefined;
+    const failures = workerReport?.failures ?? [];
+    const completed =
+        workerReport?.completed === true &&
+        ((shardOutcome === 'success' && failures.length === 0) ||
+            (shardOutcome === 'failure' && failures.length > 0));
+    const destination = join(temp, UNIT_FAILURE_SHARD_DIRECTORY);
+    const index = Number(shard.split('/')[0]);
+    ports.mkdir(destination, 0o700);
+    ports.write(
+        join(destination, `shard-${index}.json`),
+        JSON.stringify({
+            version: 1,
+            revision: context.sourceHead,
+            runId,
+            attempt,
+            shard: index,
+            shardCount: unitCoverageShardCount,
+            completed,
+            failures,
         }),
         0o600
     );

@@ -35,6 +35,9 @@ import { StringDecoder } from 'node:string_decoder';
 export type VitestJsonAssertionResult = {
     status: string;
     location?: { line: number; column: number };
+    fullName?: string;
+    title?: string;
+    ancestorTitles?: readonly string[];
 };
 
 export type VitestJsonTestResult = {
@@ -126,6 +129,19 @@ export function readVitestJsonReport(source: string): VitestJsonReport {
                     `vitest JSON testResults[${index}].assertionResults[${assertionIndex}] is missing status`
                 );
             }
+            const mapped: VitestJsonAssertionResult = { status: assertionRecord.status };
+            if (typeof assertionRecord.fullName === 'string') {
+                mapped.fullName = assertionRecord.fullName;
+            }
+            if (typeof assertionRecord.title === 'string') {
+                mapped.title = assertionRecord.title;
+            }
+            if (
+                Array.isArray(assertionRecord.ancestorTitles) &&
+                assertionRecord.ancestorTitles.every((item) => typeof item === 'string')
+            ) {
+                mapped.ancestorTitles = assertionRecord.ancestorTitles;
+            }
             const location = assertionRecord.location;
             if (location !== null && typeof location === 'object' && !Array.isArray(location)) {
                 const point = location as Record<string, unknown>;
@@ -137,10 +153,10 @@ export function readVitestJsonReport(source: string): VitestJsonReport {
                     typeof point.column === 'number' &&
                     point.column > 0
                 ) {
-                    return { status: assertionRecord.status, location: { line: point.line, column: point.column } };
+                    mapped.location = { line: point.line, column: point.column };
                 }
             }
-            return { status: assertionRecord.status };
+            return mapped;
         });
         return {
             name: file.name,

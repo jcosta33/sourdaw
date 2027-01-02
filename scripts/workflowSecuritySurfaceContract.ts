@@ -24,7 +24,10 @@ const CODEQL_PERMISSIONS = { contents: 'read', 'security-events': 'write', actio
 // inherits the workflow-level grant except these, each pinned exactly: the
 // nightly CodeQL SARIF upload and the nightly failure reporter.
 export const JOB_PERMISSION_PINS: JobPins<Readonly<Record<string, string>>> = {
-    'nightly.yml': { codeql: CODEQL_PERMISSIONS, 'nightly-report': { contents: 'read', issues: 'write' } },
+    'nightly.yml': {
+        codeql: CODEQL_PERMISSIONS,
+        'nightly-report': { actions: 'read', contents: 'read', issues: 'write' },
+    },
     'nightly-evidence-report.yml': {
         validate: { actions: 'read', contents: 'read', 'security-events': 'read' },
         publish: { contents: 'read', issues: 'write' },
@@ -67,6 +70,7 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
     'nightly.yml': {
         unit: ['Checkout'],
         'unit-coverage': ['Checkout'],
+        'unit-failure-summary': ['Checkout'],
         'native-linux': ['Checkout'],
         'native-windows-crate': ['Checkout'],
         'guard-storage-macos': ['Checkout'],

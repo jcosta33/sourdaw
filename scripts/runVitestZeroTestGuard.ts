@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { writeUnitFailureReportFile } from './nightlyUnitFailures.ts';
 import { createChildStopHost, stopVitestChild, type ChildStopHost } from './vitestChildStop.ts';
 import {
     createVitestProgress,
@@ -448,9 +449,11 @@ function evaluateVitestOutcome(
     result: VitestOutcome,
     jsonPath: string,
     progress: string | undefined,
-    cwd: string
+    cwd: string,
+    env: NodeJS.ProcessEnv
 ): number {
     if (result.stalled !== undefined || result.interrupted === true) {
+        writeUnitFailureReportFile(env, cwd, undefined, false);
         reportTeardownTimeouts(result, undefined);
         console.error(`vitest zero-test guard: child exited (${formatVitestTermination(result)})`);
         return result.status === 0 ? 1 : result.status;
@@ -460,12 +463,15 @@ function evaluateVitestOutcome(
     try {
         report = readVitestJsonReport(readFileSync(jsonPath, 'utf8'));
     } catch (error) {
+        writeUnitFailureReportFile(env, cwd, undefined, false);
         console.error(
             `vitest zero-test guard: could not read Vitest's JSON report at ${jsonPath}: ${String(error)} (${formatVitestTermination(result)})`
         );
         reportTeardownTimeouts(result, undefined);
         return vitestStatus === 0 ? 1 : vitestStatus;
     }
+    const clean = !isAbnormalTermination(result) && result.teardownTimeouts.length === 0;
+    writeUnitFailureReportFile(env, cwd, report, clean);
     if (isAbnormalTermination(result)) {
         console.error(`vitest zero-test guard: child terminated abnormally (${formatVitestTermination(result)})`);
     }
@@ -560,7 +566,7 @@ export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<n
             },
             watch
         );
-        const status = evaluateVitestOutcome(result, jsonPath, progress, options.cwd);
+        const status = evaluateVitestOutcome(result, jsonPath, progress, options.cwd, env);
         succeeded = status === 0;
         return status;
     } finally {

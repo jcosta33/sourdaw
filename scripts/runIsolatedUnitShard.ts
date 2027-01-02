@@ -2,6 +2,12 @@ import { writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {
+    UNIT_FAILURE_PARTIAL_ENV,
+    UNIT_FAILURE_REPORT_FILE_ENV,
+    UNIT_FAILURE_SHARD_DIRECTORY,
+    UNIT_FAILURE_WORKER_JSON,
+} from './nightlyUnitFailures.ts';
 import { PR_UNIT_COVERAGE_SHARD_ENV, PR_UNIT_COVERAGE_SOURCE_HEAD_ENV } from './prUnitCoverageSequencer.ts';
 import { unitCoverageShardCount, unitCoverageShardDirectory } from './unitCoveragePaths.ts';
 import { copyUnitCheckout } from './unitExecutionCopy.ts';
@@ -20,7 +26,7 @@ import {
     type UnitIsolationContext,
     type UnitIsolationPorts,
 } from './unitShardContext.ts';
-import { droppedCommand, finalizeUnitPhase, isValidUnitShard } from './unitShardExecution.ts';
+import { droppedCommand, exportUnitFailureShard, finalizeUnitPhase, isValidUnitShard } from './unitShardExecution.ts';
 import { launchMonitoredUnitPhase, type MonitoredUnitIsolationPorts } from './unitShardMonitor.ts';
 
 export {
@@ -244,11 +250,20 @@ export function runUnitPhase(
         );
     }
     const options = { cwd: context.workspace, env: safeEnvironment(context), inheritOutput: true };
+    const failureReportFile = join(context.temp, UNIT_FAILURE_SHARD_DIRECTORY, UNIT_FAILURE_WORKER_JSON);
     if (reportsCoverage) {
         console.info(
             `unit isolation admitted: uid=${context.uid} gid=${context.gid} groups=empty caps=empty no-new-privs=1 phase=storage`
         );
-        const guardOptions = { ...options, env: { ...options.env, VITEST_MAX_WORKERS: '1' } };
+        const guardOptions = {
+            ...options,
+            env: {
+                ...options.env,
+                VITEST_MAX_WORKERS: '1',
+                [UNIT_FAILURE_REPORT_FILE_ENV]: failureReportFile,
+                [UNIT_FAILURE_PARTIAL_ENV]: '1',
+            },
+        };
         for (const spec of sequentialGuardSpecs) {
             const guardStatus = ports.run(context.pnpm, ['run', 'test:run', spec], guardOptions).status ?? 1;
             if (guardStatus !== 0) {
@@ -269,6 +284,7 @@ export function runUnitPhase(
         );
         options.env[PR_UNIT_COVERAGE_SHARD_ENV] = '1';
         options.env[PR_UNIT_COVERAGE_SOURCE_HEAD_ENV] = context.sourceHead;
+        options.env[UNIT_FAILURE_REPORT_FILE_ENV] = failureReportFile;
     }
     if (phase === 'install') {
         args = ['install', '--frozen-lockfile', '--store-dir', context.store];
@@ -279,6 +295,16 @@ export function runUnitPhase(
         args = ['exec', 'playwright', 'install', 'chromium', '--only-shell'];
     }
     return ports.run(context.pnpm, args, options).status ?? 1;
+}
+
+export function exportUnitFailurePhase(
+    path: string,
+    shard: string | undefined,
+    ports: UnitIsolationPorts = nativePorts()
+): number {
+    const context = loadValidatedContext(path, ports);
+    exportUnitFailureShard(ports, context, shard ?? '', ports.env.SHARD_OUTCOME);
+    return 0;
 }
 
 export function launchUnitPhase(
@@ -331,6 +357,9 @@ async function main(args: string[], ports: MonitoredUnitIsolationPorts): Promise
         (args.includes('--shard') ? argument(args, '--shard') : undefined);
     if (mode === 'execute') {
         return runUnitPhase(parseContext(argument(args, '--context-json')), argument(args, '--phase'), shard, ports);
+    }
+    if (mode === 'export-failures') {
+        return exportUnitFailurePhase(argument(args, '--context'), shard, ports);
     }
     if (mode === 'install' || mode === 'browsers' || mode === 'coverage-shard') {
         return await launchMonitoredUnitPhase(argument(args, '--context'), mode, shard, ports);
