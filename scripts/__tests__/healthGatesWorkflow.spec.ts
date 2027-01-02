@@ -3476,7 +3476,9 @@ print('fixture passed')
             }
             assertLowSpeedGitEnv(trustedCheckout.env, SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME);
             if (!isDeepStrictEqual(trustedCheckout.with, SECRET_SCAN_TRUSTED_WITH)) {
-                throw new Error(`${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME} must keep its pinned sparse-checkout inputs`);
+                throw new Error(
+                    `${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME} must keep its pinned sparse-checkout inputs`
+                );
             }
 
             const trustedRetry = steps[trustedRetryIndex];
@@ -6159,12 +6161,12 @@ print('fixture passed')
                 throw new Error(`validation.yml ${spec.jobId} job must declare an integer timeout-minutes`);
             }
             if (jobTimeout !== spec.jobTimeout) {
-                throw new Error(`validation.yml ${spec.jobId} job must keep timeout-minutes: ${String(spec.jobTimeout)}`);
+                throw new Error(
+                    `validation.yml ${spec.jobId} job must keep timeout-minutes: ${String(spec.jobTimeout)}`
+                );
             }
 
-            const steps = toArray(job.steps, `${spec.jobId} steps`).map((step) =>
-                toObject(step, `${spec.jobId} step`)
-            );
+            const steps = toArray(job.steps, `${spec.jobId} steps`).map((step) => toObject(step, `${spec.jobId} step`));
             const declaredStepTimeouts = steps.reduce(
                 (total, step) => total + (typeof step['timeout-minutes'] === 'number' ? step['timeout-minutes'] : 0),
                 0
@@ -6262,9 +6264,7 @@ print('fixture passed')
                 .map((step) => (typeof step.name === 'string' ? step.name : ''));
             softStepNames.sort();
             if (!isDeepStrictEqual(softStepNames, [...spec.softStepNames].sort())) {
-                throw new Error(
-                    `validation.yml ${spec.jobId} may soft-fail only ${spec.softStepNames.join(', ')}`
-                );
+                throw new Error(`validation.yml ${spec.jobId} may soft-fail only ${spec.softStepNames.join(', ')}`);
             }
 
             for (const step of steps.slice(retryIndex + 1)) {
@@ -6292,7 +6292,11 @@ print('fixture passed')
                 let index = 0;
                 while (index < steps.length) {
                     const step = steps[index];
-                    if (step === undefined || typeof step.uses !== 'string' || !step.uses.startsWith('actions/checkout@')) {
+                    if (
+                        step === undefined ||
+                        typeof step.uses !== 'string' ||
+                        !step.uses.startsWith('actions/checkout@')
+                    ) {
                         index += 1;
                         continue;
                     }
@@ -6326,9 +6330,7 @@ print('fixture passed')
                     }
                     const expectedIf = `steps.${step.id}.outcome == 'failure'`;
                     if (retry.if !== expectedIf) {
-                        throw new Error(
-                            `validation.yml ${jobId} retry for ${stepLabel} must check ${expectedIf}`
-                        );
+                        throw new Error(`validation.yml ${jobId} retry for ${stepLabel} must check ${expectedIf}`);
                     }
                     if (retry['continue-on-error'] !== undefined) {
                         throw new Error(`validation.yml ${jobId} retry for ${stepLabel} must be blocking`);
@@ -6369,7 +6371,10 @@ print('fixture passed')
             }
         };
 
-        const mutateJob = (jobId: RemainingCheckoutSpec['jobId'], mutate: (job: JsonObject) => void): WorkflowSnapshot => {
+        const mutateJob = (
+            jobId: RemainingCheckoutSpec['jobId'],
+            mutate: (job: JsonObject) => void
+        ): WorkflowSnapshot => {
             const cloned = cloneWorkflows(workflows);
             const job = getJob(cloned, 'validation.yml', jobId);
             mutate(job);
@@ -6395,13 +6400,16 @@ print('fixture passed')
             return step;
         };
 
-        it('bounds and retries every remaining validation.yml checkout and covers every checkout across the workflow', () => {
-            for (const spec of REMAINING_CHECKOUT_SPECS) {
-                expect(() => assertRemainingCheckoutBounds(workflows, spec)).not.toThrow();
+        it(
+            'bounds and retries every remaining validation.yml checkout and covers every checkout across the workflow',
+            () => {
+                for (const spec of REMAINING_CHECKOUT_SPECS) {
+                    expect(() => assertRemainingCheckoutBounds(workflows, spec)).not.toThrow();
+                }
+                expect(() => assertAllValidationCheckoutsRetried(workflows)).not.toThrow();
+                expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
             }
-            expect(() => assertAllValidationCheckoutsRetried(workflows)).not.toThrow();
-            expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
-        });
+        );
 
         it.each(REMAINING_CHECKOUT_SPECS)(
             '$jobId rejects missing, widened, unpinned, softened, or misordered checkout retries and altered inputs/env',
@@ -6600,9 +6608,7 @@ print('fixture passed')
             });
             depReviewJob.steps = depReviewSteps;
             setJob(addedUnretriedCheckout, 'validation.yml', 'dependency-review', depReviewJob);
-            expect(() => assertAllValidationCheckoutsRetried(addedUnretriedCheckout)).toThrow(
-                'declare a step id'
-            );
+            expect(() => assertAllValidationCheckoutsRetried(addedUnretriedCheckout)).toThrow('declare a step id');
 
             const removedBoundariesRetry = mutateJobSteps('boundaries', (steps) => {
                 const retryIndex = steps.findIndex((step) => step.name === RETRY_STEP_NAME);
