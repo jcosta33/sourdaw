@@ -133,7 +133,7 @@ function resolvePunchedStartBeat(input: {
         return finalizedClip.startBeat;
     }
     const expectedStartSeconds = secondsBetweenBeats(effectiveChanges, 0, finalizedClip.startBeat, effectiveTempo);
-    if (mediaOriginSeconds - expectedStartSeconds <= 0.01) {
+    if (!Number.isFinite(mediaOriginSeconds) || mediaOriginSeconds - expectedStartSeconds <= 0.01) {
         return finalizedClip.startBeat;
     }
     const audioStartBeat = beatAtSecondsFromAnchor(effectiveChanges, 0, mediaOriginSeconds, effectiveTempo);
