@@ -164,6 +164,10 @@ fn changing_preferred_sample_rate_drains_and_retires_dormant_plugins() {
     let state = AppState::default();
     let crumbs = CrumbsState::default();
 
+    let dormant_a = dormant_plugin_record("Dormant A");
+    let observed = Arc::clone(&dormant_a.plugin);
+    assert!(observed.processing_gate().wants_processing());
+
     state
         .plugins
         .lock()
@@ -173,7 +177,7 @@ fn changing_preferred_sample_rate_drains_and_retires_dormant_plugins() {
         .plugins
         .lock()
         .expect("plugins lock")
-        .insert("dormant-a".to_string(), dormant_plugin_record("Dormant A"));
+        .insert("dormant-a".to_string(), dormant_a);
 
     // Unchanged preference leaves dormant plugins untouched.
     assert_eq!(
@@ -186,7 +190,8 @@ fn changing_preferred_sample_rate_drains_and_retires_dormant_plugins() {
     );
     assert_eq!(state.plugins.lock().expect("plugins lock").len(), 2);
 
-    // Stopped reconfigure drains, retires, sweeps, and reports sorted IDs.
+    // Stopped reconfigure drains, withdraws processing intent, retires, and
+    // retains while an external Arc clone still exists.
     assert_eq!(
         reconfigure(Some(96_000), &state, &crumbs),
         ReconfigureSampleRateResult {
@@ -196,6 +201,14 @@ fn changing_preferred_sample_rate_drains_and_retires_dormant_plugins() {
         }
     );
     assert!(state.plugins.lock().expect("plugins lock").is_empty());
+    assert!(!observed.processing_gate().wants_processing());
+    assert!(observed
+        .with_control(std::time::Duration::from_millis(50), |_| Ok::<(), String>(()))
+        .is_err());
+    assert_eq!(retired_runtime_count(&state), 1);
+
+    drop(observed);
+    state.sweep_retired_engine_plugins(&NoWindowHost);
     assert_eq!(retired_runtime_count(&state), 0);
 
     // Running engine with both engine-owned and dormant plugins drains both,
@@ -772,12 +785,13 @@ fn timeline_clip_preserves_pitch_and_musical_position_across_sample_rates() {
     );
 
     // Non-zero sourceOffsetSeconds: 44.1 kHz sample with 0.10 s leading silence
-    // followed by 0.40 s of 440 Hz sine, scheduled at startTime 0.10 s with
-    // sourceOffsetSeconds 0.10 s on a 96 kHz engine.
+    // followed by 0.20 s of 440 Hz sine (total 0.30 s = 13_230 frames),
+    // scheduled at startTime 0.10 s with sourceOffsetSeconds 0.10 s and
+    // durationSeconds 0.20 s on a 96 kHz engine.
     let offset_state = AppState::default();
     let leading_silence_frames = (0.10 * 44_100.0_f64).round() as usize;
     let mut offset_pcm = vec![0u8; leading_silence_frames * 4];
-    offset_pcm.extend_from_slice(&sine_mono_pcm_bytes(44_100, 440.0, 0.5, 0.40));
+    offset_pcm.extend_from_slice(&sine_mono_pcm_bytes(44_100, 440.0, 0.5, 0.20));
     block_on_test(register_timeline_sample(
         "offset-sine-44k".to_string(),
         44_100.0,
