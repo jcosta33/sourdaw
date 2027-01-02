@@ -82,15 +82,14 @@ function readNumericMetric(entry: AgentObjectiveMetricEntry | undefined): number
     return null;
 }
 
+function isBandEnergyRecord(value: unknown): value is Readonly<Record<string, number>> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function readBandEnergyMetric(
     entry: AgentObjectiveMetricEntry | undefined
 ): Readonly<Record<FrequencyBand, number>> | null {
-    if (
-        entry?.status !== 'measured' ||
-        typeof entry.value !== 'object' ||
-        entry.value === null ||
-        Array.isArray(entry.value)
-    ) {
+    if (entry?.status !== 'measured' || !isBandEnergyRecord(entry.value)) {
         return null;
     }
     const record = entry.value;

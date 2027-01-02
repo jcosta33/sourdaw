@@ -116,17 +116,20 @@ describe('EvidenceStatus — measured range and insufficient banner', () => {
     });
 
     it('explains every insufficient evidence reason', () => {
+        const sampleRange = { startBeat: 0, endBeat: 16, durationSeconds: 8, truncated: false };
         const cases = [
             ['no-clips', null, /No clips in the arrangement/u],
-            ['no-signal', { startBeat: 0, endBeat: 16, durationSeconds: 8, truncated: false }, /No signal was rendered/u],
-            ['render-busy', { startBeat: 0, endBeat: 16, durationSeconds: 8, truncated: false }, /renderer is busy/u],
-            ['render-failed', { startBeat: 0, endBeat: 16, durationSeconds: 8, truncated: false }, /render failed/u],
-            ['stale-revision', { startBeat: 0, endBeat: 16, durationSeconds: 8, truncated: false }, /Project changed/u],
+            ['no-signal', sampleRange, /No signal was rendered/u],
+            ['render-busy', sampleRange, /renderer is busy/u],
+            ['render-failed', sampleRange, /render failed/u],
+            ['stale-revision', sampleRange, /Project changed/u],
         ] as const;
 
         for (const [reason, range, pattern] of cases) {
             const { unmount } = render(
-                <EvidenceStatus status={{ availability: 'insufficient', reason, provenance: 'offline-render', range }} />
+                <EvidenceStatus
+                    status={{ availability: 'insufficient', reason, provenance: 'offline-render', range }}
+                />
             );
             expect(screen.getByTestId('mix-analysis-insufficient')).toHaveTextContent(pattern);
             unmount();

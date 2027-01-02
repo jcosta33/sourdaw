@@ -390,7 +390,9 @@ describe('analyzeMix', () => {
         });
         mocks.renderAgentMeasurementScope
             .mockResolvedValueOnce(renderedScope(pink, 'master', 'master'))
-            .mockResolvedValueOnce(renderedScope(makeSummedSineBuffer([{ hz: 440, amplitude: 0.25 }]), 'solo-1', 'track'))
+            .mockResolvedValueOnce(
+                renderedScope(makeSummedSineBuffer([{ hz: 440, amplitude: 0.25 }]), 'solo-1', 'track')
+            )
             .mockResolvedValueOnce(suppressedRender);
 
         const out = await analyzeMix();

@@ -190,7 +190,11 @@ describe('mixAnalysisHelpers', () => {
                 ],
                 SAMPLE_RATE * 2
             );
-            const spectrum = measureRenderSpectrum({ channels: [muddy], length: muddy.length, sampleRate: SAMPLE_RATE });
+            const spectrum = measureRenderSpectrum({
+                channels: [muddy],
+                length: muddy.length,
+                sampleRate: SAMPLE_RATE,
+            });
             expect(spectrum).not.toBeNull();
 
             const rmsDb = rmsDbOf(muddy);
@@ -213,7 +217,11 @@ describe('mixAnalysisHelpers', () => {
                 ],
                 SAMPLE_RATE * 2
             );
-            const spectrum = measureRenderSpectrum({ channels: [harsh], length: harsh.length, sampleRate: SAMPLE_RATE });
+            const spectrum = measureRenderSpectrum({
+                channels: [harsh],
+                length: harsh.length,
+                sampleRate: SAMPLE_RATE,
+            });
             expect(spectrum).not.toBeNull();
 
             const rmsDb = rmsDbOf(harsh);
