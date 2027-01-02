@@ -93,6 +93,8 @@ type FidelityMeasurement = {
     fields: FieldMeasurement[];
     paragraphs: string[];
     rowsInsideFidelity: boolean;
+    elementsOutsideFidelity: string[];
+    hitAreasOutsideScrollport: string[];
     clipping: ClippingMeasurement[];
     overflow: OverflowMeasurement;
     controlsIntersectingFooter: ControlMeasurement[];
@@ -353,7 +355,63 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
             };
         });
 
+        const describeElement = (element: Element): string => {
+            const ariaLabel = element.getAttribute('aria-label')?.trim() ?? '';
+            const text = element.textContent.replaceAll(/\s+/g, ' ').trim();
+            const rawLabel = ariaLabel.length > 0 ? ariaLabel : text;
+            const snippet = rawLabel.length > 30 ? `${rawLabel.slice(0, 30)}...` : rawLabel;
+            return snippet.length > 0 ? `${element.tagName} "${snippet}"` : element.tagName;
+        };
+
+        const elementsOutsideFidelity: string[] = [];
+        const hitAreasOutsideScrollport: string[] = [];
+        let maxHitAreaBleedRight = 0;
+
+        for (const element of Array.from(fidelity.querySelectorAll('*'))) {
+            if (element.closest('.sr-only') !== null || !isRendered(element)) {
+                continue;
+            }
+            const rect = rectOf(element);
+            if (
+                rect.left < fidelityRect.left - tolerance ||
+                rect.right > fidelityRect.right + tolerance ||
+                rect.top < fidelityRect.top - tolerance ||
+                rect.bottom > fidelityRect.bottom + tolerance
+            ) {
+                const actualBounds = `${rect.left},${rect.top}..${rect.right},${rect.bottom}`;
+                const sectionBounds = `${fidelityRect.left},${fidelityRect.top}..${fidelityRect.right},${fidelityRect.bottom}`;
+                elementsOutsideFidelity.push(`${describeElement(element)} (${actualBounds} vs ${sectionBounds})`);
+            }
+            if (element.tagName === 'BUTTON') {
+                const beforeStyle = getComputedStyle(element, '::before');
+                if (
+                    beforeStyle.content !== 'none' &&
+                    beforeStyle.content !== '' &&
+                    beforeStyle.position === 'absolute' &&
+                    beforeStyle.pointerEvents !== 'none'
+                ) {
+                    const rightInset = Number.parseFloat(beforeStyle.right);
+                    const leftInset = Number.parseFloat(beforeStyle.left);
+                    const rightExtent =
+                        Number.isFinite(rightInset) && rightInset < 0 ? rect.right - rightInset : rect.right;
+                    const leftExtent = Number.isFinite(leftInset) && leftInset < 0 ? rect.left + leftInset : rect.left;
+                    if (
+                        rightExtent > scrollportRect.right + tolerance ||
+                        leftExtent < scrollportRect.left - tolerance
+                    ) {
+                        const hitBounds = `${round(leftExtent)}..${round(rightExtent)}`;
+                        const portBounds = `${scrollportRect.left}..${scrollportRect.right}`;
+                        hitAreasOutsideScrollport.push(`${describeElement(element)} (${hitBounds} vs ${portBounds})`);
+                    }
+                    if (rect.right <= fidelityRect.right + tolerance) {
+                        maxHitAreaBleedRight = Math.max(maxHitAreaBleedRight, rightExtent - fidelityRect.right);
+                    }
+                }
+            }
+        }
+
         const clipping: ClippingMeasurement[] = [];
+        const range = document.createRange();
         for (const element of Array.from(fidelity.querySelectorAll('*'))) {
             // Screen-reader-only text is a one-pixel box by design.
             if (element.closest('.sr-only') !== null) {
@@ -362,28 +420,65 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
             if (!isRendered(element) || element.clientWidth <= 0 || element.clientHeight <= 0) {
                 continue;
             }
-            const hasDirectText = Array.from(element.childNodes).some(
-                (node) => node.nodeType === Node.TEXT_NODE && (node.textContent?.trim() ?? '').length > 0
+            const directTextNodes = Array.from(element.childNodes).filter(
+                (node): node is Text => node.nodeType === Node.TEXT_NODE && (node.textContent?.trim() ?? '').length > 0
             );
-            if (!hasDirectText) {
+            if (directTextNodes.length === 0) {
                 continue;
             }
+
             const text = element.textContent.replaceAll(/\s+/g, ' ').trim();
-            if (element.scrollWidth > element.clientWidth + 1) {
-                clipping.push({
-                    text,
-                    property: 'width',
-                    scroll: element.scrollWidth,
-                    client: element.clientWidth,
-                });
+            const style = getComputedStyle(element);
+            const elementRect = element.getBoundingClientRect();
+
+            let widthOverflow: ClippingMeasurement | null =
+                style.overflowX !== 'visible' && element.scrollWidth > element.clientWidth + 1
+                    ? { text, property: 'width', scroll: element.scrollWidth, client: element.clientWidth }
+                    : null;
+            let heightOverflow: ClippingMeasurement | null =
+                style.overflowY !== 'visible' && element.scrollHeight > element.clientHeight + 1
+                    ? { text, property: 'height', scroll: element.scrollHeight, client: element.clientHeight }
+                    : null;
+
+            for (const textNode of directTextNodes) {
+                range.selectNodeContents(textNode);
+                const textRect = range.getBoundingClientRect();
+                if (textRect.width <= 0 || textRect.height <= 0) {
+                    continue;
+                }
+                if (
+                    widthOverflow === null &&
+                    (textRect.left < elementRect.left - 1 || textRect.right > elementRect.right + 1)
+                ) {
+                    const spannedWidth =
+                        Math.max(textRect.right, elementRect.right) - Math.min(textRect.left, elementRect.left);
+                    widthOverflow = {
+                        text,
+                        property: 'width',
+                        scroll: round(spannedWidth),
+                        client: round(elementRect.width),
+                    };
+                }
+                if (
+                    heightOverflow === null &&
+                    (textRect.top < elementRect.top - 1 || textRect.bottom > elementRect.bottom + 1)
+                ) {
+                    const spannedHeight =
+                        Math.max(textRect.bottom, elementRect.bottom) - Math.min(textRect.top, elementRect.top);
+                    heightOverflow = {
+                        text,
+                        property: 'height',
+                        scroll: round(spannedHeight),
+                        client: round(elementRect.height),
+                    };
+                }
             }
-            if (element.scrollHeight > element.clientHeight + 1) {
-                clipping.push({
-                    text,
-                    property: 'height',
-                    scroll: element.scrollHeight,
-                    client: element.clientHeight,
-                });
+
+            if (widthOverflow !== null) {
+                clipping.push(widthOverflow);
+            }
+            if (heightOverflow !== null) {
+                clipping.push(heightOverflow);
             }
         }
 
@@ -418,12 +513,15 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
                 paragraph.textContent.replaceAll(/\s+/g, ' ').trim()
             ),
             rowsInsideFidelity,
+            elementsOutsideFidelity,
+            hitAreasOutsideScrollport,
             clipping,
             overflow: {
                 pageX: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
                 dialogX: dialogElement.scrollWidth > dialogElement.clientWidth + 1,
                 scrollportX: scrollport.scrollWidth > scrollport.clientWidth + 1,
-                fidelityX: fidelity.scrollWidth > fidelity.clientWidth + 1,
+                // Info-tip ::before hit areas extend into padding; section and scrollport bounds guard real overflow.
+                fidelityX: fidelity.scrollWidth > fidelity.clientWidth + maxHitAreaBleedRight + 1,
             },
             controlsIntersectingFooter,
             bottomMostControl,
@@ -536,6 +634,12 @@ function assertGeometry(
         assertButtonsInside(dither, `${context} Dither`);
     }
     expect.soft(measurement.rowsInsideFidelity, `${context}: the settings stay inside the section`).toBe(true);
+    expect
+        .soft(measurement.elementsOutsideFidelity, `${context}: every element stays inside the section`)
+        .toEqual([]);
+    expect
+        .soft(measurement.hitAreasOutsideScrollport, `${context}: button hit areas stay inside the scrollport`)
+        .toEqual([]);
     // dialog.scrollWidth is intentionally not asserted: the pre-existing header's
     // -1.5rem horizontal margins overhang by 24px and are clipped by overflow-hidden.
     expect
