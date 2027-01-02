@@ -65,9 +65,6 @@ export function useImportedSamples() {
         }
         const isCurrent = () => mounted.current;
         for (const file of Array.from(files)) {
-            if (!isCurrent()) {
-                return;
-            }
             const result = await importLibrarySample(file, isCurrent);
             if (!isCurrent() || result.status === 'cancelled') {
                 return;

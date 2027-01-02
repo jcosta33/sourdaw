@@ -14,7 +14,7 @@ export function previewImportedSample(id: string, name: string, preview: Preview
     if (!request) {
         return true;
     }
-    async function start(): Promise<void> {
+    const start = async (): Promise<void> => {
         try {
             const file = await importedSampleLibrary().read(id);
             if (!request.isCurrent()) {
@@ -36,7 +36,7 @@ export function previewImportedSample(id: string, name: string, preview: Preview
             request.stop();
             notifyUser(`Could not read "${name}" from your imported library.`, 'error');
         }
-    }
+    };
     void start();
     return true;
 }

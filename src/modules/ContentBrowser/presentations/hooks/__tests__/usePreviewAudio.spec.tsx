@@ -1109,13 +1109,30 @@ describe('usePreviewAudio', () => {
         );
     });
 
+    it('reports an imported playback that releases its current intent and returns null', async () => {
+        vi.spyOn(barrelApi, 'playAudioBufferPreview').mockImplementation((input) => {
+            input.intent?.release();
+            return null;
+        });
+        const { result } = renderHook(() => usePreviewAudio());
+        act(() => {
+            result.current.library
+                .begin({ failureMessage: 'Imported preview failed.' })
+                ?.play('imported:1', previewBuffer());
+        });
+        await waitFor(() => expect(preset.notify).toHaveBeenCalledWith('Imported preview failed.', 'error'));
+        expect(preset.notify).toHaveBeenCalledTimes(1);
+    });
+
     it('reports an imported source start failure through the real playback owner', async () => {
         mockContext.source.start.mockImplementationOnce(() => {
             throw new Error('start failed');
         });
         const { result } = renderHook(() => usePreviewAudio());
         act(() => {
-            result.current.library.begin({ failureMessage: 'Imported preview failed.' })?.play('imported:1', previewBuffer());
+            result.current.library
+                .begin({ failureMessage: 'Imported preview failed.' })
+                ?.play('imported:1', previewBuffer());
         });
         await waitFor(() => expect(preset.notify).toHaveBeenCalledWith('Imported preview failed.', 'error'));
         expect(preset.notify).toHaveBeenCalledTimes(1);
@@ -1127,7 +1144,9 @@ describe('usePreviewAudio', () => {
         mockContext.ctx.resume.mockReturnValueOnce(resume.promise);
         const { result } = renderHook(() => usePreviewAudio());
         act(() => {
-            result.current.library.begin({ failureMessage: 'Imported preview failed.' })?.play('imported:1', previewBuffer());
+            result.current.library
+                .begin({ failureMessage: 'Imported preview failed.' })
+                ?.play('imported:1', previewBuffer());
             result.current.stop();
         });
         await act(async () => {

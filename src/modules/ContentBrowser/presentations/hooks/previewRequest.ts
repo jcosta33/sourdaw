@@ -3,10 +3,10 @@ import { type playAudioBufferPreview } from '#/modules/AudioEngine/useCases';
 export type AudioPreviewIntent = NonNullable<Parameters<typeof playAudioBufferPreview>[0]['intent']>;
 export type PresetReadyOutcome = { status: 'ready' } | { status: 'failed'; error: unknown };
 export type PreviewTerminal = {
-    readyOutcome: Promise<PresetReadyOutcome>;
     phase: 'pending' | 'cleanup-current' | 'cleanup-retired' | 'settled' | 'revoked';
     message: string;
 };
+export type PresetTerminal = PreviewTerminal & { readyOutcome: Promise<PresetReadyOutcome> };
 export type PreviewRequest = {
     phase: 'admitting' | 'active' | 'settled';
     owner: Owner | null;

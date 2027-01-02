@@ -167,7 +167,11 @@ const SampleRow = ({
     </div>
 );
 
-function ImportedStatus({ status, unreadableCount, hasSamples }: {
+function ImportedStatus({
+    status,
+    unreadableCount,
+    hasSamples,
+}: {
     status: NonNullable<SamplesTabProps['status']>;
     unreadableCount: number;
     hasSamples: boolean;
