@@ -70,6 +70,24 @@ impl HostedRuntime {
         }
     }
 
+    /// Class ID declared by the loaded VST3 instance, when verifiable.
+    pub fn vst3_descriptor_id(&self) -> Option<&str> {
+        match self {
+            Self::Vst3(plugin) => Some(plugin.descriptor_id()),
+            Self::Clap(_) => None,
+        }
+    }
+
+    pub fn resolve_vst3_detector_input_by_name(
+        &self,
+        port_name: &str,
+    ) -> Option<Vst3LiveAudioPortId> {
+        match self {
+            Self::Vst3(plugin) => plugin.resolve_detector_input_by_name(port_name),
+            Self::Clap(_) => None,
+        }
+    }
+
     /// Whether a successful state restore can establish a hosted reload receipt.
     pub fn supports_hosted_reload_state_restore(&self) -> bool {
         match self {

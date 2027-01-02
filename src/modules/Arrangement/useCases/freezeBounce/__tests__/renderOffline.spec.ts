@@ -39,6 +39,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 
 vi.mock('#/modules/Routing/stores', () => ({
     isSavedClapDetectorRoute: () => false,
+    isSavedVst3DetectorRoute: () => false,
     sidechainStore: mocks.sidechainStore,
 }));
 

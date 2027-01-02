@@ -12465,9 +12465,6 @@
     "src/modules/Routing/useCases/sidechain/addSidechainRouteSnapshot.ts": {
         "eslint/complexity": {
             "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/Routing/useCases/sidechain/reconcileSidechainRouteRuntime.ts": {

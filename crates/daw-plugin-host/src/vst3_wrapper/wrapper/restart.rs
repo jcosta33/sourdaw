@@ -221,22 +221,54 @@ impl super::Vst3Wrapper {
             && self.detector.is_some_and(|(_, active)| active == identity)
     }
 
+    pub(in crate::vst3_wrapper) fn can_route_detector_inputs(&self) -> bool {
+        self.activated
+            && !self.is_instrument
+            && self.layout_refusal.is_none()
+            && self.process_mode == ProcessModes_::kRealtime as int32
+            && !self.instance.host.state.component_restart_pending()
+            && self
+                .input_programme
+                .is_some_and(|binding| binding.channels == 2)
+            && self
+                .output_programme
+                .is_some_and(|binding| binding.channels == 2)
+    }
+
+    pub(crate) fn resolve_detector_input_by_name(
+        &self,
+        port_name: &str,
+    ) -> Option<Vst3LiveAudioPortId> {
+        if port_name.is_empty() || !self.can_route_detector_inputs() {
+            return None;
+        }
+        let ports = self.audio_ports.as_ref().ok()?;
+        let inputs = &ports[..self.bus_layout.inputs.len()];
+        let matches: Vec<(usize, &AudioPort)> = inputs
+            .iter()
+            .enumerate()
+            .filter(|(_, port)| port.name.as_deref() == Some(port_name))
+            .collect();
+        let &[(row, port)] = matches.as_slice() else {
+            return None;
+        };
+        if port.channels != Some(1)
+            || port.role != Some(AudioPortRole::Auxiliary)
+            || self.bus_layout.inputs[row].is_main
+        {
+            return None;
+        }
+        let Ok(AudioPortIdentity::Vst3Live(identity)) = port.availability else {
+            return None;
+        };
+        Some(identity)
+    }
+
     pub(in crate::vst3_wrapper) fn detector_candidate(
         &self,
         identity: Vst3LiveAudioPortId,
     ) -> Option<usize> {
-        if !self.activated
-            || self.is_instrument
-            || self.layout_refusal.is_some()
-            || self.process_mode != ProcessModes_::kRealtime as int32
-            || self.instance.host.state.component_restart_pending()
-            || !self
-                .input_programme
-                .is_some_and(|binding| binding.channels == 2)
-            || !self
-                .output_programme
-                .is_some_and(|binding| binding.channels == 2)
-        {
+        if !self.can_route_detector_inputs() {
             return None;
         }
         let ports = self.audio_ports.as_ref().ok()?;

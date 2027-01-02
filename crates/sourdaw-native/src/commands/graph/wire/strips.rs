@@ -129,9 +129,19 @@ pub(in crate::commands::graph) struct ProjectClapDetectorEndpoint {
 pub struct Vst3DetectorTargetPayload {
     pub(in crate::commands::graph) device_id: String,
     pub(in crate::commands::graph) instance_id: String,
-    pub(in crate::commands::graph) engine_plugin_id: usize,
+    pub(in crate::commands::graph) engine_plugin_id: Option<usize>,
     pub(in crate::commands::graph) engine_incarnation: String,
-    pub(in crate::commands::graph) port_identity: Vst3LiveAudioPortId,
+    pub(in crate::commands::graph) port_identity: Option<Vst3LiveAudioPortId>,
+    pub(in crate::commands::graph) project_endpoint: Option<ProjectVst3DetectorEndpoint>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(in crate::commands::graph) struct ProjectVst3DetectorEndpoint {
+    pub(in crate::commands::graph) track_id: String,
+    pub(in crate::commands::graph) descriptor_id: String,
+    pub(in crate::commands::graph) port_name: String,
+    pub(in crate::commands::graph) stopped_fence: u64,
 }
 
 /// The fields of [`GraphCommandPayload::ReleaseLiveHolds`], a type of its own so

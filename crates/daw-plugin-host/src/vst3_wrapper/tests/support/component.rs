@@ -94,11 +94,22 @@ pub(in crate::vst3_wrapper::tests) unsafe fn component_bus_info(
             )
         };
         if !bus.is_null() {
-            let name = match declared.bus_type {
+            let custom_name = if direction == BusDirections_::kInput as int32 {
+                state
+                    .custom_input_names
+                    .lock()
+                    .expect("custom input names mutex")
+                    .get(index as usize)
+                    .copied()
+                    .flatten()
+            } else {
+                None
+            };
+            let name = custom_name.unwrap_or(match declared.bus_type {
                 kind if kind == BusTypes_::kMain as int32 => "Main",
                 kind if kind == BusTypes_::kAux as int32 => "Detector",
                 _ => "Unknown",
-            };
+            });
             // SAFETY: the non-null out-parameter is writable per this fn's contract.
             let name_out = unsafe { &mut (*bus).name };
             for (slot, code_unit) in name_out.iter_mut().zip(name.encode_utf16()) {

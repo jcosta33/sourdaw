@@ -396,3 +396,214 @@ fn native_vst3_detector_routes_one_live_aux_across_callback_and_restart() {
     })
     .expect("release the VST3 fixture on its construction thread");
 }
+
+#[test]
+fn native_vst3_saved_project_detector_binds_by_port_name_and_stopped_fence() {
+    use crate::commands::graph::apply_live_batch;
+    use crate::commands::timeline_sample_lifecycle::{
+        register_timeline_material, timeline_sample_lifecycle,
+    };
+    use crate::host::ui_thread::call_on_ui_thread;
+    use sourdaw_harness_fx::VST3_DETECTOR_CLASS_ID;
+
+    const BLOCK: usize = daw_engine::offline::OFFLINE_BLOCK_FRAMES;
+    const FRAMES: usize = 3 * BLOCK;
+    let ui = Arc::new(RecordingUiThread::start());
+    let fx = InstalledFx::create("vst3-saved-detector-route");
+    let descriptor = format_class_id(&VST3_DETECTOR_CLASS_ID);
+    let bundle = fx.vst3_bundle.clone();
+    let class = descriptor.clone();
+    let wrapper = call_on_ui_thread(ui.as_ref(), move || {
+        Vst3Wrapper::new(&bundle, &class, LIVE_RATE)
+    })
+    .expect("construct the effect on its UI thread")
+    .expect("instantiate the stereo VST3 detector fixture");
+    let (mut engine, mut output) =
+        daw_engine::capture_lifecycle_fixture(64, false).expect("native output callback");
+    let state = AppState::default();
+    let hosted = attach(
+        &state,
+        wrapper.into(),
+        fx.load_resolution(Format::Vst3, &descriptor),
+        DeviceKind::Effect,
+    );
+    engine
+        .add_hosted_plugin(
+            ENGINE_PLUGIN_ID,
+            Box::new(HostedPluginSlot::new(Arc::clone(&hosted))),
+        )
+        .expect("register the detector fixture");
+    *state.engine.lock().unwrap() = Some(engine);
+
+    let lifecycle_request =
+        |request| block_on_test(timeline_sample_lifecycle(request, &state)).unwrap();
+    let owner = lifecycle_request(json!({ "action": "open" }))["owner"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let lease = lifecycle_request(json!({ "action": "prepare", "owner": owner, "materials": [
+        { "sourceId": "programme", "version": "1", "frames": FRAMES, "channels": 2, "sampleRate": LIVE_RATE },
+        { "sourceId": "key", "version": "1", "frames": FRAMES, "channels": 2, "sampleRate": LIVE_RATE },
+    ] }))["lease"].as_str().unwrap().to_owned();
+    let programme = [(31, [0.5, -0.125]), (BLOCK, [-0.25, 0.375])];
+    let key = [
+        (BLOCK - 1, [0.1875, -0.125]),
+        (BLOCK, [-0.25, 0.0625]),
+        (2 * BLOCK + 9, [0.25, -0.03125]),
+    ];
+    let mut dry = vec![[0.0, 0.0]; FRAMES];
+    let mut wet = dry.clone();
+    for (name, impulses) in [("programme", programme.as_slice()), ("key", key.as_slice())] {
+        let mut stereo = vec![[0.0; 2]; FRAMES];
+        for &(frame, [l, r]) in impulses {
+            stereo[frame] = [l, r];
+            dry[frame][0] += l;
+            dry[frame][1] += r;
+            wet[frame][0] += l;
+            wet[frame][1] += if name == "key" { r + 4.0 * r } else { r };
+        }
+        let pcm = stereo
+            .into_iter()
+            .flatten()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        block_on_test(register_timeline_material(
+            lease.clone(),
+            name.into(),
+            "1".into(),
+            LIVE_RATE,
+            2,
+            pcm,
+            &state,
+        ))
+        .expect("register exact stereo timeline material");
+    }
+    let schedule = |name: &str| {
+        json!({ "kind": "schedule-clip", "playback": {
+        "trackId": name, "source": { "sourceId": name, "materialVersion": "1" }, "startTime": 0, "sourceOffsetSeconds": 0,
+        "durationSeconds": FRAMES as f64 / LIVE_RATE, "playbackRate": 1, "gain": 1,
+        "fade": { "microFadeSeconds": 0 } } })
+    };
+    let mut effect = fx_device();
+    effect["externalPluginId"] = json!(descriptor);
+    let arrangement = vec![
+        strip("programme", json!([effect])),
+        json!({ "kind": "create-bus-strip", "busId": "key-bus", "name": "Key",
+                "state": { "gain": 1, "pan": 0, "muted": false, "soloGated": false, "vcaMultiplier": 1 },
+                "devices": [], "honorMuted": true, "contributesAudio": true }),
+        strip("key", json!([])),
+        json!({ "kind": "set-track-output", "trackId": "key", "target": { "kind": "bus", "busId": "key-bus" } }),
+        schedule("programme"),
+        schedule("key"),
+    ];
+    let crumbs = CrumbsState::default();
+    let apply = |commands| {
+        let mut batch = batch(commands);
+        batch["timelineLease"] = json!(lease);
+        block_on_test(apply_live_batch(batch, &state, &crumbs, Some(ui.as_ref())))
+            .expect("submit the graph batch")
+    };
+    let assert_refused = |result: Value, reason: &str| {
+        assert_eq!(result["application"], "not-applied", "{result}");
+        assert!(
+            result["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains(reason),
+            "{result}"
+        );
+    };
+    let setup = apply(arrangement);
+    assert_eq!(setup["application"], "applied", "{setup}");
+    let setup_fence = setup["admittedBatch"].as_u64().expect("setup fence");
+    let incarnation = state.graph.lock().unwrap().engine_incarnation().unwrap();
+
+    let saved_target = |descriptor_id: &str, port_name: &str, stopped_fence: u64| {
+        json!({
+            "deviceId": "d-fx",
+            "instanceId": INSTANCE,
+            "engineIncarnation": incarnation,
+            "projectEndpoint": {
+                "trackId": "programme",
+                "descriptorId": descriptor_id,
+                "portName": port_name,
+                "stoppedFence": stopped_fence,
+            },
+        })
+    };
+    let saved_connect = |descriptor_id: &str, port_name: &str, stopped_fence: u64| {
+        json!({
+            "kind": "connect-vst3-detector",
+            "sourceStripId": "key-bus",
+            "sourceChannel": "right",
+            "target": saved_target(descriptor_id, port_name, stopped_fence),
+        })
+    };
+    let saved_disconnect = |descriptor_id: &str, port_name: &str, stopped_fence: u64| {
+        json!({
+            "kind": "disconnect-vst3-detector",
+            "target": saved_target(descriptor_id, port_name, stopped_fence),
+        })
+    };
+
+    assert_refused(
+        apply(vec![saved_connect(&descriptor, "Key B", setup_fence)]),
+        "settled stopped transport",
+    );
+    output.render(1).expect("settle the stopped setup fence");
+
+    assert_refused(
+        apply(vec![saved_connect(
+            "00000000000000000000000000000000",
+            "Key B",
+            setup_fence,
+        )]),
+        "identity is stale",
+    );
+    assert_refused(
+        apply(vec![saved_connect(&descriptor, "Key B", setup_fence - 1)]),
+        "settled stopped transport",
+    );
+    assert_refused(
+        apply(vec![saved_connect(&descriptor, "Missing Key", setup_fence)]),
+        "unique mono auxiliary",
+    );
+
+    let connected = apply(vec![saved_connect(&descriptor, "Key B", setup_fence)]);
+    assert_eq!(connected["application"], "applied", "{connected}");
+    output
+        .render(1)
+        .expect("settle the connected detector fence");
+
+    let play = || json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0, "locate": true });
+    let stop = || json!({ "kind": "set-transport", "playing": false, "positionSeconds": 0 });
+
+    assert_eq!(apply(vec![play()])["application"], "applied");
+    assert_detector_callback_pcm::<BLOCK>(&mut output, &wet);
+    let stopped = apply(vec![stop()]);
+    assert_eq!(stopped["application"], "applied", "{stopped}");
+    let stopped_fence = stopped["admittedBatch"].as_u64().expect("stop fence");
+    output
+        .render(1)
+        .expect("settle the stopped fence before disconnect");
+
+    assert_eq!(
+        apply(vec![saved_disconnect(&descriptor, "Key B", stopped_fence)])["application"],
+        "applied"
+    );
+    output
+        .render(1)
+        .expect("settle the disconnected detector fence");
+    assert_eq!(apply(vec![play()])["application"], "applied");
+    assert_detector_callback_pcm::<BLOCK>(&mut output, &dry);
+
+    drop(state);
+    drop(output);
+    assert_eq!(Arc::strong_count(&hosted), 1);
+    let ui_thread = ui.thread_id;
+    call_on_ui_thread(ui.as_ref(), move || {
+        assert_eq!(thread::current().id(), ui_thread);
+        drop(hosted);
+    })
+    .expect("release the VST3 fixture on its construction thread");
+}

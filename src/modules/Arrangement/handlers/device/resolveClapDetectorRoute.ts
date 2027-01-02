@@ -7,7 +7,12 @@ type ClapRoute = Extract<Parameters<typeof addSidechainRouteSnapshot>[0], { clap
 
 export function resolveClapDetectorRoute(action: SidechainAction): ClapRoute | null {
     const { payload } = action;
-    if (payload.clapDetector === undefined || payload.targetParameterId !== undefined || payload.gain !== undefined) {
+    if (
+        payload.clapDetector === undefined ||
+        payload.vst3Detector !== undefined ||
+        payload.targetParameterId !== undefined ||
+        payload.gain !== undefined
+    ) {
         return null;
     }
     const id =

@@ -71,6 +71,7 @@ import {
     type NativeModAssignmentRow,
 } from '../../models/AudioGraphBackend';
 
+import { type NativeDetectorWireCommand } from './serializeDetectorCommand';
 import { type NativeGraphWireClipFade, serializeFade } from './serializeFade';
 import { serializeReleaseLiveHolds } from './serializeReleaseLiveHolds';
 import {
@@ -145,22 +146,10 @@ export type NativeGraphWireMidiNote = Readonly<{
 /** `MidiChannelEventPayload` in `graph.rs`; the contract's own shape is already wire-safe. */
 export type NativeGraphWireMidiChannelEvent = AudioGraphMidiChannelEvent;
 
-/** Live CLAP input address used by the native-only graph contract. */
-type NativeClapDetectorTarget = Readonly<{
-    deviceId: string;
-    instanceId: string;
-    engineIncarnation: string;
-    portId: number;
-}> &
-    (
-        | Readonly<{ enginePluginId: number }>
-        | Readonly<{ projectEndpoint: Readonly<{ trackId: string; descriptorId: string; stoppedFence: number }> }>
-    );
-
 /**
  * `GraphCommandPayload` in `graph.rs`. Everything the contract already states
  * in wire-safe terms is carried by its contract type. Device and clip
- * sources have their own wire types, and CLAP detector commands belong
+ * sources have their own wire types, and detector commands belong
  * to the native wire contract alone.
  */
 export type NativeGraphWireCommand =
@@ -185,13 +174,7 @@ export type NativeGraphWireCommand =
           contributesAudio: boolean;
       }>
     | NativeRoutingWireCommand
-    | Readonly<{
-          kind: 'connect-clap-detector';
-          sourceStripId: string;
-          sourceChannel: 'left' | 'right';
-          target: NativeClapDetectorTarget;
-      }>
-    | Readonly<{ kind: 'disconnect-clap-detector'; target: NativeClapDetectorTarget }>
+    | NativeDetectorWireCommand
     | Readonly<{ kind: 'set-track-input-monitoring'; trackId: string; enabled: boolean }>
     | Readonly<{ kind: 'release-track-input-carrier'; trackId: string }>
     | Readonly<{ kind: 'insert-device'; trackId: string; device: NativeGraphWireDevice; index: number }>

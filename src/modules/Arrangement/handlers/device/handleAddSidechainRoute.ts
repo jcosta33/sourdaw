@@ -10,6 +10,7 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
 import { describeClapDetectorRoute, resolveClapDetectorRoute } from './resolveClapDetectorRoute';
+import { describeVst3DetectorRoute, resolveVst3DetectorRoute } from './resolveVst3DetectorRoute';
 
 type AddSidechainRouteAction = Extract<AppAction, { type: 'addSidechainRoute' }>;
 type RouteResolution =
@@ -133,8 +134,25 @@ function hasRecordedTargetRestore(action: AddSidechainRouteAction, context: Hand
     });
 }
 
+function isHostedDetectorPayload(action: AddSidechainRouteAction): boolean {
+    return action.payload.clapDetector !== undefined || action.payload.vst3Detector !== undefined;
+}
+
+function resolveHostedDetectorRoute(action: AddSidechainRouteAction) {
+    if (action.payload.clapDetector !== undefined && action.payload.vst3Detector !== undefined) {
+        return null;
+    }
+    if (action.payload.clapDetector !== undefined) {
+        return resolveClapDetectorRoute(action);
+    }
+    if (action.payload.vst3Detector !== undefined) {
+        return resolveVst3DetectorRoute(action);
+    }
+    return null;
+}
+
 function validateRoute(action: AddSidechainRouteAction, context?: HandlerValidationContext): boolean {
-    if (action.payload.clapDetector === undefined) {
+    if (!isHostedDetectorPayload(action)) {
         if (context && hasRecordedTargetRestore(action, context)) {
             const tracks = [action.payload.sourceTrackId, action.payload.targetTrackId].flatMap((trackId) => {
                 const track = getPlannedTrackState(context, trackId);
@@ -144,7 +162,7 @@ function validateRoute(action: AddSidechainRouteAction, context?: HandlerValidat
         }
         return resolveRoute(action, getTrackStoreState()?.tracks).status !== 'conflict';
     }
-    return resolveClapDetectorRoute(action) !== null && !tracksAreProtected(action);
+    return resolveHostedDetectorRoute(action) !== null && !tracksAreProtected(action);
 }
 
 function hasCompleteSnapshot(action: AddSidechainRouteAction): boolean {
@@ -169,14 +187,17 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
     // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
     canReportConflict: true,
     canReapplyAfterDivergence: (action) => {
-        if (action.payload.clapDetector !== undefined) {
+        if (action.payload.clapDetector !== undefined && action.payload.vst3Detector !== undefined) {
+            return false;
+        }
+        if (isHostedDetectorPayload(action)) {
             return action.payload.routeId !== undefined && action.payload.targetDeviceId !== undefined;
         }
         return hasCompleteSnapshot(action);
     },
     validate: validateRoute,
     materializeCommandArguments: (action) => {
-        if (action.payload.clapDetector !== undefined) {
+        if (isHostedDetectorPayload(action)) {
             if (!validateRoute(action)) {
                 throw new Error('Sidechain route arguments conflict with current project state');
             }
@@ -190,8 +211,8 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
         }
     },
     execute: (action, context) => {
-        if (action.payload.clapDetector !== undefined) {
-            const route = resolveClapDetectorRoute(action);
+        if (isHostedDetectorPayload(action)) {
+            const route = resolveHostedDetectorRoute(action);
             return route && !tracksAreProtected(action) ? addSidechainRouteSnapshot(route) : { status: 'conflict' };
         }
         const resolution = resolveRoute(action, getTrackStoreState()?.tracks);
@@ -209,8 +230,14 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
         return { ...result, commitValidation };
     },
     describe: (action) => {
+        if (action.payload.clapDetector !== undefined && action.payload.vst3Detector !== undefined) {
+            return { label: 'Add sidechain route', inverseAction: null };
+        }
         if (action.payload.clapDetector !== undefined) {
             return describeClapDetectorRoute(action);
+        }
+        if (action.payload.vst3Detector !== undefined) {
+            return describeVst3DetectorRoute(action);
         }
         const resolution = resolveRoute(action, getTrackStoreState()?.tracks);
         if (resolution.status !== 'resolved') {
@@ -235,8 +262,7 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
         };
     },
     isNoop: (action) =>
-        action.payload.clapDetector === undefined &&
-        resolveRoute(action, getTrackStoreState()?.tracks).status === 'absent',
+        !isHostedDetectorPayload(action) && resolveRoute(action, getTrackStoreState()?.tracks).status === 'absent',
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: true,

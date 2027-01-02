@@ -1,6 +1,6 @@
 use super::super::detector::{DetectorEndpointPort, DetectorTarget};
 use super::super::registry::GraphRegistry;
-use super::super::wire::ClapDetectorTargetPayload;
+use super::super::wire::{ClapDetectorTargetPayload, Vst3DetectorTargetPayload};
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::offline_plugins::OFFLINE_NOTE_EVENT_CEILING;
 use crate::host::native_bridge::SharedHostedPlugin;
@@ -101,7 +101,7 @@ pub(in crate::commands::graph) enum HostedBindingLaw {
 pub(crate) struct HostedInstances {
     pub(in crate::commands::graph) law: HostedBindingLaw,
     pub(in crate::commands::graph) instances: HashMap<String, HostedInstance>,
-    project_clap_effect: Option<ProjectClapEffect>,
+    project_detector_effect: Option<ProjectDetectorEffect>,
     pub(in crate::commands::graph) engine_incarnation: Option<String>,
     /// Instance id → the first device that bound it. Offline only.
     pub(in crate::commands::graph) bound: BTreeMap<String, String>,
@@ -109,9 +109,10 @@ pub(crate) struct HostedInstances {
 
 /// Expected identity for the standalone saved-route edit being mapped.
 #[derive(Debug)]
-struct ProjectClapEffect {
+struct ProjectDetectorEffect {
     engine_plugin_id: usize,
     descriptor_id: String,
+    format: &'static str,
 }
 
 /// One instance a device may bind to: where it splices, the plugin's name for
@@ -186,7 +187,7 @@ impl HostedInstances {
                 .collect(),
             engine_incarnation: None,
             bound: BTreeMap::new(),
-            project_clap_effect: None,
+            project_detector_effect: None,
         }
     }
 
@@ -225,19 +226,21 @@ impl HostedInstances {
                 })
                 .collect(),
             bound: BTreeMap::new(),
-            project_clap_effect: None,
+            project_detector_effect: None,
         }
     }
 
-    /// Set the expected identity for a standalone saved-route CLAP edit.
-    pub(in crate::commands::graph) fn set_project_clap_effect(
+    /// Set the expected identity for a standalone saved-route detector edit.
+    pub(in crate::commands::graph) fn set_project_detector_effect(
         &mut self,
         engine_plugin_id: usize,
         descriptor_id: String,
+        format: &'static str,
     ) {
-        self.project_clap_effect = Some(ProjectClapEffect {
+        self.project_detector_effect = Some(ProjectDetectorEffect {
             engine_plugin_id,
             descriptor_id,
+            format,
         });
     }
 
@@ -255,8 +258,9 @@ impl HostedInstances {
                 if device.strip_id() != project.track_id.as_str() {
                     return Err(GraphRefusal::DetectorStale);
                 }
-                self.project_clap_effect
+                self.project_detector_effect
                     .as_ref()
+                    .filter(|effect| effect.format == "clap")
                     .ok_or(GraphRefusal::DetectorStale)?
                     .engine_plugin_id
             }
@@ -268,6 +272,50 @@ impl HostedInstances {
             engine_plugin_id,
             engine_incarnation: target.engine_incarnation.clone(),
             port: DetectorEndpointPort::Clap(target.port_id),
+        })
+    }
+
+    pub(in crate::commands::graph) fn vst3_detector_target(
+        &self,
+        target: &Vst3DetectorTargetPayload,
+        registry: &GraphRegistry,
+    ) -> Result<DetectorTarget, GraphRefusal> {
+        let (engine_plugin_id, port) = match (
+            &target.project_endpoint,
+            target.engine_plugin_id,
+            target.port_identity,
+        ) {
+            (None, Some(effect_id), Some(identity)) => {
+                (effect_id, DetectorEndpointPort::Vst3(identity))
+            }
+            (Some(project), None, None) => {
+                if project.port_name.is_empty() {
+                    return Err(GraphRefusal::DetectorPort);
+                }
+                let device = registry
+                    .device(&target.device_id)
+                    .ok_or(GraphRefusal::DetectorEndpoint)?;
+                if device.strip_id() != project.track_id.as_str() {
+                    return Err(GraphRefusal::DetectorStale);
+                }
+                let effect = self
+                    .project_detector_effect
+                    .as_ref()
+                    .filter(|effect| effect.format == "vst3")
+                    .ok_or(GraphRefusal::DetectorStale)?;
+                (
+                    effect.engine_plugin_id,
+                    DetectorEndpointPort::Vst3Project(project.port_name.clone()),
+                )
+            }
+            _ => return Err(GraphRefusal::DetectorStale),
+        };
+        Ok(DetectorTarget {
+            device_id: target.device_id.clone(),
+            instance_id: target.instance_id.clone(),
+            engine_plugin_id,
+            engine_incarnation: target.engine_incarnation.clone(),
+            port,
         })
     }
 
@@ -299,19 +347,20 @@ impl HostedInstances {
         target: &DetectorTarget,
     ) -> Result<DetectorPort, GraphRefusal> {
         let runtime = self.detector_runtime(target)?;
-        match target.port {
+        match &target.port {
             DetectorEndpointPort::Clap(port_id) => runtime
                 .try_with_control(Duration::from_millis(20), |plugin| {
-                    if self.project_clap_effect.as_ref().is_some_and(|effect| {
-                        plugin.clap_descriptor_id() != Some(effect.descriptor_id.as_str())
+                    if self.project_detector_effect.as_ref().is_some_and(|effect| {
+                        effect.format != "clap"
+                            || plugin.clap_descriptor_id() != Some(effect.descriptor_id.as_str())
                     }) {
                         return Err(GraphRefusal::DetectorStale);
                     }
                     let binding = plugin
-                        .resolve_clap_detector_input(port_id)
+                        .resolve_clap_detector_input(*port_id)
                         .ok_or(GraphRefusal::DetectorPort)?;
                     Ok(DetectorPort::Clap {
-                        port_id,
+                        port_id: *port_id,
                         layout: binding.layout,
                         channel: binding.channel,
                     })
@@ -322,6 +371,21 @@ impl HostedInstances {
             DetectorEndpointPort::Vst3(identity) => Ok(DetectorPort::Vst3 {
                 token: identity.token(),
             }),
+            DetectorEndpointPort::Vst3Project(_) => runtime
+                .try_with_control(Duration::from_millis(20), |plugin| {
+                    let Some(effect) = self
+                        .project_detector_effect
+                        .as_ref()
+                        .filter(|effect| effect.format == "vst3")
+                    else {
+                        return Err(GraphRefusal::DetectorStale);
+                    };
+                    if plugin.vst3_descriptor_id() != Some(effect.descriptor_id.as_str()) {
+                        return Err(GraphRefusal::DetectorStale);
+                    }
+                    Ok(DetectorPort::Vst3 { token: 0 })
+                })
+                .map_err(detector_control_refusal),
         }
     }
 

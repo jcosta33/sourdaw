@@ -17,6 +17,7 @@ const clapAuxReturnStoreMock = vi.hoisted((): { value: { route: ProjectClapAuxRe
 }));
 vi.mock('#/modules/Routing/stores', () => ({
     isSavedClapDetectorRoute: () => false,
+    isSavedVst3DetectorRoute: () => false,
     sidechainStore: { value: { routes: [] } },
     readPersistedClapAuxReturn: () => clapAuxReturnStoreMock.value.route ?? undefined,
 }));
