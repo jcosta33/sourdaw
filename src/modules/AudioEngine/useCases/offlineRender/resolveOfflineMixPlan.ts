@@ -1,4 +1,9 @@
-import { deriveVcaMultiplier, findActiveVcaTrack, type SendAuditionFeederPlan, type Track } from '#/modules/Arrangement/stores';
+import {
+    deriveVcaMultiplier,
+    findActiveVcaTrack,
+    type SendAuditionFeederPlan,
+    type Track,
+} from '#/modules/Arrangement/stores';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { clampRenderFrameCount, MAX_OFFLINE_FRAMES } from '../../repositories/clampRenderFrameCount';

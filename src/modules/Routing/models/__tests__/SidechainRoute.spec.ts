@@ -32,7 +32,7 @@ describe('createSidechainRoute', () => {
         const pre = createSidechainRoute('src', 'tgt', 'dev', 'threshold', 1, 'pre-fader');
         const post = { ...pre, tap: LEGACY_SIDECHAIN_TAP };
 
-        expect(sidechainRoutesMatch(pre, { ...pre })).toBe(true);
+        expect(sidechainRoutesMatch(pre, structuredClone(pre))).toBe(true);
         expect(sidechainRoutesMatch(pre, post)).toBe(false);
         expect(isSidechainTapPoint('pre-fader')).toBe(true);
         expect(isSidechainTapPoint('post-fader')).toBe(true);

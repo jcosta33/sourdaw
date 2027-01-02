@@ -94,7 +94,8 @@ describe('resolvePrintReachability', () => {
             tracks: [target, gatedKey],
             honorMuted: () => true,
             sendsRendered: () => true,
-            resolveOutputRoute: (track) => (track.id === 'target' ? { kind: 'prints' } : { kind: 'strip', trackId: 'target' }),
+            resolveOutputRoute: (track) =>
+                track.id === 'target' ? { kind: 'prints' } : { kind: 'strip', trackId: 'target' },
             detectorRoutes: [
                 {
                     sourceTrackId: 'gated-key',

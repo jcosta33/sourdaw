@@ -381,16 +381,16 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 sendGain.gain.value = command.soloGated === true ? 0 : Math.max(0, Math.min(1, command.level));
                 const tapNode = command.tap === 'pre-fader' ? strip.preFaderTap : strip.outputNode;
                 tapNode.connect(sendGain);
-                const sendDelay =
-                    command.soloGated === true
-                        ? undefined
-                        : connectOfflineRouteWithDelay({
-                              context,
-                              source: sendGain,
-                              destination: busStrip.gainNode,
-                              delaySeconds: deps.getSendRouteDelaySeconds?.(command.trackId, command.busId) ?? 0,
-                              sum,
-                          });
+                let sendDelay: DelayNode | undefined;
+                if (command.soloGated !== true) {
+                    sendDelay = connectOfflineRouteWithDelay({
+                        context,
+                        source: sendGain,
+                        destination: busStrip.gainNode,
+                        delaySeconds: deps.getSendRouteDelaySeconds?.(command.trackId, command.busId) ?? 0,
+                        sum,
+                    });
+                }
 
                 const key = sendParameterKey(command.busId);
                 let gains = sendGainsByTrack.get(command.trackId);

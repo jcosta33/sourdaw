@@ -264,12 +264,15 @@ const MultiRouteKeyStatus = ({
     const sourceNames = activeRoutes.map((route) => getTrackDisplayName(tracks, route.sourceTrackId));
     const disconnectLabels = buildDisconnectLabels(sourceNames);
     const uniqueTaps = new Set(activeRoutes.map((route) => route.tap));
-    const routeSummary =
-        uniqueTaps.size === 1
-            ? `${sourceNames.join(', ')} (${activeRoutes[0]!.tap})`
-            : activeRoutes
-                  .map((route, index) => `${sourceNames[index] ?? 'Missing track'} (${route.tap})`)
-                  .join(', ');
+    let routeSummary: string;
+    if (uniqueTaps.size === 1) {
+        const [singleTap] = uniqueTaps;
+        routeSummary = `${sourceNames.join(', ')} (${singleTap ?? 'pre-fader'})`;
+    } else {
+        routeSummary = activeRoutes
+            .map((route, index) => `${sourceNames[index] ?? 'Missing track'} (${route.tap})`)
+            .join(', ');
+    }
     const blockedNote =
         targetBlockedReason !== null ? ` — ${targetBlockedReason}. Disconnect or Clear all to remove routes.` : '';
 
@@ -285,9 +288,7 @@ const MultiRouteKeyStatus = ({
                     className="min-w-0"
                 >
                     <DawStatusDot tone="success" aria-hidden="true" />
-                    <span className="min-w-0 text-muted-foreground">
-                        {`Connected: ${routeSummary}${blockedNote}`}
-                    </span>
+                    <span className="min-w-0 text-muted-foreground">{`Connected: ${routeSummary}${blockedNote}`}</span>
                 </Row>
                 <Button type="button" variant="ghost" size="xs" onClick={() => dispatchClearAllRoutes(activeRoutes)}>
                     Clear all

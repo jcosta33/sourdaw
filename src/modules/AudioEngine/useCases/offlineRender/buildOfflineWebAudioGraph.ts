@@ -110,16 +110,19 @@ async function routeOfflineStrips(
                 { kind: 'set-track-output', trackId: track.id, target: outputTarget },
                 ...track.sends
                     .filter((send) => !disabledSinkIds.has(send.busId))
-                    .map(
-                        (send): AudioGraphCommand => ({
+                    .map((send): AudioGraphCommand => {
+                        const command: AudioGraphCommand = {
                             kind: 'add-send',
                             trackId: track.id,
                             busId: send.busId,
                             tap: send.preFader ? 'pre-fader' : 'post-fader',
                             level: send.level,
-                            ...(allowedSends && !allowedSends.has(send.busId) ? { soloGated: true } : {}),
-                        })
-                    ),
+                        };
+                        if (allowedSends && !allowedSends.has(send.busId)) {
+                            command.soloGated = true;
+                        }
+                        return command;
+                    }),
             ],
         });
         assertBatchApplied(routingResult, `route the output and sends of track "${track.name}"`);
@@ -152,6 +155,50 @@ function resolveAdjustmentTargetNode(input: {
         return trackStripsById.get(outputTarget.trackId)?.inputNode ?? masterNode;
     }
     return masterNode;
+}
+
+function insertTrackAdjustmentBusChain({
+    offlineCtx,
+    backend,
+    track,
+    strip,
+    steadyDsp,
+    busStripsById,
+    trackStripsById,
+    masterNode,
+    sum,
+}: {
+    offlineCtx: OfflineAudioContext;
+    backend: WebAudioOfflineBackend;
+    track: Track;
+    strip: OfflineTrackStrip;
+    steadyDsp: ReturnType<typeof resolveTrackAdjustmentComposition>['dsp'];
+    busStripsById: ReadonlyMap<string, OfflineBusStrip>;
+    trackStripsById: ReadonlyMap<string, OfflineTrackStrip>;
+    masterNode: AudioNode;
+    sum: ReturnType<typeof offlineDeterministicSum>;
+}): void {
+    const outputDelayNode = backend.getOutputDelayNode(track.id);
+    const targetNode =
+        outputDelayNode ??
+        resolveAdjustmentTargetNode({
+            outputId: track.outputId,
+            busStripsById,
+            trackStripsById,
+            masterNode,
+        });
+    try {
+        if (outputDelayNode) {
+            strip.outputNode.disconnect(outputDelayNode);
+        } else {
+            sum.disconnect(strip.outputNode, targetNode);
+        }
+    } catch {
+        // The edge `set-track-output` wired is the one being replaced; if
+        // it was already gone there is nothing to unwind.
+    }
+    const buses = createOfflineAdjustmentBusChain({ context: offlineCtx, layers: steadyDsp });
+    wireAdjustmentBusChain(strip.outputNode, buses, targetNode, offlineCtx);
 }
 
 /**
@@ -201,30 +248,19 @@ function insertAdjustmentBusChains({
         }
         // A fully dry layer must keep the direct path. A new bus slews its dry gain up from silence.
         const steadyDsp = composition.dsp.filter((layer) => layer.constant && layer.blend !== 0);
-        if (steadyDsp.length === 0) {
-            continue;
-        }
-        const outputDelayNode = backend.getOutputDelayNode(track.id);
-        const targetNode =
-            outputDelayNode ??
-            resolveAdjustmentTargetNode({
-                outputId: track.outputId,
+        if (steadyDsp.length > 0) {
+            insertTrackAdjustmentBusChain({
+                offlineCtx,
+                backend,
+                track,
+                strip,
+                steadyDsp,
                 busStripsById,
                 trackStripsById,
                 masterNode,
+                sum,
             });
-        try {
-            if (outputDelayNode) {
-                strip.outputNode.disconnect(outputDelayNode);
-            } else {
-                sum.disconnect(strip.outputNode, targetNode);
-            }
-        } catch {
-            // The edge `set-track-output` wired is the one being replaced; if
-            // it was already gone there is nothing to unwind.
         }
-        const buses = createOfflineAdjustmentBusChain({ context: offlineCtx, layers: steadyDsp });
-        wireAdjustmentBusChain(strip.outputNode, buses, targetNode, offlineCtx);
     }
 }
 
@@ -333,30 +369,26 @@ function resolveTrackCompositionsForRender(
     };
 }
 
-function buildRenderableStripCommand(input: {
+function buildRenderableStripState({
+    track,
+    projectTracks,
+    soloGatedByTrackId,
+    sendAudition,
+    vcaMultiplierByTrackId,
+    composition,
+}: {
     track: Track;
     projectTracks: readonly Track[];
-    contributingTrackIds: ReadonlySet<string>;
     soloGatedByTrackId: ReadonlyMap<string, boolean>;
     sendAudition: SendAuditionFeederPlan | undefined;
     vcaMultiplierByTrackId: ReadonlyMap<string, number>;
     composition: ReturnType<typeof resolveTrackAdjustmentComposition> | undefined;
-}): AudioGraphCommand {
-    const {
-        track,
-        projectTracks,
-        contributingTrackIds,
-        soloGatedByTrackId,
-        sendAudition,
-        vcaMultiplierByTrackId,
-        composition,
-    } = input;
+}) {
     const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
     const vcaMultiplier = activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1);
-    let level = { gain: track.gain, pan: track.pan };
-    if (composition) {
-        level = composeOfflineStripLevel({ gain: track.gain, pan: track.pan }, composition);
-    }
+    const level = composition
+        ? composeOfflineStripLevel({ gain: track.gain, pan: track.pan }, composition)
+        : { gain: track.gain, pan: track.pan };
     const isUngatedFeeder = sendAudition?.ungatedFeederTrackIds.has(track.id) ?? false;
     const state: {
         gain: number;
@@ -389,9 +421,22 @@ function buildRenderableStripCommand(input: {
     if (activeVca) {
         state.vcaId = activeVca.id;
     }
+    return state;
+}
+
+function buildRenderableStripCommand(input: {
+    track: Track;
+    projectTracks: readonly Track[];
+    contributingTrackIds: ReadonlySet<string>;
+    soloGatedByTrackId: ReadonlyMap<string, boolean>;
+    sendAudition: SendAuditionFeederPlan | undefined;
+    vcaMultiplierByTrackId: ReadonlyMap<string, number>;
+    composition: ReturnType<typeof resolveTrackAdjustmentComposition> | undefined;
+}): AudioGraphCommand {
+    const { track, contributingTrackIds } = input;
     const common = {
         name: track.name,
-        state,
+        state: buildRenderableStripState(input),
         devices: track.devices,
         honorMuted: true,
         contributesAudio: contributingTrackIds.has(track.id),
@@ -420,7 +465,13 @@ async function createRenderableStrips({
     busStripsById: Map<string, OfflineBusStrip>;
     abortSignal?: AbortSignal;
 }): Promise<void> {
-    const { allRenderableTracks, contributingTrackIds, soloGatedByTrackId, sendAudition, vcaMultiplierByTrackId } = plan;
+    const {
+        allRenderableTracks,
+        contributingTrackIds,
+        soloGatedByTrackId,
+        sendAudition,
+        vcaMultiplierByTrackId,
+    } = plan;
     const projectTracks = plan.renderContext.tracks?.tracks ?? [];
     const vcaCommands = buildActiveVcaTrackCommands(projectTracks, allRenderableTracks);
     if (vcaCommands.length > 0) {

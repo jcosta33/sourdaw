@@ -35,44 +35,55 @@ function hasCompleteSnapshot(action: RemoveSidechainRouteAction): boolean {
     return hasSnapshotBaseFields(action) && (tap === undefined || isValidSidechainTap(tap));
 }
 
-function resolveRoute(action: RemoveSidechainRouteAction): RouteResolution {
+function resolveExplicitSnapshotRoute(action: RemoveSidechainRouteAction): RouteResolution | null {
     const { payload } = action;
     const { gain, routeId, targetDeviceId, targetParameterId, tap } = payload;
-    if (tap !== undefined && !isValidSidechainTap(tap)) {
-        return { status: 'conflict' };
-    }
     if (
-        hasSnapshotBaseFields(action) &&
-        routeId !== undefined &&
-        targetDeviceId !== undefined &&
-        targetParameterId !== undefined &&
-        gain !== undefined
+        !hasSnapshotBaseFields(action) ||
+        routeId === undefined ||
+        targetDeviceId === undefined ||
+        targetParameterId === undefined ||
+        gain === undefined
     ) {
-        const resolvedTap =
-            tap ??
-            getSidechainRoutesForTrack(payload.targetTrackId).find((candidate) => candidate.id === routeId)?.tap ??
-            'post-fader';
-        return {
-            status: 'resolved',
-            route: {
-                id: routeId,
-                sourceTrackId: payload.sourceTrackId,
-                targetTrackId: payload.targetTrackId,
-                targetDeviceId,
-                targetParameterId,
-                gain,
-                tap: resolvedTap,
-            },
-        };
+        return null;
     }
+    const existingRoute = getSidechainRoutesForTrack(payload.targetTrackId).find(
+        (candidate) => candidate.id === routeId
+    );
+    return {
+        status: 'resolved',
+        route: {
+            id: routeId,
+            sourceTrackId: payload.sourceTrackId,
+            targetTrackId: payload.targetTrackId,
+            targetDeviceId,
+            targetParameterId,
+            gain,
+            tap: tap ?? existingRoute?.tap ?? 'post-fader',
+        },
+    };
+}
 
-    const hasPartialSnapshot =
+function hasAnySnapshotField(payload: RemoveSidechainRouteAction['payload']): boolean {
+    return (
         payload.routeId !== undefined ||
         payload.targetDeviceId !== undefined ||
         payload.targetParameterId !== undefined ||
         payload.gain !== undefined ||
-        payload.tap !== undefined;
-    if (hasPartialSnapshot) {
+        payload.tap !== undefined
+    );
+}
+
+function resolveRoute(action: RemoveSidechainRouteAction): RouteResolution {
+    const { payload } = action;
+    if (payload.tap !== undefined && !isValidSidechainTap(payload.tap)) {
+        return { status: 'conflict' };
+    }
+    const explicit = resolveExplicitSnapshotRoute(action);
+    if (explicit) {
+        return explicit;
+    }
+    if (hasAnySnapshotField(payload)) {
         return { status: 'conflict' };
     }
 
@@ -87,11 +98,11 @@ function resolveRoute(action: RemoveSidechainRouteAction): RouteResolution {
     }
 
     const route = matchingRoutes[0]!;
-    action.payload.routeId = route.id;
-    action.payload.targetDeviceId = route.targetDeviceId;
-    action.payload.targetParameterId = route.targetParameterId;
-    action.payload.gain = route.gain;
-    action.payload.tap = route.tap;
+    payload.routeId = route.id;
+    payload.targetDeviceId = route.targetDeviceId;
+    payload.targetParameterId = route.targetParameterId;
+    payload.gain = route.gain;
+    payload.tap = route.tap;
     return { status: 'resolved', route };
 }
 

@@ -46,10 +46,7 @@ function makeTrack(overrides: Partial<Track> & { id: string }): Track {
     };
 }
 
-function captureWithRoutes(
-    tracks: Track[],
-    sidechainRoutes: OfflineRenderProjectSource['sidechainRoutes']
-) {
+function captureWithRoutes(tracks: Track[], sidechainRoutes: OfflineRenderProjectSource['sidechainRoutes']) {
     configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     return captureOfflineRenderInput(
         { durationBeats: 4 },

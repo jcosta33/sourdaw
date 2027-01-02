@@ -13,13 +13,25 @@ import { getAllSidechainRoutes } from './getAllSidechainRoutes';
 // A was accepted as acyclic. It now shares the one detector the send and output
 // mutators use, over all three edge relations.
 
+export type AddSidechainRouteOptions = {
+    targetParameterId?: string;
+    tap?: SidechainTapPoint;
+};
+
 export function addSidechainRoute(
     sourceTrackId: string,
     targetTrackId: string,
     targetDeviceId: string,
-    targetParameterId = 'threshold',
-    tap: SidechainTapPoint = DEFAULT_SIDECHAIN_TAP
+    targetParameterIdOrOptions: string | AddSidechainRouteOptions = 'threshold'
 ): boolean {
+    const targetParameterId =
+        typeof targetParameterIdOrOptions === 'string'
+            ? targetParameterIdOrOptions
+            : (targetParameterIdOrOptions.targetParameterId ?? 'threshold');
+    const tap =
+        typeof targetParameterIdOrOptions === 'string'
+            ? DEFAULT_SIDECHAIN_TAP
+            : (targetParameterIdOrOptions.tap ?? DEFAULT_SIDECHAIN_TAP);
     const tracks = trackStore.value?.tracks;
     const sourceTrack = tracks?.find((track) => track.id === sourceTrackId);
     const targetTrack = tracks?.find((track) => track.id === targetTrackId);

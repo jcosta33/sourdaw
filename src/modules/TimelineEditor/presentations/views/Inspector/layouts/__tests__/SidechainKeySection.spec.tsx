@@ -585,9 +585,7 @@ describe('SidechainKeySection', () => {
 
         render(<SidechainKeySection trackId="bass" deviceId="sc-1" />);
 
-        expect(screen.getByRole('status')).toHaveTextContent(
-            'Connected: Drums (pre-fader), Synth (post-fader)'
-        );
+        expect(screen.getByRole('status')).toHaveTextContent('Connected: Drums (pre-fader), Synth (post-fader)');
         const selectA = screen.getByTestId('sidechain-tap-select-r-a');
         const selectB = screen.getByTestId('sidechain-tap-select-r-b');
         expect(selectA).toHaveValue('pre-fader');

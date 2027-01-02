@@ -146,8 +146,47 @@ function resolveRouteEndpoint(state: SidechainState, route: SidechainRoute): Rou
     return { state: 'ready', sourceNode, targetNode: deviceNode.inputNode };
 }
 
+function connectSidechainEdges(
+    state: SidechainState,
+    route: SidechainRoute,
+    key: string,
+    endpoint: Extract<RouteEndpoint, { state: 'ready' }>,
+    deferred: boolean
+): void {
+    const { connections, pendingRoutes, readContext, keyDelayFor } = state;
+    const { sourceNode, targetNode } = endpoint;
+    const candidate: SidechainEdges = { sourceNode };
+    try {
+        // Deferred edges must be aligned before the first block can reach the detector.
+        const initialDelay = deferred && keyDelayFor ? keyDelayFor(route) : 0;
+        const context = readContext();
+        const scGain = context.createGain();
+        candidate.gainNode = scGain;
+        scGain.gain.value = 1;
+        const keyDelayNode = context.createDelay(SIDECHAIN_KEY_MAX_DELAY_SECONDS);
+        candidate.keyDelayNode = keyDelayNode;
+        keyDelayNode.delayTime.value = Math.min(Math.max(initialDelay, 0), SIDECHAIN_KEY_MAX_DELAY_SECONDS);
+
+        sourceNode.connect(keyDelayNode);
+        keyDelayNode.connect(scGain);
+        scGain.connect(targetNode, 0, 1);
+        connections.set(key, {
+            ...route,
+            sourceNode,
+            targetNode,
+            keyDelayNode,
+            appliedKeyDelaySec: keyDelayNode.delayTime.value,
+            gainNode: scGain,
+        });
+        pendingRoutes.delete(key);
+    } catch (error) {
+        disconnectConnection(candidate);
+        throw error;
+    }
+}
+
 function applyRoute(state: SidechainState, route: SidechainRoute): boolean {
-    const { connections, pendingRoutes, readContext } = state;
+    const { connections, pendingRoutes } = state;
     const key = routeKey(route.sourceTrackId, route.targetDeviceId);
     const previous = connections.get(key);
     if (previous && previous.targetTrackId !== route.targetTrackId) {
@@ -176,35 +215,7 @@ function applyRoute(state: SidechainState, route: SidechainRoute): boolean {
         return removed;
     }
 
-    const { sourceNode, targetNode } = endpoint;
-    const candidate: SidechainEdges = { sourceNode };
-    try {
-        // Deferred edges must be aligned before the first block can reach the detector.
-        const initialDelay = deferred && state.keyDelayFor ? state.keyDelayFor(route) : 0;
-        const context = readContext();
-        const scGain = context.createGain();
-        candidate.gainNode = scGain;
-        scGain.gain.value = 1;
-        const keyDelayNode = context.createDelay(SIDECHAIN_KEY_MAX_DELAY_SECONDS);
-        candidate.keyDelayNode = keyDelayNode;
-        keyDelayNode.delayTime.value = Math.min(Math.max(initialDelay, 0), SIDECHAIN_KEY_MAX_DELAY_SECONDS);
-
-        sourceNode.connect(keyDelayNode);
-        keyDelayNode.connect(scGain);
-        scGain.connect(targetNode, 0, 1);
-        connections.set(key, {
-            ...route,
-            sourceNode,
-            targetNode,
-            keyDelayNode,
-            appliedKeyDelaySec: keyDelayNode.delayTime.value,
-            gainNode: scGain,
-        });
-        pendingRoutes.delete(key);
-    } catch (error) {
-        disconnectConnection(candidate);
-        throw error;
-    }
+    connectSidechainEdges(state, route, key, endpoint, deferred);
     return true;
 }
 

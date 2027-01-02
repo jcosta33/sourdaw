@@ -84,16 +84,9 @@ function isTrackMuted(track: Track, isMuted?: (track: Track) => boolean): boolea
     return isMuted ? isMuted(track) : track.muted;
 }
 
-export function resolvePrintReachability({
-    tracks,
-    honorMuted,
-    sendsRendered,
-    resolveOutputRoute,
-    detectorRoutes,
-    isSoloGated,
-    isDirectOutputMuted,
-    isMuted,
-}: ResolvePrintReachabilityInput): ReadonlySet<string> {
+function buildDetectorTargetsBySourceId(
+    detectorRoutes: readonly WiredSidechainDetectorRoute[]
+): Map<string, Array<{ targetTrackId: string; tap: 'pre-fader' | 'post-fader' }>> {
     const detectorTargetsBySourceId = new Map<
         string,
         Array<{ targetTrackId: string; tap: 'pre-fader' | 'post-fader' }>
@@ -103,7 +96,19 @@ export function resolvePrintReachability({
         targets.push({ targetTrackId: route.targetTrackId, tap: route.tap });
         detectorTargetsBySourceId.set(route.sourceTrackId, targets);
     }
+    return detectorTargetsBySourceId;
+}
 
+function collectTrackGateSets({
+    tracks,
+    honorMuted,
+    isSoloGated,
+    isDirectOutputMuted,
+    isMuted,
+}: Pick<
+    ResolvePrintReachabilityInput,
+    'tracks' | 'honorMuted' | 'isSoloGated' | 'isDirectOutputMuted' | 'isMuted'
+>) {
     const tapClosed = new Set<string>();
     const silentOutput = new Set<string>();
     const directOutputMuted = new Set<string>();
@@ -119,6 +124,27 @@ export function resolvePrintReachability({
             directOutputMuted.add(track.id);
         }
     }
+    return { tapClosed, silentOutput, directOutputMuted };
+}
+
+export function resolvePrintReachability({
+    tracks,
+    honorMuted,
+    sendsRendered,
+    resolveOutputRoute,
+    detectorRoutes,
+    isSoloGated,
+    isDirectOutputMuted,
+    isMuted,
+}: ResolvePrintReachabilityInput): ReadonlySet<string> {
+    const detectorTargetsBySourceId = buildDetectorTargetsBySourceId(detectorRoutes);
+    const { tapClosed, silentOutput, directOutputMuted } = collectTrackGateSets({
+        tracks,
+        honorMuted,
+        isSoloGated,
+        isDirectOutputMuted,
+        isMuted,
+    });
 
     const reachesPrint = new Set<string>();
 

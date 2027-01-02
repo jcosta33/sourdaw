@@ -201,11 +201,7 @@ it('renders stock key ducking, recovery and isolation through live readiness and
             };
         }
 
-        async function render(
-            carrier: 'live' | 'offline',
-            tap: 'pre-fader' | 'post-fader',
-            programAmplitude: number
-        ) {
+        async function render(carrier: 'live' | 'offline', tap: 'pre-fader' | 'post-fader', programAmplitude: number) {
             const ctx = new OfflineAudioContext(1, frames, sampleRate);
             const warnings: string[] = [];
             await api.prepareOfflineSidechainCompressor({
@@ -263,9 +259,7 @@ it('renders stock key ducking, recovery and isolation through live readiness and
                     offlineCtx: ctx,
                     connector: api.offlineDeterministicSum(ctx),
                     routes: [route],
-                    trackStripsById: new Map([
-                        ['key', { preFaderTap: key.preFaderTap, outputNode: key.analyserNode }],
-                    ]),
+                    trackStripsById: new Map([['key', { preFaderTap: key.preFaderTap, outputNode: key.analyserNode }]]),
                     deviceEntriesByTrack: new Map([
                         [
                             'program',

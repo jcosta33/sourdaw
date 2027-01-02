@@ -12,7 +12,6 @@ import { runAllAsyncEffects } from '#/utils/runEffects';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { captureTrackRemovalRuntimeAuthority } from '../../useCases/captureTrackRemovalRuntimeAuthority';
-import { withSidechainSoloReconciliation } from './withSidechainSoloReconciliation';
 import { captureDeviceHistoryCommitValidation } from '../../useCases/device/captureDeviceHistoryCommitValidation';
 import { captureDeviceSidechainHistory } from '../../useCases/device/captureDeviceSidechainHistory';
 import { getDevicePatchOwnerIncarnation } from '../../useCases/device/getDevicePatchOwnerIncarnation';
@@ -24,6 +23,8 @@ import {
     forgettingDiscardedPluginStates,
     overlayDiscardedDevicePluginStates,
 } from '../track/discardedPluginStateCarry';
+
+import { withSidechainSoloReconciliation } from './withSidechainSoloReconciliation';
 
 type RestoreDeviceAction = Extract<AppAction, { type: 'restoreDevice' }>;
 type RestoredDevice = Exclude<ReturnType<typeof restoreDevice>, string>;

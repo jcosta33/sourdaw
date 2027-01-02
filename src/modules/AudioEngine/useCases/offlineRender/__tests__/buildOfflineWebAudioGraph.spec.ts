@@ -627,7 +627,8 @@ describe('buildOfflineWebAudioGraph master solo-safe', () => {
             expect(feederStrip.preFaderTap.gain.value).toBe(1);
             expect(routedDestinations(feederStrip.outputNode as unknown as FakeNode).size).toBe(0);
             expect(graph.sendAutomationParamsByTrack.get('feeder')?.get('send:unsoloed-bus')?.value).toBe(0);
-            expect(routedDestinations(graph.trackStripsById.get('target')!.outputNode as unknown as FakeNode).has(masterNode)).toBe(true);
+            const targetOutput = graph.trackStripsById.get('target')!.outputNode as unknown as FakeNode;
+            expect(routedDestinations(targetOutput).has(masterNode)).toBe(true);
         } finally {
             adjustmentLayerStore.set({ layers: [] });
             backend.dispose();

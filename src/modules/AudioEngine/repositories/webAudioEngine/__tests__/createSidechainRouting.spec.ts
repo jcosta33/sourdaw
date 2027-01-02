@@ -308,11 +308,11 @@ describe('createSidechainRouting', () => {
             expect(gains[0]?.disconnect).toHaveBeenCalledTimes(1);
             expect(routing.connectionCount()).toBe(0);
             expect(routing.pendingRoutes.get('src→sc')).toEqual({
-            sourceTrackId: 'src',
-            targetTrackId: 'dst',
-            targetDeviceId: 'sc',
-            tap: 'pre-fader',
-        });
+                sourceTrackId: 'src',
+                targetTrackId: 'dst',
+                targetDeviceId: 'sc',
+                tap: 'pre-fader',
+            });
 
             const attemptedEdges = failure === 'resolver' ? 0 : 1;
             expect(gains).toHaveLength(1 + attemptedEdges);

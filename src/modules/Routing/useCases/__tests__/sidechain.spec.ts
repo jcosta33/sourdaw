@@ -85,6 +85,17 @@ describe('sidechain use cases', () => {
         expect(didWrite).toBe(true);
     });
 
+    it('addSidechainRoute forwards options object with explicit tap point', () => {
+        const didWrite = addSidechainRoute('src', 'dst', 'dev1', {
+            targetParameterId: 'threshold',
+            tap: 'post-fader',
+        });
+
+        expect(mocks.createSidechainRoute).toHaveBeenCalledWith('src', 'dst', 'dev1', 'threshold', 1, 'post-fader');
+        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('src', 'dst', 'dev1', 'post-fader');
+        expect(didWrite).toBe(true);
+    });
+
     it('addSidechainRoute throws on self-routing cycle', () => {
         expect(() => addSidechainRoute('t1', 't1', 'dev1')).toThrow(SidechainCycleError);
     });

@@ -49,14 +49,15 @@ export function resolveOfflineMixAudibility(input: ReturnType<typeof captureOffl
         padHostTrackIds,
         sidechainRoutes: hasRenderableSidechainRoutes ? input.scheduling.latency.routes : undefined,
     });
-    const sendAudition: SendAuditionFeederPlan = hasRenderableSidechainRoutes
-        ? rawSendAudition
-        : {
-              ungatedFeederTrackIds: new Set(),
-              feederMutedByTrackId: new Map(),
-              directOutputMutedTrackIds: new Set(),
-              allowedSendBusIdsByTrackId: new Map(),
-          };
+    let sendAudition: SendAuditionFeederPlan = {
+        ungatedFeederTrackIds: new Set(),
+        feederMutedByTrackId: new Map(),
+        directOutputMutedTrackIds: new Set(),
+        allowedSendBusIdsByTrackId: new Map(),
+    };
+    if (hasRenderableSidechainRoutes) {
+        sendAudition = rawSendAudition;
+    }
     const sourceTracks = allRenderableTracks.filter((track) => audibleByTrackId.get(track.id) ?? !track.muted);
     // FX-8 — a muted track is silenced by its own `postFaderGain`, which sits
     // downstream of the pre-fader send tap. Live, that leaves its pre-fader

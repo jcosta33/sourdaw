@@ -76,39 +76,33 @@ function hasInvalidExplicitRouteFields(action: AddSidechainRouteAction): boolean
     );
 }
 
-function resolveRoute(
+function isNonEmptyString(value: unknown): value is string {
+    return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isTrackRouteProtected(track: Track | undefined): boolean {
+    return Boolean(track && (track.frozen || track.clips.some((clip) => clip.locked)));
+}
+
+function resolveDefaultTap(
     action: AddSidechainRouteAction,
-    tracks: readonly Track[] | undefined,
+    context?: HandlerValidationContext
+): 'pre-fader' | 'post-fader' {
+    if (context?.replaysRecordedHistory === true && hasCompleteSnapshot(action)) {
+        return 'post-fader';
+    }
+    return 'pre-fader';
+}
+
+function materializeResolvedRoute(
+    action: AddSidechainRouteAction,
+    targetDeviceId: string,
+    targetParameterId: string,
     context?: HandlerValidationContext
 ): RouteResolution {
-    if (hasInvalidExplicitRouteFields(action)) {
-        return { status: 'conflict' };
-    }
-    const sourceTrack = tracks?.find((track) => track.id === action.payload.sourceTrackId);
-    const targetTrack = tracks?.find((track) => track.id === action.payload.targetTrackId);
-    if (!targetTrack) {
-        return action.payload.targetDeviceId !== undefined ? { status: 'conflict' } : { status: 'absent' };
-    }
-    const sourceLocked = sourceTrack?.clips.some((clip) => clip.locked) === true;
-    const targetLocked = targetTrack.clips.some((clip) => clip.locked);
-    if (sourceTrack?.frozen === true || targetTrack.frozen || sourceLocked || targetLocked) {
-        return { status: 'conflict' };
-    }
-
-    const deviceTarget = resolveTargetDevice(targetTrack.devices, action.payload.targetDeviceId);
-    if (deviceTarget.status !== 'resolved') {
-        return deviceTarget;
-    }
-    const { targetDeviceId, targetParameterId } = deviceTarget;
-
     const routeId = action.payload.routeId ?? `sidechain-${crypto.randomUUID()}`;
-    if (action.payload.targetParameterId !== undefined && action.payload.targetParameterId !== targetParameterId) {
-        return { status: 'conflict' };
-    }
     const gain = action.payload.gain ?? 1;
-    const defaultTap =
-        context?.replaysRecordedHistory === true && hasCompleteSnapshot(action) ? 'post-fader' : 'pre-fader';
-    const tap = action.payload.tap ?? defaultTap;
+    const tap = action.payload.tap ?? resolveDefaultTap(action, context);
     action.payload.routeId = routeId;
     action.payload.targetDeviceId = targetDeviceId;
     action.payload.targetParameterId = targetParameterId;
@@ -127,6 +121,34 @@ function resolveRoute(
             tap,
         },
     };
+}
+
+function resolveRoute(
+    action: AddSidechainRouteAction,
+    tracks: readonly Track[] | undefined,
+    context?: HandlerValidationContext
+): RouteResolution {
+    if (hasInvalidExplicitRouteFields(action)) {
+        return { status: 'conflict' };
+    }
+    const sourceTrack = tracks?.find((track) => track.id === action.payload.sourceTrackId);
+    const targetTrack = tracks?.find((track) => track.id === action.payload.targetTrackId);
+    if (!targetTrack) {
+        return action.payload.targetDeviceId !== undefined ? { status: 'conflict' } : { status: 'absent' };
+    }
+    if (isTrackRouteProtected(sourceTrack) || isTrackRouteProtected(targetTrack)) {
+        return { status: 'conflict' };
+    }
+
+    const deviceTarget = resolveTargetDevice(targetTrack.devices, action.payload.targetDeviceId);
+    if (deviceTarget.status !== 'resolved') {
+        return deviceTarget;
+    }
+    const { targetDeviceId, targetParameterId } = deviceTarget;
+    if (action.payload.targetParameterId !== undefined && action.payload.targetParameterId !== targetParameterId) {
+        return { status: 'conflict' };
+    }
+    return materializeResolvedRoute(action, targetDeviceId, targetParameterId, context);
 }
 
 function hasRecordedTargetRestore(action: AddSidechainRouteAction, context: HandlerValidationContext): boolean {
@@ -162,16 +184,11 @@ function validateRoute(action: AddSidechainRouteAction, context?: HandlerValidat
 function hasCompleteSnapshot(action: AddSidechainRouteAction): boolean {
     const { sourceTrackId, targetTrackId, routeId, targetDeviceId, targetParameterId, gain, tap } = action.payload;
     return (
-        typeof sourceTrackId === 'string' &&
-        sourceTrackId.trim().length > 0 &&
-        typeof targetTrackId === 'string' &&
-        targetTrackId.trim().length > 0 &&
-        typeof routeId === 'string' &&
-        routeId.trim().length > 0 &&
-        typeof targetDeviceId === 'string' &&
-        targetDeviceId.trim().length > 0 &&
-        typeof targetParameterId === 'string' &&
-        targetParameterId.trim().length > 0 &&
+        isNonEmptyString(sourceTrackId) &&
+        isNonEmptyString(targetTrackId) &&
+        isNonEmptyString(routeId) &&
+        isNonEmptyString(targetDeviceId) &&
+        isNonEmptyString(targetParameterId) &&
         typeof gain === 'number' &&
         Number.isFinite(gain) &&
         (tap === undefined || isValidSidechainTap(tap))
