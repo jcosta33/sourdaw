@@ -446,6 +446,7 @@ jobs:
           path: ${{ runner.temp }}/unit-failure-summary/nightly-unit-failures.json
           if-no-files-found: error
           retention-days: 30
+          overwrite: true
 
   build:
     name: Production build

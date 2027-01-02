@@ -15,15 +15,20 @@ import {
 import {
     classifyUnitFailureDelta,
     extractUnitFailuresFromVitestReport,
+    formatCommitRange,
     formatNightlyFailureComment,
     MAX_UNIT_FAILURE_ARTIFACT_BYTES,
     mergeUnitFailureShards,
     NIGHTLY_UNIT_FAILURES_ARTIFACT,
     NIGHTLY_UNIT_FAILURES_FILE,
     parseNightlyUnitFailureSummary,
+    parseWorkerUnitFailureReport,
     SUITE_FAILURE_CASE_NAME,
+    UNIT_FAILURE_PARTIAL_ENV,
+    UNIT_FAILURE_REPORT_FILE_ENV,
     UNIT_FAILURE_SHARD_DIRECTORY,
     UNIT_FAILURE_WORKER_JSON,
+    writeUnitFailureReportFile,
     type NightlyUnitFailureSummary,
     type UnitFailureShardPacket,
 } from '../nightlyUnitFailures.ts';
@@ -103,6 +108,7 @@ function makeArtifactZip(summary: NightlyUnitFailureSummary): { zip: Buffer; dig
 function makeRun(overrides: Partial<NightlyWorkflowRun> = {}): NightlyWorkflowRun {
     return {
         id: 499,
+        runAttempt: 1,
         event: 'schedule',
         headBranch: 'main',
         headSha: PREV_SHA,
@@ -118,6 +124,7 @@ function makeArtifact(overrides: Partial<NightlyRunArtifact> = {}): NightlyRunAr
         name: NIGHTLY_UNIT_FAILURES_ARTIFACT,
         expired: false,
         sizeInBytes: 512,
+        digest: `sha256:${'0'.repeat(64)}`,
         workflowRunId: 499,
         workflowRunHeadSha: PREV_SHA,
         workflowRunHeadBranch: 'main',
@@ -166,13 +173,72 @@ describe('extractUnitFailuresFromVitestReport', () => {
         });
         const failures = extractUnitFailuresFromVitestReport(readVitestJsonReport(rawJson), cwd);
         expect(failures).toEqual([
-            { file: 'src/a.spec.ts', testCase: "suite red 'backtick' newline" },
+            { file: 'src/a.spec.ts', testCase: SUITE_FAILURE_CASE_NAME },
             { file: 'src/a.spec.ts', testCase: 'outer > inner > second case' },
+            { file: 'src/a.spec.ts', testCase: "suite red 'backtick' newline" },
             { file: 'src/suiteCrash.spec.ts', testCase: SUITE_FAILURE_CASE_NAME },
         ]);
         expect(JSON.stringify(failures)).not.toContain('RAW_ERROR_SECRET_TOKEN_123');
         expect(JSON.stringify(failures)).not.toContain('SECRET_STACK_TRACE');
         expect(JSON.stringify(failures)).not.toContain('AssertionError');
+    });
+
+    it('writes worker report files honoring partial env and undefined reports', () => {
+        const tempDir = mkdtempSync(join(tmpdir(), 'sourdaw-worker-report-'));
+        try {
+            const reportFile = join(tempDir, 'nested', 'failures.json');
+            const parsed = readVitestJsonReport(
+                JSON.stringify({
+                    success: false,
+                    numTotalTests: 1,
+                    testResults: [
+                        {
+                            name: '/workspace/sourdaw/src/x.spec.ts',
+                            status: 'failed',
+                            assertionResults: [{ status: 'failed', fullName: 'broken' }],
+                        },
+                    ],
+                })
+            );
+
+            writeUnitFailureReportFile(
+                { [UNIT_FAILURE_REPORT_FILE_ENV]: reportFile },
+                '/workspace/sourdaw',
+                parsed,
+                true
+            );
+            expect(parseWorkerUnitFailureReport(readFileSync(reportFile, 'utf8'))).toEqual({
+                version: 1,
+                completed: true,
+                failures: [{ file: 'src/x.spec.ts', testCase: 'broken' }],
+            });
+
+            writeUnitFailureReportFile(
+                { [UNIT_FAILURE_REPORT_FILE_ENV]: reportFile, [UNIT_FAILURE_PARTIAL_ENV]: '1' },
+                '/workspace/sourdaw',
+                parsed,
+                true
+            );
+            expect(parseWorkerUnitFailureReport(readFileSync(reportFile, 'utf8'))).toEqual({
+                version: 1,
+                completed: false,
+                failures: [{ file: 'src/x.spec.ts', testCase: 'broken' }],
+            });
+
+            writeUnitFailureReportFile(
+                { [UNIT_FAILURE_REPORT_FILE_ENV]: reportFile },
+                '/workspace/sourdaw',
+                undefined,
+                true
+            );
+            expect(parseWorkerUnitFailureReport(readFileSync(reportFile, 'utf8'))).toEqual({
+                version: 1,
+                completed: false,
+                failures: [],
+            });
+        } finally {
+            rmSync(tempDir, { recursive: true, force: true });
+        }
     });
 });
 
@@ -303,9 +369,9 @@ describe('findPreviousUnitFailureBaseline', () => {
                 Promise.resolve([
                     makeRun({ id: 500, headSha: CURR_SHA }),
                     makeRun({ id: 499, conclusion: 'cancelled' }),
-                    makeRun({ id: 4990, event: 'workflow_dispatch' }),
-                    makeRun({ id: 4985, headBranch: 'feature' }),
                     makeRun({ id: 498, headSha: PREV_SHA, conclusion: 'failure' }),
+                    makeRun({ id: 497, event: 'workflow_dispatch' }),
+                    makeRun({ id: 496, headBranch: 'feature' }),
                     makeRun({ id: 495, headSha: OLDER_SHA, conclusion: 'success' }),
                 ]),
             listRunArtifacts: (runId) => {
@@ -342,7 +408,7 @@ describe('findPreviousUnitFailureBaseline', () => {
         });
     });
 
-    it('returns unavailable when artifact is missing, expired, or digest mismatches', async () => {
+    it('returns unavailable when artifact is missing, expired, has invalid/mismatched digest, size, or attempt', async () => {
         const missingPort: NightlyReportPort = {
             listScheduledRuns: () => Promise.resolve([makeRun({ id: 499 })]),
             listRunArtifacts: () => Promise.resolve([]),
@@ -363,16 +429,40 @@ describe('findPreviousUnitFailureBaseline', () => {
             reason: 'unit failure artifact expired on run #499',
         });
 
-        const { zip } = makeArtifactZip(makeSummary({ runId: 499, headSha: PREV_SHA, complete: true }));
-        const badDigestPort: NightlyReportPort = {
-            listScheduledRuns: () => Promise.resolve([makeRun({ id: 499 })]),
+        const { zip, digest } = makeArtifactZip(
+            makeSummary({ runId: 499, attempt: 1, headSha: PREV_SHA, complete: true })
+        );
+        const makeRun499Port = (
+            artifactOverrides: Partial<NightlyRunArtifact>,
+            runOverrides: Partial<NightlyWorkflowRun> = {}
+        ): NightlyReportPort => ({
+            listScheduledRuns: () => Promise.resolve([makeRun({ id: 499, ...runOverrides })]),
             listRunArtifacts: () =>
-                Promise.resolve([makeArtifact({ sizeInBytes: zip.length, digest: `sha256:${'f'.repeat(64)}` })]),
+                Promise.resolve([makeArtifact({ sizeInBytes: zip.length, digest, ...artifactOverrides })]),
             downloadArtifact: () => Promise.resolve(zip),
-        };
-        expect(await findPreviousUnitFailureBaseline(500, badDigestPort)).toEqual({
+        });
+
+        expect(await findPreviousUnitFailureBaseline(500, makeRun499Port({ digest: undefined }))).toEqual({
+            kind: 'unavailable',
+            reason: 'unit failure artifact digest invalid on run #499',
+        });
+        expect(await findPreviousUnitFailureBaseline(500, makeRun499Port({ digest: 'sha256:not-hex' }))).toEqual({
+            kind: 'unavailable',
+            reason: 'unit failure artifact digest invalid on run #499',
+        });
+        expect(
+            await findPreviousUnitFailureBaseline(500, makeRun499Port({ digest: `sha256:${'f'.repeat(64)}` }))
+        ).toEqual({
             kind: 'unavailable',
             reason: 'unit failure artifact digest mismatch on run #499',
+        });
+        expect(await findPreviousUnitFailureBaseline(500, makeRun499Port({ sizeInBytes: zip.length + 1 }))).toEqual({
+            kind: 'unavailable',
+            reason: 'unit failure artifact size mismatch on run #499',
+        });
+        expect(await findPreviousUnitFailureBaseline(500, makeRun499Port({}, { runAttempt: 2 }))).toEqual({
+            kind: 'unavailable',
+            reason: 'unit failure summary invalid on run #499',
         });
     });
 });
@@ -408,7 +498,9 @@ describe('formatNightlyFailureComment', () => {
         expect(comment).toContain(
             `Summary: 1 new, 1 still failing, 1 repaired (vs. run #499, \`${PREV_SHA.slice(0, 10)}..${CURR_SHA.slice(0, 10)}\` — https://github.com/jcosta33/sourdaw/compare/${PREV_SHA}...${CURR_SHA}).`
         );
-        expect(comment).toContain("New unit failures (`1111111111..2222222222`):\n- `src/b.spec.ts` — `new fail 'inject' line`");
+        expect(comment).toContain(
+            "New unit failures (`1111111111..2222222222`):\n- `src/b.spec.ts` — `new fail 'inject' line`"
+        );
         expect(comment).toContain('Repaired unit tests (1):\n- `src/c.spec.ts` — `fixed case`');
     });
 
@@ -439,7 +531,10 @@ describe('formatNightlyFailureComment', () => {
         expect(noNewComment).toContain(
             'Summary (incomplete unit run: 3/8 shards completed): 0 new observed, 1 still failing; repaired count omitted'
         );
-        expect(noNewComment).toContain('No new unit test failures in `1111111111..2222222222`.');
+        expect(noNewComment).toContain(
+            'No new unit test failures observed in completed shards for `1111111111..2222222222`.'
+        );
+        expect(noNewComment).not.toContain('Repaired unit tests');
 
         const unavailableComment = formatNightlyFailureComment({
             failedJobs: ['unit'],
@@ -453,6 +548,48 @@ describe('formatNightlyFailureComment', () => {
         );
         expect(unavailableComment).toContain('Failing unit test cases in this run: 1.');
         expect(unavailableComment).not.toContain('New unit failures');
+
+        const missingCurrentComment = formatNightlyFailureComment({
+            failedJobs: ['unit'],
+            runUrl: 'https://github.com/jcosta33/sourdaw/actions/runs/500',
+            currentHeadSha: CURR_SHA,
+            currentSummary: undefined,
+            baseline: { kind: 'unavailable', reason: 'no previous completed scheduled Nightly run found' },
+        });
+        expect(missingCurrentComment).toContain(
+            'Unit failure summary artifact was unavailable for this run; cannot compute unit test delta.'
+        );
+
+        const truncatedComment = formatNightlyFailureComment({
+            failedJobs: ['unit'],
+            runUrl: 'https://github.com/jcosta33/sourdaw/actions/runs/500',
+            currentHeadSha: CURR_SHA,
+            currentSummary: makeSummary({
+                failures: [
+                    { file: 'src/1.spec.ts', testCase: 'c1' },
+                    { file: 'src/2.spec.ts', testCase: 'c2' },
+                    { file: 'src/3.spec.ts', testCase: 'c3' },
+                ],
+            }),
+            baseline: {
+                kind: 'available',
+                runId: 499,
+                headSha: PREV_SHA,
+                summary: makeSummary({ runId: 499, headSha: PREV_SHA, failures: [] }),
+            },
+            maxListedCases: 2,
+        });
+        expect(truncatedComment).toContain('- `src/1.spec.ts` — `c1`');
+        expect(truncatedComment).toContain('- `src/2.spec.ts` — `c2`');
+        expect(truncatedComment).toContain('- ... and 1 more');
+        expect(truncatedComment).not.toContain('src/3.spec.ts');
+
+        expect(() => formatCommitRange('short', CURR_SHA)).toThrow(
+            'Commit range requires two 40-character hexadecimal SHAs'
+        );
+        expect(() => formatCommitRange('g'.repeat(40), CURR_SHA)).toThrow(
+            'Commit range requires two 40-character hexadecimal SHAs'
+        );
     });
 });
 
@@ -554,6 +691,17 @@ describe('exportUnitFailureShard', () => {
             shard: 2,
             completed: false,
             failures: [],
+        });
+
+        const successWithFailures = createExportPorts(
+            JSON.stringify({ version: 1, completed: true, failures: [{ file: 'src/a.spec.ts', testCase: 'fail' }] }),
+            0
+        );
+        exportUnitFailureShard(successWithFailures.ports, context, '2/8', 'success');
+        expect(JSON.parse(successWithFailures.write.mock.calls[0]?.[1] ?? '{}')).toMatchObject({
+            shard: 2,
+            completed: false,
+            failures: [{ file: 'src/a.spec.ts', testCase: 'fail' }],
         });
 
         const invalidEnv = createExportPorts('{}', 0);

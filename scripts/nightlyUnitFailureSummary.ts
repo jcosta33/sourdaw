@@ -32,9 +32,15 @@ function readShardPackets(shardsDir: string): UnitFailureShardPacket[] {
         return [];
     }
     const packets: UnitFailureShardPacket[] = [];
-    const entries = readdirSync(shardsDir, { withFileTypes: true }).sort((left, right) =>
-        left.name < right.name ? -1 : left.name > right.name ? 1 : 0
-    );
+    const entries = readdirSync(shardsDir, { withFileTypes: true }).sort((left, right) => {
+        if (left.name < right.name) {
+            return -1;
+        }
+        if (left.name > right.name) {
+            return 1;
+        }
+        return 0;
+    });
     for (const entry of entries) {
         if (!entry.isFile() || !SHARD_FILE_PATTERN.test(entry.name)) {
             continue;

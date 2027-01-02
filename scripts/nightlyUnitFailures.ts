@@ -75,7 +75,13 @@ function sanitizeInlineText(raw: string, maxLength: number, fallback: string): s
     for (let index = 0; index < plain.length; index += 1) {
         const code = plain.charCodeAt(index);
         const ch = plain.charAt(index);
-        scrubbed += code <= 0x1f || (code >= 0x7f && code <= 0x9f) ? ' ' : ch === '`' ? "'" : ch;
+        if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+            scrubbed += ' ';
+        } else if (ch === '`') {
+            scrubbed += "'";
+        } else {
+            scrubbed += ch;
+        }
     }
     const collapsed = scrubbed.replaceAll(/\s+/g, ' ').trim().slice(0, maxLength).trimEnd();
     return collapsed.length === 0 ? fallback : collapsed;
@@ -106,11 +112,13 @@ export function sanitizeUnitFailureTestCase(raw: string): string {
 }
 
 function compareEntries(left: UnitFailureEntry, right: UnitFailureEntry): number {
-    const byFile = left.file < right.file ? -1 : left.file > right.file ? 1 : 0;
-    if (byFile !== 0) {
-        return byFile;
+    if (left.file !== right.file) {
+        return left.file < right.file ? -1 : 1;
     }
-    return left.testCase < right.testCase ? -1 : left.testCase > right.testCase ? 1 : 0;
+    if (left.testCase !== right.testCase) {
+        return left.testCase < right.testCase ? -1 : 1;
+    }
+    return 0;
 }
 
 function entryKey(entry: UnitFailureEntry): string {
@@ -255,47 +263,58 @@ export function parseWorkerUnitFailureReport(raw: string): WorkerUnitFailureRepo
 
 export function parseUnitFailureShardPacket(raw: string): UnitFailureShardPacket | undefined {
     const rec = parseJsonRecord(raw);
-    if (rec === undefined || rec.version !== 1 || !isSha40(rec.revision) || !isPositiveIntString(rec.runId)) {
+    if (rec === undefined) {
         return undefined;
     }
-    if (!isPositiveIntString(rec.attempt) || !isSafeIntInRange(rec.shardCount, 1, 32)) {
+    const { version, revision, runId, attempt, shardCount, shard, completed, failures: rawFailures } = rec;
+    if (version !== 1 || !isSha40(revision) || !isPositiveIntString(runId) || !isPositiveIntString(attempt)) {
         return undefined;
     }
-    if (!isSafeIntInRange(rec.shard, 1, rec.shardCount) || typeof rec.completed !== 'boolean') {
+    if (!isSafeIntInRange(shardCount, 1, 32) || !isSafeIntInRange(shard, 1, shardCount)) {
         return undefined;
     }
-    const failures = parseFailuresArray(rec.failures);
+    if (typeof completed !== 'boolean') {
+        return undefined;
+    }
+    const failures = parseFailuresArray(rawFailures);
     if (failures === undefined) {
         return undefined;
     }
-    const { revision, runId, attempt, shard, shardCount, completed } = rec;
     return { version: 1, revision, runId, attempt, shard, shardCount, completed, failures };
 }
 
 export function parseNightlyUnitFailureSummary(raw: string): NightlyUnitFailureSummary | undefined {
     const rec = parseJsonRecord(raw);
-    if (!rec || rec.version !== 1 || !isSafeIntInRange(rec.runId, 1) || !isSafeIntInRange(rec.attempt, 1)) {
+    if (rec === undefined) {
         return undefined;
     }
-    if (!isSha40(rec.headSha) || typeof rec.complete !== 'boolean' || !isSafeIntInRange(rec.expectedShards, 1, 32)) {
+    const {
+        version,
+        runId,
+        attempt,
+        headSha,
+        complete,
+        expectedShards,
+        completedShards: rawShards,
+        failures: rawFailures,
+    } = rec;
+    if (version !== 1 || !isSafeIntInRange(runId, 1) || !isSafeIntInRange(attempt, 1) || !isSha40(headSha)) {
         return undefined;
     }
-    if (!Array.isArray(rec.completedShards)) {
+    if (typeof complete !== 'boolean' || !isSafeIntInRange(expectedShards, 1, 32) || !Array.isArray(rawShards)) {
         return undefined;
     }
-    const expectedShards = rec.expectedShards;
     const completedShardsSet = new Set<number>();
-    for (const shard of rec.completedShards) {
+    for (const shard of rawShards) {
         if (!isSafeIntInRange(shard, 1, expectedShards)) {
             return undefined;
         }
         completedShardsSet.add(shard);
     }
-    const failures = parseFailuresArray(rec.failures);
+    const failures = parseFailuresArray(rawFailures);
     if (failures === undefined) {
         return undefined;
     }
-    const { runId, attempt, headSha, complete } = rec;
     const completedShards = [...completedShardsSet].sort((left, right) => left - right);
     return { version: 1, runId, attempt, headSha, complete, expectedShards, completedShards, failures };
 }
@@ -423,11 +442,13 @@ export function formatNightlyFailureComment(input: {
         lines.push(
             `Previous completed scheduled Nightly baseline is unavailable (${reason}); cannot classify unit failures as new or repaired.`
         );
-        lines.push(
-            input.currentSummary.complete
-                ? `Failing unit test cases in this run: ${input.currentSummary.failures.length}.`
-                : `Incomplete unit run (${input.currentSummary.completedShards.length}/${input.currentSummary.expectedShards} shards completed); observed failing unit test cases: ${input.currentSummary.failures.length}.`
-        );
+        if (input.currentSummary.complete) {
+            lines.push(`Failing unit test cases in this run: ${input.currentSummary.failures.length}.`);
+        } else {
+            lines.push(
+                `Incomplete unit run (${input.currentSummary.completedShards.length}/${input.currentSummary.expectedShards} shards completed); observed failing unit test cases: ${input.currentSummary.failures.length}.`
+            );
+        }
         return `${lines.join('\n')}\n`;
     }
     const delta = classifyUnitFailureDelta(input.baseline.summary.failures, input.currentSummary.failures);
@@ -435,7 +456,11 @@ export function formatNightlyFailureComment(input: {
     lines.push(formatFailureSummaryLine(input.baseline, input.currentSummary, delta, range));
     const maxListed = input.maxListedCases ?? 50;
     if (delta.newFailures.length === 0) {
-        lines.push(`No new unit test failures in \`${range.shortRange}\`.`);
+        if (input.currentSummary.complete) {
+            lines.push(`No new unit test failures in \`${range.shortRange}\`.`);
+        } else {
+            lines.push(`No new unit test failures observed in completed shards for \`${range.shortRange}\`.`);
+        }
     } else {
         lines.push(`New unit failures (\`${range.shortRange}\`):`);
         lines.push(...formatFailureListLines(delta.newFailures, maxListed));

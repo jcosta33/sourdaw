@@ -5,6 +5,7 @@ import {
     parseWorkerUnitFailureReport,
     UNIT_FAILURE_SHARD_DIRECTORY,
     UNIT_FAILURE_WORKER_JSON,
+    type WorkerUnitFailureReport,
 } from './nightlyUnitFailures.ts';
 import {
     maxUnitCoverageShardBytes,
@@ -472,12 +473,14 @@ export function exportUnitFailureShard(
         ],
         { cwd: '/', maxBuffer: MAX_UNIT_FAILURE_ARTIFACT_BYTES + 1 }
     );
-    const workerReport =
+    let workerReport: WorkerUnitFailureReport | undefined;
+    if (
         result.status === 0 &&
         result.stderr === '' &&
         Buffer.byteLength(result.stdout) <= MAX_UNIT_FAILURE_ARTIFACT_BYTES
-            ? parseWorkerUnitFailureReport(result.stdout)
-            : undefined;
+    ) {
+        workerReport = parseWorkerUnitFailureReport(result.stdout);
+    }
     const failures = workerReport?.failures ?? [];
     const completed =
         workerReport?.completed === true &&
