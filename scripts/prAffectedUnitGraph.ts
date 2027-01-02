@@ -16,8 +16,15 @@ import { UNIT_SHARD_EXCLUDED_SPECS } from './vitestUnitShardExclusions.ts';
 
 import type { TestSpecification, VCSProvider } from 'vitest/node';
 
-/** The only source root v1 selects unit specs from. */
+/** The original v1 source root; retained for exports alongside AFFECTED_UNIT_SPEC_ROOTS. */
 export const V1_UNIT_SPEC_ROOT = 'src/';
+
+/** Source roots selectable by the affected-unit planner. */
+export const AFFECTED_UNIT_SPEC_ROOTS: readonly string[] = [V1_UNIT_SPEC_ROOT, 'scripts/'];
+
+export function isAffectedUnitSpecRootPath(path: string): boolean {
+    return AFFECTED_UNIT_SPEC_ROOTS.some((root) => path.startsWith(root));
+}
 
 const STYLESHEET_READER = 'src/styles/testing/readStylesheet.ts';
 
@@ -29,9 +36,8 @@ function isStylesheetInput(path: string): boolean {
  * Unit specs the existing static job already runs on every applicable PR. Keeping them out of
  * the denominator stops the affected job from double-running them or claiming them as skipped.
  */
-export const EXISTING_RUNNER_EXCLUDED_UNIT_SPECS: readonly string[] = UNIT_SHARD_EXCLUDED_SPECS.filter((spec) =>
-    spec.startsWith(V1_UNIT_SPEC_ROOT)
-);
+export const EXISTING_RUNNER_EXCLUDED_UNIT_SPECS: readonly string[] =
+    UNIT_SHARD_EXCLUDED_SPECS.filter(isAffectedUnitSpecRootPath);
 
 export type AffectedUnitEngineVersions = { vitest: string; vite: string };
 
@@ -40,10 +46,10 @@ export type AffectedUnitGraphSelection = {
     dependencyIndex: string[];
 };
 
-/** Whether `path` is a repo-relative v1 selectable unit spec. */
+/** Whether `path` is a repo-relative selectable unit spec. */
 export function isV1UnitSpecPath(path: string): boolean {
     return (
-        path.startsWith(V1_UNIT_SPEC_ROOT) &&
+        isAffectedUnitSpecRootPath(path) &&
         specFilePattern.test(path) &&
         !e2eSpecPattern.test(path) &&
         !EXISTING_RUNNER_EXCLUDED_UNIT_SPECS.includes(path)

@@ -21,7 +21,10 @@ const MOCK_SPEC = 'src/specs/mock.spec.ts';
 const TYPE_ONLY_SPEC = 'src/specs/typeOnly.spec.ts';
 const BASELINE_SPEC = 'src/specs/unmockedBaseline.spec.ts';
 const PUBLIC_ASSET_SPEC = 'src/specs/publicAsset.spec.ts';
+const SCRIPTS_HELPER_SPEC = 'scripts/__tests__/helperTarget.spec.ts';
 const EXCLUDED_SPEC = 'src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts';
+const SCRIPTS_EXCLUDED_RELEASE_SPEC = 'scripts/__tests__/releaseProof.spec.ts';
+const SCRIPTS_EXCLUDED_DELIVERY_SPEC = 'scripts/__tests__/agentDeliveryScripts.spec.ts';
 const PUBLIC_ASSET = 'public/wasm/daw-dsp/daw_dsp.js';
 const STYLESHEET_SPEC = 'src/specs/stylesheet.spec.ts';
 const DEVICE_CARD_SPEC =
@@ -41,6 +44,7 @@ const ELIGIBLE_SPECS = [
     TYPE_ONLY_SPEC,
     BASELINE_SPEC,
     PUBLIC_ASSET_SPEC,
+    SCRIPTS_HELPER_SPEC,
     STYLESHEET_SPEC,
     DEVICE_CARD_SPEC,
 ].sort();
@@ -141,9 +145,12 @@ const FIXTURE_FILES: Record<string, string> = {
         '',
     ].join('\n'),
     [EXCLUDED_SPEC]: "it('is owned by the existing static runner', () => { expect(1).toBe(1); });\n",
-    'scripts/__tests__/decoy.spec.ts': [
-        "import { aliasValue } from '../../src/aliasTarget';",
-        "it('is a non-v1 scripts decoy', () => { expect(aliasValue).toBe(1); });",
+    [SCRIPTS_EXCLUDED_RELEASE_SPEC]: "it('is owned by the existing static runner', () => { expect(1).toBe(1); });\n",
+    [SCRIPTS_EXCLUDED_DELIVERY_SPEC]: "it('is owned by the existing static runner', () => { expect(1).toBe(1); });\n",
+    'scripts/helperTarget.ts': 'export const helperTargetValue = 9;\n',
+    [SCRIPTS_HELPER_SPEC]: [
+        "import { helperTargetValue } from '../helperTarget';",
+        "it('imports a scripts helper', () => { expect(helperTargetValue).toBe(9); });",
         '',
     ].join('\n'),
     'electron/decoy.spec.ts': [
@@ -199,30 +206,44 @@ describe('affected unit graph adapter', () => {
         return graph;
     }
 
-    it('collects only the v1 src unit specs and records engine versions', () => {
+    it('collects src and scripts unit specs, excludes runner-excluded specs, and records engine versions', () => {
         const current = activeGraph();
         expect(current.totalUnitSpecs).toBe(ELIGIBLE_SPECS.length);
         expect(current.unitSpecs).toEqual(ELIGIBLE_SPECS);
-        expect(EXISTING_RUNNER_EXCLUDED_UNIT_SPECS).toContain(EXCLUDED_SPEC);
+        expect(EXISTING_RUNNER_EXCLUDED_UNIT_SPECS).toEqual(
+            expect.arrayContaining([EXCLUDED_SPEC, SCRIPTS_EXCLUDED_RELEASE_SPEC, SCRIPTS_EXCLUDED_DELIVERY_SPEC])
+        );
+        expect(current.unitSpecs).toContain(SCRIPTS_HELPER_SPEC);
         expect(current.unitSpecs).not.toContain(EXCLUDED_SPEC);
-        expect(current.unitSpecs.some((path) => path.startsWith('scripts/'))).toBe(false);
+        expect(current.unitSpecs).not.toContain(SCRIPTS_EXCLUDED_RELEASE_SPEC);
+        expect(current.unitSpecs).not.toContain(SCRIPTS_EXCLUDED_DELIVERY_SPEC);
         expect(current.unitSpecs.some((path) => path.startsWith('electron/'))).toBe(false);
         expect(current.unitSpecs.some((path) => path.startsWith('.agents/'))).toBe(false);
         expect(current.engineVersions).toEqual(readAffectedUnitEngineVersions());
     });
 
-    it('keeps excluded and non-v1 decoy specs out of selection and the dependency index', async () => {
+    it('keeps excluded and non-selectable decoy specs out of selection and the dependency index', async () => {
         const current = activeGraph();
         const selection = await current.selectAffected(['src/aliasTarget.ts']);
         for (const decoy of [
             EXCLUDED_SPEC,
-            'scripts/__tests__/decoy.spec.ts',
+            SCRIPTS_EXCLUDED_RELEASE_SPEC,
+            SCRIPTS_EXCLUDED_DELIVERY_SPEC,
             'electron/decoy.spec.ts',
             '.agents/decoy.spec.ts',
         ]) {
             expect(selection.selectedSpecs).not.toContain(decoy);
             expect(selection.dependencyIndex).not.toContain(decoy);
         }
+    }, 30_000);
+
+    it('selects a scripts/__tests__/ spec when a scripts/ module it imports changes and leaves unrelated specs out', async () => {
+        const current = activeGraph();
+        const selection = await current.selectAffected(['scripts/helperTarget.ts']);
+        expect(selection.selectedSpecs).toEqual([SCRIPTS_HELPER_SPEC]);
+        expect(selection.dependencyIndex).toContain('scripts/helperTarget.ts');
+        expect(selection.selectedSpecs).not.toContain(BASELINE_SPEC);
+        expect(selection.selectedSpecs).not.toContain(ALIAS_SPEC);
     }, 30_000);
 
     it('selects alias and barrel dependents and indexes their resolved runtime dependencies', async () => {
@@ -442,9 +463,11 @@ describe('affected unit graph adapter', () => {
         expect(unreferenced.selectedSpecs).toEqual([]);
         expect(unreferenced.dependencyIndex).not.toContain('src/unreferenced.ts');
 
-        const excluded = await current.selectAffected([EXCLUDED_SPEC]);
-        expect(excluded.selectedSpecs).toEqual([]);
-        expect(excluded.dependencyIndex).not.toContain(EXCLUDED_SPEC);
+        for (const excludedSpec of [EXCLUDED_SPEC, SCRIPTS_EXCLUDED_RELEASE_SPEC, SCRIPTS_EXCLUDED_DELIVERY_SPEC]) {
+            const excluded = await current.selectAffected([excludedSpec]);
+            expect(excluded.selectedSpecs).toEqual([]);
+            expect(excluded.dependencyIndex).not.toContain(excludedSpec);
+        }
 
         const other = await current.selectAffected(['src/other.ts']);
         expect(other.selectedSpecs).toEqual([BASELINE_SPEC]);
@@ -468,7 +491,7 @@ describe('affected unit graph adapter', () => {
                 'export default {',
                 '    test: {',
                 '        globals: true,',
-                "        include: ['src/**/*.spec.ts', 'scripts/**/*.spec.ts'],",
+                "        include: ['src/**/*.spec.ts', 'electron/**/*.spec.ts'],",
                 "        environment: 'node',",
                 '        watch: false,',
                 '    },',
@@ -476,7 +499,7 @@ describe('affected unit graph adapter', () => {
                 '',
             ].join('\n')
         );
-        for (const spec of ['src/lookalike.spec.ts', 'scripts/src/lookalike.spec.ts']) {
+        for (const spec of ['src/lookalike.spec.ts', 'electron/src/lookalike.spec.ts']) {
             mkdirSync(dirname(join(lookalikeRoot, spec)), { recursive: true });
             writeFileSync(join(lookalikeRoot, spec), "it('runs', () => { expect(1).toBe(1); });\n");
         }
