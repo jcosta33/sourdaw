@@ -277,7 +277,7 @@ async function runMeasureSubcommand(args: CliArgs): Promise<number> {
     return hasFailure ? 1 : 0;
 }
 
-export async function runProjectScaleCli(argv: readonly string[]): Promise<number> {
+export function runProjectScaleCli(argv: readonly string[]): Promise<number> {
     const args = parseProjectScaleArgs(argv);
     if (args.subcommand === 'generate') {
         return runGenerateSubcommand(args);
