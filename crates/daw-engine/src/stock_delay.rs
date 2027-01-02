@@ -337,9 +337,30 @@ mod tests {
     #[test]
     fn stock_delay_decays_quiet_impulse_at_max_feedback_across_cutoff_pairs() {
         let cases = [
-            (80.0_f32, 12_000.0_f32, 250.0_f32, 24_usize, 12_000_usize, 12_024_usize),
-            (1_000.0_f32, 2_000.0_f32, 250.0_f32, 24_usize, 12_000_usize, 12_024_usize),
-            (1_000.0_f32, 2_000.0_f32, 1.0_f32, 2_usize, 0_usize, 24_usize),
+            (
+                80.0_f32,
+                12_000.0_f32,
+                250.0_f32,
+                24_usize,
+                12_000_usize,
+                12_024_usize,
+            ),
+            (
+                1_000.0_f32,
+                2_000.0_f32,
+                250.0_f32,
+                24_usize,
+                12_000_usize,
+                12_024_usize,
+            ),
+            (
+                1_000.0_f32,
+                2_000.0_f32,
+                1.0_f32,
+                2_usize,
+                0_usize,
+                24_usize,
+            ),
         ];
         for (lowcut, highcut, time_ms, seconds, imp_l, imp_r) in cases {
             let mut delay = StockDelayBody::new(48_000.0);
@@ -365,13 +386,14 @@ mod tests {
         assert!(sweep.set_param("time_ms", 250.0));
         assert!(sweep.set_param("mix", 0.3));
         assert!(sweep.set_param("feedback", 0.95));
-        let sweep_summary = render_delay_summary(&mut sweep, 12, 12_000, 12_024, |d, block, count| {
-            let t = block as f32 / (count - 1).max(1) as f32;
-            let lowcut = 80.0 + (1_800.0 - 80.0) * t;
-            let highcut = 12_000.0 - (12_000.0 - 1_500.0) * t;
-            assert!(d.set_param("lowcut_hz", lowcut));
-            assert!(d.set_param("highcut_hz", highcut));
-        });
+        let sweep_summary =
+            render_delay_summary(&mut sweep, 12, 12_000, 12_024, |d, block, count| {
+                let t = block as f32 / (count - 1).max(1) as f32;
+                let lowcut = 80.0 + (1_800.0 - 80.0) * t;
+                let highcut = 12_000.0 - (12_000.0 - 1_500.0) * t;
+                assert!(d.set_param("lowcut_hz", lowcut));
+                assert!(d.set_param("highcut_hz", highcut));
+            });
         assert!(sweep_summary.all_finite);
         assert!(sweep_summary.global_left < 1.0);
         assert!(sweep_summary.global_right < 1.0);
@@ -384,15 +406,16 @@ mod tests {
         assert!(toggle.set_param("time_ms", 250.0));
         assert!(toggle.set_param("mix", 0.3));
         assert!(toggle.set_param("feedback", 0.95));
-        let toggle_summary = render_delay_summary(&mut toggle, 12, 12_000, 12_024, |d, block, _| {
-            let (lowcut, highcut) = if block % 2 == 1 {
-                (1_000.0, 2_000.0)
-            } else {
-                (80.0, 12_000.0)
-            };
-            assert!(d.set_param("lowcut_hz", lowcut));
-            assert!(d.set_param("highcut_hz", highcut));
-        });
+        let toggle_summary =
+            render_delay_summary(&mut toggle, 12, 12_000, 12_024, |d, block, _| {
+                let (lowcut, highcut) = if block % 2 == 1 {
+                    (1_000.0, 2_000.0)
+                } else {
+                    (80.0, 12_000.0)
+                };
+                assert!(d.set_param("lowcut_hz", lowcut));
+                assert!(d.set_param("highcut_hz", highcut));
+            });
         assert!(toggle_summary.all_finite);
         assert!(toggle_summary.global_left < 1.0);
         assert!(toggle_summary.global_right < 1.0);
