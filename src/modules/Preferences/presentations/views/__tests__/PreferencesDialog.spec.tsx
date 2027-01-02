@@ -241,8 +241,10 @@ describe('PreferencesDialog', () => {
         press('ArrowDown');
         expect(row('Appearance')).toHaveFocus();
         press('End');
-        expect(row('Shortcuts')).toHaveFocus();
+        expect(row('Privacy')).toHaveFocus();
         press('ArrowDown');
+        expect(row('Privacy')).toHaveFocus();
+        press('ArrowUp');
         expect(row('Shortcuts')).toHaveFocus();
         press('ArrowUp');
         expect(row('AI')).toHaveFocus();
@@ -264,6 +266,7 @@ describe('PreferencesDialog', () => {
             'MIDI',
             'AI',
             'Shortcuts',
+            'Privacy',
         ]);
         expect(rows.every((button) => button.tagName === 'BUTTON')).toBe(true);
         expect(rows.every((button) => button.getAttribute('type') === 'button')).toBe(true);
@@ -271,9 +274,27 @@ describe('PreferencesDialog', () => {
         expect(Array.from(navigation.children)).toEqual(rows);
 
         const buttons = within(screen.getByRole('dialog')).getAllByRole('button');
-        expect(buttons.slice(0, 7)).toEqual([...rows, screen.getByRole('button', { name: 'Reset Defaults' })]);
+        expect(buttons.slice(0, 8)).toEqual([...rows, screen.getByRole('button', { name: 'Reset Defaults' })]);
         expect(buttons.at(-1)).toBe(screen.getByRole('button', { name: 'Close' }));
         expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+    });
+
+    it('opens the bundled privacy policy from the index with external contact links', () => {
+        render(<PreferencesDialog open={true} onClose={vi.fn()} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Privacy' }));
+
+        expect(screen.getByRole('button', { name: 'Privacy' })).toHaveAttribute('aria-current', 'page');
+        expect(screen.getByRole('heading', { level: 2, name: 'Privacy' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 3, name: 'Local data' })).toBeInTheDocument();
+        const issues = screen.getByRole('link', { name: 'GitHub issues' });
+        const security = screen.getByRole('link', { name: 'GitHub Private Vulnerability Reporting' });
+        expect(issues).toHaveAttribute('href', 'https://github.com/jcosta33/sourdaw/issues');
+        expect(security).toHaveAttribute('href', 'https://github.com/jcosta33/sourdaw/security');
+        for (const link of [issues, security]) {
+            expect(link).toHaveAttribute('target', '_blank');
+            expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+        }
     });
 
     it('switches sections through a keyboard-synthesized native-button click', () => {
