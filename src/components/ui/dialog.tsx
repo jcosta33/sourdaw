@@ -111,12 +111,7 @@ const focusFirstAccepting = (candidates: (HTMLElement | null)[]): boolean => {
 
 const hasLiveFocus = (): boolean => {
     const active = document.activeElement;
-    return (
-        active !== null &&
-        active !== document.body &&
-        active !== document.documentElement &&
-        active.isConnected
-    );
+    return active !== null && active !== document.body && active !== document.documentElement && active.isConnected;
 };
 
 /**
