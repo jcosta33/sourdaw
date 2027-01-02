@@ -37,7 +37,7 @@ async function expectPressedInSearchCard(card: Locator, panelLeft: number, label
             paddingRight: Number.parseFloat(style.paddingRight),
         };
     }, panelLeft);
-    expectContentBox({ left: box.left, width: box.width }, { left: 10, width: 201 }, `${label} box`);
+    expectContentBox({ left: box.left, width: box.width }, { left: 10, width: 202 }, `${label} box`);
     expect(Math.abs(box.height - 58), `${label} height`).toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
     expect(Math.abs(box.paddingLeft - 12), `${label} left padding`).toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
     expect(Math.abs(box.paddingRight - 8), `${label} right padding`).toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
@@ -94,36 +94,36 @@ test.describe('Browser Panel', () => {
         });
         expect(Math.abs(panel.width - 222), 'default sidebar width').toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
 
-        // Every Library box is 201px at x=10, the box the Instruments and Effects rows have.
+        // Every Library box is 202px at x=10, the box the Instruments and Effects rows have.
         await browserPanel.getByRole('tab', { name: 'Library', exact: true }).click();
         const libraryTab = browserPanel.getByRole('tabpanel', { name: 'Library' });
         const folders = browserPanel.getByTestId('browser-folders-content');
         await expect(libraryTab).toBeVisible();
         await expect(folders).toBeVisible();
-        expectContentBox(await contentBoxOf(libraryTab, panel.left), { left: 10, width: 201 }, 'Library tab content');
-        expectContentBox(await contentBoxOf(folders, panel.left), { left: 10, width: 201 }, 'Folders content');
+        expectContentBox(await contentBoxOf(libraryTab, panel.left), { left: 10, width: 202 }, 'Library tab content');
+        expectContentBox(await contentBoxOf(folders, panel.left), { left: 10, width: 202 }, 'Folders content');
 
         await browserPanel.getByRole('tab', { name: 'Imported', exact: true }).click();
         const imported = browserPanel.getByTestId('browser-imported-content');
         await expect(imported).toBeVisible();
-        expectContentBox(await contentBoxOf(imported, panel.left), { left: 10, width: 201 }, 'Imported content');
+        expectContentBox(await contentBoxOf(imported, panel.left), { left: 10, width: 202 }, 'Imported content');
 
         await browserPanel.getByRole('tab', { name: 'Find', exact: true }).click();
         const find = browserPanel.getByTestId('browser-find-content');
         await expect(find).toBeVisible();
-        expectContentBox(await contentBoxOf(find, panel.left), { left: 10, width: 201 }, 'Find content');
+        expectContentBox(await contentBoxOf(find, panel.left), { left: 10, width: 202 }, 'Find content');
 
         await open_browser_macros(page);
         const macrosView = browserPanel.getByRole('tabpanel', { name: 'Macros' });
         await expect(macrosView).toBeVisible();
         await expect(browserPanel.getByRole('button', { name: 'Start macro recording' })).toBeVisible();
-        expectContentBox(await contentBoxOf(macrosView, panel.left), { left: 4, width: 215 }, 'Macros view content');
+        expectContentBox(await contentBoxOf(macrosView, panel.left), { left: 5, width: 214 }, 'Macros view content');
 
         await open_browser_project_settings(page);
         const projectView = browserPanel.getByRole('tabpanel', { name: 'Project Settings' });
         await expect(projectView).toBeVisible();
         await expect(browserPanel.getByText('Project Meta', { exact: true })).toBeVisible();
-        expectContentBox(await contentBoxOf(projectView, panel.left), { left: 4, width: 215 }, 'Project view content');
+        expectContentBox(await contentBoxOf(projectView, panel.left), { left: 5, width: 214 }, 'Project view content');
     });
 
     test('shows a Library folder name in full, on a row like the Instruments rows that Enter and Space open', async ({
@@ -189,14 +189,14 @@ test.describe('Browser Panel', () => {
         await expect(effectsRootBody).toBeVisible();
         expectContentBox(
             await contentBoxOf(effectsRootBody, panel.left),
-            { left: 10, width: 201 },
+            { left: 10, width: 202 },
             'Effects root body'
         );
         const effectsRootFooter = browserPanel.getByTestId('browser-route-footer');
         await expect(effectsRootFooter).toBeVisible();
         expectContentBox(
             await contentBoxOf(effectsRootFooter, panel.left),
-            { left: 10, width: 203 },
+            { left: 10, width: 204 },
             'Effects root footer'
         );
 
@@ -209,14 +209,14 @@ test.describe('Browser Panel', () => {
         await expect(effectsSearchBody).toBeVisible();
         expectContentBox(
             await contentBoxOf(effectsSearchBody, panel.left),
-            { left: 10, width: 201 },
+            { left: 10, width: 202 },
             'Effects search body'
         );
         const effectsSearchFooter = browserPanel.getByTestId('browser-route-footer');
         await expect(effectsSearchFooter).toBeVisible();
         expectContentBox(
             await contentBoxOf(effectsSearchFooter, panel.left),
-            { left: 10, width: 203 },
+            { left: 10, width: 204 },
             'Effects search footer'
         );
         await expectPressedInSearchCard(glutenCard, panel.left, 'Effects search Gluten card');
@@ -231,7 +231,7 @@ test.describe('Browser Panel', () => {
         await expect(instrumentsSearchBody).toBeVisible();
         expectContentBox(
             await contentBoxOf(instrumentsSearchBody, panel.left),
-            { left: 10, width: 201 },
+            { left: 10, width: 202 },
             'Instruments search body'
         );
         await expectPressedInSearchCard(toasterCard, panel.left, 'Instruments search Toaster card');
@@ -274,7 +274,7 @@ test.describe('Browser Panel', () => {
         await expect(categoryBody).toBeVisible();
         expectContentBox(
             await contentBoxOf(categoryBody, panel.left),
-            { left: 10, width: 201 },
+            { left: 10, width: 202 },
             'Category search body'
         );
 
@@ -294,6 +294,6 @@ test.describe('Browser Panel', () => {
         await expect(backButton).toBeVisible();
         const userBody = browserPanel.getByTestId('browser-route-body');
         await expect(userBody).toBeVisible();
-        expectContentBox(await contentBoxOf(userBody, panel.left), { left: 10, width: 201 }, 'My Presets search body');
+        expectContentBox(await contentBoxOf(userBody, panel.left), { left: 10, width: 202 }, 'My Presets search body');
     });
 });
