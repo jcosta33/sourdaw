@@ -33,7 +33,10 @@ export function redactDiagnosticText(text: string, options?: { readonly homeDir?
         .replaceAll(/[A-Za-z]:\\\\Users\\\\[^\\\s"'`<>|;,:()[\]]+/giu, '~')
         .replaceAll(/[A-Za-z]:\\Users\\[^\\\s"'`<>|;,:()[\]]+(?: [^\s/\\"'`<>|;,:()[\]]+){1,3}(?=\\)/giu, '~')
         .replaceAll(/[A-Za-z]:\\Users\\[^\\\s"'`<>|;,:()[\]]+/giu, '~')
-        .replaceAll(/(?<![A-Za-z0-9])[A-Za-z]:\/Users\/[^/\s"'`<>|;,:()[\]\\]+(?: [^\s/\\"'`<>|;,:()[\]]+){1,3}(?=\/)/giu, '~')
+        .replaceAll(
+            /(?<![A-Za-z0-9])[A-Za-z]:\/Users\/[^/\s"'`<>|;,:()[\]\\]+(?: [^\s/\\"'`<>|;,:()[\]]+){1,3}(?=\/)/giu,
+            '~'
+        )
         .replaceAll(/(?<![A-Za-z0-9])[A-Za-z]:\/Users\/[^/\s"'`<>|;,:()[\]\\]+/giu, '~')
         .replaceAll(/\/Users\/[^/\s"'`<>|;,:()[\]\\]+(?: [^\s/\\"'`<>|;,:()[\]]+){1,3}(?=\/)/giu, '~')
         .replaceAll(/\/Users\/[^/\s"'`<>|;,:()[\]\\]+/giu, '~')
