@@ -16,6 +16,7 @@ pub mod oversample;
 pub mod params;
 pub mod pedals;
 pub mod power_amp;
+pub mod probe;
 pub mod tone_stack;
 pub mod transformer;
 pub mod triode;
@@ -101,6 +102,14 @@ impl GrinderInstance {
     /// carry one playhead position into another on transport stop or seek.
     pub fn reset(&mut self) {
         self.engine.reset();
+    }
+
+    /// Run the plucked test note through a fresh reset of this instance's stages
+    /// and return two steady-state periods plus stage levels as JSON.
+    /// Control-path only: call only on a separate non-audio-thread instance.
+    pub fn probe_stages(&mut self) -> Result<String, JsValue> {
+        let result = self.engine.probe_stages();
+        serde_json::to_string(&result).map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
     pub fn process(&mut self, block_size: u32) -> *const f32 {
