@@ -91,8 +91,10 @@ describe('BitcrusherRateProcessor silence resting & phase parity', () => {
         const rateParam = new Float32Array([7.3]);
         const silent = makeChannels(2, QUANTUM);
 
-        // Block 0: impulse at frame 120 (still held across boundary into block 1!)
-        const block0In = stereoImpulse(QUANTUM, 120, 0.75);
+        // Block 0: active tail on frames 120..127 (hit on grab at frame 125, held across block 0 -> 1!)
+        const block0In = makeChannels(2, QUANTUM);
+        block0In[0]!.fill(0.75, 120);
+        block0In[1]!.fill(0.75, 120);
         const block0Out = makeChannels(2, QUANTUM);
         restedProc.process([block0In], [block0Out], { rate: rateParam });
         expect(restedProc.isResting).toBe(false);
@@ -112,16 +114,15 @@ describe('BitcrusherRateProcessor silence resting & phase parity', () => {
         expect(restedProc.isResting).toBe(true);
         expect(restedProc.restedBlocks).toBe(18);
 
-        // Run identical block sequence through refProc (keeping it awake via dummy non-zero? No: compare against
-        // exact iterative simulation of capture_frame!)
-        // Simulate exact sample-and-hold phase for rate=7.3 from frame 0 through block 20 frame 73 wake!
+        // Simulate exact sample-and-hold phase for f32 rate from frame 0 through block 20 frame 73 wake!
+        const refRate = rateParam[0]!;
         const refHeld = [0, 0];
         let framesUntilGrab = 0;
         const stepRef = (l: number, r: number): [number, number] => {
             if (framesUntilGrab <= 0) {
                 refHeld[0] = l;
                 refHeld[1] = r;
-                framesUntilGrab += 7.3;
+                framesUntilGrab += refRate;
             }
             framesUntilGrab -= 1;
             return [refHeld[0]!, refHeld[1]!];
@@ -292,8 +293,8 @@ describe('ProofChamberProcessor tail preservation, self-generating guards, & par
         }
         expect(proc.isResting).toBe(false);
 
-        // After enough silent blocks (tail decayed + 0.6s holdover = 225 blocks), enters rest
-        for (let b = 0; b < 450; b++) {
+        // After enough silent blocks (tail decayed to -240 dBFS + 0.6s holdover = 225 blocks), enters rest
+        for (let b = 0; b < 1200; b++) {
             const oP = makeChannels(2, QUANTUM);
             const oR = makeChannels(2, QUANTUM);
             refGate.wake();
@@ -324,7 +325,7 @@ describe('ProofChamberProcessor tail preservation, self-generating guards, & par
         }
 
         // Re-rest and wake on NaN sample
-        for (let b = 0; b < 450; b++) {
+        for (let b = 0; b < 1200; b++) {
             proc.process([silent], [makeChannels(2, QUANTUM)]);
         }
         expect(proc.isResting).toBe(true);
@@ -390,9 +391,11 @@ describe('Crust, Gluten, Proof, Knead, Grinder, and Scoring resting', () => {
         }
         expect(proc.isResting).toBe(true);
         const callsAtRest = spy.mock.calls.length;
+        const restedBefore = proc.restedBlocks;
         proc.process([silent], [makeChannels(2, QUANTUM)]);
         expect(spy.mock.calls.length).toBe(callsAtRest);
-        expect(proc.restedBlocks).toBe(1);
+        expect(proc.restedBlocks).toBe(restedBefore + 1);
+        expect(proc.restedBlocks).toBeGreaterThan(0);
         expect(sabView[0]).toBe(0);
         expect(sabView[1]).toBe(-100);
         expect(sabView[2]).toBe(-100);
@@ -532,8 +535,8 @@ describe('Crust, Gluten, Proof, Knead, Grinder, and Scoring resting', () => {
             proc.process([stereoImpulse(QUANTUM, 0, 0.5)], [makeChannels(2, QUANTUM)]);
         }
 
-        // 10ms * 18 + 0.25s = 0.43s = 162 blocks (+ latency)
-        for (let b = 0; b < 180; b++) {
+        // Tail decay to -240 dBFS + 10ms * 18 + 0.25s (~162 blocks + latency)
+        for (let b = 0; b < 500; b++) {
             proc.process([silent], [makeChannels(2, QUANTUM)]);
         }
         expect(proc.isResting).toBe(true);
@@ -714,8 +717,8 @@ describe('Crust, Gluten, Proof, Knead, Grinder, and Scoring resting', () => {
             proc.process([stereoImpulse(QUANTUM, 0, 0.5)], [makeChannels(2, QUANTUM)], {});
         }
 
-        // 1.0s holdover = 375 blocks
-        for (let b = 0; b < 385; b++) {
+        // Cabinet IR + amp tail to -240 dBFS + 1.0s holdover (375 blocks)
+        for (let b = 0; b < 800; b++) {
             proc.process([silent], [makeChannels(2, QUANTUM)], {});
         }
         expect(proc.isResting).toBe(true);
