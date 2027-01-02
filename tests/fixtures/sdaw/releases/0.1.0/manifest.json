@@ -154,7 +154,8 @@
                     }
                 ],
                 "sidechainRoutes": [],
-                "yeastRacks": []
+                "yeastRacks": [],
+                "modulations": []
             },
             "sound": {
                 "durationSeconds": 3.8182,
@@ -177,7 +178,7 @@
         {
             "id": "vocal",
             "file": "vocal.sdaw",
-            "description": "Vocal track with comped take lanes, clip fades, Knead, and EQ",
+            "description": "Vocal track with overlapping take lanes comped across 0-4 and 4-8 beats, clip fades, Knead, EQ",
             "renderDurationBeats": 8,
             "audioFiles": {
                 "buf-vocal-a": "audio/vocal-take-a.wav",
@@ -210,7 +211,7 @@
                                 "id": "clip-vocal-a",
                                 "type": "audio",
                                 "startBeat": 0,
-                                "endBeat": 4,
+                                "endBeat": 8,
                                 "fadeInBeats": 0.25,
                                 "fadeOutBeats": 0.1,
                                 "audioBufferId": "buf-vocal-a"
@@ -218,7 +219,7 @@
                             {
                                 "id": "clip-vocal-b",
                                 "type": "audio",
-                                "startBeat": 4,
+                                "startBeat": 0,
                                 "endBeat": 8,
                                 "fadeInBeats": 0.1,
                                 "fadeOutBeats": 0.5,
@@ -254,28 +255,41 @@
                     {
                         "trackId": "track-vocal",
                         "laneCount": 1,
-                        "compRegionCount": 2
+                        "compRegionCount": 2,
+                        "compRegions": [
+                            {
+                                "takeId": "take-a",
+                                "startBeat": 0,
+                                "endBeat": 4
+                            },
+                            {
+                                "takeId": "take-b",
+                                "startBeat": 4,
+                                "endBeat": 8
+                            }
+                        ]
                     }
                 ],
                 "tempoEvents": [],
                 "sidechainRoutes": [],
-                "yeastRacks": []
+                "yeastRacks": [],
+                "modulations": []
             },
             "sound": {
                 "durationSeconds": 4,
                 "sampleRate": 48000,
-                "integratedLufs": -17.408,
-                "truePeakDbtp": -9.387,
+                "integratedLufs": -17.4018,
+                "truePeakDbtp": -9.3827,
                 "perSecondDbfs": [
-                    -20.6431,
-                    -20.0736,
-                    -21.3879,
-                    -21.4695
+                    -21.3221,
+                    -20.1938,
+                    -20.1495,
+                    -22.0266
                 ],
                 "perBandDbfs": {
-                    "low": -39.1754,
-                    "mid": -21.2842,
-                    "high": -31.4432
+                    "low": -36.7276,
+                    "mid": -21.3462,
+                    "high": -31.3408
                 }
             },
             "soundReason": "Initial 0.1.0 golden acoustic baseline for vocal.sdaw"
@@ -283,7 +297,7 @@
         {
             "id": "synths",
             "file": "synths.sdaw",
-            "description": "Fermenter + Yeast MIDI arpeggiator track and filtered/automated synth audio stem",
+            "description": "Fermenter + Yeast MIDI arpeggiator track and filtered/automated/modulated synth audio stem",
             "renderDurationBeats": 8,
             "audioFiles": {
                 "buf-synth-chord": "audio/synth-chord.wav"
@@ -416,23 +430,39 @@
                             "arpeggiator"
                         ]
                     }
+                ],
+                "modulations": [
+                    {
+                        "id": "mod-synth-lfo",
+                        "trackId": "track-synth-stem",
+                        "kind": "lfo",
+                        "enabled": true,
+                        "mappings": [
+                            {
+                                "targetTrackId": "track-synth-stem",
+                                "targetDeviceId": "dev-synth-filter",
+                                "targetParamId": "filter-cutoff",
+                                "amount": 0.35
+                            }
+                        ]
+                    }
                 ]
             },
             "sound": {
                 "durationSeconds": 4,
                 "sampleRate": 48000,
-                "integratedLufs": -16.7624,
-                "truePeakDbtp": -7.2761,
+                "integratedLufs": -16.7547,
+                "truePeakDbtp": -7.0327,
                 "perSecondDbfs": [
-                    -19.3463,
-                    -20.5604,
+                    -19.4681,
+                    -20.4615,
                     -19.7996,
                     -20.0336
                 ],
                 "perBandDbfs": {
-                    "low": -35.9099,
-                    "mid": -20.4101,
-                    "high": -30.3968
+                    "low": -36.0829,
+                    "mid": -20.4214,
+                    "high": -30.3782
                 }
             },
             "soundReason": "Initial 0.1.0 golden acoustic baseline for synths.sdaw"
@@ -579,7 +609,8 @@
                         "targetDeviceId": "dev-mix-sc"
                     }
                 ],
-                "yeastRacks": []
+                "yeastRacks": [],
+                "modulations": []
             },
             "sound": {
                 "durationSeconds": 4,

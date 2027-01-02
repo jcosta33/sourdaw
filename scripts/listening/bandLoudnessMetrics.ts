@@ -35,6 +35,7 @@ export type AcousticReferenceMeasurement = {
 
 const ROUND_SCALE = 10_000;
 const BAND_NAMES: readonly BandName[] = ['low', 'mid', 'high'];
+const DURATION_TOLERANCE_SECONDS = 0.005;
 
 function round4(value: number): number {
     return Math.round(value * ROUND_SCALE) / ROUND_SCALE;
@@ -130,33 +131,42 @@ export function measureAcousticReference(
     validateInputAudio(channels, length, sampleRate);
     const loudness = measureLoudnessMetrics(channels, length, sampleRate);
     const mono = mixToMono(channels, length);
+    const integratedLufs =
+        loudness.integratedLufs === null ? null : assertFiniteMetric('integratedLufs', loudness.integratedLufs);
     return {
         durationSeconds: assertFiniteMetric('durationSeconds', length / sampleRate),
         sampleRate,
-        integratedLufs:
-            loudness.integratedLufs === null ? null : assertFiniteMetric('integratedLufs', loudness.integratedLufs),
+        integratedLufs,
         truePeakDbtp: assertFiniteMetric('truePeakDbtp', loudness.truePeakDbtp),
         perSecondDbfs: measurePerSecondDbfs(mono, sampleRate),
         perBandDbfs: measureBandDbfs(mono, sampleRate),
     };
 }
 
-function checkDelta(
-    failures: string[],
-    metric: string,
-    actual: number,
-    expected: number,
-    toleranceDb: number
-): void {
+function assertValidTolerances(tolerances: AcousticTolerances): void {
+    const entries: Array<readonly [string, number]> = [
+        ['integratedLufsDb', tolerances.integratedLufsDb],
+        ['truePeakDb', tolerances.truePeakDb],
+        ['perSecondDb', tolerances.perSecondDb],
+        ['perBandDb', tolerances.perBandDb],
+    ];
+    for (const [name, value] of entries) {
+        if (!Number.isFinite(value) || value < 0) {
+            throw new Error(`Invalid acoustic tolerance ${name}: ${String(value)}`);
+        }
+    }
+}
+
+function checkDelta(failures: string[], metric: string, actual: number, expected: number, tolerance: number): void {
     if (!Number.isFinite(actual) || !Number.isFinite(expected)) {
         failures.push(`${metric}: non-finite value (actual=${String(actual)}, expected=${String(expected)})`);
         return;
     }
     const delta = Math.abs(actual - expected);
-    if (delta > toleranceDb) {
+    if (delta > tolerance) {
         failures.push(
             `${metric}: actual=${actual.toFixed(4)} expected=${expected.toFixed(4)} ` +
-                `delta=${delta.toFixed(4)} dB > tolerance=${toleranceDb} dB`
+                `delta=${delta.toFixed(4)} > tolerance=${tolerance}`
         );
     }
 }
@@ -166,17 +176,25 @@ export function compareAcousticMeasurement(
     expected: AcousticReferenceMeasurement,
     tolerances: AcousticTolerances
 ): string[] {
+    assertValidTolerances(tolerances);
     const failures: string[] = [];
 
     if (actual.sampleRate !== expected.sampleRate) {
         failures.push(`sampleRate: actual=${actual.sampleRate} expected=${expected.sampleRate}`);
     }
+    checkDelta(
+        failures,
+        'durationSeconds',
+        actual.durationSeconds,
+        expected.durationSeconds,
+        DURATION_TOLERANCE_SECONDS
+    );
 
     if (actual.integratedLufs === null || expected.integratedLufs === null) {
         if (actual.integratedLufs !== expected.integratedLufs) {
-            failures.push(
-                `integratedLufs: actual=${String(actual.integratedLufs)} expected=${String(expected.integratedLufs)}`
-            );
+            const actualText = String(actual.integratedLufs);
+            const expectedText = String(expected.integratedLufs);
+            failures.push(`integratedLufs: actual=${actualText} expected=${expectedText}`);
         }
     } else {
         checkDelta(
@@ -191,9 +209,9 @@ export function compareAcousticMeasurement(
     checkDelta(failures, 'truePeakDbtp', actual.truePeakDbtp, expected.truePeakDbtp, tolerances.truePeakDb);
 
     if (actual.perSecondDbfs.length !== expected.perSecondDbfs.length) {
-        failures.push(
-            `perSecondDbfs.length: actual=${actual.perSecondDbfs.length} expected=${expected.perSecondDbfs.length}`
-        );
+        const aLen = actual.perSecondDbfs.length;
+        const eLen = expected.perSecondDbfs.length;
+        failures.push(`perSecondDbfs.length: actual=${aLen} expected=${eLen}`);
     } else {
         for (let index = 0; index < expected.perSecondDbfs.length; index++) {
             checkDelta(

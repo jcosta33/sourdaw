@@ -49,12 +49,13 @@ export function synthesizeBassLineWav(sampleRate = FIXTURE_SAMPLE_RATE): Uint8Ar
 
 function synthesizeFormantVocal(
     sampleRate: number,
+    durationSeconds: number,
     frequencies: readonly number[],
     formants: readonly [number, number, number]
 ): Uint8Array {
-    const length = sampleRate * CLIP_DURATION_SECONDS;
+    const length = sampleRate * durationSeconds;
     const samples = new Float32Array(length);
-    const stepSeconds = CLIP_DURATION_SECONDS / frequencies.length;
+    const stepSeconds = durationSeconds / frequencies.length;
 
     for (let frame = 0; frame < length; frame++) {
         const time = frame / sampleRate;
@@ -83,11 +84,21 @@ function synthesizeFormantVocal(
 }
 
 export function synthesizeVocalTakeAWav(sampleRate = FIXTURE_SAMPLE_RATE): Uint8Array {
-    return synthesizeFormantVocal(sampleRate, [196.0, 220.0, 246.94, 220.0], [520, 1450, 2650]);
+    return synthesizeFormantVocal(
+        sampleRate,
+        4,
+        [196.0, 220.0, 246.94, 220.0, 196.0, 220.0, 246.94, 196.0],
+        [520, 1450, 2650]
+    );
 }
 
 export function synthesizeVocalTakeBWav(sampleRate = FIXTURE_SAMPLE_RATE): Uint8Array {
-    return synthesizeFormantVocal(sampleRate, [261.63, 293.66, 329.63, 293.66], [720, 1850, 3250]);
+    return synthesizeFormantVocal(
+        sampleRate,
+        4,
+        [261.63, 293.66, 329.63, 293.66, 349.23, 329.63, 293.66, 261.63],
+        [720, 1850, 3250]
+    );
 }
 
 /** Deterministic 2 s mono multi-harmonic synth chord spanning low/mid/high bands. */

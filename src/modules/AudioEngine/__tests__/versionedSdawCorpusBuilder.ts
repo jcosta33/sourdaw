@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
-import { automationStore } from '#/modules/Automation/stores';
+import { automationStore, modulationStore } from '#/modules/Automation/stores';
 import { exportSdawFile, mutateCrdtDoc, projectCrdtToStores } from '#/modules/CrdtDocument/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { sidechainStore } from '#/modules/Routing/stores';
@@ -12,8 +12,9 @@ import { setActiveYeastDevice, yeastStore } from '#/modules/Yeast/stores';
 
 import { FIXTURE_SAMPLE_RATE, SYNTHETIC_AUDIO_BUILDERS } from '../../../../scripts/listening/syntheticAudioFixtures';
 import {
+    assertReleaseDirectoryWithinBudget,
     DEFAULT_MAX_RELEASE_BYTES,
-    measureReleaseDirectoryBytes,
+    parseReleasesIndex,
     RELEASE_MANIFEST_SCHEMA,
     RELEASES_INDEX_SCHEMA,
     type VersionedSdawProjectEntry,
@@ -47,6 +48,7 @@ async function serializeCorpusProject(def: CorpusProjectDefinition, sampleRate: 
         trackStore.set({ tracks: def.tracks, selectedTrackId: def.tracks[0]?.id ?? null, ghostClips: [] });
         midiStore.set(def.midi);
         automationStore.set({ lanes: def.automationLanes });
+        modulationStore.set({ modulators: def.modulators });
         takeLaneStore.set({ lanes: def.takeLanes });
         tempoMapStore.set({ changes: def.tempoChanges });
         sidechainStore.set({ routes: def.sidechainRoutes });
@@ -60,6 +62,15 @@ async function serializeCorpusProject(def: CorpusProjectDefinition, sampleRate: 
         const blob = exportSdawFile();
         return new Uint8Array(await blob.arrayBuffer());
     });
+}
+
+function readExistingReleases(indexPath: string): string[] {
+    try {
+        const raw: unknown = JSON.parse(readFileSync(indexPath, 'utf8'));
+        return parseReleasesIndex(raw).releases;
+    } catch {
+        return [];
+    }
 }
 
 export async function buildVersionedSdawRelease(input: {
@@ -133,25 +144,13 @@ export async function buildVersionedSdawRelease(input: {
     };
     writeFileSync(join(releaseDir, 'manifest.json'), `${JSON.stringify(manifest, null, 4)}\n`);
 
-    const releaseBytes = measureReleaseDirectoryBytes(releaseDir);
-    if (releaseBytes > DEFAULT_MAX_RELEASE_BYTES) {
-        throw new Error(
-            `Release ${input.version} directory exceeds ${DEFAULT_MAX_RELEASE_BYTES} bytes (${releaseBytes} bytes).`
-        );
-    }
+    const releaseBytes = assertReleaseDirectoryWithinBudget(releaseDir, DEFAULT_MAX_RELEASE_BYTES);
 
     const indexPath = join(releasesDir, 'manifest.json');
-    const existingReleases = (() => {
-        try {
-            const raw = JSON.parse(readFileSync(indexPath, 'utf8')) as { releases?: string[] };
-            return Array.isArray(raw.releases) ? raw.releases : [];
-        } catch {
-            return [];
-        }
-    })();
-    const releases = existingReleases.includes(input.version)
-        ? existingReleases
-        : [...existingReleases, input.version];
+    const releases = [...readExistingReleases(indexPath)];
+    if (!releases.includes(input.version)) {
+        releases.push(input.version);
+    }
     const index: VersionedSdawReleasesIndex = {
         schema: RELEASES_INDEX_SCHEMA,
         maxReleaseBytes: DEFAULT_MAX_RELEASE_BYTES,

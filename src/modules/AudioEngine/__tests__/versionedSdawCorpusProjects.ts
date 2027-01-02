@@ -1,6 +1,6 @@
 import { type TakeLaneStoreState, type Track } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
-import { type AutomationLane } from '#/modules/Automation/stores';
+import { type AutomationLane, type ModulationStoreState } from '#/modules/Automation/stores';
 import { type MidiStoreState } from '#/modules/MIDI/stores';
 import { type SidechainStoreState } from '#/modules/Routing/stores';
 import { getToasterPresetDeviceState } from '#/modules/Toaster/useCases';
@@ -17,6 +17,7 @@ export type CorpusProjectDefinition = {
     tracks: Track[];
     midi: NonNullable<MidiStoreState>;
     automationLanes: AutomationLane[];
+    modulators: ModulationStoreState['modulators'];
     takeLanes: TakeLaneStoreState['lanes'];
     tempoChanges: TempoMapStoreState['changes'];
     sidechainRoutes: SidechainStoreState['routes'];
@@ -89,16 +90,17 @@ function buildDrumsAndBassProject(): CorpusProjectDefinition {
         withoutDefaultDevice: true,
     });
     const toasterState = getToasterPresetDeviceState('init');
-    toasterTrack.devices = [
-        {
-            id: 'dev-drums-toaster',
-            name: 'Toaster',
-            type: 'toaster',
-            bypassed: false,
-            parameterValues: {},
-            ...(toasterState ? { deviceState: toasterState } : {}),
-        },
-    ];
+    const toasterDevice: Track['devices'][number] = {
+        id: 'dev-drums-toaster',
+        name: 'Toaster',
+        type: 'toaster',
+        bypassed: false,
+        parameterValues: {},
+    };
+    if (toasterState) {
+        toasterDevice.deviceState = toasterState;
+    }
+    toasterTrack.devices = [toasterDevice];
     toasterTrack.clips = [
         makeMidiClip({ id: 'clip-drums', trackId: 'track-drums', name: 'Beat', startBeat: 0, endBeat: 8 }),
     ];
@@ -195,6 +197,7 @@ function buildDrumsAndBassProject(): CorpusProjectDefinition {
                 maxValue: 1,
             },
         ],
+        modulators: [],
         takeLanes: [],
         tempoChanges: [
             { id: 'tc-0', beat: 0, tempo: 120, curve: 'instant' },
@@ -229,21 +232,48 @@ function buildVocalProject(): CorpusProjectDefinition {
         },
     ];
     vocalTrack.clips = [
-        makeAudioClip({
-            id: 'clip-vocal-a',
-            trackId: 'track-vocal',
-            name: 'Vocal Take A',
-            startBeat: 0,
-            endBeat: 4,
-            audioBufferId: 'buf-vocal-a',
-            fadeInBeats: 0.25,
-            fadeOutBeats: 0.1,
-        }),
+        {
+            ...makeAudioClip({
+                id: 'clip-vocal-a',
+                trackId: 'track-vocal',
+                name: 'Vocal Take A',
+                startBeat: 0,
+                endBeat: 8,
+                audioBufferId: 'buf-vocal-a',
+                fadeInBeats: 0.25,
+                fadeOutBeats: 0.1,
+            }),
+            kneadState: {
+                blobs: [
+                    {
+                        id: 'blob-vocal-1',
+                        startTime: 0.1,
+                        endTime: 0.9,
+                        pitchCenterCents: 6000,
+                        originalPitchCenterCents: 5800,
+                        pitchCurveCents: [5800, 6000],
+                        voicedConfidence: 0.95,
+                    },
+                    {
+                        id: 'blob-vocal-2',
+                        startTime: 1.0,
+                        endTime: 1.8,
+                        pitchCenterCents: 6200,
+                        originalPitchCenterCents: 6050,
+                        pitchCurveCents: [6050, 6200],
+                        voicedConfidence: 0.92,
+                    },
+                ],
+                retuneSpeedMs: 35,
+                humanizePercent: 10,
+                formantPreserve: true,
+            },
+        },
         makeAudioClip({
             id: 'clip-vocal-b',
             trackId: 'track-vocal',
             name: 'Vocal Take B',
-            startBeat: 4,
+            startBeat: 0,
             endBeat: 8,
             audioBufferId: 'buf-vocal-b',
             fadeInBeats: 0.1,
@@ -254,7 +284,7 @@ function buildVocalProject(): CorpusProjectDefinition {
     return {
         id: 'vocal',
         file: 'vocal.sdaw',
-        description: 'Vocal track with comped take lanes, clip fades, Knead, and EQ',
+        description: 'Vocal track with overlapping take lanes comped across 0-4 and 4-8 beats, clip fades, Knead, EQ',
         renderDurationBeats: 8,
         soundReason: 'Initial 0.1.0 golden acoustic baseline for vocal.sdaw',
         audioFiles: {
@@ -264,13 +294,14 @@ function buildVocalProject(): CorpusProjectDefinition {
         tracks: [masterTrack(), vocalTrack],
         midi: { probabilitySeed: 1, notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
         automationLanes: [],
+        modulators: [],
         takeLanes: [
             {
                 id: 'take-lane-vocal',
                 trackId: 'track-vocal',
                 takes: [
-                    { id: 'take-a', clipId: 'clip-vocal-a', name: 'Take A', startBeat: 0, endBeat: 4, selected: true },
-                    { id: 'take-b', clipId: 'clip-vocal-b', name: 'Take B', startBeat: 4, endBeat: 8, selected: false },
+                    { id: 'take-a', clipId: 'clip-vocal-a', name: 'Take A', startBeat: 0, endBeat: 8, selected: true },
+                    { id: 'take-b', clipId: 'clip-vocal-b', name: 'Take B', startBeat: 0, endBeat: 8, selected: false },
                 ],
                 activeCompRegions: [
                     { startBeat: 0, endBeat: 4, takeId: 'take-a' },
@@ -335,7 +366,7 @@ function buildSynthsProject(): CorpusProjectDefinition {
     return {
         id: 'synths',
         file: 'synths.sdaw',
-        description: 'Fermenter + Yeast MIDI arpeggiator track and filtered/automated synth audio stem',
+        description: 'Fermenter + Yeast MIDI arpeggiator track and filtered/automated/modulated synth audio stem',
         renderDurationBeats: 8,
         soundReason: 'Initial 0.1.0 golden acoustic baseline for synths.sdaw',
         audioFiles: { 'buf-synth-chord': 'audio/synth-chord.wav' },
@@ -387,6 +418,24 @@ function buildSynthsProject(): CorpusProjectDefinition {
                 collapsed: false,
                 minValue: -1,
                 maxValue: 1,
+            },
+        ],
+        modulators: [
+            {
+                id: 'mod-synth-lfo',
+                name: 'Filter LFO',
+                trackId: 'track-synth-stem',
+                kind: 'lfo',
+                config: { kind: 'lfo', waveform: 'sine', rate: 1, sync: true, phase: 0, depth: 0.6 },
+                mappings: [
+                    {
+                        targetTrackId: 'track-synth-stem',
+                        targetDeviceId: 'dev-synth-filter',
+                        targetParamId: 'filter-cutoff',
+                        amount: 0.35,
+                    },
+                ],
+                enabled: true,
             },
         ],
         takeLanes: [],
@@ -492,6 +541,7 @@ function buildMixProject(): CorpusProjectDefinition {
         tracks: [master, bus, kick, pad],
         midi: { probabilitySeed: 1, notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
         automationLanes: [],
+        modulators: [],
         takeLanes: [],
         tempoChanges: [],
         sidechainRoutes: [

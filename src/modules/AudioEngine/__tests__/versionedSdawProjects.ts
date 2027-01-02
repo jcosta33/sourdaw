@@ -25,7 +25,9 @@ import {
     takeLaneStore,
     trackStore,
 } from '#/modules/Arrangement/stores';
+import { getPluginById, quantiseDeviceParameterValue } from '#/modules/Arrangement/useCases';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
+import { setModulationDependencies } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry } from '#/modules/Command/stores';
 import {
     agentProjectInspectionPort,
@@ -39,7 +41,7 @@ import {
 import { midiStore } from '#/modules/MIDI/stores';
 import { sidechainStore } from '#/modules/Routing/stores';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
-import { readYeastRack, setActiveYeastDevice, yeastDeviceIdsInProjectOrder, yeastStore } from '#/modules/Yeast/stores';
+import { setActiveYeastDevice, yeastStore } from '#/modules/Yeast/stores';
 import {
     type ConfirmPayload,
     type NotifyPayload,
@@ -54,13 +56,17 @@ import {
 } from '../../../../scripts/listening/bandLoudnessMetrics';
 import { readWav } from '../../../../scripts/listening/readWav';
 import { type ProjectStructureSnapshot } from '../../../../scripts/listening/versionedSdawContract';
-import { audioBufferCache } from '../stores';
+import { audioBufferCache, clearRuntimeAudioBufferCache } from '../stores/audioBufferCache';
 import { importWorkletProcessor } from '../testing/importWorkletProcessor';
-import { clearRuntimeCachedAudioBuffers, renderOffline } from '../useCases';
+import { updateDeviceParam } from '../useCases/deviceControls/updateDeviceParam';
+import { engineParameterAdmissionRegistry } from '../useCases/engineParameterAdmissionRegistry';
 import {
     createNullTestRenderHarness,
     type HarnessContextOptions,
 } from '../useCases/offlineRender/__tests__/nullTestRenderHarness';
+import { renderOffline } from '../useCases/renderOffline';
+
+import { extractProjectStructureSnapshot } from './versionedSdawSnapshot';
 
 export const VERSIONED_SDAW_RELEASES_DIR = resolve(process.cwd(), 'tests/fixtures/sdaw/releases');
 
@@ -132,6 +138,43 @@ let processorsImported = false;
 let pendingWorkletOptions: AudioWorkletNodeOptions | undefined;
 let activeProcessorPort: WorkletPort | undefined;
 
+function clearGlobalLocalStorage(): void {
+    const storage: unknown = Reflect.get(globalThis, 'localStorage');
+    if (typeof storage === 'object' && storage !== null && 'clear' in storage && typeof storage.clear === 'function') {
+        storage.clear();
+    }
+}
+
+function resolveFetchUrl(input: RequestInfo | URL): string {
+    if (typeof input === 'string') {
+        return input;
+    }
+    if (input instanceof URL) {
+        return input.pathname;
+    }
+    return input.url;
+}
+
+function patchWorkletPort(port: WorkletPort): void {
+    const events = new EventTarget();
+    let handler: ((event: MessageEvent) => void) | null = null;
+    Object.defineProperties(port, {
+        onmessage: {
+            configurable: true,
+            get: () => (event: MessageEvent) => {
+                handler?.(event);
+                events.dispatchEvent(new MessageEvent('message', { data: event.data }));
+            },
+            set: (next: ((event: MessageEvent) => void) | null) => {
+                handler = next;
+            },
+        },
+        start: { configurable: true, value: () => {} },
+        addEventListener: { configurable: true, value: events.addEventListener.bind(events) },
+        removeEventListener: { configurable: true, value: events.removeEventListener.bind(events) },
+    });
+}
+
 function createWorkletPortPair(): { outer: WorkletPort; inner: WorkletPort } {
     const outer: WorkletPort = {
         onmessage: null,
@@ -174,37 +217,20 @@ function restoreGlobals(saved: SavedGlobal[]): void {
     }
 }
 
-function patchWorkletPort(port: {
-    onmessage: ((event: MessageEvent) => void) | null;
-    postMessage: (msg: unknown) => void;
-    close: () => void;
-}): void {
-    const events = new EventTarget();
-    let handler: ((event: MessageEvent) => void) | null = null;
-    Object.defineProperties(port, {
-        onmessage: {
-            configurable: true,
-            get: () => (event: MessageEvent) => {
-                handler?.(event);
-                events.dispatchEvent(new MessageEvent('message', { data: event.data }));
-            },
-            set: (next: ((event: MessageEvent) => void) | null) => {
-                handler = next;
-            },
-        },
-        start: { configurable: true, value: () => {} },
-        addEventListener: { configurable: true, value: events.addEventListener.bind(events) },
-        removeEventListener: { configurable: true, value: events.removeEventListener.bind(events) },
-    });
+function restoreOptionalGlobal(key: PropertyKey, prev: unknown): void {
+    if (prev === undefined) {
+        Reflect.deleteProperty(globalThis, key);
+    } else {
+        Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: prev });
+    }
 }
 
 async function ensureWorkletProcessorsLoaded(): Promise<void> {
     if (processorsImported) {
         return;
     }
-    processorsImported = true;
-    const prevRegister = Reflect.get(globalThis, 'registerProcessor') as unknown;
-    const prevAudioWorkletProcessor = Reflect.get(globalThis, 'AudioWorkletProcessor') as unknown;
+    const prevRegister: unknown = Reflect.get(globalThis, 'registerProcessor');
+    const prevAudioWorkletProcessor: unknown = Reflect.get(globalThis, 'AudioWorkletProcessor');
     Object.defineProperty(globalThis, 'AudioWorkletProcessor', {
         configurable: true,
         writable: true,
@@ -230,21 +256,10 @@ async function ensureWorkletProcessorsLoaded(): Promise<void> {
         await importWorkletProcessor('knead-processor');
         await importWorkletProcessor('crust-processor');
         await import('../worklets/fermenterProcessor');
+        processorsImported = true;
     } finally {
-        if (prevRegister !== undefined) {
-            Object.defineProperty(globalThis, 'registerProcessor', {
-                configurable: true,
-                writable: true,
-                value: prevRegister,
-            });
-        }
-        if (prevAudioWorkletProcessor !== undefined) {
-            Object.defineProperty(globalThis, 'AudioWorkletProcessor', {
-                configurable: true,
-                writable: true,
-                value: prevAudioWorkletProcessor,
-            });
-        }
+        restoreOptionalGlobal('registerProcessor', prevRegister);
+        restoreOptionalGlobal('AudioWorkletProcessor', prevAudioWorkletProcessor);
     }
 }
 
@@ -259,12 +274,10 @@ export async function withHarnessEnvironment<TResult>(
 
     setGlobal(saved, 'indexedDB', new IDBFactory());
     setGlobal(saved, 'IDBKeyRange', IDBKeyRange);
-    globalThis.localStorage?.clear();
+    clearGlobalLocalStorage();
     setGlobal(saved, 'Worker', UnavailableWorker);
-    setGlobal(saved, 'navigator', {
-        ...(typeof navigator === 'object' && navigator !== null ? navigator : {}),
-        locks: createControlledLockManager().locks,
-    });
+    const baseNavigator = typeof navigator !== 'undefined' ? navigator : {};
+    setGlobal(saved, 'navigator', { ...baseNavigator, locks: createControlledLockManager().locks });
     setGlobal(
         saved,
         'AudioContext',
@@ -276,8 +289,7 @@ export async function withHarnessEnvironment<TResult>(
     );
     setGlobal(saved, 'AudioBuffer', VersionedAudioBuffer);
     setGlobal(saved, 'fetch', (input: RequestInfo | URL) => {
-        const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
-        const file = SHIPPED_WASM_FILES[url];
+        const file = SHIPPED_WASM_FILES[resolveFetchUrl(input)];
         if (!file) {
             return Promise.resolve(new Response(null, { status: 404 }));
         }
@@ -368,10 +380,10 @@ export async function withHarnessEnvironment<TResult>(
     } finally {
         clearHandlerRegistry();
         configureAutomergeStoragePort(null);
-        clearRuntimeCachedAudioBuffers();
-        setActiveYeastDevice(null);
+        clearRuntimeAudioBufferCache();
+        resetStoresForBuild();
         removeCrdtDoc('root');
-        globalThis.localStorage?.clear();
+        clearGlobalLocalStorage();
         restoreGlobals(saved);
     }
 }
@@ -389,6 +401,23 @@ export function bootRuntimePorts(): void {
     configureDeviceRuntimeSink();
     configureOfflineRenderProjections();
     configureAudioEngineRuntime();
+    setModulationDependencies({
+        resolveAutomationValues: engineParameterAdmissionRegistry.resolveAutomation,
+        updateDeviceParam,
+        getPluginParamRange: (deviceType, paramId) => {
+            const paramDef = getPluginById(deviceType)?.parameters.find((param) => param.id === paramId);
+            if (!paramDef) {
+                return null;
+            }
+            return {
+                min: paramDef.minValue,
+                max: paramDef.maxValue,
+                defaultValue: paramDef.defaultValue,
+                automatable: paramDef.automatable,
+            };
+        },
+        quantiseValue: quantiseDeviceParameterValue,
+    });
     agentProjectInspectionPort.setProvider(captureAgentProjectInspectionState);
 }
 
@@ -397,7 +426,7 @@ export function resetStoresForBuild(): void {
     transportStore.set({ ...defaultTransportState, tempo: 120, playheadPosition: 0 });
     tempoMapStore.set({ changes: [] });
     automationStore.set({ lanes: [] });
-    modulationStore.set({ modulators: [], mappings: [] });
+    modulationStore.set({ modulators: [] });
     takeLaneStore.set({ lanes: [] });
     gainEnvelopeStore.set({ envelopes: {} });
     markerStore.set({ markers: [], sections: [] });
@@ -408,94 +437,12 @@ export function resetStoresForBuild(): void {
     yeastStore.set({ processors: [], uiLevel: 1 });
 }
 
-export function extractProjectStructureSnapshot(): ProjectStructureSnapshot {
-    const tracks = (trackStore.value?.tracks ?? []).map((track) => ({
-        id: track.id,
-        name: track.name,
-        kind: track.kind,
-        gain: track.gain,
-        pan: track.pan,
-        muted: track.muted,
-        outputId: track.outputId,
-        clips: track.clips.map((clip) => ({
-            id: clip.id,
-            type: clip.type,
-            startBeat: clip.startBeat,
-            endBeat: clip.endBeat,
-            fadeInBeats: clip.fadeInBeats,
-            fadeOutBeats: clip.fadeOutBeats,
-            audioBufferId: clip.audioBufferId ?? null,
-        })),
-        devices: track.devices.map((device) => ({
-            id: device.id,
-            type: device.type,
-            bypassed: device.bypassed,
-            parameterValues: Object.fromEntries(
-                Object.entries(device.parameterValues).sort(([a], [b]) => a.localeCompare(b))
-            ),
-        })),
-        sends: track.sends.map((send) => ({
-            busId: send.busId,
-            gain: send.level,
-            preFader: send.preFader,
-        })),
-    }));
-
-    const automationLanes = (automationStore.value?.lanes ?? []).map((lane) => ({
-        trackId: lane.trackId,
-        parameterId: lane.parameterId,
-        enabled: lane.enabled,
-        points: lane.points.map((point) => ({ beat: point.beat, value: point.value })),
-    }));
-
-    const takeLanesByTrack = new Map<string, { laneCount: number; compRegionCount: number }>();
-    for (const lane of takeLaneStore.value?.lanes ?? []) {
-        const current = takeLanesByTrack.get(lane.trackId) ?? { laneCount: 0, compRegionCount: 0 };
-        current.laneCount += 1;
-        current.compRegionCount += lane.activeCompRegions.length;
-        takeLanesByTrack.set(lane.trackId, current);
-    }
-    const takeLanes = [...takeLanesByTrack.entries()].map(([trackId, counts]) => ({
-        trackId,
-        laneCount: counts.laneCount,
-        compRegionCount: counts.compRegionCount,
-    }));
-
-    const tempoEvents = (tempoMapStore.value?.changes ?? []).map((change) => ({
-        beat: change.beat,
-        bpm: change.tempo,
-    }));
-
-    const sidechainRoutes = (sidechainStore.value?.routes ?? []).map((route) => ({
-        sourceTrackId: route.sourceTrackId,
-        targetTrackId: route.targetTrackId,
-        targetDeviceId: route.targetDeviceId,
-    }));
-
-    const yeastRacks = yeastDeviceIdsInProjectOrder()
-        .slice()
-        .sort((a, b) => a.localeCompare(b))
-        .map((deviceId) => ({
-            deviceId,
-            processorTypes: readYeastRack(deviceId).processors.map((processor) => processor.type),
-        }));
-
-    return {
-        tracks,
-        automationLanes,
-        takeLanes,
-        tempoEvents,
-        sidechainRoutes,
-        yeastRacks,
-    };
-}
-
 export function projectIdForEntry(id: string): string {
     return `sourdaw-versioned-sdaw-${id}`;
 }
 
 function loadWavBuffersIntoCache(audioFiles: Record<string, Uint8Array>): void {
-    clearRuntimeCachedAudioBuffers();
+    clearRuntimeAudioBufferCache();
     for (const [bufferId, wavBytes] of Object.entries(audioFiles)) {
         const wav = readWav(wavBytes);
         const buffer = new VersionedAudioBuffer({
