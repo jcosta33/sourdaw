@@ -93,19 +93,6 @@ function isSafeRelativePath(path: string): boolean {
     return path !== '' && path !== '..' && !path.startsWith('../') && !isAbsolute(path);
 }
 
-function toRepoRelative(root: string, canonicalRoot: string, moduleId: string): string | undefined {
-    if (!isAbsolute(moduleId)) {
-        return undefined;
-    }
-    const direct = relative(root, moduleId).split(sep).join('/');
-    if (isSafeRelativePath(direct)) {
-        return direct;
-    }
-    // A tmpdir on macOS can be spelled through a symlink; compare real paths before rejecting.
-    const canonical = relative(canonicalRoot, realpathSync(moduleId)).split(sep).join('/');
-    return isSafeRelativePath(canonical) ? canonical : undefined;
-}
-
 function v1SpecsFrom(
     root: string,
     canonicalRoot: string,
@@ -113,7 +100,7 @@ function v1SpecsFrom(
 ): string[] {
     const paths = new Set<string>();
     for (const specification of specifications) {
-        const path = toRepoRelative(root, canonicalRoot, specification.moduleId);
+        const path = toRepoRelativeClean(root, canonicalRoot, specification.moduleId);
         if (path !== undefined && isV1UnitSpecPath(path)) {
             paths.add(path);
         }
@@ -129,7 +116,7 @@ function assertSpecFilterPopulation(
 ): void {
     const matched = new Set<string>();
     for (const specification of specifications) {
-        const path = toRepoRelative(root, canonicalRoot, specification.moduleId);
+        const path = toRepoRelativeClean(root, canonicalRoot, specification.moduleId);
         if (path === undefined) {
             throw new Error(
                 `affected-unit spec filters matched a spec outside the checkout: ${specification.moduleId}`
@@ -152,7 +139,7 @@ function assertSpecFilterPopulation(
 function repoRelativePaths(root: string, canonicalRoot: string, dependencies: readonly string[]): string[] {
     const paths = new Set<string>();
     for (const dependency of dependencies) {
-        const path = toRepoRelative(root, canonicalRoot, dependency);
+        const path = toRepoRelativeClean(root, canonicalRoot, dependency);
         if (path !== undefined && isSafeRelativePath(path)) {
             paths.add(path);
         }
@@ -177,14 +164,12 @@ type VitestProject = VitestInstance['projects'][number];
 type ProjectEnvironment = VitestProject['vite']['environments'][string];
 
 const BUILTIN_VITEST_ENVIRONMENTS = new Set(['node', 'jsdom', 'happy-dom', 'edge-runtime']);
-const VITEST_ENV_DOCBLOCK_PATTERN = /@vitest-environment\s+([^\s*/]+)/u;
+const VITEST_ENV_DOCBLOCK_PATTERN = /@(?:vitest|jest)-environment\s+([^\s*/]+)/u;
+
+const EXPECTED_FS_ERROR_CODES = new Set<unknown>(['ENOENT', 'ENOTDIR', 'EISDIR', 'EACCES']);
 
 function isExpectedFsLookupError(error: unknown): boolean {
-    if (!(error instanceof Error) || !('code' in error)) {
-        return false;
-    }
-    const { code } = error;
-    return code === 'ENOENT' || code === 'ENOTDIR' || code === 'EISDIR' || code === 'EACCES';
+    return error instanceof Error && 'code' in error && EXPECTED_FS_ERROR_CODES.has(error.code);
 }
 
 function cleanModuleId(id: string): string | undefined {
@@ -226,20 +211,14 @@ function collectProjectRootFiles(
     for (const project of projects) {
         const { config } = project;
         const globalSetup = Array.isArray(config.globalSetup) ? config.globalSetup : [config.globalSetup];
-        const candidates: (string | undefined)[] = [
+        for (const entry of [
             ...globalSetup,
             ...config.setupFiles,
             ...config.snapshotSerializers,
             config.runner,
             config.snapshotEnvironment,
             typeof config.diff === 'string' ? config.diff : undefined,
-        ];
-        if (config.environment !== '' && !BUILTIN_VITEST_ENVIRONMENTS.has(config.environment)) {
-            if (config.environment.startsWith('.') || isAbsolute(config.environment)) {
-                candidates.push(resolve(project.config.root, config.environment));
-            }
-        }
-        for (const entry of candidates) {
+        ]) {
             if (entry === undefined || entry === '') {
                 continue;
             }
@@ -252,10 +231,17 @@ function collectProjectRootFiles(
     return rootFiles;
 }
 
-function hasGlobalFailClosedInput(relatedPaths: ReadonlySet<string>, configDependencies: readonly string[]): boolean {
+function hasGlobalFailClosedInput(
+    canonicalRoot: string,
+    relatedPaths: ReadonlySet<string>,
+    configDependencies: readonly string[]
+): boolean {
     const configDependencySet = new Set(configDependencies);
     for (const path of relatedPaths) {
-        if (configDependencySet.has(path)) {
+        if (
+            configDependencySet.has(path) ||
+            lstatSync(join(canonicalRoot, path), { throwIfNoEntry: false }) === undefined
+        ) {
             return true;
         }
         const name = basename(path);
@@ -272,20 +258,13 @@ function hasCustomEnvironmentDocblock(file: string, graphView: ModuleGraphView):
         return true;
     }
     const match = VITEST_ENV_DOCBLOCK_PATTERN.exec(source);
-    if (match === null) {
-        return false;
-    }
-    const environmentName = match[1];
-    return environmentName === undefined || !BUILTIN_VITEST_ENVIRONMENTS.has(environmentName);
+    return match !== null && !BUILTIN_VITEST_ENVIRONMENTS.has(match[1] ?? '');
 }
 
 function addMapSetEntry<KeyType, ValueType>(map: Map<KeyType, Set<ValueType>>, key: KeyType, value: ValueType): void {
-    let entries = map.get(key);
-    if (entries === undefined) {
-        entries = new Set();
-        map.set(key, entries);
-    }
+    const entries = map.get(key) ?? new Set<ValueType>();
     entries.add(value);
+    map.set(key, entries);
 }
 
 function nodeRepoPath(
@@ -294,16 +273,23 @@ function nodeRepoPath(
     node: { file: string | null; id: string | null }
 ): string | undefined {
     const raw = node.file ?? node.id;
-    return raw === null ? undefined : toRepoRelativeClean(root, canonicalRoot, raw);
+    if (raw === null) {
+        return undefined;
+    }
+    return toRepoRelativeClean(root, canonicalRoot, raw);
 }
 
 function collectEnvironmentEdges(
     root: string,
     canonicalRoot: string,
     environment: ProjectEnvironment,
-    importersByFile: Map<string, Set<string>>,
-    environmentsByFile: Map<string, Set<ProjectEnvironment>>
+    edgeMaps: {
+        importersByFile: Map<string, Set<string>>;
+        importedByFile: Map<string, Set<string>>;
+        environmentsByFile: Map<string, Set<ProjectEnvironment>>;
+    }
 ): void {
+    const { importersByFile, importedByFile, environmentsByFile } = edgeMaps;
     for (const moduleNode of environment.moduleGraph.idToModuleMap.values()) {
         const filePath = nodeRepoPath(root, canonicalRoot, moduleNode);
         if (filePath === undefined) {
@@ -314,6 +300,7 @@ function collectEnvironmentEdges(
             const importerPath = nodeRepoPath(root, canonicalRoot, importerNode);
             if (importerPath !== undefined && importerPath !== filePath) {
                 addMapSetEntry(importersByFile, filePath, importerPath);
+                addMapSetEntry(importedByFile, importerPath, filePath);
                 addMapSetEntry(environmentsByFile, importerPath, environment);
             }
         }
@@ -321,6 +308,7 @@ function collectEnvironmentEdges(
             const importedPath = nodeRepoPath(root, canonicalRoot, importedNode);
             if (importedPath !== undefined && importedPath !== filePath) {
                 addMapSetEntry(importersByFile, importedPath, filePath);
+                addMapSetEntry(importedByFile, filePath, importedPath);
             }
         }
     }
@@ -336,10 +324,10 @@ async function resolveWithEnvironments(
 ): Promise<ResolvedSpecifier> {
     const importerAbs = resolve(canonicalRoot, importer).split(sep).join('/');
     const preferred = environmentsByFile.get(importer);
-    const candidates =
-        preferred === undefined
-            ? allEnvironments
-            : [...preferred, ...allEnvironments.filter((environment) => !preferred.has(environment))];
+    let candidates = allEnvironments;
+    if (preferred !== undefined) {
+        candidates = [...preferred, ...allEnvironments.filter((environment) => !preferred.has(environment))];
+    }
     for (const environment of candidates) {
         let resolved = null;
         try {
@@ -363,32 +351,34 @@ async function resolveWithEnvironments(
         const localPath = toRepoRelativeClean(root, canonicalRoot, cleaned);
         return localPath === undefined ? { kind: 'external' } : { kind: 'local', path: localPath };
     }
-    return specifier.startsWith('node:') ? { kind: 'external' } : { kind: 'unresolved' };
+    if (specifier.startsWith('node:')) {
+        return { kind: 'external' };
+    }
+    return { kind: 'unresolved' };
 }
 
 function buildVitestModuleGraphView(
     root: string,
     canonicalRoot: string,
     projects: readonly VitestProject[]
-): ModuleGraphView {
+): { graphView: ModuleGraphView; importedByFile: ReadonlyMap<string, ReadonlySet<string>> } {
     const importersByFile = new Map<string, Set<string>>();
+    const importedByFile = new Map<string, Set<string>>();
     const environmentsByFile = new Map<string, Set<ProjectEnvironment>>();
+    const edgeMaps = { importersByFile, importedByFile, environmentsByFile };
     const allEnvironments: ProjectEnvironment[] = [];
-    const seenEnvironments = new Set<ProjectEnvironment>();
-
     for (const project of projects) {
         for (const environment of Object.values(project.vite.environments)) {
-            if (!seenEnvironments.has(environment)) {
-                seenEnvironments.add(environment);
+            if (!allEnvironments.includes(environment)) {
                 allEnvironments.push(environment);
             }
-            collectEnvironmentEdges(root, canonicalRoot, environment, importersByFile, environmentsByFile);
+            collectEnvironmentEdges(root, canonicalRoot, environment, edgeMaps);
         }
     }
 
     const emptyImporters = new Set<string>();
     const resolutionCache = new Map<string, Promise<ResolvedSpecifier>>();
-    return {
+    const graphView: ModuleGraphView = {
         getImporters: (file: string) => importersByFile.get(file) ?? emptyImporters,
         resolveSpecifier: (importer: string, specifier: string) => {
             const cacheKey = `${importer}\0${specifier}`;
@@ -397,12 +387,7 @@ function buildVitestModuleGraphView(
                 return cached;
             }
             const pending = resolveWithEnvironments(
-                root,
-                canonicalRoot,
-                importer,
-                specifier,
-                environmentsByFile,
-                allEnvironments
+                root, canonicalRoot, importer, specifier, environmentsByFile, allEnvironments
             );
             resolutionCache.set(cacheKey, pending);
             return pending;
@@ -422,6 +407,36 @@ function buildVitestModuleGraphView(
             }
         },
     };
+    return { graphView, importedByFile };
+}
+
+async function hasTransitiveDynamicRef(
+    entryFile: string,
+    importedByFile: ReadonlyMap<string, ReadonlySet<string>>,
+    affectedFiles: ReadonlySet<string>,
+    graphView: ModuleGraphView,
+    cache: Map<string, boolean>
+): Promise<boolean> {
+    const visited = new Set<string>([entryFile]);
+    const queue = [entryFile];
+    for (let head = 0; head < queue.length; head += 1) {
+        const file = queue[head];
+        if (file === undefined) {
+            continue;
+        }
+        const hasDynamic = cache.get(file) ?? (await hasDynamicOrOpaqueReferenceToAny(file, affectedFiles, graphView));
+        cache.set(file, hasDynamic);
+        if (hasDynamic) {
+            return true;
+        }
+        for (const dep of importedByFile.get(file) ?? []) {
+            if (!visited.has(dep)) {
+                visited.add(dep);
+                queue.push(dep);
+            }
+        }
+    }
+    return false;
 }
 
 async function pruneSelectedSpecs(
@@ -432,22 +447,29 @@ async function pruneSelectedSpecs(
     relatedPaths: ReadonlySet<string>,
     vitestSelectedSpecs: string[]
 ): Promise<string[]> {
-    if (vitestSelectedSpecs.length === 0 || hasGlobalFailClosedInput(relatedPaths, configDependencies)) {
-        return vitestSelectedSpecs;
-    }
-    const hasDeletedInput = [...relatedPaths].some(
-        (path) => lstatSync(join(canonicalRoot, path), { throwIfNoEntry: false }) === undefined
+    const hasCustomEnv = vitest.projects.some(
+        (project) => project.config.environment !== '' && !BUILTIN_VITEST_ENVIRONMENTS.has(project.config.environment)
     );
-    if (hasDeletedInput) {
+    if (
+        vitestSelectedSpecs.length === 0 ||
+        hasCustomEnv ||
+        hasGlobalFailClosedInput(canonicalRoot, relatedPaths, configDependencies)
+    ) {
         return vitestSelectedSpecs;
     }
     const projectRootFiles = collectProjectRootFiles(root, canonicalRoot, vitest.projects);
-    const graphView = buildVitestModuleGraphView(root, canonicalRoot, vitest.projects);
+    const { graphView, importedByFile } = buildVitestModuleGraphView(root, canonicalRoot, vitest.projects);
     const affectedFiles = await propagateSymbolAwareAffectedFiles([...relatedPaths], graphView);
+    for (const file of affectedFiles) {
+        if (file.split('/').includes('__mocks__')) {
+            return vitestSelectedSpecs;
+        }
+    }
+    const dynamicCache = new Map<string, boolean>();
     for (const rootFile of projectRootFiles) {
         if (
             affectedFiles.has(rootFile) ||
-            (await hasDynamicOrOpaqueReferenceToAny(rootFile, affectedFiles, graphView))
+            (await hasTransitiveDynamicRef(rootFile, importedByFile, affectedFiles, graphView, dynamicCache))
         ) {
             return vitestSelectedSpecs;
         }
@@ -457,7 +479,7 @@ async function pruneSelectedSpecs(
         if (
             affectedFiles.has(spec) ||
             hasCustomEnvironmentDocblock(spec, graphView) ||
-            (await hasDynamicOrOpaqueReferenceToAny(spec, affectedFiles, graphView))
+            (await hasTransitiveDynamicRef(spec, importedByFile, affectedFiles, graphView, dynamicCache))
         ) {
             retained.push(spec);
         }
@@ -489,14 +511,13 @@ function createSelectAffected(
             return { selectedSpecs: [], dependencyIndex: [] };
         }
 
-        const filters = new Set<string>();
-        for (const spec of unitSpecs) {
-            filters.add(resolve(root, spec).split(sep).join('/'));
-            filters.add(resolve(canonicalRoot, spec).split(sep).join('/'));
-        }
-        const filterPaths = [...filters];
-        const matchedSpecifications = await vitest.globTestSpecifications(filterPaths);
-        assertSpecFilterPopulation(root, canonicalRoot, matchedSpecifications, unitSpecs);
+        const filterPaths = [
+            ...new Set(unitSpecs.flatMap((spec) => [
+                resolve(root, spec).split(sep).join('/'),
+                resolve(canonicalRoot, spec).split(sep).join('/'),
+            ])),
+        ];
+        assertSpecFilterPopulation(root, canonicalRoot, await vitest.globTestSpecifications(filterPaths), unitSpecs);
 
         const relatedPaths = new Set(paths);
         if (paths.some(isStylesheetInput)) {
@@ -520,12 +541,7 @@ function createSelectAffected(
         }
         const vitestSelectedSpecs = v1SpecsFrom(root, canonicalRoot, specifications);
         const selectedSpecs = await pruneSelectedSpecs(
-            root,
-            canonicalRoot,
-            vitest,
-            configDependencies,
-            relatedPaths,
-            vitestSelectedSpecs
+            root, canonicalRoot, vitest, configDependencies, relatedPaths, vitestSelectedSpecs
         );
         return {
             selectedSpecs,
@@ -558,37 +574,23 @@ export async function openAffectedUnitGraph(root: string): Promise<AffectedUnitG
         root,
         watch: false,
         changed: true,
-        experimental: {
-            vcsProvider,
-            // The dependency index must come from the resolved graph, not a recorded cache.
-            recordDependencies: false,
-        },
+        experimental: { vcsProvider, recordDependencies: false },
     });
     try {
         const canonicalRoot = realpathSync(root);
-        const collected = await vitest.globTestSpecifications();
-        const unitSpecs = v1SpecsFrom(root, canonicalRoot, collected);
+        const unitSpecs = v1SpecsFrom(root, canonicalRoot, await vitest.globTestSpecifications());
         const configDependencies = repoRelativePaths(root, canonicalRoot, [
             ...vitest.vite.config.configFileDependencies,
             ...vitest.projects.flatMap((project) => project.vite.config.configFileDependencies),
         ]);
-        const selectAffected = createSelectAffected(
-            root,
-            canonicalRoot,
-            vitest,
-            unitSpecs,
-            configDependencies,
-            queryState
-        );
+        const selectAffected = createSelectAffected(root, canonicalRoot, vitest, unitSpecs, configDependencies, queryState);
         return {
             totalUnitSpecs: unitSpecs.length,
             unitSpecs,
             engineVersions: readAffectedUnitEngineVersions(),
             configDependencies,
             selectAffected,
-            close: async () => {
-                await vitest.close();
-            },
+            close: () => vitest.close(),
         };
     } catch (error) {
         await vitest.close();

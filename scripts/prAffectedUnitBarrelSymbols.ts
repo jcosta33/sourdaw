@@ -45,16 +45,11 @@ type DirtyState = {
     dirtySymbols: Set<string>;
 };
 
-const JS_TS_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'] as const;
-const DECLARATION_EXTENSIONS = ['.d.ts', '.d.mts', '.d.cts'] as const;
 const VITEST_MODULE_METHODS = new Set(['mock', 'doMock', 'unmock', 'doUnmock', 'importActual', 'importMock']);
 const AST_ERROR_FLAGS = ts.NodeFlags.ThisNodeHasError | ts.NodeFlags.ThisNodeOrAnySubNodesHasError;
 
 function isEligibleJsTsFile(file: string): boolean {
-    return (
-        !DECLARATION_EXTENSIONS.some((extension) => file.endsWith(extension)) &&
-        JS_TS_EXTENSIONS.some((extension) => file.endsWith(extension))
-    );
+    return !/\.d\.[cm]?ts$/u.test(file) && /\.(?:[cm]?[jt]s|[jt]sx)$/u.test(file);
 }
 
 const SCRIPT_KIND_BY_EXTENSION: Readonly<Record<string, ts.ScriptKind>> = {
@@ -135,14 +130,8 @@ function extractBarrelExportEntries(statement: ts.ExportDeclaration): ParsedBarr
     const entries: ParsedBarrelEntry[] = [];
     for (const element of exportClause.elements) {
         if (!element.isTypeOnly) {
-            entries.push({
-                specifier,
-                spec: {
-                    kind: 'named',
-                    exportedName: element.name.text,
-                    importedName: (element.propertyName ?? element.name).text,
-                },
-            });
+            const importedName = (element.propertyName ?? element.name).text;
+            entries.push({ specifier, spec: { kind: 'named', exportedName: element.name.text, importedName } });
         }
     }
     return entries;
@@ -284,10 +273,10 @@ function isImportMetaGlobCall(expression: ts.Expression): boolean {
 }
 
 function isDynamicModuleCall(expression: ts.Expression): boolean {
-    if (expression.kind === ts.SyntaxKind.ImportKeyword) {
-        return true;
-    }
-    if (ts.isIdentifier(expression) && expression.text === 'require') {
+    if (
+        expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(expression) && expression.text === 'require')
+    ) {
         return true;
     }
     return (
@@ -304,10 +293,13 @@ function buildConsumerAstSummary(file: string, source: string | undefined): Cons
     }
     const staticEdges: StaticConsumerEdge[] = [];
     for (const statement of sourceFile.statements) {
-        if (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) {
-            const edge = ts.isImportDeclaration(statement)
-                ? staticEdgeFromImport(statement)
-                : staticEdgeFromExport(statement);
+        if (ts.isImportDeclaration(statement)) {
+            const edge = staticEdgeFromImport(statement);
+            if (edge !== undefined) {
+                staticEdges.push(edge);
+            }
+        } else if (ts.isExportDeclaration(statement)) {
+            const edge = staticEdgeFromExport(statement);
             if (edge !== undefined) {
                 staticEdges.push(edge);
             }
@@ -317,11 +309,9 @@ function buildConsumerAstSummary(file: string, source: string | undefined): Cons
     const dynamicSpecifiers: string[] = [];
     const visit = (node: ts.Node): void => {
         if (ts.isImportEqualsDeclaration(node) && !node.isTypeOnly) {
-            if (
-                ts.isExternalModuleReference(node.moduleReference) &&
-                ts.isStringLiteralLike(node.moduleReference.expression)
-            ) {
-                dynamicSpecifiers.push(node.moduleReference.expression.text);
+            const ref = node.moduleReference;
+            if (ts.isExternalModuleReference(ref) && ts.isStringLiteralLike(ref.expression)) {
+                dynamicSpecifiers.push(ref.expression.text);
             } else {
                 hasOpaqueDynamicImport = true;
             }
@@ -362,15 +352,13 @@ async function hasMatchingDynamicReference(
     return false;
 }
 
-export async function hasDynamicOrOpaqueReferenceToAny(
+export function hasDynamicOrOpaqueReferenceToAny(
     file: string,
     targets: ReadonlySet<string>,
     graph: ModuleGraphView
 ): Promise<boolean> {
     const summary = buildConsumerAstSummary(file, graph.readSource(file));
-    return hasMatchingDynamicReference(file, targets, summary, (importer, specifier) =>
-        graph.resolveSpecifier(importer, specifier)
-    );
+    return hasMatchingDynamicReference(file, targets, summary, graph.resolveSpecifier);
 }
 
 async function analyzeConsumerUsage(
@@ -379,14 +367,16 @@ async function analyzeConsumerUsage(
     summary: ConsumerAstSummary,
     resolveCached: (importer: string, specifier: string) => Promise<ResolvedSpecifier>
 ): Promise<ConsumerUsage> {
-    const dynamicHit = await hasMatchingDynamicReference(consumerFile, new Set([targetBarrel]), summary, resolveCached);
-    if (dynamicHit) {
+    if (await hasMatchingDynamicReference(consumerFile, new Set([targetBarrel]), summary, resolveCached)) {
         return { kind: 'whole' };
     }
     let matchedTarget = false;
     const referencedSymbols = new Set<string>();
     for (const edge of summary.staticEdges) {
         const resolved = await resolveCached(consumerFile, edge.specifier);
+        if (resolved.kind === 'unresolved') {
+            return { kind: 'whole' };
+        }
         if (resolved.kind !== 'local' || resolved.path !== targetBarrel) {
             continue;
         }
@@ -428,13 +418,11 @@ function markSymbolDirty(state: DirtyState, symbolName: string): boolean {
 }
 
 function isBarrelSymbolDirty(barrel: ParsedPureBarrel, state: DirtyState, symbolName: string): boolean {
-    if (state.wholeFileDirty || state.dirtySymbols.has(symbolName)) {
-        return true;
-    }
-    if (state.wildcardDirty) {
-        return !barrel.explicitExportNames.has(symbolName);
-    }
-    return false;
+    return (
+        state.wholeFileDirty ||
+        state.dirtySymbols.has(symbolName) ||
+        (state.wildcardDirty && !barrel.explicitExportNames.has(symbolName))
+    );
 }
 
 function propagateStarEntry(importerState: DirtyState, sourceState: DirtyState): boolean {
@@ -497,6 +485,18 @@ type PropagationContext = {
     getConsumerSummary: (file: string) => ConsumerAstSummary;
 };
 
+function isConsumerUsageAffected(usage: ConsumerUsage, barrel: ParsedPureBarrel, state: DirtyState): boolean {
+    if (usage.kind === 'whole') {
+        return true;
+    }
+    for (const symbolName of usage.symbols) {
+        if (isBarrelSymbolDirty(barrel, state, symbolName)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 async function propagateFromDirtyFile(file: string, context: PropagationContext): Promise<void> {
     const fileState = context.dirtyStates.get(file);
     if (fileState === undefined) {
@@ -527,10 +527,7 @@ async function propagateFromDirtyFile(file: string, context: PropagationContext)
             context.getConsumerSummary(importer),
             context.resolveCached
         );
-        const isAffected =
-            usage.kind === 'whole' ||
-            [...usage.symbols].some((symbolName) => isBarrelSymbolDirty(fileBarrel, fileState, symbolName));
-        if (isAffected && markWholeFileDirty(importerState)) {
+        if (isConsumerUsageAffected(usage, fileBarrel, fileState) && markWholeFileDirty(importerState)) {
             context.enqueue(importer);
         }
     }
@@ -545,9 +542,9 @@ function memoizeMap<KeyType, ValueType>(
     if (existing !== undefined) {
         return existing;
     }
-    const value = compute();
-    cache.set(key, value);
-    return value;
+    const created = compute();
+    cache.set(key, created);
+    return created;
 }
 
 export async function propagateSymbolAwareAffectedFiles(
@@ -560,16 +557,15 @@ export async function propagateSymbolAwareAffectedFiles(
     const resolveCache = new Map<string, Promise<ResolvedSpecifier>>();
     const barrelCache = new Map<string, Promise<ParsedPureBarrel | null>>();
     const consumerCache = new Map<string, ConsumerAstSummary>();
-    const enqueue = (file: string): void => {
-        if (!inQueue.has(file)) {
-            inQueue.add(file);
-            queue.push(file);
-        }
-    };
     const context: PropagationContext = {
         graph,
         dirtyStates,
-        enqueue,
+        enqueue: (file) => {
+            if (!inQueue.has(file)) {
+                inQueue.add(file);
+                queue.push(file);
+            }
+        },
         resolveCached: (importer, specifier) =>
             memoizeMap(resolveCache, `${importer}\0${specifier}`, () => graph.resolveSpecifier(importer, specifier)),
         getPureBarrel: (file) =>
@@ -580,7 +576,7 @@ export async function propagateSymbolAwareAffectedFiles(
 
     for (const file of changedFiles) {
         if (markWholeFileDirty(getOrCreateDirtyState(dirtyStates, file))) {
-            enqueue(file);
+            context.enqueue(file);
         }
     }
     for (let head = 0; head < queue.length; head += 1) {
@@ -591,9 +587,11 @@ export async function propagateSymbolAwareAffectedFiles(
         }
     }
 
-    return new Set(
-        [...dirtyStates.entries()]
-            .filter(([, state]) => state.wholeFileDirty || state.wildcardDirty || state.dirtySymbols.size > 0)
-            .map(([file]) => file)
-    );
+    const affected = new Set<string>();
+    for (const [file, state] of dirtyStates) {
+        if (state.wholeFileDirty || state.wildcardDirty || state.dirtySymbols.size > 0) {
+            affected.add(file);
+        }
+    }
+    return affected;
 }

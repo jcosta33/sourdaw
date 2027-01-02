@@ -312,7 +312,8 @@ describe('propagateSymbolAwareAffectedFiles', () => {
         const badSyntaxBarrelGraph = createFixtureGraph({
             files: {
                 'src/leafA.ts': 'export const a = 1;\n',
-                'src/barrel.ts': "export { a } from './leafA';\nexport { b as } from './leafB';\n",
+                'src/leafB.ts': 'export const b = 2;\n',
+                'src/barrel.ts': "export { a } from './leafA';\nexport { b } from './leafB';\ntype Broken = ;\n",
                 'src/specB.spec.ts': "import { b } from './barrel';\nvoid b;\n",
             },
             importers: {
@@ -455,17 +456,23 @@ describe('propagateSymbolAwareAffectedFiles', () => {
         const emptyExportBarrelGraph = createFixtureGraph({
             files: {
                 'src/leafA.ts': 'export const a = 1;\n',
-                'src/barrel.ts': "export { a } from './leafA';\nexport {} from './missing';\n",
+                'src/leafB.ts': 'export const b = 2;\n',
+                'src/barrel.ts': [
+                    "export { a } from './leafA';",
+                    "export { b } from './leafB';",
+                    "export {} from './leafB';",
+                    '',
+                ].join('\n'),
                 'src/specA.spec.ts': "import { a } from './barrel';\nvoid a;\n",
+                'src/specB.spec.ts': "import { b } from './barrel';\nvoid b;\n",
             },
             importers: {
                 'src/leafA.ts': ['src/barrel.ts'],
-                'src/barrel.ts': ['src/specA.spec.ts'],
+                'src/barrel.ts': ['src/specA.spec.ts', 'src/specB.spec.ts'],
             },
-            unresolved: ['./missing'],
         });
         expect(
-            (await propagateSymbolAwareAffectedFiles(['src/leafA.ts'], emptyExportBarrelGraph)).has('src/specA.spec.ts')
+            (await propagateSymbolAwareAffectedFiles(['src/leafA.ts'], emptyExportBarrelGraph)).has('src/specB.spec.ts')
         ).toBe(true);
     });
 
