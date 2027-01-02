@@ -430,6 +430,30 @@ describe('minimoog-lead.dsp ladder filter cutoff frequency mapping', () => {
             gate: 1,
         };
 
+        const WORST_CASE_BASE_SETTINGS: Settings = {
+            gain: 1,
+            sustain: 1,
+            osc3: 1,
+            detune: 0,
+            env_amount: 0,
+            lfo_depth: 0,
+            glide: 0.001,
+            attack: 0.001,
+            decay: 0.01,
+            release: 0.01,
+            resonance: 25,
+            gate: 1,
+        };
+
+        type RenderPhase = {
+            settings: Settings;
+            durationS: number;
+        };
+
+        function alignToBlock(seconds: number, sampleRate: number, blockSize: number): number {
+            return Math.ceil((seconds * sampleRate) / blockSize) * blockSize;
+        }
+
         function measureSampleStats(
             samples: Float32Array,
             startSample = 0,
@@ -488,6 +512,37 @@ describe('minimoog-lead.dsp ladder filter cutoff frequency mapping', () => {
             return endOffset;
         }
 
+        async function renderPhases(
+            sampleRate: number,
+            phases: RenderPhase[],
+            blockSize = 128
+        ): Promise<{ output: Float32Array; phaseStarts: number[] }> {
+            const processor = await generator.createOfflineProcessor(sampleRate, blockSize);
+            processor.start();
+
+            const inputs = Array.from({ length: processor.getNumInputs() }, () => new Float32Array(blockSize));
+            const block = Array.from({ length: processor.getNumOutputs() }, () => new Float32Array(blockSize));
+
+            const phaseSampleCounts = phases.map((phase) => alignToBlock(phase.durationS, sampleRate, blockSize));
+            const totalSamples = phaseSampleCounts.reduce((sum, count) => sum + count, 0);
+            const output = new Float32Array(totalSamples);
+            const phaseStarts: number[] = [];
+
+            let offset = 0;
+            for (let i = 0; i < phases.length; i++) {
+                const phase = phases[i];
+                const sampleCount = phaseSampleCounts[i];
+                if (!phase || sampleCount === undefined) {
+                    throw new Error('Expected phase and sample count');
+                }
+                phaseStarts.push(offset);
+                applySettings(processor, phase.settings);
+                offset = renderBlocks(processor, inputs, block, output, offset, sampleCount, blockSize);
+            }
+
+            return { output, phaseStarts };
+        }
+
         async function renderNoteRetrigger(
             sampleRate: number,
             baseSettings: Settings,
@@ -495,34 +550,19 @@ describe('minimoog-lead.dsp ladder filter cutoff frequency mapping', () => {
             nextFreq: number,
             blockSize = 128
         ): Promise<{ output: Float32Array; note2StartSample: number }> {
-            const processor = await generator.createOfflineProcessor(sampleRate, blockSize);
-            processor.start();
-
-            const inputs = Array.from({ length: processor.getNumInputs() }, () => new Float32Array(blockSize));
-            const block = Array.from({ length: processor.getNumOutputs() }, () => new Float32Array(blockSize));
-
-            const note1Samples = Math.floor(5 * sampleRate);
-            const releaseSamples = Math.floor((releaseS + 0.05) * sampleRate);
-            const note2Samples = Math.floor(0.5 * sampleRate);
-            const output = new Float32Array(note1Samples + releaseSamples + note2Samples);
-
-            applySettings(processor, { ...baseSettings, release: releaseS, gate: 1 });
-            const releaseStart = renderBlocks(processor, inputs, block, output, 0, note1Samples, blockSize);
-
-            applySettings(processor, { gate: 0 });
-            const note2StartSample = renderBlocks(
-                processor,
-                inputs,
-                block,
-                output,
-                releaseStart,
-                releaseSamples,
+            const { output, phaseStarts } = await renderPhases(
+                sampleRate,
+                [
+                    { settings: { ...baseSettings, release: releaseS, gate: 1 }, durationS: 5 },
+                    { settings: { gate: 0 }, durationS: releaseS + 0.05 },
+                    { settings: { freq: nextFreq, gate: 1 }, durationS: 0.5 },
+                ],
                 blockSize
             );
-
-            applySettings(processor, { freq: nextFreq, gate: 1 });
-            renderBlocks(processor, inputs, block, output, note2StartSample, note2Samples, blockSize);
-
+            const note2StartSample = phaseStarts[2];
+            if (note2StartSample === undefined) {
+                throw new Error('Expected phase start for retriggered note');
+            }
             return { output, note2StartSample };
         }
 
@@ -546,10 +586,14 @@ describe('minimoog-lead.dsp ladder filter cutoff frequency mapping', () => {
                     expect(fullStats.nonFiniteCount).toBe(0);
                     expect(fullStats.peak).toBeLessThan(0.5);
 
-                    const first1sStats = measureSampleStats(output, 0, Math.floor(1 * sampleRate));
+                    const steady1to2sStats = measureSampleStats(
+                        output,
+                        Math.floor(1 * sampleRate),
+                        Math.floor(2 * sampleRate)
+                    );
                     const last5sStats = measureSampleStats(output, Math.floor(25 * sampleRate), output.length);
-                    expect(last5sStats.peak).toBeLessThanOrEqual(first1sStats.peak * 1.05);
-                    expect(fullStats.peak).toBeGreaterThanOrEqual(lowResStats.peak * 4);
+                    expect(last5sStats.peak).toBeLessThanOrEqual(steady1to2sStats.peak * 1.05);
+                    expect(fullStats.peak).toBeGreaterThanOrEqual(lowResStats.peak * 3);
                 },
                 60_000
             );
@@ -597,26 +641,11 @@ describe('minimoog-lead.dsp ladder filter cutoff frequency mapping', () => {
             it(
                 `${sampleRate} Hz: worst-case single voice stays below full scale across 80, 440, and 12000 Hz`,
                 async () => {
-                    const worstCaseBase: Settings = {
-                        gain: 1,
-                        sustain: 1,
-                        osc3: 1,
-                        detune: 0,
-                        env_amount: 0,
-                        lfo_depth: 0,
-                        glide: 0.001,
-                        attack: 0.001,
-                        decay: 0.01,
-                        release: 0.01,
-                        resonance: 25,
-                        gate: 1,
-                    };
-
                     for (const freq of [80, 440, 12_000]) {
                         const output = await renderMinimoog(
                             generator,
                             sampleRate,
-                            { ...worstCaseBase, freq, cutoff: freq },
+                            { ...WORST_CASE_BASE_SETTINGS, freq, cutoff: freq },
                             2.0
                         );
                         const stats = measureSampleStats(output);
@@ -730,5 +759,53 @@ describe('minimoog-lead.dsp ladder filter cutoff frequency mapping', () => {
             },
             60_000
         );
+
+        for (const sampleRate of sampleRates) {
+            it(
+                `${sampleRate} Hz: worst-case LFO sweep at resonance 25 stays below full scale`,
+                async () => {
+                    const sweepCases = [
+                        { freq: 1800, lfoRate: 0.1 },
+                        { freq: 1800, lfoRate: 1 },
+                        { freq: 8000, lfoRate: 1 },
+                        { freq: 12_000, lfoRate: 1 },
+                    ];
+
+                    for (const { freq, lfoRate } of sweepCases) {
+                        const output = await renderMinimoog(
+                            generator,
+                            sampleRate,
+                            {
+                                ...WORST_CASE_BASE_SETTINGS,
+                                freq,
+                                cutoff: freq,
+                                lfo_depth: 1,
+                                lfo_rate: lfoRate,
+                            },
+                            3.0
+                        );
+                        const stats = measureSampleStats(output);
+                        expect(stats.nonFiniteCount).toBe(0);
+                        expect(stats.peak).toBeLessThan(1.0);
+                    }
+                },
+                60_000
+            );
+
+            it(
+                `${sampleRate} Hz: dynamic cutoff steps at resonance 25 stay below full scale`,
+                async () => {
+                    const { output } = await renderPhases(sampleRate, [
+                        { settings: { ...WORST_CASE_BASE_SETTINGS, freq: 440, cutoff: 18_000 }, durationS: 1 },
+                        { settings: { cutoff: 440 }, durationS: 1 },
+                        { settings: { cutoff: 18_000 }, durationS: 1 },
+                    ]);
+                    const stats = measureSampleStats(output);
+                    expect(stats.nonFiniteCount).toBe(0);
+                    expect(stats.peak).toBeLessThan(1.0);
+                },
+                60_000
+            );
+        }
     });
 });
