@@ -837,16 +837,23 @@ describe('createFromTemplate', () => {
         // between the reset and the rebuild action so no stale write survives.
         await expect(createFromTemplate('pop-song')).resolves.toBe(true);
 
-        expect(mocks.flushAutomergeStorageWrites).toHaveBeenCalledOnce();
+        expect(mocks.flushAutomergeStorageWrites).toHaveBeenCalledTimes(2);
 
         const storeResetOrder = mocks.resetModuleStoresToDefault.mock.invocationCallOrder[0];
-        const flushOrder = mocks.flushAutomergeStorageWrites.mock.invocationCallOrder[0];
+        const preActionFlushOrder = mocks.flushAutomergeStorageWrites.mock.invocationCallOrder[0];
+        const postActionFlushOrder = mocks.flushAutomergeStorageWrites.mock.invocationCallOrder[1];
         const actionOrder = mocks.executeAppAction.mock.invocationCallOrder[0];
-        if (storeResetOrder === undefined || flushOrder === undefined || actionOrder === undefined) {
-            throw new Error('expected the store reset, flush, and template action to all be called');
+        if (
+            storeResetOrder === undefined ||
+            preActionFlushOrder === undefined ||
+            postActionFlushOrder === undefined ||
+            actionOrder === undefined
+        ) {
+            throw new Error('expected the store reset, flushes, and template action to all be called');
         }
-        expect(flushOrder).toBeGreaterThan(storeResetOrder);
-        expect(actionOrder).toBeGreaterThan(flushOrder);
+        expect(preActionFlushOrder).toBeGreaterThan(storeResetOrder);
+        expect(actionOrder).toBeGreaterThan(preActionFlushOrder);
+        expect(postActionFlushOrder).toBeGreaterThan(actionOrder);
     });
 
     it('publishes workspace-ready only after the template action commits, never during the async build', async () => {

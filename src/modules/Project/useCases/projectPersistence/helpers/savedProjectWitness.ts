@@ -35,7 +35,7 @@ async function checkUnsavedChangesAgainstCleanWitness(
     if (!projectId) {
         return 'absent';
     }
-    let storedWitness: string | null = null;
+    let storedWitness: string | null;
     try {
         storedWitness = await lastSavedProjectWitnessStore.read(projectId);
     } catch (error) {

@@ -201,7 +201,11 @@ describe('production brief', () => {
                 type: 'setProductionBrief',
                 payload: { expectedRevision: 0, brief: accepted },
             })
-        ).toEqual({ status: 'written' });
+        ).toEqual({
+            status: 'written',
+            afterCommit: markDirty,
+            afterAmbiguousCommit: markDirty,
+        });
         expect(projectStore.value?.productionBrief.decisions).toEqual([lockedDecision]);
 
         const rewritten: ProductionBrief = {
@@ -251,7 +255,11 @@ describe('production brief', () => {
                 type: 'setProductionBrief',
                 payload: { expectedRevision: 0, brief: accepted },
             })
-        ).toEqual({ status: 'written' });
+        ).toEqual({
+            status: 'written',
+            afterCommit: markDirty,
+            afterAmbiguousCommit: markDirty,
+        });
 
         const rewritten: ProductionBrief = {
             ...accepted,
@@ -296,7 +304,11 @@ describe('production brief', () => {
                 type: 'setProductionBrief',
                 payload: { expectedRevision: 1, brief: superseded },
             })
-        ).toEqual({ status: 'written' });
+        ).toEqual({
+            status: 'written',
+            afterCommit: markDirty,
+            afterAmbiguousCommit: markDirty,
+        });
         expect(projectStore.value?.productionBrief.decisions).toEqual(superseded.decisions);
     });
 
@@ -332,7 +344,11 @@ describe('production brief', () => {
                 type: 'setProductionBrief',
                 payload: { expectedRevision: 0, brief: locked },
             })
-        ).toEqual({ status: 'written' });
+        ).toEqual({
+            status: 'written',
+            afterCommit: markDirty,
+            afterAmbiguousCommit: markDirty,
+        });
 
         const replacement: ProductionBrief['decisions'][number] = {
             ...acceptedDecision,
@@ -397,6 +413,8 @@ describe('production brief', () => {
             })
         ).toEqual({
             status: 'written',
+            afterCommit: markDirty,
+            afterAmbiguousCommit: markDirty,
         });
 
         const reordered: ProductionBrief = {
@@ -433,6 +451,8 @@ describe('production brief', () => {
             })
         ).toEqual({
             status: 'written',
+            afterCommit: markDirty,
+            afterAmbiguousCommit: markDirty,
         });
     });
 

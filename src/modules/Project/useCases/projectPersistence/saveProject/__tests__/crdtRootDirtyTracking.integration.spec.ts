@@ -30,19 +30,10 @@ import {
     warpStateStore,
 } from '#/modules/Arrangement/stores';
 import { setArrangementEventBus } from '#/modules/Arrangement/useCases';
-import {
-    automationStore,
-    defaultAutomationStoreState,
-    defaultModulationStoreState,
-    modulationStore,
-} from '#/modules/Automation/stores';
+import { automationStore, modulationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, commandBatchIdempotencyStore, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, resetActionReplayAuthority } from '#/modules/Command/useCases';
-import {
-    defaultMidiLearnState,
-    MIDI_LEARN_MAPPINGS_SCHEMA_VERSION,
-    midiLearnStore,
-} from '#/modules/ControlSurface/stores';
+import { midiLearnStore } from '#/modules/ControlSurface/stores';
 import {
     clearActionHistory,
     compactProject,
@@ -184,8 +175,8 @@ describe('CRDT root dirty tracking integration', () => {
             dirty: false,
         });
         midiStore.set(structuredClone(defaultMidiStoreState));
-        automationStore.set(structuredClone(defaultAutomationStoreState));
-        modulationStore.set(structuredClone(defaultModulationStoreState));
+        automationStore.set({ lanes: [] });
+        modulationStore.set({ modulators: [] });
         markerStore.set(structuredClone(defaultMarkerStoreState));
         chordTrackStore.set(structuredClone(defaultChordTrackState));
         timeSignatureMapStore.set({ changes: [] });
@@ -198,7 +189,12 @@ describe('CRDT root dirty tracking integration', () => {
         yeastStore.set({ processors: [], uiLevel: 1 });
         kneadStore.set(structuredClone(defaultKneadState));
         cvGateStore.set(structuredClone(defaultCvGateState));
-        midiLearnStore.set(structuredClone(defaultMidiLearnState));
+        midiLearnStore.set({
+            mappingsSchemaVersion: 1,
+            mappings: [],
+            isLearning: false,
+            learningTarget: null,
+        });
         transportStore.set(structuredClone(defaultTransportState));
         flushAutomergeStorageWrites();
 
@@ -408,7 +404,7 @@ describe('CRDT root dirty tracking integration', () => {
 
         markClean();
         midiLearnStore.set({
-            mappingsSchemaVersion: MIDI_LEARN_MAPPINGS_SCHEMA_VERSION,
+            mappingsSchemaVersion: 1,
             mappings: [
                 {
                     id: 'ml-1',
@@ -446,7 +442,8 @@ describe('CRDT root dirty tracking integration', () => {
         recordActionHistoryEntry({
             id: 'hist-1',
             timestamp: Date.now(),
-            actionType: 'setTempo',
+            actionKind: 'setTempo',
+            source: 'manual',
             label: 'Set tempo',
             reverted: false,
         });
