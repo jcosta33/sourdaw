@@ -302,41 +302,30 @@ function releaseDisarmedPreparedTracks(
     }
 }
 
-async function beginActualRecording(
-    startToken: number,
-    anchorBeat: number | undefined,
-    transportHold: TransportHold,
-    countInStartFrame?: number,
-    preparedTrackIds?: readonly string[]
-): Promise<boolean> {
-    const ctx = getAudioContext();
-    const captureRootIdentity = captureProjectRootIdentity();
-    const stillOwnsCaptureRoot = (): boolean => captureProjectRootIdentity() === captureRootIdentity;
-    const totalLatencySeconds = (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + getMixLatencySeconds();
-    const audioTracks = readTakeTargetAudioTracks();
-    const captureClocks = createManualCaptureClocks(ctx, transportHold);
-    if (getTransportState()?.isPlaying) {
-        capturePlayingAdmissionClock(transportHold, captureClocks);
-    }
-    const captureOwners = audioTracks.map((track) =>
-        createCaptureOwner(track, captureClocks, transportHold, totalLatencySeconds)
-    );
-    releaseDisarmedPreparedTracks(preparedTrackIds, captureOwners);
-    captureClocks.register();
-    const captureSession = createManualCaptureSession(ctx, transportHold, captureClocks, stillOwnsCaptureRoot);
-    const stopsAtAdmission = recordingLifecycle.recordingStopCount;
-    const recordingStarts = launchTrackCaptures({
+async function settleActualRecordingStart(input: {
+    captureOwners: ReadonlyArray<ReturnType<typeof createCaptureOwner>>;
+    recordingStarts: Array<Promise<boolean>>;
+    startToken: number;
+    anchorBeat: number | undefined;
+    transportHold: TransportHold;
+    captureClocks: ReturnType<typeof createManualCaptureClocks>;
+    captureSession: ReturnType<typeof createManualCaptureSession>;
+    stillOwnsCaptureRoot: () => boolean;
+    countInStartFrame: number | undefined;
+    stopsAtAdmission: number;
+}): Promise<boolean> {
+    const {
         captureOwners,
+        recordingStarts,
         startToken,
         anchorBeat,
-        ctx,
+        transportHold,
         captureClocks,
         captureSession,
         stillOwnsCaptureRoot,
         countInStartFrame,
         stopsAtAdmission,
-    });
-
+    } = input;
     const finishRecordingStart = (): Promise<boolean> =>
         finishManualRecordingStart({
             startToken,
@@ -384,13 +373,62 @@ async function beginActualRecording(
     if (!started) {
         return false;
     }
-
     if (!recordingLifecycle.ownsPendingRecordingStart(startToken)) {
         captureClocks.dispose();
         await stopAudioRecording();
         return false;
     }
     return finishRecordingStart();
+}
+
+async function beginActualRecording(input: {
+    startToken: number;
+    anchorBeat: number | undefined;
+    transportHold: TransportHold;
+    countInStartFrame: number | undefined;
+    preparedTrackIds: readonly string[] | undefined;
+}): Promise<boolean> {
+    const { startToken, anchorBeat, transportHold, countInStartFrame, preparedTrackIds } = input;
+    const ctx = getAudioContext();
+    const captureRootIdentity = captureProjectRootIdentity();
+    const stillOwnsCaptureRoot = (): boolean => captureProjectRootIdentity() === captureRootIdentity;
+    const totalLatencySeconds = (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + getMixLatencySeconds();
+    const audioTracks = readTakeTargetAudioTracks();
+    const captureClocks = createManualCaptureClocks(ctx, transportHold);
+    if (getTransportState()?.isPlaying) {
+        capturePlayingAdmissionClock(transportHold, captureClocks);
+    }
+    const captureOwners = audioTracks.map((track) =>
+        createCaptureOwner(track, captureClocks, transportHold, totalLatencySeconds)
+    );
+    releaseDisarmedPreparedTracks(preparedTrackIds, captureOwners);
+    captureClocks.register();
+    const captureSession = createManualCaptureSession(ctx, transportHold, captureClocks, stillOwnsCaptureRoot);
+    const stopsAtAdmission = recordingLifecycle.recordingStopCount;
+    const recordingStarts = launchTrackCaptures({
+        captureOwners,
+        startToken,
+        anchorBeat,
+        ctx,
+        captureClocks,
+        captureSession,
+        stillOwnsCaptureRoot,
+        countInStartFrame,
+        stopsAtAdmission,
+    });
+
+    return settleActualRecordingStart({
+        captureOwners,
+        recordingStarts,
+        startToken,
+        anchorBeat,
+        transportHold,
+        captureClocks,
+        captureSession,
+        stillOwnsCaptureRoot,
+        countInStartFrame,
+        stopsAtAdmission,
+    });
 }
 
 function createPlaybackRollHandler(
@@ -466,7 +504,7 @@ function beginRecordingAndMaybePlayback(
         firstPassContextSeconds: null,
         endedAtContextSeconds: null,
     };
-    void beginActualRecording(startToken, anchorBeat, transportHold, countInStartFrame, preparedTrackIds)
+    void beginActualRecording({ startToken, anchorBeat, transportHold, countInStartFrame, preparedTrackIds })
         .then(async (started) => {
             if (started) {
                 await rollPlaybackAfterRecordingStart(anchorBeat, transportHold, stillOwnsStoppedRecording);

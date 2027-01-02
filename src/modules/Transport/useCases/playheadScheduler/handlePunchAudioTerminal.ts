@@ -107,6 +107,45 @@ function resolvePunchedEndBeat(
     return lastGoodEndBeat;
 }
 
+function resolvePunchedStartBeat(input: {
+    effectiveChanges: readonly TempoChange[];
+    effectiveTempo: number;
+    finalizedClip: RecordingClip;
+    mediaOriginSeconds: number;
+    endBeat: number;
+    admission: PunchAudioTrackAdmission;
+    takeHold?: ReturnType<typeof openCachedAudioBufferHold>;
+    partial?: PartialInfo;
+}): number | null {
+    const {
+        effectiveChanges,
+        effectiveTempo,
+        finalizedClip,
+        mediaOriginSeconds,
+        endBeat,
+        admission,
+        takeHold,
+        partial,
+    } = input;
+    const expectedStartSeconds = secondsBetweenBeats(effectiveChanges, 0, finalizedClip.startBeat, effectiveTempo);
+    if (mediaOriginSeconds - expectedStartSeconds <= 0.01) {
+        return finalizedClip.startBeat;
+    }
+    const audioStartBeat = beatAtSecondsFromAnchor(effectiveChanges, 0, mediaOriginSeconds, effectiveTempo);
+    if (audioStartBeat >= endBeat) {
+        if (partial) {
+            void partial.finalizeTempFile('committed');
+        }
+        takeHold?.release();
+        admission.retireCommit();
+        notifyUser('Audio input was not ready in time for the punch-in — no audio was captured.', 'warning');
+        discardRecording(finalizedClip.id);
+        return null;
+    }
+    notifyUser('Audio input opened late — the take starts where audio capture began.', 'warning');
+    return audioStartBeat;
+}
+
 function finalizePunchedAudioClip(input: {
     changes: readonly TempoChange[];
     tempo: number;
@@ -153,22 +192,18 @@ function finalizePunchedAudioClip(input: {
         effectiveTempo
     );
     const endBeat = resolvePunchedEndBeat(finalizedClip, lastGoodEndBeat, partial);
-    const expectedStartSeconds = secondsBetweenBeats(effectiveChanges, 0, finalizedClip.startBeat, effectiveTempo);
-    let startBeat = finalizedClip.startBeat;
-    if (mediaOriginSeconds - expectedStartSeconds > 0.01) {
-        const audioStartBeat = beatAtSecondsFromAnchor(effectiveChanges, 0, mediaOriginSeconds, effectiveTempo);
-        if (audioStartBeat >= endBeat) {
-            if (partial) {
-                void partial.finalizeTempFile('committed');
-            }
-            takeHold?.release();
-            admission.retireCommit();
-            notifyUser('Audio input was not ready in time for the punch-in — no audio was captured.', 'warning');
-            discardRecording(finalizedClip.id);
-            return;
-        }
-        startBeat = audioStartBeat;
-        notifyUser('Audio input opened late — the take starts where audio capture began.', 'warning');
+    const startBeat = resolvePunchedStartBeat({
+        effectiveChanges,
+        effectiveTempo,
+        finalizedClip,
+        mediaOriginSeconds,
+        endBeat,
+        admission,
+        takeHold,
+        partial,
+    });
+    if (startBeat === null) {
+        return;
     }
     const recordedClip = { ...finalizedClip, audioBufferId: bufferId, startBeat, endBeat };
     const capture = {

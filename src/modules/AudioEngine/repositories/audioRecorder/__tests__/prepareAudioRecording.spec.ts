@@ -3,9 +3,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
+import { audioRecordingStore } from '../../../stores/audioRecordingStore';
 import { armPreparedAudioRecordingStart } from '../armPreparedAudioRecordingStart';
 import { prepareAudioRecording } from '../prepareAudioRecording';
 import { startAudioRecording } from '../recording';
+import { activeSessions } from '../recordingSession';
 import { releasePreparedAudioRecording } from '../releasePreparedAudioRecording';
 import { stopAudioRecording } from '../stopAudioRecording';
 
@@ -219,6 +221,23 @@ describe('prepareAudioRecording / armPreparedAudioRecordingStart / releasePrepar
 
         await expect(prepWorkerFail).rejects.toThrow('opfs denied');
         expect(workers[0]?.terminate).toHaveBeenCalledOnce();
+        expect(mediaTrackStop).toHaveBeenCalledOnce();
+    });
+
+    it('cancels cleanly when stopAudioRecording runs synchronously right after startAudioRecording on a ready prepared session', async () => {
+        await expect(prepareAudioRecording('track-sync-stop', 'mic-a')).resolves.toBe(true);
+
+        const starting = startAudioRecording('track-sync-stop', vi.fn(), 'mic-a');
+        const stopping = stopAudioRecording();
+        expect(audioRecordingStore.value?.isRecording).toBe(false);
+        expect(activeSessions.get('track-sync-stop')?.status).toBe('stopping');
+
+        workers[0]?.onmessage?.({ data: { type: 'error', message: 'stopped' } });
+        await expect(starting).resolves.toBe(true);
+        await stopping;
+
+        expect(activeSessions.has('track-sync-stop')).toBe(false);
+        expect(audioRecordingStore.value?.isRecording).toBe(false);
         expect(mediaTrackStop).toHaveBeenCalledOnce();
     });
 });

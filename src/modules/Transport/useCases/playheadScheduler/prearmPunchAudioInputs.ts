@@ -22,11 +22,13 @@ const PUNCH_ARM_LOOKAHEAD_SECONDS = 0.15;
 const preparedTrackInputs = new Map<string, string | null>();
 const failedTrackInputs = new Map<string, string | null>();
 const armedTrackIds = new Set<string>();
+const preparedAttemptTokens = new Map<string, symbol>();
 
 function clear(): void {
     preparedTrackInputs.clear();
     failedTrackInputs.clear();
     armedTrackIds.clear();
+    preparedAttemptTokens.clear();
     releasePreparedAudioRecording();
 }
 
@@ -34,6 +36,7 @@ function consumeTrack(trackId: string): void {
     preparedTrackInputs.delete(trackId);
     failedTrackInputs.delete(trackId);
     armedTrackIds.delete(trackId);
+    preparedAttemptTokens.delete(trackId);
 }
 
 function releaseRemovedOrChangedTracks(armedById: ReadonlyMap<string, string | null>): void {
@@ -41,6 +44,7 @@ function releaseRemovedOrChangedTracks(armedById: ReadonlyMap<string, string | n
         if (!armedById.has(trackId) || armedById.get(trackId) !== inputId) {
             preparedTrackInputs.delete(trackId);
             armedTrackIds.delete(trackId);
+            preparedAttemptTokens.delete(trackId);
             releasePreparedAudioRecording(trackId);
         }
     }
@@ -55,27 +59,28 @@ function startTrackPreparation(trackId: string, inputId: string | null, generati
     if (failedTrackInputs.get(trackId) === inputId || preparedTrackInputs.has(trackId)) {
         return;
     }
+    const attempt = Symbol('punch-prepare-attempt');
     preparedTrackInputs.set(trackId, inputId);
+    preparedAttemptTokens.set(trackId, attempt);
     void Promise.resolve(prepareAudioRecording(trackId, inputId)).then(
         (ok) => {
-            if (
-                !ok &&
-                generation === schedulerSession.generation &&
-                preparedTrackInputs.get(trackId) === inputId
-            ) {
+            if (preparedAttemptTokens.get(trackId) !== attempt || generation !== schedulerSession.generation) {
+                return undefined;
+            }
+            if (!ok) {
                 preparedTrackInputs.delete(trackId);
                 armedTrackIds.delete(trackId);
+                preparedAttemptTokens.delete(trackId);
             }
             return undefined;
         },
         (error: unknown) => {
-            if (generation !== schedulerSession.generation) {
+            if (preparedAttemptTokens.get(trackId) !== attempt || generation !== schedulerSession.generation) {
                 return;
             }
-            if (preparedTrackInputs.get(trackId) === inputId) {
-                preparedTrackInputs.delete(trackId);
-            }
+            preparedTrackInputs.delete(trackId);
             armedTrackIds.delete(trackId);
+            preparedAttemptTokens.delete(trackId);
             failedTrackInputs.set(trackId, inputId);
             logger.error(new Error(`Punch-in audio input failed to prepare on track ${trackId}`, { cause: error }));
             notifyUser('Punch-in audio input failed to prepare. Check the selected audio input.', 'error');
@@ -102,13 +107,51 @@ function isPunchInAhead(current: SchedulerTickContext['current'], punchScanBeat:
     );
 }
 
+function releaseStaleArmedTracks(
+    armedAudioTracks: ReturnType<typeof readArmedAudioTracks>,
+    generation: number
+): void {
+    for (const track of armedAudioTracks) {
+        if (!armedTrackIds.has(track.id)) {
+            continue;
+        }
+        releasePreparedAudioRecording(track.id);
+        preparedTrackInputs.delete(track.id);
+        armedTrackIds.delete(track.id);
+        preparedAttemptTokens.delete(track.id);
+        startTrackPreparation(track.id, track.inputId ?? null, generation);
+    }
+}
+
+function armTracksInLookahead(
+    armedAudioTracks: ReturnType<typeof readArmedAudioTracks>,
+    startFrame: number
+): void {
+    for (const track of armedAudioTracks) {
+        if (!preparedTrackInputs.has(track.id)) {
+            continue;
+        }
+        if (armPreparedAudioRecordingStart(track.id, startFrame)) {
+            armedTrackIds.add(track.id);
+        } else {
+            preparedTrackInputs.delete(track.id);
+            armedTrackIds.delete(track.id);
+            preparedAttemptTokens.delete(track.id);
+        }
+    }
+}
+
 function reconcileLookaheadArming(
     runtime: SchedulerRuntime,
     tick: SchedulerTickContext,
     armedAudioTracks: ReturnType<typeof readArmedAudioTracks>,
     punchScanBeat: number
 ): void {
-    if (punchScanBeat >= tick.current.punchInBeat || tick.initial) {
+    if (tick.initial) {
+        return;
+    }
+    if (punchScanBeat >= tick.current.punchInBeat) {
+        releaseStaleArmedTracks(armedAudioTracks, runtime.schedulerGeneration);
         return;
     }
     const secondsUntilPunchIn = secondsBetweenBeats(
@@ -128,29 +171,11 @@ function reconcileLookaheadArming(
             0,
             Math.round((tick.now + secondsUntilPunchIn + latencySeconds) * sampleRate)
         );
-        for (const track of armedAudioTracks) {
-            if (!preparedTrackInputs.has(track.id)) {
-                continue;
-            }
-            if (armPreparedAudioRecordingStart(track.id, startFrame)) {
-                armedTrackIds.add(track.id);
-            } else {
-                preparedTrackInputs.delete(track.id);
-                armedTrackIds.delete(track.id);
-            }
-        }
+        armTracksInLookahead(armedAudioTracks, startFrame);
         return;
     }
     if (secondsUntilPunchIn > PUNCH_ARM_LOOKAHEAD_SECONDS) {
-        for (const track of armedAudioTracks) {
-            if (!armedTrackIds.has(track.id)) {
-                continue;
-            }
-            releasePreparedAudioRecording(track.id);
-            preparedTrackInputs.delete(track.id);
-            armedTrackIds.delete(track.id);
-            startTrackPreparation(track.id, track.inputId ?? null, runtime.schedulerGeneration);
-        }
+        releaseStaleArmedTracks(armedAudioTracks, runtime.schedulerGeneration);
     }
 }
 

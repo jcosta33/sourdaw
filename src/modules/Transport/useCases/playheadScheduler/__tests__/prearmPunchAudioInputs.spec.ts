@@ -297,6 +297,49 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
         expect(mocks.prepareAudioRecording).toHaveBeenCalledTimes(2);
     });
 
+    it('releases and re-prepares when punch region moves behind punchScanBeat while looping after arming', () => {
+        const loopingTransport = makeTransport({
+            isLooping: true,
+            loopStart: 0,
+            loopEnd: 16,
+            punchInBeat: 4,
+            punchOutBeat: 8,
+        });
+        transportStore.set(loopingTransport);
+
+        schedulerTickRecording.emitRecordingAndPunch(
+            makeRuntime(1.9),
+            makeTick({
+                current: loopingTransport,
+                now: 1.9,
+                newPosition: 3.8,
+                tickStartPosition: 3.78,
+                publishedBeat: 3.8,
+            })
+        );
+        expect(mocks.armPreparedAudioRecordingStart).toHaveBeenCalledExactlyOnceWith('track-audio', 97_440);
+
+        mocks.releasePreparedAudioRecording.mockClear();
+        schedulerTickRecording.emitRecordingAndPunch(
+            makeRuntime(1.92),
+            makeTick({
+                current: makeTransport({
+                    isLooping: true,
+                    loopStart: 0,
+                    loopEnd: 16,
+                    punchInBeat: 1,
+                    punchOutBeat: 3,
+                }),
+                now: 1.92,
+                newPosition: 3.85,
+                tickStartPosition: 3.82,
+                publishedBeat: 3.85,
+            })
+        );
+        expect(mocks.releasePreparedAudioRecording).toHaveBeenCalledExactlyOnceWith('track-audio');
+        expect(mocks.prepareAudioRecording).toHaveBeenCalledTimes(2);
+    });
+
     it('notifies user BEFORE punch-in when input preparation fails during lead-in', async () => {
         mocks.prepareAudioRecording.mockRejectedValueOnce(new Error('permission denied'));
 
