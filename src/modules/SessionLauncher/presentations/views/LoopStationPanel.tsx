@@ -205,6 +205,11 @@ export const LoopStationPanel = (): ReactElement => {
                 discretePlayheadPosition={transport.playheadPosition}
             />
 
+            <p className="shrink-0 border-b border-border-hairline px-1.5 py-1 text-dense text-text-tertiary">
+                Sync, Arm keys, length, feedback, and empty slots are not saved with the project and reset on reload.
+                Recorded loops are saved.
+            </p>
+
             <OrphanLoopSlots />
 
             {tracks.length > 0 ? (
