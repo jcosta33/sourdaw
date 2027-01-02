@@ -12185,7 +12185,7 @@
     },
     "src/modules/Project/useCases/projectPersistence/saveProject/saveProject.ts": {
         "typescript/no-non-null-assertion": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Project/useCases/projectTemplates/templateDefinitions/createFromTemplate.ts": {
@@ -12243,11 +12243,6 @@
     },
     "src/modules/Project/useCases/projectTemplates/templateHelpers/setChordProgression.ts": {
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/Project/useCases/recentProjects/loadRecentProject.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },
