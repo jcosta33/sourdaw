@@ -189,15 +189,13 @@ fn aux_outputs_isolate_main_mono_and_stereo_signals_and_zero_alloc_on_audio_thre
     assert!(stereo_l.iter().all(|s| *s == -0.09375));
     assert!(stereo_r.iter().all(|s| *s == 0.03125));
 
-    // Discard mono aux and verify bus deactivation + token invalidation.
-    wrapper
-        .discard_aux_output(mono_prep)
-        .expect("discard mono aux");
-    assert!(!wrapper.has_aux_output(mono_binding.token));
-    assert!(wrapper.has_aux_output(stereo_binding.token));
+    // Discard the latest aux preparation (LIFO) and verify bus deactivation + token invalidation.
+    wrapper.discard_aux_output(stereo_prep).expect("discard stereo aux");
+    assert!(!wrapper.has_aux_output(stereo_binding.token));
+    assert!(wrapper.has_aux_output(mono_binding.token));
     assert_eq!(
         state.active_buses(BusDirections_::kOutput as int32),
-        vec![true, false, true]
+        vec![true, true, false]
     );
 
     // Reactivate for latency invalidates remaining active tokens.
@@ -205,7 +203,7 @@ fn aux_outputs_isolate_main_mono_and_stereo_signals_and_zero_alloc_on_audio_thre
     wrapper
         .reactivate_for_latency()
         .expect("reactivate for latency");
-    assert!(!wrapper.has_aux_output(stereo_binding.token));
+    assert!(!wrapper.has_aux_output(mono_binding.token));
     assert!(wrapper.aux_output_layout_generation() > gen_before);
     assert_eq!(
         state.active_buses(BusDirections_::kOutput as int32),
@@ -213,26 +211,26 @@ fn aux_outputs_isolate_main_mono_and_stereo_signals_and_zero_alloc_on_audio_thre
     );
 
     let mut invalid = false;
-    stereo_l.fill(0.0);
-    stereo_r.fill(0.0);
+    mono_l.fill(0.0);
+    mono_r.fill(0.0);
     let mut outputs: [&mut [f32]; 2] = [&mut main_l, &mut main_r];
     let aux = [
         Some(HostedAuxOutput {
             binding: HostedAuxOutputBinding::Vst3(Vst3AuxOutputBinding {
-                token: stereo_binding.token,
-                channels: stereo_binding.channels,
+                token: mono_binding.token,
+                channels: mono_binding.channels,
             }),
             mix_enabled: true,
             activation_invalidated: &mut invalid,
-            left: &mut stereo_l,
-            right: &mut stereo_r,
+            left: &mut mono_l,
+            right: &mut mono_r,
         }),
         None,
     ];
     wrapper.process_with_aux_outputs(&[], &mut outputs, FRAMES, &[], &[], aux);
     assert!(invalid);
-    assert!(stereo_l.iter().all(|s| *s == 0.0));
-    assert!(stereo_r.iter().all(|s| *s == 0.0));
+    assert!(mono_l.iter().all(|s| *s == 0.0));
+    assert!(mono_r.iter().all(|s| *s == 0.0));
 }
 
 #[test]
