@@ -249,11 +249,20 @@ export const MidiLearnContextMenu = ({
     const menu = useControlMenu();
 
     const status = readMappingStatus(mappings, isLearning);
-    const hasMultiMappingDetails = status !== null && !isLearning && mappings.length >= 2;
     let describedBy = hintId;
     let mappingStatus: ReactNode = null;
+    let multiMappingDetails: ReactNode = null;
     if (status) {
-        describedBy = hasMultiMappingDetails ? `${hintId} ${detailsId}` : `${hintId} ${statusId}`;
+        if (!isLearning && mappings.length >= 2) {
+            describedBy = `${hintId} ${detailsId}`;
+            multiMappingDetails = (
+                <span id={detailsId} hidden>
+                    {status.spoken}
+                </span>
+            );
+        } else {
+            describedBy = `${hintId} ${statusId}`;
+        }
         mappingStatus = (
             <output
                 id={statusId}
@@ -272,11 +281,7 @@ export const MidiLearnContextMenu = ({
                 <span id={hintId} hidden>
                     MIDI Learn menu: right-click or press Shift+F10.
                 </span>
-                {hasMultiMappingDetails && status ? (
-                    <span id={detailsId} hidden>
-                        {status.spoken}
-                    </span>
-                ) : null}
+                {multiMappingDetails}
             </div>
             {menu.position ? (
                 <MidiLearnMenu
