@@ -336,4 +336,102 @@ describe('startPluginScan chunking and cancellation', () => {
         expect(mocks.storeRef.value.notices).toContain('Plugin scan cancelled');
         expect(mocks.storeRef.value.scannedPlugins).toEqual([unreached, chunk1Plugin]);
     });
+
+    it('settles as cancelled when cancelled pre-chunk-1 even if no paths are configured', async () => {
+        const unreached = makePlugin({
+            id: 'unreached-id',
+            descriptor_id: 'com.vendor.unreached',
+            path: '/other/Unreached.clap',
+        });
+        mocks.storeRef.value = makeState({ scannedPlugins: [unreached] });
+        const pathsDeferred = createDeferred<string[]>();
+        mocks.getDefaultPluginPaths.mockReturnValueOnce(pathsDeferred.promise);
+
+        const scanPromise = startPluginScan();
+        await vi.waitFor(() => expect(mocks.getDefaultPluginPaths).toHaveBeenCalledTimes(1));
+
+        await expect(cancelPluginScan()).resolves.toBe(true);
+        pathsDeferred.resolve([]);
+        await scanPromise;
+
+        expect(mocks.scanPlugins).not.toHaveBeenCalled();
+        expect(mocks.storeRef.value.isScanning).toBe(false);
+        expect(mocks.storeRef.value.scanProgress).toBeNull();
+        expect(mocks.storeRef.value.scanComplete).toBe(false);
+        expect(mocks.storeRef.value.errors).toEqual([]);
+        expect(mocks.storeRef.value.notices).toContain('Plugin scan cancelled');
+        expect(mocks.storeRef.value.scannedPlugins).toEqual([unreached]);
+    });
+
+    it('preserves chunk 1 and unreached plugins when chunk 2 returns ran: false', async () => {
+        const unreached = makePlugin({
+            id: 'unreached-id',
+            descriptor_id: 'com.vendor.unreached',
+            path: '/other/Unreached.clap',
+        });
+        const chunk1Plugin = makePlugin({
+            id: 'chunk1-id',
+            descriptor_id: 'com.vendor.c1',
+            path: '/default/path/C1.clap',
+        });
+        mocks.storeRef.value = makeState({ scannedPlugins: [unreached] });
+
+        mocks.scanPlugins
+            .mockResolvedValueOnce({
+                ran: true,
+                result: makeResult({
+                    plugins: [chunk1Plugin],
+                    complete: false,
+                    scanned_paths: [chunk1Plugin.path],
+                    total_candidates: 128,
+                    scanned_candidates: 64,
+                    next_offset: 64,
+                }),
+            })
+            .mockResolvedValueOnce({ ran: false, reason: 'Plugin scanning requires the desktop app' });
+
+        await startPluginScan();
+
+        expect(mocks.storeRef.value.isScanning).toBe(false);
+        expect(mocks.storeRef.value.scanProgress).toBeNull();
+        expect(mocks.storeRef.value.scanComplete).toBe(false);
+        expect(mocks.storeRef.value.errors).toEqual(['Plugin scanning requires the desktop app']);
+        expect(mocks.storeRef.value.scannedPlugins).toEqual([unreached, chunk1Plugin]);
+    });
+
+    it('preserves chunk 1 and unreached plugins when chunk 2 throws without cancellation', async () => {
+        const unreached = makePlugin({
+            id: 'unreached-id',
+            descriptor_id: 'com.vendor.unreached',
+            path: '/other/Unreached.clap',
+        });
+        const chunk1Plugin = makePlugin({
+            id: 'chunk1-id',
+            descriptor_id: 'com.vendor.c1',
+            path: '/default/path/C1.clap',
+        });
+        mocks.storeRef.value = makeState({ scannedPlugins: [unreached] });
+
+        mocks.scanPlugins
+            .mockResolvedValueOnce({
+                ran: true,
+                result: makeResult({
+                    plugins: [chunk1Plugin],
+                    complete: false,
+                    scanned_paths: [chunk1Plugin.path],
+                    total_candidates: 128,
+                    scanned_candidates: 64,
+                    next_offset: 64,
+                }),
+            })
+            .mockRejectedValueOnce(new Error('The plugin scan worker exited before it answered'));
+
+        await startPluginScan();
+
+        expect(mocks.storeRef.value.isScanning).toBe(false);
+        expect(mocks.storeRef.value.scanProgress).toBeNull();
+        expect(mocks.storeRef.value.scanComplete).toBe(false);
+        expect(mocks.storeRef.value.errors).toEqual(['The plugin scan worker exited before it answered']);
+        expect(mocks.storeRef.value.scannedPlugins).toEqual([unreached, chunk1Plugin]);
+    });
 });

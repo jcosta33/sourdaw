@@ -197,7 +197,7 @@ describe('the supervisor request', () => {
             paths: ['/CLAP'],
             startOffset: 128,
         });
-        for (const startOffset of [-1, 1.5, '64', null, Number.NaN]) {
+        for (const startOffset of [-1, 1.5, '64', null, Number.NaN, 4_294_967_296]) {
             expect(asScanWorkerRequest({ paths: ['/CLAP'], startOffset })).toBeUndefined();
         }
     });

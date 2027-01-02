@@ -212,6 +212,58 @@ export type StartPluginScanOptions = {
     readonly retryQuarantined?: boolean;
 };
 
+type ScanSettlementContext = {
+    scanPathsBeforeScan: string[];
+    defaultPaths: string[];
+    availableGrantPaths: string[];
+    refusedPathNotice: string[];
+    accumulated: ChunkAccumulation;
+};
+
+function commitSettledScan(ctx: ScanSettlementContext, cancelled: boolean): void {
+    pluginScanStore.update((current) =>
+        applySettledScanToStore({
+            currentState: current ?? getState(),
+            ...ctx,
+            cancelled,
+        })
+    );
+}
+
+function commitAbortError(errorMessage: string): void {
+    pluginScanStore.update((current) => ({
+        ...(current ?? getState()),
+        isScanning: false,
+        scanProgress: null,
+        errors: [errorMessage],
+        notices: [],
+    }));
+}
+
+async function resolveScanRoots(ctx: ScanSettlementContext): Promise<string[]> {
+    ctx.defaultPaths = await getDefaultPluginPaths();
+    ctx.scanPathsBeforeScan = getState().scanPaths;
+    const authorizations = await Promise.all(
+        ctx.scanPathsBeforeScan.map(async (scan_path) => ({
+            path: scan_path,
+            authorized: await isScanPathAuthorized(scan_path),
+        }))
+    );
+    const refusedPaths = authorizations.filter((item) => !item.authorized).map((item) => item.path);
+    const authorizedScanPaths = authorizations.filter((item) => item.authorized).map((item) => item.path);
+    ctx.refusedPathNotice =
+        refusedPaths.length > 0
+            ? [`Skipped ${refusedPaths.length} saved scan path(s) the app is not allowed to scan: ${refusedPaths.join(', ')}`]
+            : [];
+    const grants = await getPluginFolderGrants();
+    ctx.availableGrantPaths = grants.filter((grant) => grant.unavailable_reason === null).map((grant) => grant.path);
+    pluginScanStore.update((current) => ({
+        ...(current ?? getState()),
+        grantedFolders: grants.map((grant) => ({ path: grant.path, unavailableReason: grant.unavailable_reason })),
+    }));
+    return [...new Set([...authorizedScanPaths, ...ctx.defaultPaths, ...ctx.availableGrantPaths])];
+}
+
 export async function startPluginScan(options: StartPluginScanOptions = {}): Promise<void> {
     const state = getState();
     // In-flight guard: a scan already running owns the store. A second start
@@ -222,145 +274,67 @@ export async function startPluginScan(options: StartPluginScanOptions = {}): Pro
     }
     pluginScanStore.set({ ...state, isScanning: true, scanProgress: null, errors: [], notices: [] });
     const cancellation = scanCancellation.begin();
-    const accumulated: ChunkAccumulation = {
-        plugins: [],
-        identities: new Set(),
-        reachedPaths: [],
-        errors: [],
-        notices: [],
-        quarantined: [],
-        lastResult: null,
-        abortedReason: null,
+    const ctx: ScanSettlementContext = {
+        scanPathsBeforeScan: [],
+        defaultPaths: [],
+        availableGrantPaths: [],
+        refusedPathNotice: [],
+        accumulated: {
+            plugins: [],
+            identities: new Set(),
+            reachedPaths: [],
+            errors: [],
+            notices: [],
+            quarantined: [],
+            lastResult: null,
+            abortedReason: null,
+        },
     };
-    let scanPathsBeforeScan: string[] = [];
-    let defaultPaths: string[] = [];
-    let availableGrantPaths: string[] = [];
-    let refusedPathNotice: string[] = [];
 
     try {
-        defaultPaths = await getDefaultPluginPaths();
-        scanPathsBeforeScan = getState().scanPaths;
-        const authorizations = await Promise.all(
-            scanPathsBeforeScan.map(async (scan_path) => ({
-                path: scan_path,
-                authorized: await isScanPathAuthorized(scan_path),
-            }))
-        );
-        const refusedPaths = authorizations.filter((item) => !item.authorized).map((item) => item.path);
-        const authorizedScanPaths = authorizations.filter((item) => item.authorized).map((item) => item.path);
-        refusedPathNotice =
-            refusedPaths.length > 0
-                ? [
-                      `Skipped ${refusedPaths.length} saved scan path(s) the app is not allowed to scan: ${refusedPaths.join(', ')}`,
-                  ]
-                : [];
-        const grants = await getPluginFolderGrants();
-        availableGrantPaths = grants.filter((grant) => grant.unavailable_reason === null).map((grant) => grant.path);
-        pluginScanStore.update((current) => ({
-            ...(current ?? getState()),
-            grantedFolders: grants.map((grant) => ({ path: grant.path, unavailableReason: grant.unavailable_reason })),
-        }));
-        const allPaths = [...new Set([...authorizedScanPaths, ...defaultPaths, ...availableGrantPaths])];
-
+        const allPaths = await resolveScanRoots(ctx);
+        if (cancellation.isCancelled()) {
+            commitSettledScan(ctx, true);
+            return;
+        }
         if (allPaths.length === 0) {
-            pluginScanStore.update((current) => ({
-                ...(current ?? getState()),
-                isScanning: false,
-                scanProgress: null,
-                errors: ['No plugin paths configured'],
-                notices: [],
-            }));
+            commitAbortError('No plugin paths configured');
             return;
         }
 
         await runChunkedScan(
             allPaths,
             options.retryQuarantined === true,
-            availableGrantPaths,
+            ctx.availableGrantPaths,
             cancellation,
-            accumulated
+            ctx.accumulated
         );
-
         if (cancellation.isCancelled()) {
-            pluginScanStore.update((current) =>
-                applySettledScanToStore({
-                    currentState: current ?? getState(),
-                    scanPathsBeforeScan,
-                    defaultPaths,
-                    availableGrantPaths,
-                    refusedPathNotice,
-                    accumulated,
-                    cancelled: true,
-                })
-            );
+            commitSettledScan(ctx, true);
             return;
         }
 
-        const abortedReason = accumulated.abortedReason;
-        if (abortedReason !== null && accumulated.lastResult === null) {
-            pluginScanStore.update((current) => ({
-                ...(current ?? getState()),
-                isScanning: false,
-                scanProgress: null,
-                errors: [abortedReason],
-                notices: [],
-            }));
+        const abortedReason = ctx.accumulated.abortedReason;
+        if (abortedReason !== null && ctx.accumulated.lastResult === null) {
+            commitAbortError(abortedReason);
             return;
         }
-
         if (abortedReason !== null) {
-            accumulated.errors.push(abortedReason);
+            ctx.accumulated.errors.push(abortedReason);
         }
-
-        pluginScanStore.update((current) =>
-            applySettledScanToStore({
-                currentState: current ?? getState(),
-                scanPathsBeforeScan,
-                defaultPaths,
-                availableGrantPaths,
-                refusedPathNotice,
-                accumulated,
-                cancelled: false,
-            })
-        );
+        commitSettledScan(ctx, false);
     } catch (error) {
         if (cancellation.isCancelled()) {
-            pluginScanStore.update((current) =>
-                applySettledScanToStore({
-                    currentState: current ?? getState(),
-                    scanPathsBeforeScan,
-                    defaultPaths,
-                    availableGrantPaths,
-                    refusedPathNotice,
-                    accumulated,
-                    cancelled: true,
-                })
-            );
+            commitSettledScan(ctx, true);
             return;
         }
         const message = error instanceof Error ? error.message : String(error);
-        if (accumulated.lastResult !== null) {
-            accumulated.errors.push(message);
-            pluginScanStore.update((current) =>
-                applySettledScanToStore({
-                    currentState: current ?? getState(),
-                    scanPathsBeforeScan,
-                    defaultPaths,
-                    availableGrantPaths,
-                    refusedPathNotice,
-                    accumulated,
-                    cancelled: false,
-                })
-            );
+        if (ctx.accumulated.lastResult !== null) {
+            ctx.accumulated.errors.push(message);
+            commitSettledScan(ctx, false);
             return;
         }
-        pluginScanStore.update((current) => ({
-            ...(current ?? getState()),
-            isScanning: false,
-            scanProgress: null,
-            errors: [message],
-            notices: [],
-        }));
+        commitAbortError(message);
     } finally {
         scanCancellation.end(cancellation);
     }

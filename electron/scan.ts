@@ -139,13 +139,13 @@ export const createScanSupervisor = ({
             };
 
             const deadline = timers.setTimer(() => {
-                current.kill();
                 finish(() => reject(new Error('The plugin scan worker timed out')));
+                current.kill();
             }, timeoutMs);
 
             cancelActive = () => {
-                current.kill();
                 finish(() => reject(new Error(PLUGIN_SCAN_CANCELLED_MESSAGE)));
+                current.kill();
             };
 
             current.onMessage((message) => {

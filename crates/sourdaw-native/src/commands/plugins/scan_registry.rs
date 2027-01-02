@@ -95,6 +95,7 @@ pub(crate) fn index_scanned_plugins(
 /// `persist` unions the live registry over that view rather than replacing it,
 /// so a plugin this scan found gone would otherwise be written back out of the
 /// view's own copy and survive its own uninstall forever.
+#[cfg(test)]
 pub(crate) fn publish_scan_results_in_registry(
     plugin_registry: &Mutex<HashMap<String, PluginRegistryEntry>>,
     registry_store: &PluginRegistryStore,

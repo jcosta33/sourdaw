@@ -34,7 +34,10 @@ export const registerScanCommand = ({
             }
             if (
                 startOffset !== undefined &&
-                (typeof startOffset !== 'number' || !Number.isSafeInteger(startOffset) || startOffset < 0)
+                (typeof startOffset !== 'number' ||
+                    !Number.isSafeInteger(startOffset) ||
+                    startOffset < 0 ||
+                    startOffset > 0xffff_ffff)
             ) {
                 throw new TypeError(`${SCAN_PLUGINS} expects start_offset to be a non-negative integer`);
             }

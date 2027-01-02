@@ -14,6 +14,7 @@ import {
     PATHS_JOIN_CHANNEL,
     PATHS_SAMPLES_BASE_CHANNEL,
     PLUGIN_FOLDER_ADD_CHANNEL,
+    PLUGIN_SCAN_CANCEL_CHANNEL,
     SYSTEM_GPU_MEMORY_BUDGET_CHANNEL,
     SYSTEM_TOTAL_MEMORY_CHANNEL,
     STREAM_CHANNEL,
@@ -901,5 +902,23 @@ describe('dialogs and paths', () => {
         const bridge = createSourdawBridge(fakeIpc(() => answer).ipc);
 
         await expect(bridge.system.gpuMemoryBudgetBytes()).rejects.toThrow(TypeError);
+    });
+});
+
+describe('plugin scan cancellation', () => {
+    it('invokes PLUGIN_SCAN_CANCEL_CHANNEL and returns the boolean result', async () => {
+        for (const answer of [true, false]) {
+            const fake = fakeIpc(() => answer);
+            const bridge = createSourdawBridge(fake.ipc);
+
+            await expect(bridge.pluginScan?.cancel()).resolves.toBe(answer);
+            expect(fake.invoke.mock.calls).toEqual([[PLUGIN_SCAN_CANCEL_CHANNEL]]);
+        }
+    });
+
+    it.each([null, 'true', 1, undefined])('rejects a non-boolean answer: %j', async (answer) => {
+        const bridge = createSourdawBridge(fakeIpc(() => answer).ipc);
+
+        await expect(bridge.pluginScan?.cancel()).rejects.toThrow(/non-boolean/u);
     });
 });

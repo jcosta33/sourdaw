@@ -49,7 +49,7 @@ describe('registerScanCommand chunk offset and cancellation', () => {
         expect(scan).toHaveBeenCalledWith({ paths: ['/CLAP'], startOffset: 64 });
     });
 
-    it.each([-1, 1.5, '64', null, Number.NaN])(
+    it.each([-1, 1.5, '64', null, Number.NaN, 4_294_967_296])(
         'rejects invalid start_offset %j before invoking supervisor',
         async (startOffset) => {
             const scan = vi.fn(async () => []);

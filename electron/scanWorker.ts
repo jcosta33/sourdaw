@@ -123,7 +123,8 @@ export const asScanWorkerRequest = (message: unknown): ScanWorkerRequest | undef
         if (
             typeof message.startOffset !== 'number' ||
             !Number.isSafeInteger(message.startOffset) ||
-            message.startOffset < 0
+            message.startOffset < 0 ||
+            message.startOffset > 0xffff_ffff
         ) {
             return undefined;
         }
