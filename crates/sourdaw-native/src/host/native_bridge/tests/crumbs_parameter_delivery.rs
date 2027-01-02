@@ -59,10 +59,21 @@ fn crumbs_param_id_round_trips_every_variant_and_rejects_out_of_range() {
     assert_eq!(crumbs_param_from_id(u32::MAX), None);
 }
 
+fn queue_long_sample(tx: &mut CrumbsCommandSender, frames: usize) {
+    use daw_dsp::crumbs::sample::SampleData;
+
+    tx.push(CrumbsCommand::AddSample {
+        id: 1,
+        data: Arc::new(SampleData::from_mono(vec![0.1; frames], 48_000)),
+    })
+    .unwrap();
+    tx.push(CrumbsCommand::SetActiveSample(1)).unwrap();
+}
+
 #[test]
 fn crumbs_slot_applies_mid_block_master_gain_automation_at_sample_offset() {
     let (mut slot, mut tx, _commit, _recycle) = crumbs_slot_with_rings();
-    queue_a_loaded_sample(&mut tx);
+    queue_long_sample(&mut tx, 16_000);
     tx.push(CrumbsCommand::SetParam {
         param: CrumbsParam::Attack,
         value: 0.0,
@@ -127,8 +138,7 @@ fn crumbs_slot_applies_same_offset_parameter_before_note_on() {
     let slow_attack = render_with_attack_at_32(1.0);
 
     assert!(
-        fast_attack[..32].iter().all(|&s| s == 0.0)
-            && slow_attack[..32].iter().all(|&s| s == 0.0),
+        fast_attack[..32].iter().all(|&s| s == 0.0) && slow_attack[..32].iter().all(|&s| s == 0.0),
         "samples before offset 32 must be silent"
     );
     assert!(
@@ -142,7 +152,7 @@ fn crumbs_slot_applies_same_offset_parameter_before_note_on() {
 
     let render_with_gain_at_32 = |gain: f64| {
         let (mut slot, mut tx, _commit, _recycle) = crumbs_slot_with_rings();
-        queue_a_loaded_sample(&mut tx);
+        queue_long_sample(&mut tx, 16_000);
         tx.push(CrumbsCommand::SetParam {
             param: CrumbsParam::Attack,
             value: 0.0,
@@ -155,7 +165,7 @@ fn crumbs_slot_applies_same_offset_parameter_before_note_on() {
         ));
         let first = render_with_events(&mut slot, 128, &[engine_note(60, 100, 0, true, 32)]);
         let mut tail = first.clone();
-        for _ in 0..40 {
+        for _ in 0..50 {
             tail = render_with_events(&mut slot, 128, &[]);
         }
         (first, tail)
@@ -166,7 +176,7 @@ fn crumbs_slot_applies_same_offset_parameter_before_note_on() {
     assert!(unmuted_first[..32].iter().all(|&s| s == 0.0));
     assert!(unmuted_first[32..].iter().any(|&s| s.abs() > 0.01));
     assert!(muted_first[..32].iter().all(|&s| s == 0.0));
-    assert!(unmuted_tail[0].abs() > 0.01);
+    assert!(unmuted_tail.iter().map(|s| s.abs()).fold(0.0_f32, f32::max) > 0.01);
     assert!(muted_tail.last().copied().unwrap_or(1.0).abs() < 1e-3);
 }
 

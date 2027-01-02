@@ -1,11 +1,11 @@
 import { listBacteriaBandWriteTargets } from '#/utils/bacteriaParameterReplay';
 
+import { nativeCrumbsParamWriter } from '../../ports/nativeCrumbsParamWriter';
 import { readDeviceOnStrip } from '../../stores/readDeviceOnStrip';
 import { isCrumbsChainDevice } from '../livePlayback/isCrumbsChainDevice';
 import { pendingNativeDeviceInserts } from '../livePlayback/pendingNativeDeviceInserts';
 
 import { nativeBuiltinWriteTarget } from './nativeBuiltinWriteTarget';
-import { nativeCrumbsParamWriter } from './nativeCrumbsParamWriter';
 import { writeNativeBuiltinParameters } from './writeNativeBuiltinParameters';
 import { writeWebDeviceParam } from './writeWebDeviceParam';
 

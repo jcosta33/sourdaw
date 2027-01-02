@@ -4,9 +4,9 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { clampDeviceParamWrite, trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 
+import { nativeCrumbsParamWriter } from '../../../ports/nativeCrumbsParamWriter';
 import { isDeviceCarriedByNativeSession } from '../../livePlayback/isDeviceCarriedByNativeSession';
 import { sendNativeDeviceParameters } from '../../livePlayback/sendNativeDeviceParameters';
-import { nativeCrumbsParamWriter } from '../nativeCrumbsParamWriter';
 import { updateDeviceParam } from '../updateDeviceParam';
 import { updateDeviceParameters } from '../updateDeviceParameters';
 

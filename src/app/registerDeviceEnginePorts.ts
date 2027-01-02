@@ -1,5 +1,6 @@
 import { bacteriaModAssignmentsProjectionPort } from '#/modules/Arrangement/ports';
 import { deviceFactoryPresetSources, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
+import { nativeCrumbsParamWriter } from '#/modules/AudioEngine/ports';
 import {
     applyRuntimeGrinderPreset,
     builtinSynthVoice,
@@ -7,7 +8,6 @@ import {
     engineAttachmentTracking,
     engineParameterAdmissionRegistry,
     nativeBodyVocabularyRegistry,
-    nativeCrumbsParamWriter,
     neuralModelContent,
     registerAudioEngine,
 } from '#/modules/AudioEngine/useCases';

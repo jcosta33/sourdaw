@@ -447,12 +447,7 @@ impl NativePlugin for CrumbsPluginSlot {
         self.process_block_internal(left, right, num_samples, midi_events);
     }
 
-    fn apply_parameter_on_audio_thread(
-        &mut self,
-        id: u32,
-        value: f64,
-        sample_offset: u32,
-    ) -> bool {
+    fn apply_parameter_on_audio_thread(&mut self, id: u32, value: f64, sample_offset: u32) -> bool {
         let Some(param) = crumbs_param_from_id(id) else {
             return false;
         };

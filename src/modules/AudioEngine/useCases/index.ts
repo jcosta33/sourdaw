@@ -124,7 +124,6 @@ export { updateDeviceParam } from './deviceControls/updateDeviceParam';
 export { updateDeviceParameters } from './deviceControls/updateDeviceParameters';
 export { captureDeviceParameterRuntimeWriteAuthority } from './deviceControls/captureDeviceParameterRuntimeWriteAuthority';
 export { captureNativeBuiltinParameterWriter } from './deviceControls/captureNativeBuiltinParameterWriter';
-export { nativeCrumbsParamWriter } from './deviceControls/nativeCrumbsParamWriter';
 export { writeNativeBuiltinParameters } from './deviceControls/writeNativeBuiltinParameters';
 export { holdWebFallbackDeviceParam } from './deviceControls/holdWebFallbackDeviceParam';
 export { applyRuntimeGrinderPreset } from './deviceControls/applyRuntimeGrinderPreset';

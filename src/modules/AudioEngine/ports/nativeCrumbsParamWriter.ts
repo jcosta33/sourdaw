@@ -23,6 +23,11 @@ export const nativeCrumbsParamWriter = {
         }
     },
     write(input: NativeCrumbsParamWriteInput): void {
-        registeredWriter?.(input);
+        if (registeredWriter === null) {
+            throw new Error(
+                'nativeCrumbsParamWriter: writer is not registered; call registerDeviceEnginePorts() from #/app/registerDeviceEnginePorts'
+            );
+        }
+        registeredWriter(input);
     },
 };

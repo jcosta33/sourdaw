@@ -17,6 +17,7 @@ import { showDevicePanelForType } from '#/modules/WorkspaceShell/useCases';
 import { createHandler } from '#/utils/createHandler';
 
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
+import { nativeCrumbsParamWriter } from '../../ports/nativeCrumbsParamWriter';
 import { createEngineDeviceCollaborators } from '../../repositories/webAudioEngine/createEngineDeviceCollaborators';
 import { createAudioEngine } from '../../useCases/engineAccess/createAudioEngine';
 import { engineDeviceCollaborators } from '../../useCases/engineDeviceCollaborators';
@@ -387,6 +388,7 @@ function dragKnob(controlLabel: string, pixelsUp: number): void {
 }
 
 const CRUMBS_DEVICE_ID = 'crumbs-probe';
+const noopNativeCrumbsParamWriter = (): void => {};
 
 describe('Crumbs panel edits reach the node in the track strip', () => {
     let strip: StripHarness;
@@ -432,6 +434,7 @@ describe('Crumbs panel edits reach the node in the track strip', () => {
     // emits the signal except a mode switch, and the traversal reads the
     // harness fresh per event.
     beforeAll(() => {
+        nativeCrumbsParamWriter.configure(noopNativeCrumbsParamWriter);
         setCrumbsEventBus(eventBus);
         initCrumbsModePush(eventBus);
     });
