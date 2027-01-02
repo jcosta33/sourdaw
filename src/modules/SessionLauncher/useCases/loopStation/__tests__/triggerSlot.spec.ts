@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loopStationStore, type LoopSlot } from '../../../stores/loopStationStore';
 import { resetLoopStationForProject } from '../resetLoopStationForProject';
+import { stopSlot } from '../stopSlot';
 import { triggerSlot } from '../triggerSlot';
 
 const audio = vi.hoisted(() => ({
