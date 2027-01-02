@@ -379,15 +379,15 @@ describe('createWebAudioEngine — residual branch coverage', () => {
             engine.wireSidechainRoute('rebuild-src', 'sc-tgt', 'sc-dev');
 
             vi.mocked(srcStrip.postFaderSendGate.connect).mockClear();
-            vi.mocked(srcStrip.analyserNode.connect).mockClear();
+            vi.mocked(srcStrip.preFaderTap.connect).mockClear();
             vi.mocked(otherStrip.preFaderSendGate.connect).mockClear();
 
             getMockTrackNode(engine, 'rebuild-src').rebuildChain();
 
             // The matching post-fader send re-attached from the post-fader send gate,
-            // and the sidechain key from the ungated analyser.
+            // and the sidechain key from the default pre-fader tap.
             expect(srcStrip.postFaderSendGate.connect).toHaveBeenCalled();
-            expect(srcStrip.analyserNode.connect).toHaveBeenCalled();
+            expect(srcStrip.preFaderTap.connect).toHaveBeenCalled();
             // The other track's pre-fader send gate was NOT re-attached here.
             expect(otherStrip.preFaderSendGate.connect).not.toHaveBeenCalled();
         });
@@ -1168,6 +1168,7 @@ describe('createWebAudioEngine — residual branch coverage', () => {
 
             const createGainBefore = mockCtx.createGain.mock.calls.length;
             // A fresh wire on the ready engine drains pending first, then wires.
+            engine.ensureTrackStrip('freshSrc');
             engine.wireSidechainRoute('freshSrc', 'replayTgt', 'replayDev');
             // The replayed pending route built a sidechain gain.
             expect(mockCtx.createGain.mock.calls.length).toBeGreaterThan(createGainBefore);

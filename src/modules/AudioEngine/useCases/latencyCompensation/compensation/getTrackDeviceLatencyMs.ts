@@ -13,13 +13,13 @@ export function getTrackDeviceLatencyMs({
     hostedByEngine,
     input,
 }: {
-    track: Pick<Track, 'devices'>;
+    track: Partial<Pick<Track, 'devices'>>;
     omitDeviceTypes?: readonly string[];
     hostedByEngine: boolean;
     input?: LatencyCompensationInput;
 }): number {
     let deviceLatencyMs = 0;
-    for (const device of track.devices) {
+    for (const device of track.devices ?? []) {
         if (device.bypassed) {
             continue;
         }
