@@ -4,6 +4,7 @@ import { hostsPadOutputs } from '../deviceCapabilities/hostsPadOutputs';
 
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { collectWiredSidechainDetectorRoutes } from './collectWiredSidechainDetectorRoutes';
+import { resolveSavedOfflineDetectorRoute } from './resolveSavedOfflineDetectorRoute';
 import { shouldCreateOfflineStrip } from './shouldCreateOfflineStrip';
 
 /** Keep cue-send sources audible through the same mute/solo topology as live playback. */
@@ -37,7 +38,21 @@ export function resolveOfflineMixAudibility(input: ReturnType<typeof captureOffl
         tracks: allRenderableTracks,
         routes: input.scheduling.latency.routes,
     });
-    const hasRenderableSidechainRoutes = wiredDetectorRoutes.length > 0;
+    const resolvedSavedDetector = resolveSavedOfflineDetectorRoute({
+        savedDetectorRoute: input.scheduling.savedDetectorRoute,
+        tracks: allRenderableTracks,
+    });
+    const sidechainRoutes =
+        resolvedSavedDetector === null
+            ? wiredDetectorRoutes
+            : [
+                  ...wiredDetectorRoutes,
+                  {
+                      sourceTrackId: resolvedSavedDetector.sourceTrack.id,
+                      targetTrackId: resolvedSavedDetector.targetTrack.id,
+                  },
+              ];
+    const hasRenderableSidechainRoutes = sidechainRoutes.length > 0;
     const {
         audibleByTrackId,
         soloGatedByTrackId,
@@ -49,7 +64,7 @@ export function resolveOfflineMixAudibility(input: ReturnType<typeof captureOffl
         soloMode: input.soloMode,
         stripTrackIds,
         padHostTrackIds,
-        sidechainRoutes: hasRenderableSidechainRoutes ? wiredDetectorRoutes : undefined,
+        sidechainRoutes: hasRenderableSidechainRoutes ? sidechainRoutes : undefined,
     });
     let sendAudition: SendAuditionFeederPlan = {
         ungatedFeederTrackIds: new Set(),

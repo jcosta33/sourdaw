@@ -68,19 +68,15 @@ class StubAudioBuffer {
     readonly sampleRate: number;
     readonly duration: number;
     private readonly channels: Float32Array<ArrayBuffer>[];
-    constructor(options: { length: number; numberOfChannels: number; sampleRate: number }) {
-        this.length = options.length;
-        this.numberOfChannels = options.numberOfChannels;
-        this.sampleRate = options.sampleRate;
-        this.duration = options.length / options.sampleRate;
-        this.channels = Array.from({ length: options.numberOfChannels }, () => new Float32Array(options.length));
+    constructor(opts: { length: number; numberOfChannels: number; sampleRate: number }) {
+        this.length = opts.length;
+        this.numberOfChannels = opts.numberOfChannels;
+        this.sampleRate = opts.sampleRate;
+        this.duration = opts.length / opts.sampleRate;
+        this.channels = Array.from({ length: opts.numberOfChannels }, () => new Float32Array(opts.length));
     }
-    getChannelData(channel: number): Float32Array<ArrayBuffer> {
-        return this.channels[channel]!;
-    }
-    copyToChannel(source: Float32Array<ArrayBuffer>, channel: number): void {
-        this.getChannelData(channel).set(source);
-    }
+    getChannelData = (channel: number) => this.channels[channel]!;
+    copyToChannel = (source: Float32Array<ArrayBuffer>, channel: number) => this.channels[channel]!.set(source);
 }
 
 function createTrack(overrides?: Partial<Track>): Track {
@@ -100,36 +96,37 @@ function hostedDetectorDevice(overrides?: Partial<Device>): Device {
     };
 }
 
-function clapRoute(): SavedClapDetectorRoute {
-    return {
-        id: 'route-clap',
-        sourceTrackId: 'key-track',
-        targetTrackId: 'target-track',
-        targetDeviceId: 'dev-comp',
-        clapDetector: { pluginId: 'plugin-clap-comp', descriptorId: 'com.vendor.clap-comp', sourceChannel: 'left', portId: 2 },
-    };
-}
+const CLAP_ROUTE: SavedClapDetectorRoute = {
+    id: 'route-clap',
+    sourceTrackId: 'key-track',
+    targetTrackId: 'target-track',
+    targetDeviceId: 'dev-comp',
+    clapDetector: {
+        pluginId: 'plugin-clap-comp',
+        descriptorId: 'com.vendor.clap-comp',
+        sourceChannel: 'left',
+        portId: 2,
+    },
+};
 
-function vst3Route(): SavedVst3DetectorRoute {
-    return {
-        id: 'route-vst3',
-        sourceTrackId: 'key-track',
-        targetTrackId: 'target-track',
-        targetDeviceId: 'dev-comp',
-        vst3Detector: {
-            pluginId: 'plugin-vst3-comp',
-            descriptorId: '0123456789ABCDEF0123456789ABCDEF',
-            sourceChannel: 'right',
-            portName: 'Sidechain In',
-        },
-    };
-}
+const VST3_ROUTE: SavedVst3DetectorRoute = {
+    id: 'route-vst3',
+    sourceTrackId: 'key-track',
+    targetTrackId: 'target-track',
+    targetDeviceId: 'dev-comp',
+    vst3Detector: {
+        pluginId: 'plugin-vst3-comp',
+        descriptorId: '0123456789ABCDEF0123456789ABCDEF',
+        sourceChannel: 'right',
+        portName: 'Sidechain In',
+    },
+};
 
 function createProject(
     tracks: Track[],
     detector: { clapDetectorRoute?: SavedClapDetectorRoute; vst3DetectorRoute?: SavedVst3DetectorRoute } = {}
 ): OfflineRenderProjectSource {
-    return {
+    const project: OfflineRenderProjectSource = {
         tracks: { tracks, selectedTrackId: null, ghostClips: [] },
         midi: { probabilitySeed: 1, notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
         transport: { ...defaultTransportState, tempo: 120 },
@@ -139,32 +136,22 @@ function createProject(
         takeLanes: null,
         gainEnvelopes: {},
         sidechainRoutes: [],
-        ...(detector.clapDetectorRoute ? { clapDetectorRoute: detector.clapDetectorRoute } : {}),
-        ...(detector.vst3DetectorRoute ? { vst3DetectorRoute: detector.vst3DetectorRoute } : {}),
         grooveTemplates: null,
         chordTrack: null,
         yeastProcessorsByDevice: {},
     };
-}
-
-function createRuntime(loadedIds: readonly string[]): OfflineRenderRuntimeSource {
-    return {
-        buffers: { get: () => undefined },
-        deviceLatencyMs: new Map(),
-        loadedExternalInstanceIds: new Set(loadedIds),
-        externalPluginParameters: defaultExternalPluginParameterState,
-        calibrationByDevice: new Map(),
-        soloMode: 'single',
-    };
+    if (detector.clapDetectorRoute) {
+        project.clapDetectorRoute = detector.clapDetectorRoute;
+    }
+    if (detector.vst3DetectorRoute) {
+        project.vst3DetectorRoute = detector.vst3DetectorRoute;
+    }
+    return project;
 }
 
 function createCapturingTransport(
     frames: number,
-    mapBatchResult: { acceptance: 'accepted'; application: 'applied'; reports: [] } | { acceptance: 'rejected'; application: 'not-applied'; reason: string } = {
-        acceptance: 'accepted',
-        application: 'applied',
-        reports: [],
-    }
+    onMapBatch?: (input: MapGraphBatchInput) => unknown
 ): { transport: NativeGraphTransport; commands: NativeGraphWireCommand[] } {
     const commands: NativeGraphWireCommand[] = [];
     const reject = () => Promise.reject(new Error('unexpected transport call'));
@@ -180,7 +167,10 @@ function createCapturingTransport(
         applyGraphCommands: reject,
         mapGraphBatch: (input: MapGraphBatchInput) => {
             commands.push(...input.batch.commands);
-            return Promise.resolve(mapBatchResult);
+            if (onMapBatch) {
+                return Promise.resolve(onMapBatch(input));
+            }
+            return Promise.resolve({ acceptance: 'accepted', application: 'applied', reports: [] });
         },
     };
     return { transport: withNativeTimelineMaterialTransport(base), commands };
@@ -189,18 +179,137 @@ function createCapturingTransport(
 function seedScannedEffect(pluginId: string, format: 'clap' | 'vst3', descriptorId: string): void {
     pluginScanStore.set({
         ...defaultPluginScanState,
-        scannedPlugins: [{
-            id: pluginId, name: 'Hosted Comp', vendor: 'Vendor', format, category: 'effect',
-            path: `/plugins/${pluginId}.${format}`, version: '1', descriptor_id: descriptorId,
-            num_inputs: 4, num_outputs: 2, num_parameters: 0, has_custom_ui: false,
-        }],
+        scannedPlugins: [
+            {
+                id: pluginId,
+                name: 'Hosted Comp',
+                vendor: 'Vendor',
+                format,
+                category: 'effect',
+                path: `/plugins/${pluginId}.${format}`,
+                version: '1',
+                descriptor_id: descriptorId,
+                num_inputs: 4,
+                num_outputs: 2,
+                num_parameters: 0,
+                has_custom_ui: false,
+            },
+        ],
     });
 }
 
+function clapDetectorCommand(portId = 2): AudioGraphCommand {
+    return {
+        kind: 'connect-clap-detector',
+        sourceStripId: 'key-track',
+        sourceChannel: 'left',
+        target: {
+            deviceId: 'dev-comp',
+            instanceId: 'inst-clap-1',
+            engineIncarnation: INCARNATION,
+            portId,
+            projectEndpoint: { trackId: 'target-track', descriptorId: 'com.vendor.clap-comp', stoppedFence: 0 },
+        },
+    };
+}
+
+function vst3DetectorCommand(): AudioGraphCommand {
+    return {
+        kind: 'connect-vst3-detector',
+        sourceStripId: 'key-track',
+        sourceChannel: 'right',
+        target: {
+            deviceId: 'dev-comp',
+            instanceId: 'inst-vst3-1',
+            engineIncarnation: INCARNATION,
+            projectEndpoint: {
+                trackId: 'target-track',
+                descriptorId: '0123456789ABCDEF0123456789ABCDEF',
+                portName: 'Sidechain In',
+                stoppedFence: 0,
+            },
+        },
+    };
+}
+
+function mixCommands(
+    renderableTracks: Track[],
+    savedDetectorRoute: SavedOfflineDetectorRoute | null,
+    contributingTrackIds: ReadonlySet<string>
+) {
+    return buildNativeOfflineGraphCommands({
+        renderableTracks,
+        savedDetectorRoute,
+        engineIncarnation: INCARNATION,
+        contributingTrackIds,
+        soloGatedByTrackId: new Map(),
+        vcaMultiplierByTrackId: new Map(),
+    });
+}
+
+function subgraphCommandsFor(
+    renderableTracks: Track[],
+    projectTracks: Track[],
+    targetTrackId: string,
+    contributingTrackIds: ReadonlySet<string>,
+    honorMutedTrackIds: ReadonlySet<string>,
+    savedDetectorRoute: SavedOfflineDetectorRoute
+) {
+    return buildNativeSubgraphGraphCommands({
+        renderableTracks,
+        projectTracks,
+        targetTrackId,
+        printTrackIds: [],
+        includeAutomation: true,
+        includeTargetVca: false,
+        contributingTrackIds,
+        honorMutedTrackIds,
+        savedDetectorRoute,
+        engineIncarnation: INCARNATION,
+        projectDevice: (device) => device,
+    });
+}
+
+function captureMixInput(
+    tracks: Track[],
+    detector: { clapDetectorRoute?: SavedClapDetectorRoute; vst3DetectorRoute?: SavedVst3DetectorRoute },
+    loadedIds: readonly string[]
+) {
+    const runtime: OfflineRenderRuntimeSource = {
+        buffers: { get: () => undefined },
+        deviceLatencyMs: new Map(),
+        loadedExternalInstanceIds: new Set(loadedIds),
+        externalPluginParameters: defaultExternalPluginParameterState,
+        calibrationByDevice: new Map(),
+        soloMode: 'single',
+    };
+    return captureOfflineRenderInput(
+        { durationBeats: 2, sampleRate: 48_000 },
+        { project: createProject(tracks, detector), runtime }
+    );
+}
+
 function createFakeAudioContext(): OfflineAudioContext {
-    const fakeParam = { value: 1, setValueAtTime: vi.fn(), cancelScheduledValues: vi.fn(), linearRampToValueAtTime: vi.fn(), setTargetAtTime: vi.fn() };
-    const fakeNode = () => ({ gain: { ...fakeParam }, pan: { ...fakeParam, value: 0 }, connect: vi.fn(), disconnect: vi.fn() });
-    return { createGain: fakeNode, createStereoPanner: fakeNode } as unknown as OfflineAudioContext;
+    const param = {
+        value: 1,
+        setValueAtTime: vi.fn(),
+        cancelScheduledValues: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+        setTargetAtTime: vi.fn(),
+    };
+    const node = () => ({ gain: { ...param }, pan: { ...param, value: 0 }, connect: vi.fn(), disconnect: vi.fn() });
+    return { createGain: node, createStereoPanner: node } as unknown as OfflineAudioContext;
+}
+
+async function expectExportError(run: () => Promise<unknown>, message: string): Promise<void> {
+    let caught: unknown;
+    try {
+        await run();
+    } catch (error) {
+        caught = error;
+    }
+    expect(isAppError(caught)).toBe(true);
+    expect(caught).toMatchObject({ _tag: 'Export', message });
 }
 
 describe('offline export saved CLAP and VST3 detector routes', () => {
@@ -232,58 +341,20 @@ describe('offline export saved CLAP and VST3 detector routes', () => {
 
     it('emits connect-clap-detector with projectEndpoint and serializes onto the native wire batch', async () => {
         const keyTrack = createTrack({ id: 'key-track', name: 'Kick' });
-        const targetTrack = createTrack({
-            id: 'target-track',
-            name: 'Bass',
-            devices: [hostedDetectorDevice()],
-        });
-        const route = clapRoute();
+        const targetTrack = createTrack({ id: 'target-track', name: 'Bass', devices: [hostedDetectorDevice()] });
+        const route = CLAP_ROUTE;
         const tracks = [keyTrack, targetTrack];
-
-        const { routingCommands } = buildNativeOfflineGraphCommands({
-            renderableTracks: tracks,
-            savedDetectorRoute: route,
-            engineIncarnation: INCARNATION,
-            contributingTrackIds: new Set(['key-track', 'target-track']),
-            soloGatedByTrackId: new Map(),
-            vcaMultiplierByTrackId: new Map(),
-        });
-
-        const expectedCommand: AudioGraphCommand = {
-            kind: 'connect-clap-detector',
-            sourceStripId: 'key-track',
-            sourceChannel: 'left',
-            target: {
-                deviceId: 'dev-comp',
-                instanceId: 'inst-clap-1',
-                engineIncarnation: INCARNATION,
-                portId: 2,
-                projectEndpoint: {
-                    trackId: 'target-track',
-                    descriptorId: 'com.vendor.clap-comp',
-                    stoppedFence: 0,
-                },
-            },
-        };
+        const expectedCommand = clapDetectorCommand();
+        const { routingCommands } = mixCommands(tracks, route, new Set(['key-track', 'target-track']));
         expect(routingCommands).toContainEqual(expectedCommand);
-
-        const wireBatch = serializeAudioGraphCommandBatch({ schemaVersion: 1, commands: routingCommands });
-        expect(wireBatch.commands).toContainEqual(expectedCommand);
+        const serialized = serializeAudioGraphCommandBatch({ schemaVersion: 1, commands: routingCommands });
+        expect(serialized.commands).toContainEqual(expectedCommand);
 
         const { transport, commands } = createCapturingTransport(8);
-        const input = captureOfflineRenderInput(
-            { durationBeats: 2, sampleRate: 48_000 },
-            { project: createProject(tracks, { clapDetectorRoute: route }), runtime: createRuntime(['inst-clap-1']) }
-        );
-        const receipt: Extract<NativeGraphAvailability, { available: true }> = {
-            available: true,
-            transport,
-            engineIncarnation: INCARNATION,
-        };
         const renderResult = await renderOfflineWithNativeEngine({
             transport,
-            receipt,
-            captured: input,
+            receipt: { available: true, transport, engineIncarnation: INCARNATION },
+            captured: captureMixInput(tracks, { clapDetectorRoute: route }, ['inst-clap-1']),
             sampleRate: 48_000,
             frameCount: 8,
             durationSeconds: 8 / 48_000,
@@ -298,188 +369,173 @@ describe('offline export saved CLAP and VST3 detector routes', () => {
             soloGatedByTrackId: new Map(),
             vcaMultiplierByTrackId: new Map(),
         });
-
         expect(renderResult.outcome).toBe('rendered');
         expect(commands).toContainEqual(expectedCommand);
     });
 
-    it('emits connect-vst3-detector with projectEndpoint in both mixdown and subgraph renders and serializes cleanly', () => {
+    it('emits connect-vst3-detector in mixdown and subgraph renders and serializes cleanly', () => {
         const keyTrack = createTrack({ id: 'key-track', name: 'Snare' });
-        const targetTrack = createTrack({
-            id: 'target-track',
-            name: 'Pad',
-            devices: [
-                hostedDetectorDevice({
-                    externalPluginId: 'plugin-vst3-comp',
-                    externalInstanceId: 'inst-vst3-1',
-                }),
-            ],
+        const device = hostedDetectorDevice({
+            externalPluginId: 'plugin-vst3-comp',
+            externalInstanceId: 'inst-vst3-1',
         });
-        const route = vst3Route();
+        const targetTrack = createTrack({ id: 'target-track', name: 'Pad', devices: [device] });
+        const route = VST3_ROUTE;
         const tracks = [keyTrack, targetTrack];
-        const expectedCommand: AudioGraphCommand = {
-            kind: 'connect-vst3-detector',
-            sourceStripId: 'key-track',
-            sourceChannel: 'right',
-            target: {
-                deviceId: 'dev-comp',
-                instanceId: 'inst-vst3-1',
-                engineIncarnation: INCARNATION,
-                projectEndpoint: {
-                    trackId: 'target-track',
-                    descriptorId: '0123456789ABCDEF0123456789ABCDEF',
-                    portName: 'Sidechain In',
-                    stoppedFence: 0,
-                },
-            },
-        };
-
-        const mixCommands = buildNativeOfflineGraphCommands({
-            renderableTracks: tracks,
-            savedDetectorRoute: route,
-            engineIncarnation: INCARNATION,
-            contributingTrackIds: new Set(['key-track', 'target-track']),
-            soloGatedByTrackId: new Map(),
-            vcaMultiplierByTrackId: new Map(),
-        });
-        expect(mixCommands.routingCommands).toContainEqual(expectedCommand);
-
-        const subgraphCommands = buildNativeSubgraphGraphCommands({
-            renderableTracks: tracks,
-            projectTracks: tracks,
-            targetTrackId: 'target-track',
-            printTrackIds: [],
-            includeAutomation: true,
-            includeTargetVca: false,
-            contributingTrackIds: new Set(['key-track', 'target-track']),
-            honorMutedTrackIds: new Set(['key-track']),
-            savedDetectorRoute: route,
-            engineIncarnation: INCARNATION,
-            projectDevice: (device) => device,
-        });
-        expect(subgraphCommands.routingCommands).toContainEqual(expectedCommand);
-
-        const wireBatch = serializeAudioGraphCommandBatch({
-            schemaVersion: 1,
-            commands: subgraphCommands.routingCommands,
-        });
-        expect(wireBatch.commands).toContainEqual(expectedCommand);
+        const expected = vst3DetectorCommand();
+        const contributors = new Set(['key-track', 'target-track']);
+        expect(mixCommands(tracks, route, contributors).routingCommands).toContainEqual(expected);
+        const subgraph = subgraphCommandsFor(
+            tracks,
+            tracks,
+            'target-track',
+            contributors,
+            new Set(['key-track']),
+            route
+        );
+        expect(subgraph.routingCommands).toContainEqual(expected);
+        const wire = serializeAudioGraphCommandBatch({ schemaVersion: 1, commands: subgraph.routingCommands });
+        expect(wire.commands).toContainEqual(expected);
     });
 
-    it('omits detector commands when route is absent, device bypassed/mismatched, target non-contributing, or endpoint excluded', () => {
+    it('omits detector commands when absent, bypassed, mismatched, non-contributing, or excluded', () => {
         const keyTrack = createTrack({ id: 'key-track', name: 'Kick' });
         const targetTrack = createTrack({ id: 'target-track', name: 'Bass', devices: [hostedDetectorDevice()] });
-        const route = clapRoute();
-        const fullContributors = new Set(['key-track', 'target-track']);
-        const base = { soloGatedByTrackId: new Map<string, boolean>(), vcaMultiplierByTrackId: new Map<string, number>(), engineIncarnation: INCARNATION };
-        const cases: Array<{ renderableTracks: Track[]; savedDetectorRoute: SavedOfflineDetectorRoute | null; contributingTrackIds: ReadonlySet<string> }> = [
-            { renderableTracks: [keyTrack, targetTrack], savedDetectorRoute: null, contributingTrackIds: fullContributors },
-            { renderableTracks: [keyTrack, createTrack({ ...targetTrack, devices: [hostedDetectorDevice({ bypassed: true })] })], savedDetectorRoute: route, contributingTrackIds: fullContributors },
-            { renderableTracks: [keyTrack, createTrack({ ...targetTrack, devices: [hostedDetectorDevice({ externalPluginId: 'other-plugin' })] })], savedDetectorRoute: route, contributingTrackIds: fullContributors },
-            { renderableTracks: [keyTrack, targetTrack], savedDetectorRoute: route, contributingTrackIds: new Set(['key-track']) },
-            { renderableTracks: [targetTrack], savedDetectorRoute: route, contributingTrackIds: new Set(['target-track']) },
+        const route = CLAP_ROUTE;
+        const all = new Set(['key-track', 'target-track']);
+        const bypassed = createTrack({ ...targetTrack, devices: [hostedDetectorDevice({ bypassed: true })] });
+        const other = createTrack({ ...targetTrack, devices: [hostedDetectorDevice({ externalPluginId: 'other' })] });
+        const cases: Array<[Track[], SavedOfflineDetectorRoute | null, ReadonlySet<string>]> = [
+            [[keyTrack, targetTrack], null, all],
+            [[keyTrack, bypassed], route, all],
+            [[keyTrack, other], route, all],
+            [[keyTrack, targetTrack], route, new Set(['key-track'])],
+            [[targetTrack], route, new Set(['target-track'])],
         ];
-        for (const entry of cases) {
-            const { routingCommands } = buildNativeOfflineGraphCommands({ ...base, ...entry });
-            expect(routingCommands.filter((command) => command.kind === 'connect-clap-detector')).toEqual([]);
+        const filterClap = (cmds: readonly AudioGraphCommand[]) =>
+            cmds.filter((command) => command.kind === 'connect-clap-detector');
+        for (const [tracks, savedRoute, contributors] of cases) {
+            expect(filterClap(mixCommands(tracks, savedRoute, contributors).routingCommands)).toEqual([]);
         }
-        const subgraph = buildNativeSubgraphGraphCommands({
-            renderableTracks: [keyTrack],
-            projectTracks: [keyTrack, targetTrack],
-            targetTrackId: 'key-track',
-            printTrackIds: [],
-            includeAutomation: true,
-            includeTargetVca: false,
-            contributingTrackIds: new Set(['key-track']),
-            honorMutedTrackIds: new Set(),
-            savedDetectorRoute: route,
-            engineIncarnation: INCARNATION,
-            projectDevice: (device) => device,
-        });
-        expect(subgraph.routingCommands.filter((command) => command.kind === 'connect-clap-detector')).toEqual([]);
+        const subgraph = subgraphCommandsFor(
+            [keyTrack],
+            [keyTrack, targetTrack],
+            'key-track',
+            new Set(['key-track']),
+            new Set(),
+            route
+        );
+        expect(filterClap(subgraph.routingCommands)).toEqual([]);
     });
 
-    it('keeps emitting when source is muted in mixdown and omits when source is excluded, while reachability credits unmuted key feeding target', () => {
+    it('emits detector route when source is muted in mixdown and credits unmuted key reachability', () => {
         const mutedKey = createTrack({ id: 'key-track', name: 'Kick', muted: true });
-        const unmutedKeyToSilentSink = createTrack({ id: 'key-track', name: 'Kick', muted: false, outputId: 'muted-bus' });
+        const unmutedKeyToMutedBus = createTrack({
+            id: 'key-track',
+            name: 'Kick',
+            muted: false,
+            outputId: 'muted-bus',
+        });
         const mutedBus = createTrack({ id: 'muted-bus', name: 'Muted Bus', kind: 'bus', muted: true });
-        const targetTrack = createTrack({
-            id: 'target-track',
-            name: 'Bass',
-            devices: [hostedDetectorDevice()],
-        });
-        const route = clapRoute();
+        const targetTrack = createTrack({ id: 'target-track', name: 'Bass', devices: [hostedDetectorDevice()] });
+        const route = CLAP_ROUTE;
 
-        const mutedResult = buildNativeOfflineGraphCommands({
-            renderableTracks: [mutedKey, targetTrack],
-            savedDetectorRoute: route,
-            engineIncarnation: INCARNATION,
-            contributingTrackIds: new Set(['target-track']),
-            soloGatedByTrackId: new Map(),
-            vcaMultiplierByTrackId: new Map(),
-        });
-        expect(mutedResult.routingCommands.filter((command) => command.kind === 'connect-clap-detector')).toHaveLength(1);
-
-        const input = captureOfflineRenderInput(
-            { durationBeats: 2, sampleRate: 48_000 },
-            {
-                project: createProject([unmutedKeyToSilentSink, mutedBus, targetTrack], { clapDetectorRoute: route }),
-                runtime: createRuntime(['inst-clap-1']),
-            }
+        const mutedResult = mixCommands([mutedKey, targetTrack], route, new Set(['target-track']));
+        expect(mutedResult.routingCommands.filter((command) => command.kind === 'connect-clap-detector')).toHaveLength(
+            1
         );
+
+        const input = captureMixInput([unmutedKeyToMutedBus, mutedBus, targetTrack], { clapDetectorRoute: route }, [
+            'inst-clap-1',
+        ]);
         const plan = resolveOfflineMixPlan(input);
         expect(plan.contributingTrackIds.has('key-track')).toBe(true);
     });
 
-    it('propagates native offline refusal as ExportError without Web Audio fallback or mutating sidechainStore', async () => {
-        seedScannedEffect('plugin-clap-comp', 'clap', 'com.vendor.clap-comp');
-        const route = clapRoute();
-        sidechainStore.set({ routes: [], clapDetectorRoute: route });
-        const beforeStore = structuredClone(sidechainStore.value);
-
-        const { transport } = createCapturingTransport(8, {
-            acceptance: 'rejected',
-            application: 'not-applied',
-            reason: 'detector port rejected by plugin',
+    it('keeps soloed target detector key scheduled and applies sendAudition flags on the key strip', () => {
+        const keyTrack = createTrack({
+            id: 'key-track',
+            name: 'Kick',
+            sends: [{ busId: 'fx-bus', level: 0.4, preFader: false }] as Track['sends'],
         });
-        runtimeMocks.availability = {
-            available: true,
-            transport,
-            graphCapabilities: { fractionalClipFadeIntervals: true },
-            engineIncarnation: INCARNATION,
-        } satisfies NativeGraphAvailability;
-
-        const tracks = [
-            createTrack({ id: 'key-track', name: 'Kick' }),
-            createTrack({ id: 'target-track', name: 'Target', devices: [hostedDetectorDevice()] }),
-        ];
-        const input = captureOfflineRenderInput(
-            { durationBeats: 2, sampleRate: 48_000 },
-            { project: createProject(tracks, { clapDetectorRoute: route }), runtime: createRuntime(['inst-clap-1']) }
-        );
+        const fxBus = createTrack({ id: 'fx-bus', name: 'FX Bus', kind: 'bus' });
+        const targetTrack = createTrack({
+            id: 'target-track',
+            name: 'Bass',
+            soloed: true,
+            devices: [hostedDetectorDevice()],
+        });
+        const route = CLAP_ROUTE;
+        const input = captureMixInput([keyTrack, fxBus, targetTrack], { clapDetectorRoute: route }, ['inst-clap-1']);
         const plan = resolveOfflineMixPlan(input);
-
-        let caught: unknown;
-        try {
-            await tryNativeOfflineRender(input, plan, {});
-        } catch (error) {
-            caught = error;
-        }
-
-        expect(isAppError(caught)).toBe(true);
-        expect(caught).toMatchObject({
-            _tag: 'Export',
-            message: 'Audio export failed for saved CLAP detector route on "Target": detector port rejected by plugin',
+        expect(plan.scheduledTracks.map((track) => track.id)).toContain('key-track');
+        const { stripCommands, routingCommands } = buildNativeOfflineGraphCommands({
+            renderableTracks: plan.allRenderableTracks,
+            captured: input,
+            savedDetectorRoute: route,
+            engineIncarnation: INCARNATION,
+            contributingTrackIds: plan.contributingTrackIds,
+            soloGatedByTrackId: plan.soloGatedByTrackId,
+            sendAudition: plan.sendAudition,
+            vcaMultiplierByTrackId: plan.vcaMultiplierByTrackId,
         });
-        expect(sidechainStore.value).toEqual(beforeStore);
+        const keyStrip = stripCommands.find(
+            (command): command is Extract<AudioGraphCommand, { kind: 'create-track-strip' }> =>
+                command.kind === 'create-track-strip' && command.trackId === 'key-track'
+        );
+        expect(keyStrip?.state.soloGated).toBe(false);
+        expect(keyStrip?.state.directOutputMuted).toBe(true);
+        const gatedSend = routingCommands.find(
+            (command): command is Extract<AudioGraphCommand, { kind: 'add-send' }> =>
+                command.kind === 'add-send' && command.trackId === 'key-track' && command.busId === 'fx-bus'
+        );
+        expect(gatedSend?.soloGated).toBe(true);
     });
+
+    it(
+        'propagates native offline refusal as ExportError without Web Audio fallback or mutating sidechainStore',
+        async () => {
+            seedScannedEffect('plugin-clap-comp', 'clap', 'com.vendor.clap-comp');
+            const route = CLAP_ROUTE;
+            sidechainStore.set({ routes: [], clapDetectorRoute: route });
+            const beforeStore = structuredClone(sidechainStore.value);
+            const onWarning = vi.fn();
+
+            const { transport } = createCapturingTransport(8, (batchInput) =>
+                batchInput.batch.commands.some((command) => command.kind === 'connect-clap-detector')
+                    ? { acceptance: 'rejected', application: 'not-applied', reason: 'detector port rejected by plugin' }
+                    : { acceptance: 'accepted', application: 'applied', reports: [] }
+            );
+            runtimeMocks.availability = {
+                available: true,
+                transport,
+                graphCapabilities: { fractionalClipFadeIntervals: true },
+                engineIncarnation: INCARNATION,
+            } satisfies NativeGraphAvailability;
+
+            const tracks = [
+                createTrack({ id: 'key-track', name: 'Kick' }),
+                createTrack({ id: 'target-track', name: 'Target', devices: [hostedDetectorDevice()] }),
+            ];
+            const input = captureMixInput(tracks, { clapDetectorRoute: route }, ['inst-clap-1']);
+            const plan = resolveOfflineMixPlan(input);
+
+            await expectExportError(
+                () => tryNativeOfflineRender(input, plan, { onWarning }),
+                'Audio export failed for saved CLAP detector route on "Target": ' +
+                    'the native engine refused to route the outputs and sends: detector port rejected by plugin'
+            );
+            expect(onWarning).not.toHaveBeenCalled();
+            expect(sidechainStore.value).toEqual(beforeStore);
+        }
+    );
 
     it.each([
         {
             format: 'CLAP' as const,
             device: hostedDetectorDevice({ externalInstanceId: undefined }),
-            project: (tracks: Track[]) => createProject(tracks, { clapDetectorRoute: clapRoute() }),
-            seedStore: () => sidechainStore.set({ routes: [], clapDetectorRoute: clapRoute() }),
+            detector: { clapDetectorRoute: CLAP_ROUTE },
+            seedStore: () => sidechainStore.set({ routes: [], clapDetectorRoute: CLAP_ROUTE }),
         },
         {
             format: 'VST3' as const,
@@ -487,93 +543,51 @@ describe('offline export saved CLAP and VST3 detector routes', () => {
                 externalPluginId: 'plugin-vst3-comp',
                 externalInstanceId: 'inst-vst3-missing',
             }),
-            project: (tracks: Track[]) => createProject(tracks, { vst3DetectorRoute: vst3Route() }),
-            seedStore: () => sidechainStore.set({ routes: [], vst3DetectorRoute: vst3Route() }),
+            detector: { vst3DetectorRoute: VST3_ROUTE },
+            seedStore: () => sidechainStore.set({ routes: [], vst3DetectorRoute: VST3_ROUTE }),
         },
     ])(
-        'throws ExportError when saved $format detector target plugin is unloaded/missing without mutating sidechainStore',
-        async ({ format, device, project, seedStore }) => {
+        'throws ExportError for unloaded saved $format detector plugin without mutating sidechainStore',
+        async ({ format, device, detector, seedStore }) => {
             seedStore();
             const beforeStore = structuredClone(sidechainStore.value);
             const { transport } = createCapturingTransport(8);
-            runtimeMocks.availability = {
-                available: true,
-                transport,
-                engineIncarnation: INCARNATION,
-            } satisfies NativeGraphAvailability;
+            runtimeMocks.availability = { available: true, transport, engineIncarnation: INCARNATION };
 
             const tracks = [
                 createTrack({ id: 'key-track', name: 'Kick' }),
                 createTrack({ id: 'target-track', name: 'Target', devices: [device] }),
             ];
-            const input = captureOfflineRenderInput(
-                { durationBeats: 2, sampleRate: 48_000 },
-                { project: project(tracks), runtime: createRuntime([]) }
-            );
+            const input = captureMixInput(tracks, detector, []);
             const plan = resolveOfflineMixPlan(input);
 
-            let caught: unknown;
-            try {
-                await tryNativeOfflineRender(input, plan, {});
-            } catch (error) {
-                caught = error;
-            }
-
-            expect(isAppError(caught)).toBe(true);
-            expect(caught).toMatchObject({
-                _tag: 'Export',
-                message:
-                    `Audio export cannot render saved ${format} detector route on "Target" ` +
-                    'because hosted plugin "Hosted Comp" is not loaded.',
-            });
+            await expectExportError(
+                () => tryNativeOfflineRender(input, plan, {}),
+                `Audio export cannot render saved ${format} detector route on "Target" ` +
+                    'because hosted plugin "Hosted Comp" is not loaded.'
+            );
             expect(sidechainStore.value).toEqual(beforeStore);
         }
     );
 
-    it('refuses connect-clap-detector and connect-vst3-detector in Web Audio offline backend and describer', async () => {
-        const commands: AudioGraphCommand[] = [
-            {
-                kind: 'connect-clap-detector',
-                sourceStripId: 'key-track',
-                sourceChannel: 'left',
-                target: {
-                    deviceId: 'dev-comp',
-                    instanceId: 'inst-clap-1',
-                    engineIncarnation: INCARNATION,
-                    portId: 0,
-                    projectEndpoint: { trackId: 'target-track', descriptorId: 'com.vendor.clap-comp', stoppedFence: 0 },
-                },
-            },
-            {
-                kind: 'connect-vst3-detector',
-                sourceStripId: 'key-track',
-                sourceChannel: 'right',
-                target: {
-                    deviceId: 'dev-comp',
-                    instanceId: 'inst-vst3-1',
-                    engineIncarnation: INCARNATION,
-                    projectEndpoint: {
-                        trackId: 'target-track',
-                        descriptorId: '0123456789ABCDEF0123456789ABCDEF',
-                        portName: 'Sidechain In',
-                        stoppedFence: 0,
-                    },
-                },
-            },
-        ];
-
-        for (const command of commands) {
-            expect(describeUnsupportedOfflineCommand(command)).toBe(
-                'Hosted plugin detector routes require native desktop offline rendering'
-            );
-            const fakeContext = createFakeAudioContext();
-            const backend = createWebAudioOfflineBackend({ context: fakeContext, masterNode: fakeContext.createGain() });
-            const result = await backend.apply({ schemaVersion: 1, commands: [command] });
-            expect(result).toMatchObject({
-                acceptance: 'rejected',
-                application: 'not-applied',
-                reason: expect.stringContaining('Hosted plugin detector routes require native desktop offline rendering'),
-            });
+    it(
+        'refuses connect-clap-detector and connect-vst3-detector in Web Audio offline backend and describer',
+        async () => {
+            const expectedReason = 'Hosted plugin detector routes require native desktop offline rendering';
+            for (const command of [clapDetectorCommand(0), vst3DetectorCommand()]) {
+                expect(describeUnsupportedOfflineCommand(command)).toBe(expectedReason);
+                const fakeContext = createFakeAudioContext();
+                const backend = createWebAudioOfflineBackend({
+                    context: fakeContext,
+                    masterNode: fakeContext.createGain(),
+                });
+                const result = await backend.apply({ schemaVersion: 1, commands: [command] });
+                expect(result).toMatchObject({
+                    acceptance: 'rejected',
+                    application: 'not-applied',
+                    reason: expect.stringContaining(expectedReason),
+                });
+            }
         }
-    });
+    );
 });

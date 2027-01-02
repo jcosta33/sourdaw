@@ -27,6 +27,24 @@ export type NativeGraphAvailability =
           runtime: 'browser' | 'desktop';
       }>;
 
+function buildAvailableResult(
+    transport: NativeGraphTransport,
+    engineIncarnation: string | undefined,
+    fractionalFades: boolean
+): NativeGraphAvailability {
+    if (fractionalFades) {
+        const capabilities = { fractionalClipFadeIntervals: true as const };
+        if (engineIncarnation !== undefined) {
+            return { available: true, transport, graphCapabilities: capabilities, engineIncarnation };
+        }
+        return { available: true, transport, graphCapabilities: capabilities };
+    }
+    if (engineIncarnation !== undefined) {
+        return { available: true, transport, engineIncarnation };
+    }
+    return { available: true, transport };
+}
+
 /**
  * Two facts, both owned by this repository root: the desktop bridge exists
  * (browser builds have none), and the addon behind it answers the graph
@@ -50,22 +68,13 @@ export async function probeNativeGraphTransport(): Promise<NativeGraphAvailabili
         });
         engineIncarnation = isRecord(response) ? readNativeEngineIncarnation(response.engineIncarnation) : undefined;
         if (isTrustedFractionalFadeCapability(response, correlation)) {
-            return {
-                available: true,
-                transport,
-                graphCapabilities: { fractionalClipFadeIntervals: true },
-                ...(engineIncarnation !== undefined ? { engineIncarnation } : {}),
-            };
+            return buildAvailableResult(transport, engineIncarnation, true);
         }
     } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         return { available: false, reason: `native graph commands unavailable: ${reason}`, runtime: 'desktop' };
     }
-    return {
-        available: true,
-        transport,
-        ...(engineIncarnation !== undefined ? { engineIncarnation } : {}),
-    };
+    return buildAvailableResult(transport, engineIncarnation, false);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

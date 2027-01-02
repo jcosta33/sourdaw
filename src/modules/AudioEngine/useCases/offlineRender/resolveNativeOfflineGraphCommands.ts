@@ -1,3 +1,5 @@
+import { type SendAuditionFeederPlan } from '#/modules/Arrangement/stores';
+
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 import { readNativeEngineIncarnation } from '../../repositories/nativeEngineIncarnation';
 import { type NativeGraphAvailability } from '../../repositories/nativeGraph/probeNativeGraphTransport';
@@ -21,6 +23,7 @@ type ResolveNativeOfflineGraphCommandsInput = Readonly<{
     };
     contributingTrackIds: ReadonlySet<string>;
     soloGatedByTrackId: ReadonlyMap<string, boolean>;
+    sendAudition?: SendAuditionFeederPlan;
     vcaMultiplierByTrackId: ReadonlyMap<string, number>;
 }>;
 
@@ -30,9 +33,9 @@ export function resolveNativeOfflineGraphCommands(input: ResolveNativeOfflineGra
         return input.graphCommands;
     }
     const engineIncarnation =
-        input.receipt?.engineIncarnation ??
-        readNativeEngineIncarnation(nativeEnginePlayheadFeed.reading?.engineIncarnation) ??
-        '';
+        input.receipt !== undefined
+            ? (input.receipt.engineIncarnation ?? '')
+            : (readNativeEngineIncarnation(nativeEnginePlayheadFeed.reading?.engineIncarnation) ?? '');
     return buildNativeOfflineGraphCommands({
         renderableTracks: input.renderableTracks,
         projectTracks: input.projectTracks,
@@ -41,6 +44,7 @@ export function resolveNativeOfflineGraphCommands(input: ResolveNativeOfflineGra
         engineIncarnation,
         contributingTrackIds: input.contributingTrackIds,
         soloGatedByTrackId: input.soloGatedByTrackId,
+        sendAudition: input.sendAudition,
         vcaMultiplierByTrackId: input.vcaMultiplierByTrackId,
     });
 }

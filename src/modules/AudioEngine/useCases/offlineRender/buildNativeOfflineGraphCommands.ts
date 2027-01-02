@@ -3,7 +3,7 @@
  * native offline render (#2225, #7512).
  */
 
-import { findActiveVcaTrack, type Track } from '#/modules/Arrangement/stores';
+import { findActiveVcaTrack, type SendAuditionFeederPlan, type Track } from '#/modules/Arrangement/stores';
 
 import { type AudioGraphAddSendCommand, type AudioGraphCommand } from '../../models/AudioGraphBackend';
 import { panLawState } from '../engineAccess/panLawState';
@@ -36,6 +36,7 @@ export type BuildNativeOfflineGraphCommandsInput = Readonly<{
     engineIncarnation?: string;
     contributingTrackIds: ReadonlySet<string>;
     soloGatedByTrackId: ReadonlyMap<string, boolean>;
+    sendAudition?: SendAuditionFeederPlan;
     vcaMultiplierByTrackId: ReadonlyMap<string, number>;
 }>;
 
@@ -52,17 +53,27 @@ function sendTap(preFader: boolean): AudioGraphAddSendCommand['tap'] {
  * naming a bus this render did not build, which the Web Audio render does not
  * wire either.
  */
-function sendCommands(input: { track: Track; busStripIds: ReadonlySet<string> }): AudioGraphAddSendCommand[] {
-    const { track, busStripIds } = input;
+function sendCommands(input: {
+    track: Track;
+    busStripIds: ReadonlySet<string>;
+    allowedSendBusIds?: ReadonlySet<string>;
+}): AudioGraphAddSendCommand[] {
+    const { track, busStripIds, allowedSendBusIds } = input;
     return track.sends
         .filter((send) => busStripIds.has(send.busId))
-        .map((send): AudioGraphAddSendCommand => ({
-            kind: 'add-send',
-            trackId: track.id,
-            busId: send.busId,
-            tap: sendTap(send.preFader),
-            level: send.level,
-        }));
+        .map((send): AudioGraphAddSendCommand => {
+            const command: AudioGraphAddSendCommand = {
+                kind: 'add-send',
+                trackId: track.id,
+                busId: send.busId,
+                tap: sendTap(send.preFader),
+                level: send.level,
+            };
+            if (allowedSendBusIds !== undefined && !allowedSendBusIds.has(send.busId)) {
+                return { ...command, soloGated: true };
+            }
+            return command;
+        });
 }
 
 function resolveNativeRoutingSets(input: BuildNativeOfflineGraphCommandsInput) {
@@ -90,6 +101,7 @@ function buildNativeStripCommands({
     disabledSinks,
     contributingTrackIds,
     soloGatedByTrackId,
+    sendAudition,
     vcaMultiplierByTrackId,
     captured,
 }: {
@@ -98,18 +110,23 @@ function buildNativeStripCommands({
     disabledSinks: readonly Track[];
     contributingTrackIds: ReadonlySet<string>;
     soloGatedByTrackId: ReadonlyMap<string, boolean>;
+    sendAudition?: SendAuditionFeederPlan;
     vcaMultiplierByTrackId: ReadonlyMap<string, number>;
     captured?: NativeOfflineGraphCaptured;
 }): AudioGraphCommand[] {
     const vcaCommands = buildActiveVcaTrackCommands(projectTracks, renderableTracks);
     const renderableCommands = renderableTracks.map((track): AudioGraphCommand => {
         const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
+        const soloGated = sendAudition?.ungatedFeederTrackIds.has(track.id)
+            ? false
+            : (soloGatedByTrackId.get(track.id) ?? false);
         const state: {
             gain: number;
             pan: number;
             muted: boolean;
             soloGated: boolean;
             soloGateAuthoritative?: boolean;
+            directOutputMuted?: boolean;
             vcaMultiplier: number;
             soloed?: boolean;
             soloSafe?: boolean;
@@ -118,10 +135,13 @@ function buildNativeStripCommands({
             gain: track.gain,
             pan: track.pan,
             muted: track.muted,
-            soloGated: soloGatedByTrackId.get(track.id) ?? false,
+            soloGated,
             soloGateAuthoritative: true,
             vcaMultiplier: activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1),
         };
+        if (sendAudition?.directOutputMutedTrackIds.has(track.id)) {
+            state.directOutputMuted = true;
+        }
         if (track.soloed) {
             state.soloed = true;
         }
@@ -161,12 +181,14 @@ function buildNativeRoutingCommands({
     busIds,
     routingBusIds,
     routingTrackIds,
+    sendAudition,
 }: {
     renderableTracks: readonly Track[];
     disabledSinks: readonly Track[];
     busIds: ReadonlySet<string>;
     routingBusIds: ReadonlySet<string>;
     routingTrackIds: ReadonlySet<string>;
+    sendAudition?: SendAuditionFeederPlan;
 }): AudioGraphCommand[] {
     return [
         ...renderableTracks.flatMap((track): AudioGraphCommand[] => [
@@ -179,7 +201,11 @@ function buildNativeRoutingCommands({
                     trackStripIds: routingTrackIds,
                 }),
             },
-            ...sendCommands({ track, busStripIds: busIds }),
+            ...sendCommands({
+                track,
+                busStripIds: busIds,
+                allowedSendBusIds: sendAudition?.allowedSendBusIdsByTrackId.get(track.id),
+            }),
         ]),
         ...disabledSinks.map((sink): AudioGraphCommand => ({
             kind: 'set-track-output',
@@ -195,7 +221,14 @@ function buildNativeRoutingCommands({
 export function buildNativeOfflineGraphCommands(
     input: BuildNativeOfflineGraphCommandsInput
 ): Readonly<{ stripCommands: AudioGraphCommand[]; routingCommands: AudioGraphCommand[] }> {
-    const { renderableTracks, captured, contributingTrackIds, soloGatedByTrackId, vcaMultiplierByTrackId } = input;
+    const {
+        renderableTracks,
+        captured,
+        contributingTrackIds,
+        soloGatedByTrackId,
+        sendAudition,
+        vcaMultiplierByTrackId,
+    } = input;
     const { projectTracks, disabledSinks, busIds, routingBusIds, routingTrackIds } = resolveNativeRoutingSets(input);
     const stripCommands = buildNativeStripCommands({
         renderableTracks,
@@ -203,6 +236,7 @@ export function buildNativeOfflineGraphCommands(
         disabledSinks,
         contributingTrackIds,
         soloGatedByTrackId,
+        sendAudition,
         vcaMultiplierByTrackId,
         captured,
     });
@@ -217,6 +251,7 @@ export function buildNativeOfflineGraphCommands(
             busIds,
             routingBusIds,
             routingTrackIds,
+            sendAudition,
         }),
         ...buildNativeOfflineDetectorCommands({
             savedDetectorRoute,
