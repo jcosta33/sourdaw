@@ -268,6 +268,17 @@ function parseDirectorySnapshot(snapshot: string, projectId: string): Hydratable
     return data;
 }
 
+function parseDirectoryBranches(branches: string | undefined): unknown {
+    if (branches === undefined) {
+        return undefined;
+    }
+    try {
+        return JSON.parse(branches);
+    } catch (error) {
+        throw new Error('Project directory branch list is invalid', { cause: error });
+    }
+}
+
 /** Validate the entire generation and prepare playable buffers before changing the open project. */
 export async function prepareProjectDirectoryRead(
     binding: ProjectDirectoryBinding,
@@ -305,14 +316,7 @@ export async function prepareProjectDirectoryRead(
             freezeProjectId: entry.freezeProjectId,
         };
     }
-    let branchState: unknown;
-    if (content.branches !== undefined) {
-        try {
-            branchState = JSON.parse(content.branches);
-        } catch (error) {
-            throw new Error('Project directory branch list is invalid', { cause: error });
-        }
-    }
+    const branchState = parseDirectoryBranches(content.branches);
     const prepareOptions: { maxSupportedDocumentVersion: number; branchState?: unknown } = {
         maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION,
     };

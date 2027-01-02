@@ -120,43 +120,65 @@ function installPreparedDirectoryBundle(
     });
 }
 
-function parseExternalBranchRecord(entry: unknown): BranchRecord | null {
-    if (!isRecord(entry)) {
-        return null;
+function hasValidBranchRecordFields(entry: Record<string, unknown>): entry is Record<string, unknown> & {
+    name: string;
+    rootDocId: string;
+    sourceBranchId: string | null;
+    createdAt: number;
+    createdFromHeads: unknown[];
+    note: string;
+} {
+    return (
+        typeof entry.name === 'string' &&
+        typeof entry.rootDocId === 'string' &&
+        (entry.sourceBranchId === null || typeof entry.sourceBranchId === 'string') &&
+        typeof entry.createdAt === 'number' &&
+        Number.isFinite(entry.createdAt) &&
+        Array.isArray(entry.createdFromHeads) &&
+        typeof entry.note === 'string'
+    );
+}
+
+function hasValidBranchBackingDoc(branchId: string, rootDocId: string, sourceBranchId: string | null): boolean {
+    if (branchId === MAIN_BRANCH_ID) {
+        return sourceBranchId === null && (rootDocId === DOC_PREFIX_ROOT || rootDocId === MAIN_BRANCH_DOC_ID);
     }
-    if (
-        typeof entry.name !== 'string' ||
-        typeof entry.rootDocId !== 'string' ||
-        (entry.sourceBranchId !== null && typeof entry.sourceBranchId !== 'string') ||
-        typeof entry.createdAt !== 'number' ||
-        !Number.isFinite(entry.createdAt) ||
-        !Array.isArray(entry.createdFromHeads) ||
-        typeof entry.note !== 'string'
-    ) {
+    return rootDocId === `branch_${branchId}` || rootDocId === DOC_PREFIX_ROOT;
+}
+
+function parseStringArray(values: unknown[]): string[] | null {
+    const result: string[] = [];
+    for (const value of values) {
+        if (typeof value !== 'string') {
+            return null;
+        }
+        result.push(value);
+    }
+    return result;
+}
+
+function parseExternalBranchRecord(entry: unknown): BranchRecord | null {
+    if (!isRecord(entry) || !hasValidBranchRecordFields(entry)) {
         return null;
     }
 
     const branchId = parseCrdtRootLineage(entry.branchId);
+    if (!branchId) {
+        return null;
+    }
+
     const sourceBranchId = entry.sourceBranchId === null ? null : parseCrdtRootLineage(entry.sourceBranchId);
-    if (!branchId || (entry.sourceBranchId !== null && !sourceBranchId)) {
+    if (entry.sourceBranchId !== null && !sourceBranchId) {
         return null;
     }
 
-    if (branchId === MAIN_BRANCH_ID) {
-        const validMainDoc = entry.rootDocId === DOC_PREFIX_ROOT || entry.rootDocId === MAIN_BRANCH_DOC_ID;
-        if (!validMainDoc || entry.sourceBranchId !== null) {
-            return null;
-        }
-    } else if (entry.rootDocId !== `branch_${branchId}` && entry.rootDocId !== DOC_PREFIX_ROOT) {
+    if (!hasValidBranchBackingDoc(branchId, entry.rootDocId, sourceBranchId)) {
         return null;
     }
 
-    const createdFromHeads: string[] = [];
-    for (const head of entry.createdFromHeads) {
-        if (typeof head !== 'string') {
-            return null;
-        }
-        createdFromHeads.push(head);
+    const createdFromHeads = parseStringArray(entry.createdFromHeads);
+    if (!createdFromHeads) {
+        return null;
     }
 
     return {
@@ -170,14 +192,13 @@ function parseExternalBranchRecord(entry: unknown): BranchRecord | null {
     };
 }
 
-function parseExternalBranchState(value: unknown, bundle: DocumentBundle): BranchStoreState | null {
-    if (!isRecord(value) || !Array.isArray(value.branches) || typeof value.activeBranchId !== 'string') {
-        return null;
-    }
-
+function parseExternalBranchList(entries: unknown[]): {
+    branches: BranchRecord[];
+    seenBranchIds: Set<string>;
+} | null {
     const branches: BranchRecord[] = [];
     const seenBranchIds = new Set<string>();
-    for (const entry of value.branches) {
+    for (const entry of entries) {
         const parsed = parseExternalBranchRecord(entry);
         if (parsed === null || seenBranchIds.has(parsed.branchId)) {
             return null;
@@ -185,7 +206,20 @@ function parseExternalBranchState(value: unknown, bundle: DocumentBundle): Branc
         seenBranchIds.add(parsed.branchId);
         branches.push(parsed);
     }
+    return { branches, seenBranchIds };
+}
 
+function parseExternalBranchState(value: unknown, bundle: DocumentBundle): BranchStoreState | null {
+    if (!isRecord(value) || !Array.isArray(value.branches) || typeof value.activeBranchId !== 'string') {
+        return null;
+    }
+
+    const parsedList = parseExternalBranchList(value.branches);
+    if (parsedList === null) {
+        return null;
+    }
+
+    const { branches, seenBranchIds } = parsedList;
     if (!seenBranchIds.has(MAIN_BRANCH_ID) || !seenBranchIds.has(value.activeBranchId)) {
         return null;
     }
@@ -199,6 +233,50 @@ function parseExternalBranchState(value: unknown, bundle: DocumentBundle): Branc
     };
 }
 
+function readRootBytesFromBundle(bundle: DocumentBundle): Uint8Array | null {
+    const rootBytes = bundle.get(DOC_PREFIX_ROOT);
+    if (!rootBytes) {
+        return null;
+    }
+
+    const incrementalPrefix = `${DOC_PREFIX_ROOT}:incremental:`;
+    const incrementalKeys: string[] = [];
+    for (const key of bundle.keys()) {
+        if (key.startsWith(incrementalPrefix)) {
+            incrementalKeys.push(key);
+        }
+    }
+    incrementalKeys.sort(compareIncrementalKeys);
+
+    const incrementalChunks: Uint8Array[] = [];
+    for (const key of incrementalKeys) {
+        const chunk = bundle.get(key);
+        if (chunk) {
+            incrementalChunks.push(chunk);
+        }
+    }
+    return concatPersistenceBytes(rootBytes, incrementalChunks);
+}
+
+function readSnapshotProjectId(bundle: DocumentBundle): string | null {
+    const combinedBytes = readRootBytesFromBundle(bundle);
+    if (!combinedBytes) {
+        return null;
+    }
+
+    let doc: unknown;
+    try {
+        doc = load(combinedBytes);
+    } catch {
+        return null;
+    }
+
+    if (!isRecord(doc) || !isRecord(doc.projectMeta) || typeof doc.projectMeta.projectId !== 'string') {
+        return null;
+    }
+    return doc.projectMeta.projectId;
+}
+
 async function readSameProjectStoredBranchState(
     projectId: string,
     old: CrdtPersistenceAuthority
@@ -210,38 +288,14 @@ async function readSameProjectStoredBranchState(
         return null;
     }
 
-    const rootBytes = snapshot?.bundle?.get(DOC_PREFIX_ROOT);
-    if (!snapshot?.bundle || !rootBytes) {
+    const bundle = snapshot?.bundle;
+    if (!bundle) {
         return null;
     }
     if (snapshot.authority.epoch !== old.epoch || snapshot.authority.rootLineage !== old.rootLineage) {
         return null;
     }
-
-    const incrementalPrefix = `${DOC_PREFIX_ROOT}:incremental:`;
-    const incrementalKeys: string[] = [];
-    for (const key of snapshot.bundle.keys()) {
-        if (key.startsWith(incrementalPrefix)) {
-            incrementalKeys.push(key);
-        }
-    }
-    incrementalKeys.sort(compareIncrementalKeys);
-    const incrementalChunks: Uint8Array[] = [];
-    for (const key of incrementalKeys) {
-        const chunk = snapshot.bundle.get(key);
-        if (chunk) {
-            incrementalChunks.push(chunk);
-        }
-    }
-
-    let doc: unknown;
-    try {
-        doc = load(concatPersistenceBytes(rootBytes, incrementalChunks));
-    } catch {
-        return null;
-    }
-
-    if (!isRecord(doc) || !isRecord(doc.projectMeta) || doc.projectMeta.projectId !== projectId) {
+    if (readSnapshotProjectId(bundle) !== projectId) {
         return null;
     }
 
@@ -251,7 +305,10 @@ async function readSameProjectStoredBranchState(
     }
 
     const stored = branchStateAuthority.readStoredState();
-    return stored !== null && stored.activeBranchId === old.rootLineage ? stored : null;
+    if (stored === null || stored.activeBranchId !== old.rootLineage) {
+        return null;
+    }
+    return stored;
 }
 
 async function commitExternalProjectBundle(
