@@ -16,6 +16,8 @@ import { setPluginSafeStartPolicy } from '../setPluginSafeStartPolicy';
 import { settleProjectSwitchPluginTeardown } from '../settleProjectSwitchPluginTeardown';
 import { unloadPlugin } from '../unloadPlugin';
 
+type UnloadResult = { unloadedInstanceIds: string[]; errors: string[]; reports: unknown[] };
+
 const mocks = vi.hoisted(() => ({
     beginSafeStartPluginLoad: vi.fn<
         (entry: { instanceId: string; pluginId: string; pluginName: string }) => Promise<void> | undefined
@@ -24,9 +26,7 @@ const mocks = vi.hoisted(() => ({
     loadPluginRepo: vi.fn<(pluginId: string, instanceId: string) => Promise<unknown>>(),
     setPluginStateRepo: vi.fn<(instanceId: string, state: Uint8Array) => Promise<void>>(),
     getPluginStateRepo: vi.fn<(instanceId: string) => Promise<Uint8Array>>(),
-    unloadPluginRepo: vi.fn<
-        (instanceId?: string) => Promise<{ unloadedInstanceIds: string[]; errors: string[]; reports: unknown[] }>
-    >(),
+    unloadPluginRepo: vi.fn<(instanceId?: string) => Promise<UnloadResult>>(),
     subscribeLatency: vi.fn<() => Promise<() => void>>(() => Promise.resolve(() => {})),
 }));
 
