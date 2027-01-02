@@ -16,52 +16,58 @@ type ColumnSectionProps = {
     panel: GrandBoulePanelModel;
 };
 
+type PianoVoicePickerProps = {
+    label: string;
+    selectedId: string;
+    dimmed?: boolean;
+    title?: string;
+    onSelect: (modelId: string) => void;
+};
+
+const PianoVoicePicker = ({ label, selectedId, dimmed, title, onSelect }: PianoVoicePickerProps): ReactElement => (
+    <div>
+        <div className="grand-boule-cap mb-1">{label}</div>
+        <div
+            className="grand-boule-pickone"
+            role="radiogroup"
+            aria-label={label}
+            data-dimmed={dimmed ? 'true' : undefined}
+            title={title}
+        >
+            {BUILTIN_PIANO_MODELS.map((model) => (
+                <button
+                    key={model.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selectedId === model.id}
+                    onClick={() => onSelect(model.id)}
+                >
+                    {model.name}
+                </button>
+            ))}
+        </div>
+    </div>
+);
+
 const VoicingGroup = ({ panel }: ColumnSectionProps): ReactElement => {
     const morphOffTitle = panel.morph.enabled ? undefined : 'Morph is off.';
-    const morphDimmed = !panel.morph.enabled || undefined;
 
     return (
         <section className="grand-boule-grp grand-boule-grp-a" aria-label="Voicing">
             <h2>Voicing</h2>
             <div className="mb-3 grid grid-cols-[120px_120px]">
-                <div>
-                    <div className="grand-boule-cap mb-1">Piano A</div>
-                    <div className="grand-boule-pickone" role="radiogroup" aria-label="Piano A">
-                        {BUILTIN_PIANO_MODELS.map((model) => (
-                            <button
-                                key={model.id}
-                                type="button"
-                                role="radio"
-                                aria-checked={panel.morph.modelA === model.id}
-                                onClick={() => panel.actions.setMorphModel('modelA', model.id)}
-                            >
-                                {model.name}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-                <div>
-                    <div className="grand-boule-cap mb-1">Piano B</div>
-                    <div
-                        className="grand-boule-pickone"
-                        role="radiogroup"
-                        aria-label="Piano B"
-                        data-dimmed={morphDimmed}
-                        title={morphOffTitle}
-                    >
-                        {BUILTIN_PIANO_MODELS.map((model) => (
-                            <button
-                                key={model.id}
-                                type="button"
-                                role="radio"
-                                aria-checked={panel.morph.modelB === model.id}
-                                onClick={() => panel.actions.setMorphModel('modelB', model.id)}
-                            >
-                                {model.name}
-                            </button>
-                        ))}
-                    </div>
-                </div>
+                <PianoVoicePicker
+                    label="Piano A"
+                    selectedId={panel.morph.modelA}
+                    onSelect={(modelId) => panel.actions.setMorphModel('modelA', modelId)}
+                />
+                <PianoVoicePicker
+                    label="Piano B"
+                    selectedId={panel.morph.modelB}
+                    dimmed={!panel.morph.enabled}
+                    title={morphOffTitle}
+                    onSelect={(modelId) => panel.actions.setMorphModel('modelB', modelId)}
+                />
             </div>
             <div className="grid grid-cols-[76px_82px_82px] items-end">
                 <div className="grand-boule-kk">

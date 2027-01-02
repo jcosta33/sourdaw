@@ -1,7 +1,7 @@
-import type { defaultTrackState } from '#/modules/Arrangement/stores';
-
 import { type TemperamentIndex } from '../../stores/grandBouleStore';
 import { formatVelocityCurveLabel } from '../helpers/grandBoulePianoControlsModel';
+
+import type { defaultTrackState } from '#/modules/Arrangement/stores';
 
 /**
  * Narrow a `MidiPedalCcPayload.value` (`number | boolean`) to a continuous
