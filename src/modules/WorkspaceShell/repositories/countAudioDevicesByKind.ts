@@ -3,6 +3,18 @@ export type AudioDeviceKindCounts = {
     readonly outputs: number;
 };
 
+function isUnknownArray(value: unknown): value is readonly unknown[] {
+    return Array.isArray(value);
+}
+
+function readDeviceKind(device: unknown): string | undefined {
+    if (typeof device !== 'object' || device === null) {
+        return undefined;
+    }
+    const kind: unknown = Reflect.get(device, 'kind');
+    return typeof kind === 'string' ? kind : undefined;
+}
+
 function readEnumerateDevices(): (() => Promise<unknown>) | null {
     const nav: unknown = Reflect.get(globalThis, 'navigator');
     if (typeof nav !== 'object' || nav === null) {
@@ -30,16 +42,13 @@ export async function countAudioDevicesByKind(): Promise<AudioDeviceKindCounts |
     }
     try {
         const rawDevices = await enumerateDevices();
-        if (!Array.isArray(rawDevices)) {
+        if (!isUnknownArray(rawDevices)) {
             return null;
         }
         let inputs = 0;
         let outputs = 0;
         for (const device of rawDevices) {
-            if (typeof device !== 'object' || device === null) {
-                continue;
-            }
-            const kind: unknown = Reflect.get(device, 'kind');
+            const kind = readDeviceKind(device);
             if (kind === 'audioinput') {
                 inputs += 1;
             } else if (kind === 'audiooutput') {

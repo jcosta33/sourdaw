@@ -89,6 +89,28 @@ function formatFromPortableId(portableId: string | undefined): string | undefine
     return separator > 0 ? portableId.slice(0, separator) : undefined;
 }
 
+function resolvePluginMetadata(
+    device: Device,
+    scanned: ScannedPlugin | undefined
+): Pick<DiagnosticPluginInUse, 'name' | 'vendor' | 'format' | 'version' | 'pluginId'> {
+    if (scanned !== undefined) {
+        return {
+            name: scanned.name,
+            vendor: scanned.vendor,
+            format: scanned.format,
+            version: scanned.version,
+            pluginId: device.externalPluginId ?? device.externalPluginPortableId ?? scanned.id,
+        };
+    }
+    return {
+        name: device.name,
+        vendor: 'unknown',
+        format: formatFromPortableId(device.externalPluginPortableId) ?? 'unknown',
+        version: 'unknown',
+        pluginId: device.externalPluginId ?? device.externalPluginPortableId ?? 'unknown',
+    };
+}
+
 function toDiagnosticPluginInUse(
     device: Device,
     scanState: PluginScanState,
@@ -97,15 +119,11 @@ function toDiagnosticPluginInUse(
     if (device.externalPluginId === undefined && device.externalPluginPortableId === undefined) {
         return null;
     }
-    const scanned = findScannedPlugin(device, scanState.scannedPlugins);
+    const metadata = resolvePluginMetadata(device, findScannedPlugin(device, scanState.scannedPlugins));
     const activation =
         device.externalInstanceId !== undefined ? activations.byInstanceId[device.externalInstanceId] : undefined;
     return {
-        name: scanned?.name ?? device.name,
-        vendor: scanned?.vendor ?? 'unknown',
-        format: scanned?.format ?? formatFromPortableId(device.externalPluginPortableId) ?? 'unknown',
-        version: scanned?.version ?? 'unknown',
-        pluginId: device.externalPluginId ?? device.externalPluginPortableId ?? 'unknown',
+        ...metadata,
         status: activation?.status ?? 'unknown',
         statusMessage: activation?.message,
     };

@@ -1,6 +1,8 @@
 const MAX_HOME_PREFIX_LENGTH = 256;
 
-const escapeRegExp = (value: string): string => value.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+function escapeRegExp(value: string): string {
+    return value.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
 
 function replaceExplicitHomeDir(text: string, homeDir: string | undefined): string {
     if (homeDir === undefined) {

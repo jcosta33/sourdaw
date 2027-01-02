@@ -86,6 +86,7 @@ export const DiagnosticReportDialog = ({
         >
             <DialogContent
                 size="lg"
+                showCloseButton={false}
                 aria-describedby={descriptionId}
                 className={cn(
                     'flex max-h-[calc(100dvh-2rem)] w-[640px] max-w-[calc(100%-2rem)] flex-col gap-4 p-6',
