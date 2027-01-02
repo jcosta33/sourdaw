@@ -10,7 +10,7 @@ import { createProjectVersionTooNewError } from '../../../models/ProjectVersionE
 import { projectDirectoryBinding } from '../../../repositories/project/projectDirectoryBinding';
 import { defaultMissingMediaStoreState, missingMediaStore } from '../../../stores/missingMediaStore';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
-import { projectStore, type ProjectStoreState } from '../../../stores/projectStore';
+import { defaultProjectStoreState, projectStore, type ProjectStoreState } from '../../../stores/projectStore';
 import { getDurableProjectOwnerId } from '../../getDurableProjectOwnerId';
 import { pausedProjectDirectoryWrites } from '../helpers/pausedProjectDirectoryWrites';
 import { pendingStartupFolderBinding } from '../helpers/pendingStartupFolderBinding';
@@ -45,7 +45,10 @@ class FakeDirectoryHandle implements FileSystemDirectoryHandle {
         } = {}
     ) {}
 
-    async getDirectoryHandle(name: string, options?: FileSystemGetDirectoryOptions): Promise<FileSystemDirectoryHandle> {
+    async getDirectoryHandle(
+        name: string,
+        options?: FileSystemGetDirectoryOptions
+    ): Promise<FileSystemDirectoryHandle> {
         if (this.handlers.getDirectoryHandle) {
             return this.handlers.getDirectoryHandle(name, options);
         }
@@ -70,13 +73,17 @@ class FakeDirectoryHandle implements FileSystemDirectoryHandle {
     }
 
     queryPermission(descriptor?: FileSystemHandlePermissionDescriptor): Promise<PermissionState> {
-        return this.handlers.queryPermission ? this.handlers.queryPermission(descriptor) : Promise.resolve('granted');
+        if (this.handlers.queryPermission) {
+            return this.handlers.queryPermission(descriptor);
+        }
+        return Promise.resolve('granted');
     }
 
     requestPermission(descriptor?: FileSystemHandlePermissionDescriptor): Promise<PermissionState> {
-        return this.handlers.requestPermission
-            ? this.handlers.requestPermission(descriptor)
-            : this.queryPermission(descriptor);
+        if (this.handlers.requestPermission) {
+            return this.handlers.requestPermission(descriptor);
+        }
+        return this.queryPermission(descriptor);
     }
 
     async *entries(): AsyncGenerator<[string, FileSystemDirectoryHandle], undefined, unknown> {
@@ -123,14 +130,12 @@ class FakeDirectoryHandle implements FileSystemDirectoryHandle {
     }
 }
 
+type PrepareProjectDirectoryRead = typeof import('../projectDirectoryRead').prepareProjectDirectoryRead;
+
 const mocks = vi.hoisted(() => ({
-    projectStoreValue: {
-        value: null as ProjectStoreState | null,
-    },
+    projectStoreValue: { value: null as ProjectStoreState | null },
     projectStoreSet: vi.fn<(next: ProjectStoreState) => void>(),
-    trackStoreValue: {
-        value: null as { selectedTrackId: string | null; tracks: unknown[] } | null,
-    },
+    trackStoreValue: { value: null as { selectedTrackId: string | null; tracks: unknown[] } | null },
     getCrdtDoc: vi.fn((): { chordTrack?: unknown; tracks: { tracks: unknown[] }; loopStation?: unknown } => ({
         tracks: { tracks: [] },
     })),
@@ -172,9 +177,7 @@ const mocks = vi.hoisted(() => ({
     showDirectoryPicker: vi.fn<() => Promise<FileSystemDirectoryHandle>>(),
     readForReopen: vi.fn(),
     projectDirectoryWrite: vi.fn(() => Promise.resolve()),
-    actualPrepareProjectDirectoryRead: null as
-        | typeof import('../projectDirectoryRead').prepareProjectDirectoryRead
-        | null,
+    actualPrepareProjectDirectoryRead: null as PrepareProjectDirectoryRead | null,
     prepareProjectDirectoryRead: vi.fn(),
     witnessRecords: new Map<string, string>(),
     writeNamedProjectJsonByKey: vi.fn(() => Promise.resolve()),
@@ -349,12 +352,11 @@ vi.mock('../../../repositories/project/readNamedProjectJson', () => ({
     readNamedProjectJson: mocks.readNamedProjectJson,
 }));
 
-vi.mock('../fileIO/exportProjectFile', () => ({
-    exportProjectFile: mocks.exportProjectFile,
-}));
+vi.mock('../fileIO/exportProjectFile', () => ({ exportProjectFile: mocks.exportProjectFile }));
 
 function makeBootProjectStore(overrides: Partial<ProjectStoreState> = {}): ProjectStoreState {
     return {
+        ...defaultProjectStoreState,
         projectId: CANONICAL_PROJECT_ID,
         name: 'Boot Blank',
         createdAt: CREATED_AT,
@@ -470,10 +472,7 @@ describe('loadProject startup folder access recovery', () => {
         mocks.projectStoreValue.value = makeBootProjectStore();
         mocks.getCrdtDoc.mockReturnValue({ tracks: { tracks: [] } });
         mocks.loadCrdtProject.mockResolvedValue(true);
-        mocks.prepareCachedAudioBuffersFromIdb.mockImplementation(async () => ({
-            publish: () => 0,
-            cancel: vi.fn(),
-        }));
+        mocks.prepareCachedAudioBuffersFromIdb.mockImplementation(async () => ({ publish: () => 0, cancel: vi.fn() }));
         mocks.importCachedAudioBuffers.mockImplementation(async () => ({
             publish: () => 0,
             persist: () => Promise.resolve(true),
@@ -489,9 +488,7 @@ describe('loadProject startup folder access recovery', () => {
                 initialized: current?.initialized ?? false,
             });
         });
-        setProjectIdentityTransitionDependencies({
-            leaveCollaborationSession: () => Promise.resolve(),
-        });
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
     });
 
     afterEach(() => {
@@ -514,10 +511,7 @@ describe('loadProject startup folder access recovery', () => {
             rootHandle,
             'sourdaw:project:1700000000000'
         );
-        mocks.inspectStoredProjectCopy.mockResolvedValueOnce({
-            status: 'usable',
-            projectName: 'Browser Song',
-        });
+        mocks.inspectStoredProjectCopy.mockResolvedValueOnce({ status: 'usable', projectName: 'Browser Song' });
 
         await expect(loadProject({ transaction: runProjectLoadTransaction() })).resolves.toBe(false);
 
@@ -647,10 +641,7 @@ describe('loadProject startup folder access recovery', () => {
             rootHandle,
             'sourdaw:project:1700000000000'
         );
-        mocks.inspectStoredProjectCopy.mockResolvedValueOnce({
-            status: 'usable',
-            projectName: 'Browser Song',
-        });
+        mocks.inspectStoredProjectCopy.mockResolvedValueOnce({ status: 'usable', projectName: 'Browser Song' });
 
         await expect(loadProject({ transaction: runProjectLoadTransaction() })).resolves.toBe(false);
         const failureSnapshot = projectLoadFailureStore.value;
@@ -714,10 +705,7 @@ describe('loadProject startup folder access recovery', () => {
             rootHandle,
             'sourdaw:project:1700000000000'
         );
-        mocks.inspectStoredProjectCopy.mockResolvedValueOnce({
-            status: 'usable',
-            projectName: 'Browser Song',
-        });
+        mocks.inspectStoredProjectCopy.mockResolvedValueOnce({ status: 'usable', projectName: 'Browser Song' });
 
         await expect(loadProject({ transaction: runProjectLoadTransaction() })).resolves.toBe(false);
         expect(projectStore.value?.loading).toBe(false);
@@ -749,10 +737,7 @@ describe('loadProject startup folder access recovery', () => {
             rootHandle,
             'sourdaw:project:1700000000000'
         );
-        mocks.inspectStoredProjectCopy.mockResolvedValueOnce({
-            status: 'usable',
-            projectName: 'Browser Song',
-        });
+        mocks.inspectStoredProjectCopy.mockResolvedValueOnce({ status: 'usable', projectName: 'Browser Song' });
 
         await expect(loadProject({ transaction: runProjectLoadTransaction() })).resolves.toBe(false);
         expect(projectLoadFailureStore.value?.startupFolder?.hasUsableBrowserCopy).toBe(true);
@@ -822,7 +807,7 @@ describe('loadProject startup folder access recovery', () => {
         expect(pausedProjectDirectoryWrites.isPaused(CANONICAL_PROJECT_ID)).toBe(true);
         expect((await projectDirectoryBinding.loadProjectDirectoryBinding('last'))?.root).toBe(rootHandle);
         expect(await projectDirectoryBinding.loadProjectDirectoryRoot(CANONICAL_PROJECT_ID)).toBe(rootHandle);
-        expect(missingMediaStore.value.items).toEqual([
+        expect(missingMediaStore.value?.items).toEqual([
             {
                 bufferId: 'buf-folder-only',
                 clipId: 'c2',
@@ -884,10 +869,7 @@ describe('loadProject startup folder access recovery', () => {
             rootHandle,
             'sourdaw:project:1700000000000'
         );
-        mocks.inspectStoredProjectCopy.mockResolvedValueOnce({
-            status: 'usable',
-            projectName: 'Browser Song',
-        });
+        mocks.inspectStoredProjectCopy.mockResolvedValueOnce({ status: 'usable', projectName: 'Browser Song' });
 
         await expect(loadProject({ transaction: runProjectLoadTransaction() })).resolves.toBe(false);
         const failureSnapshot = projectLoadFailureStore.value;

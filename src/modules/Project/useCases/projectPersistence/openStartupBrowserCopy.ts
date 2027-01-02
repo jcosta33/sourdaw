@@ -30,37 +30,25 @@ function formatOpenedBrowserCopyMessage(folderName: string): string {
 export async function openStartupBrowserCopy(): Promise<OpenStartupBrowserCopyResult> {
     const failure = projectLoadFailureStore.value;
     if (!failure?.startupFolder?.hasUsableBrowserCopy || !failure.projectId) {
-        return {
-            status: 'unavailable',
-            message: 'No usable browser copy is available for this project.',
-        };
+        return { status: 'unavailable', message: 'No usable browser copy is available for this project.' };
     }
 
     const { projectId } = failure;
     const { folderName } = failure.startupFolder;
     pausedProjectDirectoryWrites.pause(projectId, folderName);
 
-    let loaded = false;
+    let loaded: boolean;
     try {
-        loaded = await loadProject({
-            bootDirectoryMode: 'browser-copy',
-            transaction: runProjectLoadTransaction(),
-        });
+        loaded = await loadProject({ bootDirectoryMode: 'browser-copy', transaction: runProjectLoadTransaction() });
     } catch (error) {
         logger.warn('[openStartupBrowserCopy] Failed to open browser copy:', error);
         pausedProjectDirectoryWrites.resume(projectId);
-        return {
-            status: 'failed',
-            message: 'Could not open the copy kept in this browser. Reload to try again.',
-        };
+        return { status: 'failed', message: 'Could not open the copy kept in this browser. Reload to try again.' };
     }
 
     if (!loaded) {
         pausedProjectDirectoryWrites.resume(projectId);
-        return {
-            status: 'failed',
-            message: 'Could not open the copy kept in this browser. Reload to try again.',
-        };
+        return { status: 'failed', message: 'Could not open the copy kept in this browser. Reload to try again.' };
     }
 
     pendingStartupFolderBinding.clear();

@@ -285,12 +285,7 @@ export async function prepareProjectDirectoryRead(
     shouldContinue: () => boolean,
     options?: { permissionMode?: 'read' | 'readwrite' }
 ): Promise<PreparedProjectDirectoryRead> {
-    const directory = await openProjectDirectory(
-        binding.root,
-        binding.projectId,
-        false,
-        options?.permissionMode
-    );
+    const directory = await openProjectDirectory(binding.root, binding.projectId, false, options?.permissionMode);
     const content = await projectDirectory.readForReopen(directory, binding.projectId, shouldContinue, {
         createBuffer: (channels, length, sampleRate) => getAudioContext().createBuffer(channels, length, sampleRate),
         selectDeferred: selectDeferredDirectoryPcm,

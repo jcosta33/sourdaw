@@ -16,6 +16,7 @@ export async function inspectStoredProjectCopy(
         return { status: 'unavailable' };
     }
     const metaName = isRecord(stored.doc.projectMeta) ? stored.doc.projectMeta.name : undefined;
-    const projectName = typeof metaName === 'string' && metaName.trim().length > 0 ? metaName.trim() : 'Untitled Project';
+    const projectName =
+        typeof metaName === 'string' && metaName.trim().length > 0 ? metaName.trim() : 'Untitled Project';
     return { status: 'usable', projectName };
 }

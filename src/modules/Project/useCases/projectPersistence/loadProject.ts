@@ -25,10 +25,9 @@ import { readCommittedLoopStation } from '#/utils/loopStationProjectData';
 import { projectOriginalMediaPort } from '../../ports/projectOriginalMediaPort';
 import { type ProjectDirectoryBinding } from '../../repositories/project/projectDirectoryBinding';
 import { setOpenProjectAudioArrivesFromSession } from '../../stores/projectAudioArrival';
-import { projectLoadFailureStore, type ProjectLoadFailureState } from '../../stores/projectLoadFailureStore';
+import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
 import { getDurableProjectOwnerId } from '../getDurableProjectOwnerId';
-import { reportProjectLoadFailure } from '../reportProjectLoadFailure';
 
 import { setAutoSaveHandle } from './helpers/autoSaveHandle';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
@@ -41,6 +40,7 @@ import {
 import { markProjectDurabilityPending } from './helpers/markProjectDurabilityPending';
 import { migrateLoadedLegacyVcaGroups } from './helpers/migrateLoadedLegacyVcaGroups';
 import { prepareBrowserAudioWithFolderFallback } from './helpers/prepareBrowserAudioWithFolderFallback';
+import { publishPostSwitchFailure } from './helpers/publishPostSwitchFailure';
 import { type OutgoingProjectDisposition } from './helpers/replaceCrdtProjectWithTransportStopped';
 import { resetModuleStoresToDefault } from './helpers/resetModuleStoresToDefault';
 import { resolveBootDirectory } from './helpers/resolveBootDirectory';
@@ -101,23 +101,6 @@ async function restoreIncomingAudioGraph(
     }
 }
 
-function publishPostSwitchFailure(directory: PreparedProjectDirectoryRead | undefined, loadingSet: boolean): void {
-    if (!directory && !loadingSet && !projectStore.value?.loading) {
-        return;
-    }
-    const project = projectStore.value;
-    const projectId = directory?.projectId ?? (project?.initialized ? project.projectId : undefined);
-    const projectName = directory?.projectName || project?.name || 'Untitled Project';
-    const failure: ProjectLoadFailureState = {
-        message: 'Your previous session was closed to open this project, and the project failed to open.',
-        projectName,
-    };
-    if (projectId) {
-        failure.projectId = projectId;
-    }
-    reportProjectLoadFailure(failure);
-}
-
 type HydrateLoadedProjectInput = {
     directory: PreparedProjectDirectoryRead | undefined;
     explicit: boolean;
@@ -150,7 +133,8 @@ async function hydrateLoadedProject({
         // arrangement still owns the current offsets, so working-view persistence
         // can flush before hydration. Implicit startup restore is not abortable.
         const outgoingProjectState = projectStore.value;
-        if (!directory && (explicit || projectLoadFailureStore.value !== null) && outgoingProjectState && !outgoingProjectState.loading) {
+        const isRecoveryLoad = explicit || projectLoadFailureStore.value !== null;
+        if (!directory && isRecoveryLoad && outgoingProjectState && !outgoingProjectState.loading) {
             projectStore.set({ ...outgoingProjectState, loading: true });
             onLoadingSet();
         }

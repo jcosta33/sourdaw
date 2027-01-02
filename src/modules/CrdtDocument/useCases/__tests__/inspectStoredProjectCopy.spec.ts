@@ -82,18 +82,14 @@ describe('inspectStoredProjectCopy', () => {
             ])
         );
 
-        await expect(
-            inspectStoredProjectCopy(PROJECT_ID, { maxSupportedDocumentVersion: 3 })
-        ).resolves.toEqual({
+        await expect(inspectStoredProjectCopy(PROJECT_ID, { maxSupportedDocumentVersion: 3 })).resolves.toEqual({
             status: 'usable',
             projectName: 'Night Shift',
         });
     });
 
     it('falls back to Untitled Project when the stored projectMeta.name is blank', async () => {
-        const root = createBaseRoot({
-            projectMeta: { projectId: PROJECT_ID, name: '   ', updatedAt: 1000 },
-        });
+        const root = createBaseRoot({ projectMeta: { projectId: PROJECT_ID, name: '   ', updatedAt: 1000 } });
         setStoredBundle(new Map([[DOC_PREFIX_ROOT, save(root)]]));
 
         await expect(inspectStoredProjectCopy(PROJECT_ID)).resolves.toEqual({
@@ -135,8 +131,8 @@ describe('inspectStoredProjectCopy', () => {
         const newer = createBaseRoot({ version: 99 });
         setStoredBundle(new Map([[DOC_PREFIX_ROOT, save(newer)]]));
 
-        await expect(
-            inspectStoredProjectCopy(PROJECT_ID, { maxSupportedDocumentVersion: 3 })
-        ).resolves.toEqual({ status: 'unavailable' });
+        await expect(inspectStoredProjectCopy(PROJECT_ID, { maxSupportedDocumentVersion: 3 })).resolves.toEqual({
+            status: 'unavailable',
+        });
     });
 });

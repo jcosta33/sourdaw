@@ -104,10 +104,18 @@ function buildRecoveryActions(input: {
 }): RecoveryActionDescriptor[] {
     const actions: RecoveryActionDescriptor[] = [];
     if (input.showReconnectFolder && input.onReconnectFolder) {
-        actions.push({ label: 'Reconnect folder', active: input.reconnectingFolder, onAction: input.onReconnectFolder });
+        actions.push({
+            label: 'Reconnect folder',
+            active: input.reconnectingFolder,
+            onAction: input.onReconnectFolder,
+        });
     }
     if (input.showOpenBrowserCopy && input.onOpenBrowserCopy) {
-        actions.push({ label: 'Open browser copy', active: input.openingBrowserCopy, onAction: input.onOpenBrowserCopy });
+        actions.push({
+            label: 'Open browser copy',
+            active: input.openingBrowserCopy,
+            onAction: input.onOpenBrowserCopy,
+        });
     }
     if (input.canRecover && input.onRecoverFromBackup) {
         actions.push({
@@ -127,13 +135,7 @@ type RecoveryActionButtonProps = {
     onAction: () => void;
 };
 
-const RecoveryActionButton = ({
-    label,
-    variant,
-    busy,
-    active,
-    onAction,
-}: RecoveryActionButtonProps): ReactElement => (
+const RecoveryActionButton = ({ label, variant, busy, active, onAction }: RecoveryActionButtonProps): ReactElement => (
     <Button
         variant={variant}
         size="lg"
@@ -212,6 +214,28 @@ function useOverlayFocus(
     }, [overlayRef, reloadRef, actionShapeKey]);
 }
 
+function resolveOverlayActionVisibility({
+    canReconnectFolder,
+    canOpenBrowserCopy,
+    recoveryBackup,
+    onReconnectFolder,
+    onOpenBrowserCopy,
+    onRecoverFromBackup,
+}: {
+    canReconnectFolder: boolean;
+    canOpenBrowserCopy: boolean;
+    recoveryBackup: RecoveryBackupSummary | null;
+    onReconnectFolder?: () => void;
+    onOpenBrowserCopy?: () => void;
+    onRecoverFromBackup?: () => void;
+}) {
+    const showReconnectFolder = canReconnectFolder && onReconnectFolder !== undefined;
+    const showOpenBrowserCopy = canOpenBrowserCopy && onOpenBrowserCopy !== undefined;
+    const canRecover = recoveryBackup !== null && onRecoverFromBackup !== undefined;
+    const actionShapeKey = `${String(showReconnectFolder)}:${String(showOpenBrowserCopy)}:${String(canRecover)}`;
+    return { showReconnectFolder, showOpenBrowserCopy, canRecover, actionShapeKey };
+}
+
 /**
  * Shown when a project open destroyed the previous session and could not put a
  * project in its place.
@@ -236,10 +260,15 @@ export const ProjectLoadFailureOverlay = ({
     const reloadRef = useRef<HTMLButtonElement>(null);
     useModalSurface(true);
 
-    const showReconnectFolder = canReconnectFolder && onReconnectFolder !== undefined;
-    const showOpenBrowserCopy = canOpenBrowserCopy && onOpenBrowserCopy !== undefined;
-    const canRecover = recoveryBackup !== null && onRecoverFromBackup !== undefined;
-    useOverlayFocus(overlayRef, reloadRef, `${String(showReconnectFolder)}:${String(showOpenBrowserCopy)}:${String(canRecover)}`);
+    const { showReconnectFolder, showOpenBrowserCopy, canRecover, actionShapeKey } = resolveOverlayActionVisibility({
+        canReconnectFolder,
+        canOpenBrowserCopy,
+        recoveryBackup,
+        onReconnectFolder,
+        onOpenBrowserCopy,
+        onRecoverFromBackup,
+    });
+    useOverlayFocus(overlayRef, reloadRef, actionShapeKey);
 
     const actions = buildRecoveryActions({
         showReconnectFolder,

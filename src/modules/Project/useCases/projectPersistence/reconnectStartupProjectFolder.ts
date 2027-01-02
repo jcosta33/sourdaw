@@ -23,7 +23,7 @@ type ReconnectStartupProjectFolderResult =
 export async function reconnectStartupProjectFolder(): Promise<ReconnectStartupProjectFolderResult> {
     let targetBinding = pendingStartupFolderBinding.get();
     if (targetBinding) {
-        let permission: PermissionState = 'denied';
+        let permission: PermissionState;
         try {
             permission = await targetBinding.root.requestPermission({ mode: 'readwrite' });
         } catch {
@@ -39,10 +39,7 @@ export async function reconnectStartupProjectFolder(): Promise<ReconnectStartupP
     } else {
         targetBinding = await projectDirectoryBinding.loadProjectDirectoryBinding('last');
         if (!targetBinding) {
-            return {
-                status: 'failed',
-                message: 'The saved project folder link is no longer available.',
-            };
+            return { status: 'failed', message: 'The saved project folder link is no longer available.' };
         }
     }
 
@@ -74,9 +71,6 @@ export async function reconnectStartupProjectFolder(): Promise<ReconnectStartupP
             return { status: 'failed', message: getNewerProjectVersionMessage() };
         }
         logger.warn('[reconnectStartupProjectFolder] Reconnecting startup project folder failed:', error);
-        return {
-            status: 'failed',
-            message: 'Could not reconnect the project folder. Reload to try again.',
-        };
+        return { status: 'failed', message: 'Could not reconnect the project folder. Reload to try again.' };
     }
 }
