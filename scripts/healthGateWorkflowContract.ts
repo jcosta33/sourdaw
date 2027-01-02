@@ -16,6 +16,7 @@ export const HEALTH_GATE_WORKFLOW_FILES = [
     'cargo-dependency-seed.yml',
     'guest-kernel-cache.yml',
     'ledger-measurement.yml',
+    'soak.yml',
 ] as const;
 
 export type WorkflowSnapshot = Record<string, unknown>;
