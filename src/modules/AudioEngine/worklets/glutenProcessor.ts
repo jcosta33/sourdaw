@@ -23,6 +23,7 @@ import { SET_FALLBACK_PARAM_COMMAND } from '../models/RuntimeDeviceControl';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, GlutenInstance } from '../wasm/daw_dsp.js';
 
+import { EffectRestGate, GlutenRestTracker, isBlockSilent, isOutputQuiet } from './effectRestGate';
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { WasmView } from './wasmView';
 import { createProcessFault, reportProcessFault } from './workletProcessFault';
@@ -82,6 +83,16 @@ class GlutenProcessor extends AudioWorkletProcessor {
     _sabView: Float32Array | null = null;
     /** Int32 view over the same slot bytes — carries the seqlock counter (RT-2). */
     _sabSeqView: Int32Array | null = null;
+    _restGate = new EffectRestGate();
+    _restTracker = new GlutenRestTracker();
+
+    get isResting(): boolean {
+        return this._restGate.isResting;
+    }
+
+    get restedBlocks(): number {
+        return this._restGate.restedBlocks;
+    }
     _fallbackControlGeneration: number | null = null;
     _fallbackControlTarget: {
         trackId: string;
@@ -220,6 +231,8 @@ class GlutenProcessor extends AudioWorkletProcessor {
         if (!this._instance || this._faulted) {
             return;
         }
+        this._restGate.wake();
+        this._restTracker.updateParam(message.target.parameterId, message.value);
         const oldLatency = this._instance.get_latency_samples();
         applyGlutenParam(this._instance, message.target.parameterId, message.value);
         const newLatency = this._instance.get_latency_samples();
@@ -290,6 +303,36 @@ class GlutenProcessor extends AudioWorkletProcessor {
         endTelemetryPublish(this._sabSeqView);
     }
 
+    _isInputSilent(input: Float32Array[], scInput: Float32Array[] | undefined, frames: number): boolean {
+        const mainSilent = isBlockSilent(input[0], input[1] ?? input[0], frames);
+        const sc0 = scInput?.[0];
+        const scSilent = sc0 && sc0.length > 0 ? isBlockSilent(sc0, scInput[1] ?? sc0, frames) : true;
+        return mainSilent && scSilent;
+    }
+
+    _publishMeters(inst: GlutenInstance): void {
+        this._meterCounter++;
+        if (this._meterCounter < this._blocksPerReading) {
+            return;
+        }
+        this._meterCounter = 0;
+        if (this._sabView) {
+            // Seqlock publish (audit RT-2): counter odd, six non-atomic
+            // float stores, counter even. A main-thread poll that lands
+            // inside this window retries instead of consuming a snapshot
+            // torn across two meter blocks.
+            beginTelemetryPublish(this._sabSeqView);
+            this._sabView[0] = this._heldGrDb;
+            this._sabView[1] = this._heldInputDb;
+            this._sabView[2] = this._heldOutputDb;
+            this._sabView[3] = inst.get_crest();
+            this._sabView[4] = inst.get_phase_corr();
+            this._sabView[5] = inst.get_latency_samples();
+            endTelemetryPublish(this._sabSeqView);
+        }
+        this._resetHeldLevels();
+    }
+
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
         advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (!this._ready) {
@@ -311,12 +354,19 @@ class GlutenProcessor extends AudioWorkletProcessor {
         if (!out0) {
             return true;
         }
-        this._owesSilentReading = true;
         if (this._faulted) {
             this._passthrough(input, output);
             return true;
         }
         const frames = out0.length;
+        const scInput = inputs[1];
+        const inputSilent = this._isInputSilent(input, scInput, frames);
+        const holdover = this._restTracker.holdoverFrames(sampleRate);
+        if (this._restGate.skipIfSilent(holdover, inputSilent, output)) {
+            this._publishSilentReading();
+            return true;
+        }
+        this._owesSilentReading = true;
 
         try {
             const inst = this._instance;
@@ -332,7 +382,6 @@ class GlutenProcessor extends AudioWorkletProcessor {
 
             const scLeft = this._scLeftView.get(mem, inst.get_sc_left_ptr(), frames);
             const scRight = this._scRightView.get(mem, inst.get_sc_right_ptr(), frames);
-            const scInput = inputs[1];
             const sc0 = scInput?.[0];
             if (sc0 && sc0.length > 0) {
                 scLeft.set(sc0);
@@ -358,26 +407,12 @@ class GlutenProcessor extends AudioWorkletProcessor {
                 out1.set(this._outRightView.get(outMem, outRightPtr, frames));
             }
 
-            this._holdBlockLevels(inst);
-
-            this._meterCounter++;
-            if (this._meterCounter >= this._blocksPerReading) {
-                this._meterCounter = 0;
-                if (this._sabView) {
-                    // Seqlock publish (audit RT-2): counter odd, six non-atomic
-                    // float stores, counter even. A main-thread poll that lands
-                    // inside this window retries instead of consuming a snapshot
-                    // torn across two meter blocks.
-                    beginTelemetryPublish(this._sabSeqView);
-                    this._sabView[0] = this._heldGrDb;
-                    this._sabView[1] = this._heldInputDb;
-                    this._sabView[2] = this._heldOutputDb;
-                    this._sabView[3] = inst.get_crest();
-                    this._sabView[4] = inst.get_phase_corr();
-                    this._sabView[5] = inst.get_latency_samples();
-                    endTelemetryPublish(this._sabSeqView);
-                }
-                this._resetHeldLevels();
+            const outputQuiet = isOutputQuiet(out0, out1 ?? out0, frames);
+            if (this._restGate.recordProcessed(holdover, inputSilent && outputQuiet, frames)) {
+                this._publishSilentReading();
+            } else {
+                this._holdBlockLevels(inst);
+                this._publishMeters(inst);
             }
         } catch {
             this._faulted = true;

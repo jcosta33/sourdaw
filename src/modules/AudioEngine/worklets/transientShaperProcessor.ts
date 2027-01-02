@@ -14,6 +14,8 @@ import {
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, TransientShaperInstance } from '../wasm/daw_dsp.js';
 
+import { EffectRestGate, fillSilentChannels, isBlockSilent, isOutputQuiet } from './effectRestGate';
+
 const RESET_FAULT_EPOCH = 16_777_215;
 
 type ImmediateGain = { value: number; frame: number };
@@ -44,12 +46,34 @@ function gainForFrame(
     return frame === immediateIndex ? immediate.value : gainAtFrame(values, frame);
 }
 
+function channelAt(channels: Float32Array[] | undefined, index: number): Float32Array | undefined {
+    return channels ? channels[index] : undefined;
+}
+
+function channelLength(channel: Float32Array | undefined): number {
+    return channel ? channel.length : 0;
+}
+
+function channelSample(channel: Float32Array | undefined, frame: number): number {
+    return channel ? (channel[frame] ?? 0) : 0;
+}
+
 class TransientShaperProcessor extends AudioWorkletProcessor {
     private instance: TransientShaperInstance | null = null;
     private disposed = false;
     private faulted = false;
     private readonly clock = createWorkletFrameClock();
     private resetEpoch = 0;
+    private readonly restGate = new EffectRestGate();
+    private readonly lastGains = new Float32Array([1, 1]);
+
+    get isResting(): boolean {
+        return this.restGate.isResting;
+    }
+
+    get restedBlocks(): number {
+        return this.restGate.restedBlocks;
+    }
     // The host writes every bypass reset and immediate gain to the shared
     // control block as well as to its AudioParam. Chromium lands an AudioParam
     // event at a `currentTime` that sits above its integer frame one sample late
@@ -142,9 +166,37 @@ class TransientShaperProcessor extends AudioWorkletProcessor {
         if (epoch !== this.resetEpoch) {
             instance.reset();
             this.resetEpoch = epoch;
+            this.restGate.wake();
         }
         this.render(instance, inputs, output, parameters);
         return true;
+    }
+
+    private checkParamChanged(index: 0 | 1, values: Float32Array | undefined): boolean {
+        if (!values || values.length === 0) {
+            return false;
+        }
+        if (values.length > 1) {
+            this.lastGains[index] = values[values.length - 1] ?? this.lastGains[index] ?? 1;
+            return true;
+        }
+        const next = values[0] ?? 1;
+        if (next !== this.lastGains[index]) {
+            this.lastGains[index] = next;
+            return true;
+        }
+        return false;
+    }
+
+    private hasParamWake(parameters: Record<string, Float32Array>, frames: number): boolean {
+        const blockStart = this.clock.frame;
+        const attackIndex = this.shared.attackGain.frame - blockStart;
+        const sustainIndex = this.shared.sustainGain.frame - blockStart;
+        const immediateWake =
+            (attackIndex >= 0 && attackIndex < frames) || (sustainIndex >= 0 && sustainIndex < frames);
+        const attackWake = this.checkParamChanged(0, parameters.attackGain);
+        const sustainWake = this.checkParamChanged(1, parameters.sustainGain);
+        return immediateWake || attackWake || sustainWake;
     }
 
     private render(
@@ -153,13 +205,38 @@ class TransientShaperProcessor extends AudioWorkletProcessor {
         output: Float32Array[] | undefined,
         parameters: Record<string, Float32Array>
     ): void {
-        const left = output?.[0];
-        const right = output?.[1];
-        const inLeft = inputs[0]?.[0];
-        const inRight = inputs[0]?.[1] ?? inLeft;
+        const left = channelAt(output, 0);
+        const right = channelAt(output, 1);
+        const inLeft = channelAt(inputs[0], 0);
+        const inRight = channelAt(inputs[0], 1) ?? inLeft;
+        const frames = Math.max(channelLength(left), channelLength(right));
+        if (this.hasParamWake(parameters, frames)) {
+            this.restGate.wake();
+        }
+        const holdoverFrames = Math.ceil(Math.max(1, sampleRate));
+        const inputSilent = isBlockSilent(inLeft, inRight, frames);
+        if (this.restGate.shouldSkip(holdoverFrames, inputSilent)) {
+            fillSilentChannels(output);
+            return;
+        }
+        this.renderFrames(instance, inputs, output, parameters);
+        const outputQuiet = isOutputQuiet(left, right, frames);
+        this.restGate.recordProcessed(holdoverFrames, inputSilent && outputQuiet, frames);
+    }
+
+    private renderFrames(
+        instance: TransientShaperInstance,
+        inputs: Float32Array[][],
+        output: Float32Array[] | undefined,
+        parameters: Record<string, Float32Array>
+    ): void {
+        const left = channelAt(output, 0);
+        const right = channelAt(output, 1);
+        const inLeft = channelAt(inputs[0], 0);
+        const inRight = channelAt(inputs[0], 1) ?? inLeft;
         const attackGain = parameters.attackGain;
         const sustainGain = parameters.sustainGain;
-        const frames = Math.max(left?.length ?? 0, right?.length ?? 0);
+        const frames = Math.max(channelLength(left), channelLength(right));
         const immediateAttack = this.shared.attackGain;
         const immediateSustain = this.shared.sustainGain;
         const blockStart = this.clock.frame;
@@ -171,10 +248,10 @@ class TransientShaperProcessor extends AudioWorkletProcessor {
             const attack = gainForFrame(immediateAttack, attackIndex, attackGain, frame);
             const sustain = gainForFrame(immediateSustain, sustainIndex, sustainGain, frame);
             if (left && frame < left.length) {
-                left[frame] = instance.process_left(inLeft?.[frame] ?? 0, attack, sustain);
+                left[frame] = instance.process_left(channelSample(inLeft, frame), attack, sustain);
             }
             if (right && frame < right.length) {
-                right[frame] = instance.process_right(inRight?.[frame] ?? 0, attack, sustain);
+                right[frame] = instance.process_right(channelSample(inRight, frame), attack, sustain);
             }
         }
     }
