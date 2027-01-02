@@ -169,7 +169,9 @@
     }
 
     .undo-tape-un::before {
-        background: repeating-linear-gradient(180deg, GrayText 0 3px, transparent 3px 6px);
+        background: none;
+        width: 0;
+        border-left: 1.5px dashed GrayText;
     }
 
     .undo-tape-un::after,
