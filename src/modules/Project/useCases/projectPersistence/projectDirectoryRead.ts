@@ -1,5 +1,5 @@
 import { getAudioContext } from '#/modules/AudioEngine/useCases';
-import { prepareExternalProjectDocument } from '#/modules/CrdtDocument/useCases';
+import { compareStoredProjectWithExternal, prepareExternalProjectDocument } from '#/modules/CrdtDocument/useCases';
 import { bytesToBase64 } from '#/utils/base64';
 import { readCommittedLoopStation, type CommittedLoopStation } from '#/utils/loopStationProjectData';
 
@@ -189,6 +189,7 @@ export type PreparedProjectDirectoryRead = {
     audioArrivesFromSession?: true;
     /** Set for a backup copy: its audio is already retained in browser storage and should load from IDB. */
     audioFromBrowserStorage?: true;
+    compareWithStored?: () => Promise<Awaited<ReturnType<typeof compareStoredProjectWithExternal>>>;
     commitDocument: Awaited<ReturnType<typeof prepareExternalProjectDocument>>['commit'];
 };
 
@@ -319,6 +320,10 @@ export async function prepareProjectDirectoryRead(
         decodedDurabilitySources: Object.fromEntries(content.pcm.durabilitySources),
         frozenAudioBuffers,
         media: content.media,
+        compareWithStored: () =>
+            compareStoredProjectWithExternal(content.document, binding.projectId, {
+                maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION,
+            }),
         commitDocument: preparedDocument.commit,
     };
 }
