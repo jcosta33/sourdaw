@@ -46,6 +46,7 @@ const PULL_REQUEST_FIELDS = [
     'body',
     'headRefName',
     'headRefOid',
+    'isCrossRepository',
     'baseRefName',
     'baseRefOid',
     'mergeable',

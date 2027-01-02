@@ -34,8 +34,6 @@ const TRUSTED_TOOLING_METADATA = new Set(['scripts/trusted-github/command-closur
 
 const OPERATIONAL_PACKAGE_SCRIPTS = new Map([
     ['retarget:plan', 'node scripts/retargetCapabilitySnapshot.ts'],
-    ['lane:cleanup', 'node scripts/cleanupLanesCli.ts'],
-    ['lane:cleanup:install', 'node scripts/installCleanupLanes.ts'],
 ]);
 
 export type ValidationPlan = {

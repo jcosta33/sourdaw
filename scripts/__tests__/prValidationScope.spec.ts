@@ -422,7 +422,7 @@ describe('required validation plan classification', () => {
         });
     });
 
-    it.each(['cleanupLanes', 'installCleanupLanes', 'laneActivity'])(
+    it.each(['laneActivity'])(
         'selects cleanup tooling and its exact spec for %s',
         (name) => {
             for (const path of [`scripts/${name}.ts`, `scripts/__tests__/${name}.spec.ts`]) {
@@ -1098,8 +1098,6 @@ describe('required validation plan command', () => {
             const known = {
                 test: 'node scripts/other.ts',
                 'retarget:plan': 'node scripts/retargetCapabilitySnapshot.ts',
-                'lane:cleanup': 'node scripts/cleanupLanesCli.ts',
-                'lane:cleanup:install': 'node scripts/installCleanupLanes.ts',
             };
             const baseline = { test: 'node scripts/other.ts' };
             const writePackage = (contents: string | null) => {

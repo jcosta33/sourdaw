@@ -764,11 +764,10 @@ describe('planReviewRisk', () => {
         'scripts/buildNativeAddon.ts',
         'scripts/ensurePinnedRustToolchain.sh',
         'scripts/prepareReviewEntry.ts',
-        'scripts/installCleanupLanes.ts',
         '.github/CODEOWNERS',
         '.github/dependabot.yml',
     ])(
-        'should plan the dependency, toolchain, review-tooling or cleanup-installer surface %s alone native-security',
+        'should plan the dependency, toolchain, review-tooling surface %s alone native-security',
         (path) => {
             const result = planNumstat([`5\t5\t${path}`]);
 

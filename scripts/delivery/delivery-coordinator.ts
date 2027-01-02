@@ -1,4 +1,4 @@
-import { runCleanup } from '../cleanupLanes.ts';
+import { CleanupRefusal, prepareDeliveredLane, removeDeliveredLane } from '../deliveredLaneCleanup.ts';
 import {
     dispatchRequiredLedgerMeasurement,
     LedgerMeasurementDispatchRequired,
@@ -32,7 +32,7 @@ import { type PullRequestRemoteMutationBoundary, withPullRequestMutationLock } f
 import { shellPort as trackerIssueShellPort } from '../reconcileTrackerIssue.ts';
 import { completeTrackerIssue, type ReconcileTrackerIssuePort } from '../trackerIssueReconciliation.ts';
 
-import { type DeliveryAuthentication, type DeliveryCoordinatorDependencies, type ShellRunner } from './contracts.ts';
+import { type DeliveredLane, type DeliveryAuthentication, type DeliveryCoordinatorDependencies, type ShellRunner } from './contracts.ts';
 import { deliverPullRequest } from './delivery-flow.ts';
 import { shellPort } from './shell-port.ts';
 
@@ -62,9 +62,8 @@ function deliveryCaptureOptions(
 function defaultDeliveryCoordinatorDependencies(cwd: string): DeliveryCoordinatorDependencies {
     return {
         primaryRoot: () => resolvePrimaryRoot(),
-        cleanupAfterDelivery: async (primaryRoot, head) => {
-            await runCleanup(primaryRoot, head);
-        },
+        prepareCleanup: prepareDeliveredLane,
+        cleanupAfterDelivery: removeDeliveredLane,
         reportCleanupFailure: (message) => console.error(message),
         refreshCommitGraph,
         serializeDelivery: withPullRequestMutationLock,
@@ -165,7 +164,9 @@ export async function coordinateDelivery(
     manualTestReport?: ManualTestReport
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
-    const deliveredHead = await dependencies.serializeDelivery(primaryRoot, number, (boundary) => {
+    let cleanupLane: DeliveredLane | undefined;
+    let preparedLane: DeliveredLane | undefined;
+    await dependencies.serializeDelivery(primaryRoot, number, (boundary) => {
         async function deliverAttempt(writes: DeliveryWriteMarkers, observedPair?: DeliveryPair): Promise<string> {
             let authorAuth = await dependencies.authenticateAuthor(primaryRoot, AUTHOR_MINT_PERMISSIONS);
             let trackerAuth: DeliveryAuthentication | undefined;
@@ -213,7 +214,19 @@ export async function coordinateDelivery(
                                 ),
                         },
                         writes.markRemoteMutationKnownAbsent,
-                        manualTestReport
+                        manualTestReport,
+                        {
+                            prepare: (snapshot) => {
+                                preparedLane = undefined;
+                                try {
+                                    preparedLane = dependencies.prepareCleanup?.(primaryRoot, snapshot);
+                                } catch (error) {
+                                    const reason = error instanceof CleanupRefusal ? error.message : 'Git or filesystem inspection failed';
+                                    dependencies.reportCleanupFailure?.(`Delivery continuing; local cleanup unavailable: ${reason}.`);
+                                }
+                            },
+                            completed: () => { cleanupLane = preparedLane; },
+                        }
                     );
                 } catch (error) {
                     if (!(error instanceof LedgerMeasurementDispatchRequired)) {
@@ -232,12 +245,14 @@ export async function coordinateDelivery(
         return retryDeliveryClassification(deliverAttempt, boundary, number);
     });
     // Cleanup is local follow-up work. A retained lane must never turn a completed merge into failure.
-    if (dependencies.cleanupAfterDelivery !== undefined) {
+    if (dependencies.cleanupAfterDelivery !== undefined && cleanupLane !== undefined) {
         try {
-            await dependencies.cleanupAfterDelivery(primaryRoot, deliveredHead);
-        } catch {
+            dependencies.cleanupAfterDelivery(primaryRoot, cleanupLane);
+        } catch (error) {
+            const reason = error instanceof CleanupRefusal ? error.message : 'Git or filesystem operation failed';
+            const path = cleanupLane.path.replace(/[\x00-\x1f\x7f]/g, '?').slice(0, 240);
             dependencies.reportCleanupFailure?.(
-                'Delivery completed; lane cleanup attempt failed; cleanup queue enrollment is unverified. Inspect pnpm lane:cleanup --status and worker-error.log.'
+                `Delivery completed; local cleanup stopped for ${path}: ${reason}. Inspect the lane and branch before manual cleanup.`
             );
         }
     }

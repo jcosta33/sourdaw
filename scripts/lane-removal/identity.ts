@@ -1,4 +1,3 @@
-import { lstatSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
@@ -8,7 +7,7 @@ import {
     type CustomLaneBinding,
 } from '../customLanePath.ts';
 import { AUTHOR_LOCK_REASON, removalLockPid } from '../githubAppIdentity.ts';
-import { folderIsAbsent, isCanonicalDirectory, sameLaneIdentity, type LaneIdentity } from '../laneOperationProbe.ts';
+import { folderIsAbsent, isCanonicalDirectory, laneIdentity, sameLaneIdentity, type LaneIdentity } from '../laneOperationProbe.ts';
 
 import { type LaneRemovalPort, type Worktree, fail, refuse } from './contracts.ts';
 import { disposableIgnored } from './disposable.ts';
@@ -101,8 +100,8 @@ export function identifyLane(target: string, port: LaneRemovalPort): LocatedLane
 }
 
 /**
- * Stranding has no ownership to prove — an unproven head or a missing branch is exactly why a lane
- * ends up stranded — so this admits what `identifyLane` refuses: detached and branchless lanes.
+ * Stranding has no ownership to prove â€” an unproven head or a missing branch is exactly why a lane
+ * ends up stranded â€” so this admits what `identifyLane` refuses: detached and branchless lanes.
  */
 export function identifyStrandLane(target: string, port: LaneRemovalPort): LocatedLane {
     const lane = locateAgentWorktree(target, 'strand', port);
@@ -110,51 +109,6 @@ export function identifyStrandLane(target: string, port: LaneRemovalPort): Locat
         refuse('worktree holds no directory to strand');
     }
     return admitLaneLock(target, lane, port, () => identifyStrandLane(target, port));
-}
-
-export function laneIdentity(
-    lane: Worktree,
-    customLaneId?: string,
-    locateAdministration?: (path: string) => string
-): LaneIdentity {
-    const entry = lstatSync(lane.path, { throwIfNoEntry: false });
-    if (entry !== undefined) {
-        if (!entry.isDirectory() || entry.isSymbolicLink() || realpathSync(lane.path) !== lane.path) {
-            refuse('worktree path is not a canonical regular directory');
-        }
-        return {
-            path: lane.path,
-            head: lane.head,
-            branch: lane.branch,
-            detached: lane.detached,
-            customLaneId,
-            directory: { dev: entry.dev, ino: entry.ino, birthtimeMs: entry.birthtimeMs },
-        };
-    }
-    if (locateAdministration === undefined) {
-        fail(`cannot identify absent worktree without administration directory lookup: ${lane.path}`);
-    }
-    const adminPath = locateAdministration(lane.path);
-    const adminEntry = lstatSync(adminPath, { throwIfNoEntry: false });
-    if (
-        adminEntry === undefined ||
-        !adminEntry.isDirectory() ||
-        adminEntry.isSymbolicLink() ||
-        realpathSync(adminPath) !== adminPath
-    ) {
-        refuse(`worktree administration directory is not canonical: ${adminPath}`);
-    }
-    return {
-        path: lane.path,
-        head: lane.head,
-        branch: lane.branch,
-        detached: lane.detached,
-        customLaneId,
-        administration: {
-            path: adminPath,
-            directory: { dev: adminEntry.dev, ino: adminEntry.ino, birthtimeMs: adminEntry.birthtimeMs },
-        },
-    };
 }
 
 export function assertLocalRemovalState(target: string, expected: LocatedLane, port: LaneRemovalPort): void {
@@ -250,3 +204,5 @@ export function assertExpectedIdentity(
         refuse('queued worktree identity changed');
     }
 }
+
+export { laneIdentity } from '../laneOperationProbe.ts';

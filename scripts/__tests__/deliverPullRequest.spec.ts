@@ -29,6 +29,7 @@ import {
     type LedgerMeasurementRefPort,
     type LedgerMeasurementRun,
 } from '../deliverLedgerMeasurement.ts';
+import { CleanupRefusal, prepareDeliveredLane, removeDeliveredLane } from '../deliveredLaneCleanup.ts';
 import { ledgerMeasurementRefShellPort } from '../deliverLedgerMeasurementShell.ts';
 import {
     coordinateDelivery,
@@ -70,6 +71,7 @@ import {
 import { classifiedDeliveryPort, retryDeliveryClassification } from '../deliveryRemoteInspection.ts';
 import {
     AUTHOR_BOT_NODE_ID,
+    AUTHOR_LOCK_REASON,
     AUTHOR_MINT_PERMISSIONS,
     DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
     ORCHESTRATOR_USER_NODE_ID,
@@ -11977,29 +11979,25 @@ describe('delivery author authentication', () => {
             'dispose',
         ]);
     }, 30_000);
-    it.each([
-        ['success', undefined, true, undefined],
-        ['already merged', undefined, true, undefined],
-        ['delivery failure', undefined, false, undefined],
-        ['cleanup coded failure before enrollment', 'EACCES', false, true],
-        ['cleanup generic failure before enrollment', undefined, false, true],
-        ['cleanup non-Error failure before enrollment', null, false, true],
-        ['cleanup unreadable code before enrollment', 'THROWING_ACCESSOR', false, true],
-        ['cleanup reported queued before unknown failure', 'PRIVATE_CODE', true, true],
-    ] as const)(
-        'post-delivery cleanup: %s preserves the delivery boundary',
-        async (scenario, cleanupCode, reportedQueued, cleanupFails) => {
+    it.each(['fresh', 'already merged', 'failed'] as const)(
+        'cleans only after a fresh completed delivery and lock release: %s',
+        async (scenario) => {
             const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-cleanup-'));
             const events: string[] = [];
             try {
                 const { baseSha, headSha } = commitRange(root, undefined);
-                const { dependencies } = classificationDependencies({
-                    root,
-                    baseSha,
-                    headSha,
-                    events,
-                    authorMints: [],
+                const { dependencies } = classificationDependencies({ root, baseSha, headSha, events, authorMints: [] });
+                const snapshot = pullRequest({
+                    state: scenario === 'already merged' ? 'MERGED' : 'OPEN',
+                    body: relationshipBody('None.'),
+                    mergedByActorNodeId: AUTHOR_BOT_NODE_ID,
+                    baseRefOid: baseSha,
+                    headRefOid: headSha,
                 });
+                const fake = fakePort({ primary: [snapshot, snapshot], dependentSets: [[]], receipts: [] });
+                dependencies.deliveryPort = () => fake.port;
+                dependencies.deliver = (number, port, tracker, mark, _report, fresh) =>
+                    deliverPullRequestWithTracker(number, port, tracker, mark, manualReportFixture(headSha), fresh);
                 let locked = false;
                 dependencies.serializeDelivery = async (_root, _number, operation) => {
                     locked = true;
@@ -12014,84 +12012,27 @@ describe('delivery author authentication', () => {
                         events.push('released');
                     }
                 };
-                if (scenario === 'already merged') {
-                    const snapshot = pullRequest({
-                        state: 'MERGED',
-                        body: relationshipBody('None.'),
-                        mergedByActorNodeId: AUTHOR_BOT_NODE_ID,
-                        baseRefOid: baseSha,
-                        headRefOid: headSha,
-                    });
-                    const merged = fakePort({
-                        // Classification consumes one snapshot before the real merged-recovery route.
-                        primary: [snapshot, snapshot],
-                        dependentSets: [[]],
-                        receipts: [],
-                        persistedReceiptAuthority: undefined,
-                    });
-                    dependencies.deliveryPort = () => merged.port;
-                    dependencies.deliver = (number, port) => {
-                        const deliveredHead = deliverPullRequest(number, port, merged.tracker);
-                        expect(merged.calls).toContain('PR #42 was already merged; repaired 0 remaining dependent(s)');
-                        events.push('recovered merged delivery');
-                        return deliveredHead;
+                dependencies.prepareCleanup = (_root, current) => {
+                    events.push('prepared');
+                    return {
+                        path: '/fixture', head: current.headRefOid, branch: current.headRefName,
+                        detached: false, directory: { dev: 1, ino: 1, birthtimeMs: 1 },
                     };
-                } else {
-                    dependencies.deliver = () => {
-                        events.push('delivered');
-                        if (scenario === 'delivery failure') {
-                            throw new Error('delivery refused');
-                        }
-                        return headSha;
-                    };
-                }
-                dependencies.cleanupAfterDelivery = async (primary, head) => {
-                    expect(locked).toBe(false);
-                    expect(primary).toBe(root);
-                    expect(head).toBe(headSha);
-                    expect(events.at(-1)).toBe('released');
-                    events.push('cleanup attempted');
-                    if (reportedQueued) {
-                        events.push('cleanup queued');
-                    }
-                    if (cleanupFails === true) {
-                        if (cleanupCode === undefined) {
-                            throw new Error('private diagnostic\nsecond line');
-                        }
-                        if (cleanupCode === null) {
-                            const rejectCleanup = vi.fn<() => Promise<void>>();
-                            rejectCleanup.mockRejectedValue('private diagnostic\nsecond line');
-                            await rejectCleanup();
-                            return;
-                        }
-                        if (cleanupCode === 'THROWING_ACCESSOR') {
-                            const error = new Error('private diagnostic\nsecond line');
-                            Object.defineProperty(error, 'code', {
-                                get: () => {
-                                    throw new Error('private accessor failure');
-                                },
-                            });
-                            throw error;
-                        }
-                        throw Object.assign(new Error('private diagnostic\nsecond line'), { code: cleanupCode });
-                    }
                 };
-                dependencies.reportCleanupFailure = (message) => events.push(message);
-                const warning =
-                    'Delivery completed; lane cleanup attempt failed; cleanup queue enrollment is unverified. Inspect pnpm lane:cleanup --status and worker-error.log.';
-                if (scenario === 'delivery failure') {
+                dependencies.cleanupAfterDelivery = (_root, lane) => {
+                    expect(locked).toBe(false);
+                    expect(lane.head).toBe(headSha);
+                    expect(events.at(-1)).toBe('released');
+                    events.push('cleaned');
+                };
+                if (scenario === 'failed') {
+                    dependencies.deliver = () => { throw new Error('delivery refused'); };
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).rejects.toThrow('delivery refused');
-                    expect(events).not.toContain('cleanup attempted');
                 } else {
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).resolves.toBeUndefined();
-                    expect(events.includes('cleanup queued')).toBe(reportedQueued);
-                    if (cleanupFails === true) {
-                        expect(events.at(-1)).toBe(warning);
-                    }
                 }
-                expect(events.join('\n')).not.toContain('private diagnostic');
-                expect(events.join('\n')).not.toContain('private accessor failure');
-                expect(events.join('\n')).not.toContain('PRIVATE_CODE');
+                expect(events.includes('cleaned')).toBe(scenario === 'fresh');
+                expect(events.includes('prepared')).toBe(scenario === 'fresh');
             } finally {
                 rmSync(root, { recursive: true, force: true });
             }
@@ -12120,9 +12061,6 @@ describe('delivery author authentication', () => {
                 }
                 return headSha;
             };
-            dependencies.cleanupAfterDelivery = async () => {
-                events.push('cleanup');
-            };
             dependencies.refreshCommitGraph = (primary) => {
                 events.push(`refresh:${primary}`);
                 options.refresh(primary);
@@ -12135,14 +12073,13 @@ describe('delivery author authentication', () => {
         }
     }
 
-    it('refreshes the commit-graph once, with the primary root, after cleanup', async () => {
+    it('refreshes the commit-graph once with the primary root', async () => {
         const { root, events, outcome } = await coordinateWithGraphRefresh({
             deliveryFails: false,
             refresh: () => {},
         });
         expect(outcome.status).toBe('fulfilled');
         expect(events.filter((event) => event === 'cleanup' || event.startsWith('refresh:'))).toEqual([
-            'cleanup',
             `refresh:${root}`,
         ]);
     }, 30_000);
@@ -17004,4 +16941,61 @@ describe('delivery while main moves', () => {
             expect(deliveryLockExists(root, 42)).toBe(true);
         });
     }, 30_000);
+});
+
+describe('delivered local lane cleanup', () => {
+    it.each(['clean', 'dirty', 'ignored', 'changed lock'] as const)(
+        'preserves unrelated work and handles a %s lane',
+        (state) => {
+            const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-delivered-lane-')));
+            const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+            try {
+                git('init', '-b', 'main');
+                git('config', 'user.name', 'Fixture');
+                git('config', 'user.email', 'fixture@example.com');
+                writeFileSync(join(root, '.gitignore'), '.env\n');
+                git('add', '.gitignore');
+                git('commit', '--no-gpg-sign', '-m', 'chore: base');
+                const head = git('rev-parse', 'HEAD');
+                const parent = join(root, '.agents', 'worktrees');
+                mkdirSync(parent, { recursive: true });
+                const lane = join(parent, 'fix--example');
+                const other = join(parent, 'fix--other');
+                git('worktree', 'add', '-b', 'fix/example', lane, head);
+                git('worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, lane);
+                git('worktree', 'add', '-b', 'fix/other', other, head);
+                git('worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, other);
+                const expected = prepareDeliveredLane(root, pullRequest({
+                    headRefName: 'fix/example', headRefOid: head, isCrossRepository: false,
+                }));
+                if (expected === undefined) {
+                    throw new Error('fixture lane not identified');
+                }
+                if (state === 'dirty') {
+                    writeFileSync(join(lane, 'untracked.txt'), 'keep');
+                }
+                if (state === 'ignored') {
+                    writeFileSync(join(lane, '.env'), 'keep');
+                }
+                if (state === 'changed lock') {
+                    git('worktree', 'unlock', lane);
+                    git('worktree', 'lock', '--reason', 'foreign', lane);
+                }
+                if (state === 'clean') {
+                    removeDeliveredLane(root, expected);
+                    expect(existsSync(lane)).toBe(false);
+                    expect(git('for-each-ref', '--format=%(refname)', 'refs/heads/fix/example')).toBe('');
+                } else {
+                    expect(() => removeDeliveredLane(root, expected)).toThrow(CleanupRefusal);
+                    expect(existsSync(lane)).toBe(true);
+                    expect(git('rev-parse', 'refs/heads/fix/example')).toBe(head);
+                }
+                expect(existsSync(other)).toBe(true);
+                expect(git('rev-parse', 'refs/heads/fix/other')).toBe(head);
+            } finally {
+                rmSync(root, { recursive: true, force: true });
+            }
+        },
+        30_000
+    );
 });

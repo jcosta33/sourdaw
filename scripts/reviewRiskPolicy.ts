@@ -131,8 +131,6 @@ const NATIVE_SECURITY_PATHS = [
     'scripts/buildElectronPreload.ts',
     'scripts/electronRuntimeContract.ts',
     'scripts/checkElectronRuntimeProvenance.ts',
-    'scripts/installCleanupLanes.ts',
-    'scripts/cleanupLanesCli.ts',
 ] as const;
 /** macOS entitlement files the packaging config signs with, `build/entitlements.mac.plist` and kin. */
 const ENTITLEMENTS_PATTERN = /^build\/entitlements[^/]*\.plist$/u;
@@ -150,8 +148,6 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/acceptReview.ts',
     'scripts/canonicalRecord.ts',
     'scripts/claimTrackerIssue.ts',
-    'scripts/cleanupLaneBookkeeping.ts',
-    'scripts/cleanupLanes.ts',
     'scripts/confirmReviewRepairs.ts',
     'scripts/customLanePath.ts',
     'scripts/cutRelease.ts',

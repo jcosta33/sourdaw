@@ -392,3 +392,49 @@ export function runningOperation(path: string, shell: GitCapture, primaryRoot: s
         existsSync(resolve(primaryRoot, operationMarkerPath(path, marker, shell, primaryRoot)))
     )?.[0];
 }
+
+export function laneIdentity(
+    lane: { path: string; head: string; branch?: string; detached: boolean },
+    customLaneId?: string,
+    locateAdministration?: (path: string) => string
+): LaneIdentity {
+    const entry = lstatSync(lane.path, { throwIfNoEntry: false });
+    if (entry !== undefined) {
+        if (!entry.isDirectory() || entry.isSymbolicLink() || realpathSync(lane.path) !== lane.path) {
+            throw new LaneSafetyRefusal('worktree path is not a canonical regular directory');
+        }
+        return {
+            path: lane.path,
+            head: lane.head,
+            branch: lane.branch,
+            detached: lane.detached,
+            customLaneId,
+            directory: { dev: entry.dev, ino: entry.ino, birthtimeMs: entry.birthtimeMs },
+        };
+    }
+    if (locateAdministration === undefined) {
+        fail(`cannot identify absent worktree without administration directory lookup: ${lane.path}`);
+    }
+    const adminPath = locateAdministration(lane.path);
+    const adminEntry = lstatSync(adminPath, { throwIfNoEntry: false });
+    if (
+        adminEntry === undefined ||
+        !adminEntry.isDirectory() ||
+        adminEntry.isSymbolicLink() ||
+        realpathSync(adminPath) !== adminPath
+    ) {
+        throw new LaneSafetyRefusal('worktree administration directory is not canonical');
+    }
+    return {
+        path: lane.path,
+        head: lane.head,
+        branch: lane.branch,
+        detached: lane.detached,
+        customLaneId,
+        administration: {
+            path: adminPath,
+            directory: { dev: adminEntry.dev, ino: adminEntry.ino, birthtimeMs: adminEntry.birthtimeMs },
+        },
+    };
+}
+

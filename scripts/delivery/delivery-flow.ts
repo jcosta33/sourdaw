@@ -286,6 +286,8 @@ function prepareStableFinalDelivery(
 
 type MergeAttempt = 'merged' | 'main-moved';
 
+type FreshDelivery = { prepare: (snapshot: PullRequestSnapshot) => void; completed: () => void };
+
 /** Returns `main-moved` only when nothing was merged and another round is still allowed. */
 function attemptMerge(
     number: number,
@@ -380,7 +382,8 @@ function deliverOpenPullRequest(
     tracker: TrackerCompletionPort,
     ciAdmissionMode: CiAdmissionMode,
     markRemoteMutationKnownAbsent?: () => void,
-    manualTestReport?: ManualTestReport
+    manualTestReport?: ManualTestReport,
+    freshDelivery?: FreshDelivery
 ): string {
     const mainProof = createMainProof(number, initial.headRefOid, port);
     let prepared = prepareOpenDelivery(number, initial, port, ciAdmissionMode, mainProof, manualTestReport);
@@ -409,6 +412,7 @@ function deliverOpenPullRequest(
             continue;
         }
         const finalDelivery = round.delivery;
+        freshDelivery?.prepare(finalSnapshot);
         const attempt = attemptMerge(
             number,
             finalSnapshot,
@@ -418,7 +422,9 @@ function deliverOpenPullRequest(
             markRemoteMutationKnownAbsent
         );
         if (attempt === 'merged') {
-            return completeMergedDelivery(number, finalSnapshot, finalDelivery, port, tracker);
+            const head = completeMergedDelivery(number, finalSnapshot, finalDelivery, port, tracker);
+            freshDelivery?.completed();
+            return head;
         }
         prepared = {
             ...prepared,
@@ -436,7 +442,8 @@ function deliverPullRequestWithCiAdmission(
     tracker: TrackerCompletionPort,
     ciAdmissionMode: CiAdmissionMode,
     markRemoteMutationKnownAbsent?: () => void,
-    manualTestReport?: ManualTestReport
+    manualTestReport?: ManualTestReport,
+    freshDelivery?: FreshDelivery
 ): string {
     port.fetch(number);
     const rawInitial = port.pullRequest(number);
@@ -457,7 +464,8 @@ function deliverPullRequestWithCiAdmission(
         tracker,
         ciAdmissionMode,
         markRemoteMutationKnownAbsent,
-        manualTestReport
+        manualTestReport,
+        freshDelivery
     );
 }
 
@@ -466,7 +474,8 @@ export function deliverPullRequest(
     port: DeliveryPort,
     tracker: TrackerCompletionPort,
     markRemoteMutationKnownAbsent?: () => void,
-    manualTestReport?: ManualTestReport
+    manualTestReport?: ManualTestReport,
+    freshDelivery?: FreshDelivery
 ): string {
     return deliverPullRequestWithCiAdmission(
         number,
@@ -474,7 +483,8 @@ export function deliverPullRequest(
         tracker,
         ACTIVE_CI_ADMISSION_MODE,
         markRemoteMutationKnownAbsent,
-        manualTestReport
+        manualTestReport,
+        freshDelivery
     );
 }
 

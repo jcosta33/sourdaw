@@ -1,6 +1,8 @@
 import { CREDENTIAL_GLOBS, credentialShaped } from '../laneOperationProbe.ts';
 
-import type { ShellRunner } from './contracts.ts';
+type IgnoredListingShell = {
+    capture: (command: string, args: string[], options?: { preserveStdout?: true }) => string;
+};
 
 const DISPOSABLE_ROOT_PATHS = ['electron/out', 'release/desktop', '.agents/guard-storage-fixtures'];
 
@@ -60,7 +62,7 @@ export function disposableIgnored(path: string): boolean {
     );
 }
 
-function ignoredListing(path: string, shell: Pick<ShellRunner, 'capture'>, args: string[]): string[] {
+function ignoredListing(path: string, shell: IgnoredListingShell, args: string[]): string[] {
     return shell
         .capture('git', ['-C', path, 'ls-files', '--others', '--ignored', '--exclude-standard', ...args], {
             preserveStdout: true,
@@ -74,7 +76,7 @@ function ignoredListing(path: string, shell: Pick<ShellRunner, 'capture'>, args:
  * unusual path can never be misread. `--directory` keeps a wholly ignored build tree to one entry;
  * the second listing names the credential-shaped files that one entry would otherwise hide.
  */
-export function listIgnored(path: string, shell: Pick<ShellRunner, 'capture'>): string[] {
+export function listIgnored(path: string, shell: IgnoredListingShell): string[] {
     const entries = ignoredListing(path, shell, ['--directory', '-z']);
     const credentials = ignoredListing(path, shell, ['-z', '--', ...CREDENTIAL_PATHSPECS]);
     return [...new Set([...entries, ...credentials])];

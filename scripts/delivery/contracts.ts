@@ -34,6 +34,7 @@ export type PullRequestSnapshot = {
     body: string | null;
     headRefName: string;
     headRefOid: string;
+    isCrossRepository?: boolean;
     baseRefName: string;
     baseRefOid: string;
     mergeable: string;
@@ -264,8 +265,11 @@ export type DeliveryAuthentication = {
 
 export type DeliverySerialization = PullRequestMutationSerialization;
 
+export type DeliveredLane = import('../laneOperationProbe.ts').LaneIdentity;
+
 export type DeliveryCoordinatorDependencies = {
-    cleanupAfterDelivery?: (primaryRoot: string, head: string) => Promise<void>;
+    cleanupAfterDelivery?: (primaryRoot: string, lane: DeliveredLane) => void;
+    prepareCleanup?: (primaryRoot: string, snapshot: PullRequestSnapshot) => DeliveredLane | undefined;
     reportCleanupFailure?: (message: string) => void;
     refreshCommitGraph?: (primaryRoot: string) => void;
     primaryRoot: () => string;
@@ -295,7 +299,8 @@ export type DeliveryCoordinatorDependencies = {
         port: DeliveryPort,
         tracker: TrackerCompletionPort,
         markRemoteMutationKnownAbsent?: () => void,
-        manualTestReport?: ManualTestReport
+        manualTestReport?: ManualTestReport,
+        freshDelivery?: { prepare: (snapshot: PullRequestSnapshot) => void; completed: () => void }
     ) => string;
 };
 
