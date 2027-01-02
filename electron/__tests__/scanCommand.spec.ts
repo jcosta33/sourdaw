@@ -25,9 +25,7 @@ const collectingIpc = (): { ipcMain: IpcMainLike; handlers: Map<string, Handler>
 };
 
 describe('registerScanCommand chunk offset and cancellation', () => {
-    const registerHandlers = (
-        overrides: Partial<ScanSupervisor> = {}
-    ): Map<string, Handler> => {
+    const registerHandlers = (overrides: Partial<ScanSupervisor> = {}): Map<string, Handler> => {
         const { ipcMain, handlers } = collectingIpc();
         const supervisor: ScanSupervisor = {
             scan: vi.fn(async () => []),

@@ -43,11 +43,14 @@ export const registerScanCommand = ({
             }
             // Omitted rather than sent as `false`/`undefined`: keeps the ordinary
             // scan call's request shape identical to before this flag existed.
-            return supervisor.scan({
-                paths,
-                ...(retryQuarantined === true ? { retryQuarantined: true } : {}),
-                ...(startOffset === undefined ? {} : { startOffset }),
-            });
+            const request: { paths: string[]; retryQuarantined?: boolean; startOffset?: number } = { paths };
+            if (retryQuarantined === true) {
+                request.retryQuarantined = true;
+            }
+            if (startOffset !== undefined) {
+                request.startOffset = startOffset;
+            }
+            return supervisor.scan(request);
         })
     );
 

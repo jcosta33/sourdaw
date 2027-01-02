@@ -130,11 +130,14 @@ export const asScanWorkerRequest = (message: unknown): ScanWorkerRequest | undef
         }
         startOffset = message.startOffset;
     }
-    return {
-        paths: message.paths,
-        ...(retryQuarantined === undefined ? {} : { retryQuarantined }),
-        ...(startOffset === undefined ? {} : { startOffset }),
-    };
+    const parsed: { paths: string[]; retryQuarantined?: boolean; startOffset?: number } = { paths: message.paths };
+    if (retryQuarantined !== undefined) {
+        parsed.retryQuarantined = retryQuarantined;
+    }
+    if (startOffset !== undefined) {
+        parsed.startOffset = startOffset;
+    }
+    return parsed;
 };
 
 /**
@@ -174,11 +177,13 @@ export const handleScanRequest = async (message: unknown, scanPlugins: NativeCom
         return { ok: false, error: 'The plugin scan request was malformed' };
     }
     try {
-        const result =
-            request.startOffset !== undefined
-                ? await scanPlugins(request.paths, request.retryQuarantined ?? false, request.startOffset)
-                : await scanPlugins(request.paths, request.retryQuarantined ?? false);
-        return { ok: true, result };
+        if (request.startOffset !== undefined) {
+            return {
+                ok: true,
+                result: await scanPlugins(request.paths, request.retryQuarantined ?? false, request.startOffset),
+            };
+        }
+        return { ok: true, result: await scanPlugins(request.paths, request.retryQuarantined ?? false) };
     } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }

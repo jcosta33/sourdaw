@@ -54,13 +54,13 @@ function makeResult(overrides: Partial<ScanResult> = {}): ScanResult {
 }
 
 function createDeferred<T>() {
-    let resolve = (_value: T): void => {};
-    let reject = (_reason?: unknown): void => {};
-    const promise = new Promise<T>((res, rej) => {
-        resolve = res;
-        reject = rej;
+    let resolveDeferred = (_value: T): void => {};
+    let rejectDeferred = (_reason?: unknown): void => {};
+    const promise = new Promise<T>((resolve, reject) => {
+        resolveDeferred = resolve;
+        rejectDeferred = reject;
     });
-    return { promise, resolve, reject };
+    return { promise, resolve: resolveDeferred, reject: rejectDeferred };
 }
 
 const mocks = vi.hoisted(() => {

@@ -173,15 +173,13 @@ export const createScanSupervisor = ({
             // rather than dropping it the way `JSON.stringify` would, and the
             // worker's parser refuses a present-but-wrong-typed field along
             // with the rest of the message.
-            const payload: {
-                readonly paths: readonly string[];
-                readonly retryQuarantined?: boolean;
-                readonly startOffset?: number;
-            } = {
-                paths,
-                ...(retryQuarantined === undefined ? {} : { retryQuarantined }),
-                ...(startOffset === undefined ? {} : { startOffset }),
-            };
+            const payload: { paths: readonly string[]; retryQuarantined?: boolean; startOffset?: number } = { paths };
+            if (retryQuarantined !== undefined) {
+                payload.retryQuarantined = retryQuarantined;
+            }
+            if (startOffset !== undefined) {
+                payload.startOffset = startOffset;
+            }
             current.postMessage(payload);
         });
     };
