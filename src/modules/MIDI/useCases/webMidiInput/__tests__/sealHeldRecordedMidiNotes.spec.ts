@@ -32,6 +32,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     builtinSynthVoice: { read: vi.fn() },
     AudioEngineToken: {},
     getCompensationDelay: () => 0,
+    getMixLatencySeconds: () => 0,
     getFactoryDrumKitByIndex: () => null,
     isDeviceCarriedByNativeSession: () => false,
     sendNativeLiveMidiChannel: async () => true,

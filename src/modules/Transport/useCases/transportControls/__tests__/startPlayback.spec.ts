@@ -82,6 +82,7 @@ vi.mock('#/modules/AudioEngine/stores', async (importOriginal) => ({
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     getCachedAudioBuffer: vi.fn(() => null),
     getCompensationDelay: vi.fn(() => 0),
+    getMixLatencySeconds: vi.fn(() => 0),
     AudioEngineToken: {
         beginAudioPreviewIntent: previewIntents.beginOrdinary,
         beginExclusiveAudioPreviewIntent: previewIntents.beginExclusive,

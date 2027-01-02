@@ -84,6 +84,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     getCurrentTime: vi.fn(() => 5),
     getCompensationDelay: () => 0,
+    getMixLatencySeconds: () => 0,
     isDeviceCarriedByNativeSession: vi.fn(() => false),
     getAudioContext: () => ({ currentTime: 5, sampleRate: 48000 }),
     stopAllScheduled: vi.fn(),
@@ -290,7 +291,7 @@ describe('device automation preserves real manual history', () => {
         vi.mocked(AudioEngine.getCurrentTime).mockReturnValue(5);
         setAutomationRecordingDependencies({
             getAudioContext: AudioEngine.getAudioContext,
-            getCompensationDelay: AudioEngine.getCompensationDelay,
+            getMixLatencySeconds: AudioEngine.getMixLatencySeconds,
         });
     });
 

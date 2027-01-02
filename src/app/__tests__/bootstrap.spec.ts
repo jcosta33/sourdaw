@@ -640,7 +640,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     writeNativeBuiltinParameters: noop,
     updateDevicePatch: noop,
     getAudioContext: callbackWiring.getAudioContext,
-    getCompensationDelay: noop,
+    getMixLatencySeconds: noop,
     getPanLawValue: vi.fn(() => -3),
     setPanLawValue: vi.fn(),
     getFinalFeatureHandlers: sentinelHandlers('FinalFeature'),

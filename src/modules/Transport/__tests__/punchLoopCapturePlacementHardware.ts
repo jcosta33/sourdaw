@@ -112,6 +112,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (original) => {
         resumeEngine: () => Promise.resolve(),
         nativeLiveGraphSessionOffered: () => hardware.nativeHold,
         getCompensationDelay: () => hardware.trackLatency,
+        getMixLatencySeconds: () => hardware.trackLatency,
         createNativeRecordingCaptureClock: () => {
             type Snapshot = NonNullable<ReturnType<typeof real.createNativeRecordingCaptureClock>['last']>;
             let last: Snapshot | null = null;

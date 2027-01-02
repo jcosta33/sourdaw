@@ -11,11 +11,11 @@ import { automationRecordingDependenciesPort } from './recordingDependencies';
  * the samples land in different spaces and the held interval breaks at its
  * seam.
  */
-export function latencyCompensatedBeat(rawBeat: number, trackId: string, tempo: number): number {
+export function latencyCompensatedBeat(rawBeat: number, tempo: number, mixLatencySec?: number): number {
     const deps = automationRecordingDependenciesPort.read();
     const ctx = deps.getAudioContext();
     const totalHardwareLatencySec = (ctx.baseLatency || 0) + (ctx.outputLatency || 0);
-    const trackLatencySec = deps.getCompensationDelay(trackId);
-    const offsetBeats = ((totalHardwareLatencySec + trackLatencySec) * tempo) / 60;
+    const effectiveMixLatencySec = mixLatencySec ?? deps.getMixLatencySeconds();
+    const offsetBeats = ((totalHardwareLatencySec + effectiveMixLatencySec) * tempo) / 60;
     return Math.max(0, rawBeat - offsetBeats);
 }

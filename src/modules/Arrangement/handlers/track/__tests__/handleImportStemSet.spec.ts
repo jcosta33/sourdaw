@@ -103,6 +103,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         readAudioEngine: vi.fn(),
         createRuntimeGraphTopologyFingerprint: vi.fn(),
         getCompensationDelay: vi.fn(),
+        getMixLatencySeconds: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         isDeviceCarriedByNativeSession: () => false,

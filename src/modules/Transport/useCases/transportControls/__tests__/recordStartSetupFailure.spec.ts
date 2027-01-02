@@ -72,6 +72,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     startNativeLiveGraphSession: () => Promise.resolve({ outcome: 'declined', reason: 'browser fixture' }),
     getAudioContext: () => fixture.audioClock,
     getCompensationDelay: () => 0,
+    getMixLatencySeconds: () => 0,
     startAudioRecording: (_trackId: string, terminal: typeof fixture.capture.terminal) => {
         fixture.capture.terminal = terminal;
         return Promise.resolve(true);

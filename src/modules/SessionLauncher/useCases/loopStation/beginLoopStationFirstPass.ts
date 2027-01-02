@@ -4,7 +4,7 @@ import { getAllTracks } from '#/modules/Arrangement/useCases';
 import {
     cacheAudioBuffer,
     getAudioContext,
-    getCompensationDelay,
+    getMixLatencySeconds,
     openCachedAudioBufferHold,
     startLoopStationCapture,
 } from '#/modules/AudioEngine/useCases';
@@ -130,8 +130,7 @@ function readFirstPassTiming(slot: LoopSlot, root: ReturnType<typeof captureProj
     const plan = readRecordPlan(slot, context, root);
     const snapshot = readTransportSnapshot(transport);
     const anchorBeat = resolveFirstPassAnchorBeat(snapshot, plan);
-    const playbackDelay =
-        (context.baseLatency || 0) + (context.outputLatency || 0) + getCompensationDelay(slot.trackId);
+    const playbackDelay = (context.baseLatency || 0) + (context.outputLatency || 0) + getMixLatencySeconds();
     return {
         context,
         playbackDelay,

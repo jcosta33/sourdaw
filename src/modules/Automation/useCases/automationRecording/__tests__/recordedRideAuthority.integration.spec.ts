@@ -246,7 +246,7 @@ describe('recorded automation ride project authority and guarded action history'
         recordingContext = context;
         setAutomationRecordingDependencies({
             getAudioContext: getRecordingContext,
-            getCompensationDelay: getTrackCompensationDelay,
+            getMixLatencySeconds: getTrackCompensationDelay,
         });
     });
 

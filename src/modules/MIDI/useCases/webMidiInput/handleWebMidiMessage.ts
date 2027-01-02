@@ -234,7 +234,7 @@ function admitMemberExpression(
         dimension,
         value,
         audioTime: timeStamp.audioTime,
-        position: captureCompensatedRecordingPosition(admitted.trackId, timeStamp.audioTime),
+        position: captureCompensatedRecordingPosition(timeStamp.audioTime),
     };
     if (dimension === 'pitchBend') {
         expression.bendRangeSemitones = resolveBendRangeSemitones({ channel, mpeEnabled: true });
@@ -273,7 +273,7 @@ function handleAdmittedNoteOn(
                 channel,
                 note: message.note,
                 audioTime: timeStamp.audioTime,
-                position: captureCompensatedRecordingPosition(opened.trackId, timeStamp.audioTime),
+                position: captureCompensatedRecordingPosition(timeStamp.audioTime),
             });
         }
     }
@@ -285,7 +285,7 @@ function handleAdmittedNoteOn(
                 channel: replaced.channel,
                 note: replaced.note,
                 audioTime: timeStamp.audioTime,
-                position: captureCompensatedRecordingPosition(replaced.trackId, timeStamp.audioTime),
+                position: captureCompensatedRecordingPosition(timeStamp.audioTime),
             });
         }
         if (trackId) {
@@ -295,7 +295,7 @@ function handleAdmittedNoteOn(
                 note: message.note,
                 velocity: message.velocity,
                 audioTime: timeStamp.audioTime,
-                position: captureCompensatedRecordingPosition(trackId, timeStamp.audioTime),
+                position: captureCompensatedRecordingPosition(timeStamp.audioTime),
                 initialExpression: captureRecordingMemberExpression(channel, admittedMemberExpression.read),
                 // The raw admitted beat, as the controller path reads it:
                 // placement latency-compensates internally, so both select
@@ -385,7 +385,7 @@ export function handleWebMidiMessage(event: WebMidiInputMessage): Promise<void> 
                     channel,
                     note: message.note,
                     audioTime: timeStamp.audioTime,
-                    position: captureCompensatedRecordingPosition(opened.trackId, timeStamp.audioTime),
+                    position: captureCompensatedRecordingPosition(timeStamp.audioTime),
                 });
             }
             return dispatchNoteHandler(

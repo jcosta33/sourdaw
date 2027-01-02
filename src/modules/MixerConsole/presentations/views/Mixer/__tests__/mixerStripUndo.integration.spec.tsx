@@ -431,6 +431,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
         holdAudioBufferForSession: vi.fn(),
         getCompensationDelay: vi.fn(),
+        getMixLatencySeconds: vi.fn(),
         getCurrentTime: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getNoteExpressionDimensions: vi.fn(),
@@ -789,13 +790,13 @@ let reportedCursorBeat = 0;
 /**
  * Arm a real automation recording session for the strip's gain: a lane to write
  * into, a rolling transport, and the latency-compensation seam the recorder
- * reads. `getCompensationDelay` is zero so a recorded beat is the playhead beat
+ * reads. `getMixLatencySeconds` is zero so a recorded beat is the playhead beat
  * and the assertions can name exact beats.
  */
 function armGainAutomation(mode: 'write' | 'touch'): void {
     setAutomationRecordingDependencies({
         getAudioContext: getZeroLatencyContext,
-        getCompensationDelay: getZeroCompensationDelay,
+        getMixLatencySeconds: getZeroCompensationDelay,
     });
     reportedCursorBeat = 0;
     setGestureClockSource({

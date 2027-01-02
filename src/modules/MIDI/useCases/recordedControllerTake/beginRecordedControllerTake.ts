@@ -1,4 +1,5 @@
 import { activeRecordingRef, trackStore } from '#/modules/Arrangement/stores';
+import { getMixLatencySeconds } from '#/modules/AudioEngine/useCases';
 
 import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
 import { recordedControllerTakeState } from '../../repositories/webMidi/recordedControllerTakeState';
@@ -111,6 +112,7 @@ function seedStartingControllerRows(): void {
 
 export function beginRecordedControllerTake(): void {
     const { openedClipIds, committedClipIds, carriedOverClips } = recordedControllerTakeState;
+    recordedControllerTakeState.takeMixLatencySeconds = getMixLatencySeconds();
     const awaitingCommit = readClipsAwaitingCommit();
     pruneUnawaitedEntries(awaitingCommit);
     committedClipIds.clear();

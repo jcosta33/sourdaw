@@ -98,7 +98,7 @@ describe('hosted editor Touch composed with the real recorder and Command transa
         resetActionReplayAuthority();
         const context = new AudioContext({ sampleRate: 48_000 });
         Object.defineProperties(context, { baseLatency: { value: 0 }, outputLatency: { value: 0 } });
-        setAutomationRecordingDependencies({ getAudioContext: () => context, getCompensationDelay: () => 0 });
+        setAutomationRecordingDependencies({ getAudioContext: () => context, getMixLatencySeconds: () => 0 });
         vi.mocked(getAudioContext).mockReturnValue(context);
         const engine = new Proxy(spy<ReturnType<typeof readAudioEngine>>(), {
             get(target, key, receiver) {

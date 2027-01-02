@@ -50,7 +50,7 @@ describe('seekWouldInterruptCapture', () => {
         loopStationCapturePort.configure({ isRecordingEngaged: () => isLoopStationRecording });
         setAutomationRecordingDependencies({
             getAudioContext: () => ({ baseLatency: 0, outputLatency: 0 }) as AudioContext,
-            getCompensationDelay: () => 0,
+            getMixLatencySeconds: () => 0,
         });
         setTransport({});
         setTrack({ armed: true, frozen: false });

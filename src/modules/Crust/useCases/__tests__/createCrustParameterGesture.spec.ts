@@ -218,7 +218,7 @@ describe('Crust numeric controller with real Command and CRDT', () => {
         recordingContext = new AudioContext();
         setAutomationRecordingDependencies({
             getAudioContext: getRecordingContext,
-            getCompensationDelay: getNoCompensationDelay,
+            getMixLatencySeconds: getNoCompensationDelay,
         });
     });
 

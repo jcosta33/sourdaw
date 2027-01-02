@@ -104,6 +104,12 @@ type RecordedControllerTakeState = {
      * so an earlier pass that landed is in them and one that was refused is not. It never rejects.
      */
     overdubLanding: Promise<void>;
+    /**
+     * Session mix latency (seconds) captured when the current take started, so
+     * mid-take device or routing changes cannot shift the timeline placement of
+     * notes and controllers within one take.
+     */
+    takeMixLatencySeconds: number | null;
 };
 
 export const recordedControllerTakeState: RecordedControllerTakeState = {
@@ -116,4 +122,5 @@ export const recordedControllerTakeState: RecordedControllerTakeState = {
     bendRangeSeeds: new Map(),
     heldWheelSeeds: new Map(),
     overdubLanding: Promise.resolve(),
+    takeMixLatencySeconds: null,
 };

@@ -193,7 +193,7 @@ describe('automation recording committed through the transport stop boundary', (
         registerCrdtStorageRuntime();
         setAutomationRecordingDependencies({
             getAudioContext: getZeroLatencyContext,
-            getCompensationDelay: getZeroCompensationDelay,
+            getMixLatencySeconds: getZeroCompensationDelay,
         });
         transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 0 });
     });
@@ -478,5 +478,29 @@ describe('automation recording committed through the transport stop boundary', (
         // value, not the released touch value.
         expect(points.some((point) => point.beat === 8 && point.value === 0.8)).toBe(false);
         expect(automationStore.value?.lanes[0]?.writePassComp).toBeUndefined();
+    });
+
+    it('commits the held end-of-pass boundary using the session start mix latency even if mix latency changes mid-pass', () => {
+        let mixLatencySec = 0.25; // 0.5 beats at 120 BPM
+        setAutomationRecordingDependencies({
+            getAudioContext: getZeroLatencyContext,
+            getMixLatencySeconds: () => mixLatencySec,
+        });
+        seedTrack('latch');
+        seedLane([
+            { beat: 4, value: 0.4 },
+            { beat: 8, value: 0.6 },
+        ]);
+        beginPlayback(0);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 2);
+
+        // Mid-pass change to mix latency must not shift the held stop boundary.
+        mixLatencySec = 1.0;
+        stopAutomationRecording(8);
+
+        const points = recordedPoints();
+        expect(points).toContainEqual({ beat: 1.5, value: 0.8 });
+        expect(points).toContainEqual({ beat: 7.5, value: 0.8 });
+        expect(points.some((point) => point.beat === 6)).toBe(false);
     });
 });

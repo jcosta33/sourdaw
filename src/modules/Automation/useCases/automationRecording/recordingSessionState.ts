@@ -53,6 +53,12 @@ export type RecordingSession = {
      */
     tempoAtStart?: number | null;
     /**
+     * Session mix latency (seconds) captured when the session first records a
+     * value, so a mid-session device or routing change cannot re-time points
+     * recorded within the same pass. Absent/`null` until the first value lands.
+     */
+    mixLatencyAtStartSec?: number | null;
+    /**
      * The raw playhead beat of the previous recorded value — the transport's own
      * position, before latency compensation. Compared against the next one to
      * spot a loop wrap: forward playback only ever moves this forward, so a
