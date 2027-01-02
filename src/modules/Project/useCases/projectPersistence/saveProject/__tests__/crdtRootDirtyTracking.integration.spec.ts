@@ -468,13 +468,15 @@ describe('CRDT root dirty tracking integration', () => {
         flushAutomergeStorageWrites();
         expect(projectStore.value?.dirty).toBe(false);
 
+        const idempotencyProjectId = projectStore.value!.projectId!;
+        const idempotencyHash = 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
         commandBatchIdempotencyStore.set({
             records: [
                 {
-                    id: 'rec-1',
-                    projectId: projectStore.value!.projectId!,
+                    id: `${idempotencyProjectId}\u0000key-1\u0000${idempotencyHash}`,
+                    projectId: idempotencyProjectId,
                     idempotencyKey: 'key-1',
-                    contentHash: 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+                    contentHash: idempotencyHash,
                     state: 'complete',
                     serializedReceipt: '{}',
                 },
@@ -602,13 +604,14 @@ describe('CRDT root dirty tracking integration', () => {
 
         // Save-metadata-only updates (updatedAt / commandBatchIdempotency) keep the witness clean.
         projectStore.set({ ...projectStore.value!, updatedAt: projectStore.value!.updatedAt + 5000 });
+        const saveMetaHash = 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
         commandBatchIdempotencyStore.set({
             records: [
                 {
-                    id: 'save-meta-idempotency',
+                    id: `${projectId}\u0000save-meta-key\u0000${saveMetaHash}`,
                     projectId,
                     idempotencyKey: 'save-meta-key',
-                    contentHash: 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+                    contentHash: saveMetaHash,
                     state: 'complete',
                     serializedReceipt: '{}',
                 },
