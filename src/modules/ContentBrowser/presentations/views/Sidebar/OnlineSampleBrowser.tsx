@@ -28,7 +28,7 @@ const SOURCES: readonly SampleSource[] = [
         description: 'Kicks, snares, hats, toms, percussion. FLAC 44.1kHz.',
         url: 'https://github.com/LMMS/assets/tree/master/Samples',
         category: 'drums',
-        terms: { summary: 'LMMS lists CC0; check each sample', href: 'https://github.com/LMMS/assets#readme' },
+        terms: { summary: 'LMMS lists CC0. Check each sample', href: 'https://github.com/LMMS/assets#readme' },
     },
     {
         id: 'vcsl-percussion',
@@ -69,7 +69,7 @@ const SOURCES: readonly SampleSource[] = [
         url: 'https://github.com/sfzinstruments/BlackAndBlueBasses',
         category: 'instruments',
         terms: {
-            summary: 'Linked collection unavailable; terms unclear',
+            summary: 'Link unavailable. Karoryfer lists CC0.',
             href: 'https://shop.karoryfer.com/pages/free-black-and-blue-basses',
         },
     },
@@ -80,7 +80,7 @@ const SOURCES: readonly SampleSource[] = [
         url: 'https://github.com/sfzinstruments/Ergo-EUB',
         category: 'instruments',
         terms: {
-            summary: 'Linked collection unavailable; terms unclear',
+            summary: 'Link unavailable. Karoryfer lists CC0 for current versions.',
             href: 'https://shop.karoryfer.com/pages/free-samples',
         },
     },
@@ -109,7 +109,7 @@ const SOURCES: readonly SampleSource[] = [
         url: 'https://philharmonia.co.uk/resources/sound-samples/',
         category: 'orchestral',
         terms: {
-            summary: 'Commercial works; no as-is redistribution',
+            summary: 'Commercial works. No as-is redistribution',
             href: 'https://philharmonia.co.uk/resources/sound-samples/',
         },
     },
@@ -121,7 +121,7 @@ const SOURCES: readonly SampleSource[] = [
         description: 'Ethnic instruments, synths, percussion, FX. 8,000+ samples.',
         url: 'https://archive.org/details/olpc-sound-samples-v2.7z',
         category: 'synths',
-        terms: { summary: 'Berklee says credit required', href: 'https://college.berklee.edu/bt/194/bb_olpc.html' },
+        terms: { summary: 'Berklee cites CC Attribution. Check the item.', href: 'https://college.berklee.edu/bt/194/bb_olpc.html' },
     },
     {
         id: 'ccmixter-stems',
@@ -129,7 +129,7 @@ const SOURCES: readonly SampleSource[] = [
         description: 'Stems, loops, and a cappellas from a remix community.',
         url: 'https://dig.ccmixter.org/',
         category: 'synths',
-        terms: { summary: 'Check each track; some noncommercial', href: 'https://dig.ccmixter.org/licenses' },
+        terms: { summary: 'Check each track. Some are noncommercial', href: 'https://dig.ccmixter.org/licenses' },
     },
     {
         id: 'opengameart',
@@ -147,7 +147,7 @@ const SOURCES: readonly SampleSource[] = [
         description: 'A cappellas and vocal stems from a remix community.',
         url: 'https://dig.ccmixter.org/tags/vocals',
         category: 'vocals',
-        terms: { summary: 'Check each track; some noncommercial', href: 'https://dig.ccmixter.org/licenses' },
+        terms: { summary: 'Check each track. Some are noncommercial', href: 'https://dig.ccmixter.org/licenses' },
     },
 
     // ── General / Multi-category ──
@@ -165,7 +165,7 @@ const SOURCES: readonly SampleSource[] = [
         description: '20+ SFZ instruments. Piano, bass, strings, and drums.',
         url: 'https://github.com/sfzinstruments',
         category: 'general',
-        terms: { summary: 'Check each repository’s terms', href: 'https://github.com/sfzinstruments' },
+        terms: { summary: 'Collection-wide terms unclear. Check each repository.', href: 'https://github.com/sfzinstruments' },
     },
 ];
 

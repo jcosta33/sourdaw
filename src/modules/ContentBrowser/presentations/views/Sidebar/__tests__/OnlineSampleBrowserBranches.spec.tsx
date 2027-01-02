@@ -39,13 +39,16 @@ describe('OnlineSampleBrowser — source links', () => {
     it('shows source-specific summaries and separate dated source links', () => {
         render(<OnlineSampleBrowser preview={makePreview()} />);
 
-        expect(screen.getByText('LMMS lists CC0; check each sample')).toBeVisible();
+        expect(screen.getByText('LMMS lists CC0. Check each sample')).toBeVisible();
         const source = screen.getByRole('link', { name: 'Source terms for LMMS Drum Samples, checked January 1, 2027' });
         expect(source).toHaveAttribute('href', 'https://github.com/LMMS/assets#readme');
         expect(source).toHaveAttribute('target', '_blank');
         expect(source).toHaveAttribute('rel', 'noopener noreferrer');
         expect(screen.getByText('Check each instrument’s SFZ license')).toBeVisible();
-        expect(screen.getAllByText('Linked collection unavailable; terms unclear')).toHaveLength(2);
+        expect(screen.getByText('Link unavailable. Karoryfer lists CC0.')).toBeVisible();
+        expect(screen.getByText('Link unavailable. Karoryfer lists CC0 for current versions.')).toBeVisible();
+        expect(screen.getByText('Collection-wide terms unclear. Check each repository.')).toBeVisible();
+        expect(screen.getByText('Berklee cites CC Attribution. Check the item.')).toBeVisible();
     });
 
     it('renders the intro paragraph', () => {
