@@ -148,7 +148,7 @@ async function handleLaunchFailedOpen({
     setRecentProjects,
     setView,
     onFailed,
-}: Omit<LoadLaunchProjectInput, 'onSettled'>): Promise<boolean> {
+}: Omit<LoadLaunchProjectInput, 'ownerToken' | 'onSettled'>): Promise<boolean> {
     if (hasProjectLoadFailure()) {
         return false;
     }
