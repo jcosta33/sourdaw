@@ -141,10 +141,7 @@ function resolveAnchoredHeadOrigin(
     return anchorGeometry.firstPassStartBeat - window.startBeat || 0;
 }
 
-function resolveAnchoredLoopSongGridOrigin(
-    clip: ClipSongGridOriginInput,
-    midiOffsetBeats: number
-): number | undefined {
+function resolveAnchoredLoopSongGridOrigin(clip: ClipSongGridOriginInput, midiOffsetBeats: number): number | undefined {
     if (clip.loopEnabled !== true || clip.endBeat === undefined || !Number.isFinite(clip.endBeat)) {
         return undefined;
     }

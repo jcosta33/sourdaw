@@ -225,7 +225,7 @@ function buildBaseTakeRowActions(
     projection: PianoRollTakeNotes,
     clipId: string,
     selectedNoteIds: ReadonlySet<string>,
-    transform: TakeNoteTransform
+    transform: Exclude<MenuTransform, StrumTransform>
 ): BaseRowAction[] | null {
     const baseRows = uniqueBaseRows(projection, selectedNoteIds);
     let resolvedBaseTransform = transform;
