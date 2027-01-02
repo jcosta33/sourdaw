@@ -121,7 +121,10 @@ const SOURCES: readonly SampleSource[] = [
         description: 'Ethnic instruments, synths, percussion, FX. 8,000+ samples.',
         url: 'https://archive.org/details/olpc-sound-samples-v2.7z',
         category: 'synths',
-        terms: { summary: 'Berklee cites CC Attribution. Check the item.', href: 'https://college.berklee.edu/bt/194/bb_olpc.html' },
+        terms: {
+            summary: 'Berklee cites CC Attribution. Check the item.',
+            href: 'https://college.berklee.edu/bt/194/bb_olpc.html',
+        },
     },
     {
         id: 'ccmixter-stems',
@@ -165,7 +168,10 @@ const SOURCES: readonly SampleSource[] = [
         description: '20+ SFZ instruments. Piano, bass, strings, and drums.',
         url: 'https://github.com/sfzinstruments',
         category: 'general',
-        terms: { summary: 'Collection-wide terms unclear. Check each repository.', href: 'https://github.com/sfzinstruments' },
+        terms: {
+            summary: 'Collection-wide terms unclear. Check each repository.',
+            href: 'https://github.com/sfzinstruments',
+        },
     },
 ];
 
