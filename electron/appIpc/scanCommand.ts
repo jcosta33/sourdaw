@@ -43,7 +43,7 @@ export const registerScanCommand = ({
             }
             // Omitted rather than sent as `false`/`undefined`: keeps the ordinary
             // scan call's request shape identical to before this flag existed.
-            const request: { paths: string[]; retryQuarantined?: boolean; startOffset?: number } = { paths };
+            const request: { paths: readonly string[]; retryQuarantined?: boolean; startOffset?: number } = { paths };
             if (retryQuarantined === true) {
                 request.retryQuarantined = true;
             }

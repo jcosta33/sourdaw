@@ -272,6 +272,10 @@ pub(crate) async fn scan_plugins_with_backend_from_offset(
         retain_first_candidate_per_path(&mut candidates);
         let total_candidates = candidates.len();
         let effective_start = start_offset.min(total_candidates);
+        let earlier_paths: HashSet<String> = candidates[..effective_start]
+            .iter()
+            .map(|candidate| scanned_path_key(&candidate.path))
+            .collect();
         // Every path this walk actually found, regardless of chunk offset or
         // whether its helper ran — both registry retention and quarantine
         // removal need the full set across chunks.
@@ -284,10 +288,14 @@ pub(crate) async fn scan_plugins_with_backend_from_offset(
         let mut plugins = Vec::new();
         let mut fingerprints = ScanFingerprints::new();
         let mut scanned_paths = Vec::new();
-        let mut processed_in_chunk = 0usize;
         let mut next_offset: Option<usize> = None;
         let mut stopped_early = false;
-        for (offset, candidate) in candidates.into_iter().enumerate().skip(effective_start) {
+        let chunk_iter = candidates
+            .into_iter()
+            .enumerate()
+            .skip(effective_start)
+            .enumerate();
+        for (processed_in_chunk, (offset, candidate)) in chunk_iter {
             if processed_in_chunk >= budget.chunk_candidates {
                 next_offset = Some(offset);
                 stopped_early = true;
@@ -303,7 +311,6 @@ pub(crate) async fn scan_plugins_with_backend_from_offset(
                 stopped_early = true;
                 break;
             }
-            processed_in_chunk += 1;
             scanned_paths.push(candidate.path.clone());
 
             if !retry_quarantined && registry_store.is_quarantined(&candidate.path).is_some() {
@@ -431,10 +438,8 @@ pub(crate) async fn scan_plugins_with_backend_from_offset(
                     match before.filter(|before| Some(*before) == after) {
                         Some(fingerprint) => {
                             fingerprints.insert(scanned_path_key(&candidate.path), fingerprint);
-                            plugins.extend(scanner::scanned_bundle_plugins(
-                                &candidate.path,
-                                bundle,
-                            ));
+                            plugins
+                                .extend(scanner::scanned_bundle_plugins(&candidate.path, bundle));
                         }
                         // Not quarantined: nothing about the helper
                         // failed, and the next scan reads the file afresh.
@@ -453,6 +458,19 @@ pub(crate) async fn scan_plugins_with_backend_from_offset(
             (false, next_offset.unwrap_or(effective_start))
         };
         scan_errors.extend(reported_errors.into_entries());
+        if !earlier_paths.is_empty() {
+            plugins.retain(|plugin| {
+                if plugin.descriptor_id.is_empty() {
+                    return true;
+                }
+                !registry_store
+                    .last_known_entry(&plugin.descriptor_id)
+                    .is_some_and(|entry| {
+                        entry.plugin.format == plugin.format
+                            && earlier_paths.contains(&entry.plugin.path)
+                    })
+            });
+        }
         retain_first_plugin_per_identity(&mut plugins);
         // Deliberately not `publish_scan_results_in_registry`'s predicate:
         // that one drops every registry entry under a scanned root and

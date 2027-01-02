@@ -2,6 +2,7 @@ use super::super::*;
 use super::support::scan::*;
 use crate::host::plugin_scan_policy::PluginScanPolicy;
 use crate::state::AppState;
+use daw_plugin_host::scanner;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -61,11 +62,15 @@ fn more_than_256_plugins_across_multiple_folders_are_all_discovered_across_chunk
     let mut offset = 0usize;
     let mut progress = Vec::new();
     let mut discovered_ids = HashSet::new();
-    let mut final_complete = false;
-    let mut final_next_offset = Some(usize::MAX);
 
-    loop {
-        let result = run_chunk(&paths, offset, policy.clone(), PRODUCTION_SCAN_BUDGET, &state);
+    let (final_complete, final_next_offset) = loop {
+        let result = run_chunk(
+            &paths,
+            offset,
+            policy.clone(),
+            PRODUCTION_SCAN_BUDGET,
+            &state,
+        );
         assert_eq!(result.total_candidates, 300);
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         progress.push(result.scanned_candidates);
@@ -78,12 +83,10 @@ fn more_than_256_plugins_across_multiple_folders_are_all_discovered_across_chunk
                 offset = next;
             }
             None => {
-                final_complete = result.complete;
-                final_next_offset = result.next_offset;
-                break;
+                break (result.complete, result.next_offset);
             }
         }
-    }
+    };
 
     assert_eq!(progress, vec![64, 128, 192, 256, 300]);
     assert!(final_complete);
@@ -125,7 +128,13 @@ fn an_unfinished_chunked_scan_never_removes_unreached_plugins_from_registry_or_s
     ];
     let state = state_with_registry_file(&root);
 
-    let full = run_chunk(&paths, 0, policy.clone(), UNCONSTRAINED_SCAN_BUDGET, &state);
+    let full = run_chunk(
+        &paths,
+        0,
+        policy.clone(),
+        UNCONSTRAINED_SCAN_BUDGET,
+        &state,
+    );
     assert!(full.complete);
     assert_eq!(full.plugins.len(), 80);
 
@@ -143,7 +152,10 @@ fn an_unfinished_chunked_scan_never_removes_unreached_plugins_from_registry_or_s
         let registry = state.plugin_registry.lock().expect("registry lock");
         assert!(registry.contains_key(&unreached_id));
     }
-    assert!(state.plugin_registry_store.last_known_entry(&unreached_id).is_some());
+    assert!(state
+        .plugin_registry_store
+        .last_known_entry(&unreached_id)
+        .is_some());
 
     let relaunched = registry_after_relaunch(&root);
     let _ = std::fs::remove_dir_all(&root);
@@ -276,4 +288,85 @@ fn a_chunk_hitting_the_time_budget_after_progress_returns_next_offset_without_tr
     assert_eq!(chunk2.next_offset, None);
     assert_eq!(chunk2.plugins.len(), 1);
     assert_eq!(chunk2.plugins[0].descriptor_id, "com.vendor.B-Second");
+}
+
+#[test]
+fn a_second_chunk_does_not_overwrite_an_identity_already_claimed_in_an_earlier_chunk() {
+    let _scan_serial = SCAN_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let root = created_temp_scan_root("cross-chunk-identity-shadowing");
+    let folder_a = root.join("folder-a");
+    let folder_b = root.join("folder-b");
+    std::fs::create_dir_all(&folder_a).expect("folder a created");
+    std::fs::create_dir_all(&folder_b).expect("folder b created");
+    let primary = folder_a.join("A-Shared.clap");
+    let filler = folder_a.join("B-Filler.clap");
+    let shadowed = folder_b.join("C-Shared.clap");
+    std::fs::write(&primary, b"clap-a").expect("primary fixture written");
+    std::fs::write(&filler, b"clap-filler").expect("filler fixture written");
+    std::fs::write(&shadowed, b"clap-b").expect("shadowed fixture written");
+
+    let policy = PluginScanPolicy::with_allowed_roots(vec![folder_a.clone(), folder_b.clone()]);
+    let paths = vec![
+        folder_a.display().to_string(),
+        folder_b.display().to_string(),
+    ];
+    let state = state_with_registry_file(&root);
+    let budget = ScanBudget {
+        walk: Duration::from_secs(30),
+        candidate: Duration::from_millis(100),
+        chunk_candidates: 2,
+    };
+
+    let run_shadow_chunk = |start_offset: usize| {
+        let primary_path = primary.clone();
+        let shadowed_path = shadowed.clone();
+        crate::block_on_test(scan_plugins_with_backend_from_offset(
+            paths.clone(),
+            false,
+            start_offset,
+            policy.clone(),
+            budget,
+            &state,
+            move |_format, path, _timeout| {
+                if path == primary_path || path == shadowed_path {
+                    Ok(vec![descriptor("com.vendor.shared")])
+                } else {
+                    Ok(vec![descriptor("com.vendor.filler")])
+                }
+            },
+            fake_successful_instance_scan,
+        ))
+        .expect("chunked scan should succeed")
+    };
+
+    let chunk1 = run_shadow_chunk(0);
+    assert_eq!(chunk1.next_offset, Some(2));
+    assert_eq!(chunk1.plugins.len(), 2);
+
+    let chunk2 = run_shadow_chunk(2);
+    assert!(chunk2.complete);
+    assert_eq!(chunk2.next_offset, None);
+    assert!(
+        chunk2.plugins.is_empty(),
+        "shadowed copy in chunk 2 must not be returned: {:?}",
+        chunk2.plugins
+    );
+
+    let primary_str = primary.display().to_string();
+    {
+        let registry = state.plugin_registry.lock().expect("registry lock");
+        let entry = registry
+            .get("com.vendor.shared")
+            .expect("shared descriptor id must stay registered");
+        assert_eq!(entry.path, primary_str);
+    }
+
+    let relaunched = registry_after_relaunch(&root);
+    let _ = std::fs::remove_dir_all(&root);
+    let persisted = relaunched
+        .get("com.vendor.shared")
+        .expect("shared descriptor id must survive relaunch");
+    assert_eq!(persisted.path, primary_str);
 }

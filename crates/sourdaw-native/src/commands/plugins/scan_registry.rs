@@ -111,7 +111,13 @@ pub(crate) fn publish_scan_results_in_registry(
         authorized_paths.to_vec(),
         scanned_paths.to_vec(),
     );
-    publish_scan_results_with_scope(plugin_registry, registry_store, scope, plugins, fingerprints);
+    publish_scan_results_with_scope(
+        plugin_registry,
+        registry_store,
+        scope,
+        plugins,
+        fingerprints,
+    );
 }
 
 pub(crate) fn publish_scan_results_with_scope(
