@@ -275,36 +275,37 @@ type SimpleMenuAction = keyof typeof SIMPLE_MENU_ACTIONS;
 const isSimpleMenuAction = (action: NativeMenuIntent['action']): action is SimpleMenuAction =>
     Object.hasOwn(SIMPLE_MENU_ACTIONS, action);
 
-const runProjectImportMenuAction = async (intent: NativeMenuIntent): Promise<boolean> => {
-    switch (intent.action) {
-        case 'project:import-project':
-            await pickAndImportProjectFile();
-            return true;
-        case 'project:import-audio':
-            await executeUserAppAction({ type: 'importAudioFile' });
-            return true;
-        case 'project:import-midi':
-            await executeUserAppAction({ type: 'importMidiFile' });
-            return true;
-        case 'project:open-file':
-            if (intent.filePath !== undefined) {
-                await importProjectFromPath(intent.filePath);
-            }
-            return true;
-        case 'project:open-audio-file':
-            if (intent.filePath !== undefined) {
-                await importExternalMediaFile('audio', intent.filePath);
-            }
-            return true;
-        case 'project:open-midi-file':
-            if (intent.filePath !== undefined) {
-                await importExternalMediaFile('midi', intent.filePath);
-            }
-            return true;
-        default:
-            return false;
-    }
-};
+const PROJECT_IMPORT_MENU_ACTIONS = {
+    'project:import-project': async () => {
+        await pickAndImportProjectFile();
+    },
+    'project:import-audio': async () => {
+        await executeUserAppAction({ type: 'importAudioFile' });
+    },
+    'project:import-midi': async () => {
+        await executeUserAppAction({ type: 'importMidiFile' });
+    },
+    'project:open-file': async (intent: NativeMenuIntent) => {
+        if (intent.filePath !== undefined) {
+            await importProjectFromPath(intent.filePath);
+        }
+    },
+    'project:open-audio-file': async (intent: NativeMenuIntent) => {
+        if (intent.filePath !== undefined) {
+            await importExternalMediaFile('audio', intent.filePath);
+        }
+    },
+    'project:open-midi-file': async (intent: NativeMenuIntent) => {
+        if (intent.filePath !== undefined) {
+            await importExternalMediaFile('midi', intent.filePath);
+        }
+    },
+} as const satisfies Partial<Record<NativeMenuIntent['action'], (intent: NativeMenuIntent) => Promise<void>>>;
+
+type ProjectImportMenuAction = keyof typeof PROJECT_IMPORT_MENU_ACTIONS;
+
+const isProjectImportMenuAction = (action: NativeMenuIntent['action']): action is ProjectImportMenuAction =>
+    Object.hasOwn(PROJECT_IMPORT_MENU_ACTIONS, action);
 
 const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
     const { action } = intent;
@@ -332,7 +333,8 @@ const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
         SIMPLE_MENU_ACTIONS[action]();
         return;
     }
-    if (await runProjectImportMenuAction(intent)) {
+    if (isProjectImportMenuAction(action)) {
+        await PROJECT_IMPORT_MENU_ACTIONS[action](intent);
         return;
     }
     switch (action) {
