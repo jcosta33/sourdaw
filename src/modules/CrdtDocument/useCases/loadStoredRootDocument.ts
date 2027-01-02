@@ -45,6 +45,23 @@ function readProjectId(doc: unknown): string | null {
     return typeof doc.projectMeta.projectId === 'string' ? doc.projectMeta.projectId : null;
 }
 
+function readTooNewDocumentVersion(
+    storedRoot: unknown,
+    maxSupportedDocumentVersion: number | undefined
+): number | null {
+    if (maxSupportedDocumentVersion === undefined || !isRecord(storedRoot)) {
+        return null;
+    }
+    if (
+        typeof storedRoot.version === 'number' &&
+        Number.isInteger(storedRoot.version) &&
+        storedRoot.version > maxSupportedDocumentVersion
+    ) {
+        return storedRoot.version;
+    }
+    return null;
+}
+
 /**
  * Load and validate the stored browser root CRDT document for `projectId` from IndexedDB without mutating state.
  */
@@ -53,10 +70,7 @@ export async function loadStoredRootDocument(
     maxSupportedDocumentVersion: number | undefined
 ): Promise<StoredRootDocumentResult> {
     const snapshot = await loadPersistenceSnapshotFromIdb();
-    if (snapshot === null || snapshot.bundle === null || !snapshot.bundle.has(DOC_PREFIX_ROOT)) {
-        return { status: 'no-stored-project' };
-    }
-    const combinedBytes = readCombinedStoredRootBytes(snapshot.bundle);
+    const combinedBytes = snapshot?.bundle ? readCombinedStoredRootBytes(snapshot.bundle) : null;
     if (!combinedBytes) {
         return { status: 'no-stored-project' };
     }
@@ -73,14 +87,9 @@ export async function loadStoredRootDocument(
         return { status: 'different-project' };
     }
 
-    if (
-        maxSupportedDocumentVersion !== undefined &&
-        isRecord(storedRoot) &&
-        typeof storedRoot.version === 'number' &&
-        Number.isInteger(storedRoot.version) &&
-        storedRoot.version > maxSupportedDocumentVersion
-    ) {
-        return { status: 'too-new', version: storedRoot.version };
+    const tooNewVersion = readTooNewDocumentVersion(storedRoot, maxSupportedDocumentVersion);
+    if (tooNewVersion !== null) {
+        return { status: 'too-new', version: tooNewVersion };
     }
 
     if (storedProjectId !== projectId) {

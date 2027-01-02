@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 
 import {
     findNewestValidProjectBackup,
@@ -24,146 +24,91 @@ type ProjectLoadFailureRecoveryState = {
     onOpenBrowserCopy: () => void;
 };
 
-type RunBackupRecoveryInput = {
-    backupId: string;
-    isCurrent: () => boolean;
-    setRecoveryError: (error: string | null) => void;
-    onSettled: () => void;
+type RecoverySessionRefs = {
+    mountedRef: RefObject<boolean>;
+    recoveringRef: RefObject<boolean>;
+    sessionRef: RefObject<number>;
 };
 
-async function runBackupRecovery({
-    backupId,
-    isCurrent,
-    setRecoveryError,
-    onSettled,
-}: RunBackupRecoveryInput): Promise<void> {
-    try {
-        const result = await openProjectBackupAsCopy(backupId, { mode: 'recovery' });
-        if (!isCurrent()) {
-            return;
-        }
-        if (result.status !== 'committed') {
-            setRecoveryError(
-                result.status === 'unverified'
-                    ? 'That backup could not be verified. Reload to return to your saved projects.'
-                    : 'Could not open that backup as a copy. Reload to return to your saved projects.'
-            );
-        }
-    } catch {
-        if (isCurrent()) {
-            setRecoveryError('Could not open that backup as a copy. Reload to return to your saved projects.');
-        }
-    } finally {
-        onSettled();
-    }
-}
-
-async function runStartupFolderReconnect({
-    isCurrent,
-    setRecoveryError,
-    onSettled,
-}: {
-    isCurrent: () => boolean;
+type LaunchRecoveryActionInput = RecoverySessionRefs & {
+    setBusy: (busy: boolean) => void;
     setRecoveryError: (error: string | null) => void;
-    onSettled: () => void;
-}): Promise<void> {
-    try {
-        const result = await reconnectStartupProjectFolder();
-        if (!isCurrent()) {
-            return;
-        }
-        if (result.status !== 'opened') {
-            setRecoveryError(result.message);
-        }
-    } catch {
-        if (isCurrent()) {
-            setRecoveryError('Could not reconnect the project folder. Reload to try again.');
-        }
-    } finally {
-        onSettled();
+    execute: () => Promise<string | null>;
+    fallbackError: string;
+};
+
+async function executeBackupRecovery(backupId: string): Promise<string | null> {
+    const result = await openProjectBackupAsCopy(backupId, { mode: 'recovery' });
+    if (result.status === 'committed') {
+        return null;
     }
+    return result.status === 'unverified'
+        ? 'That backup could not be verified. Reload to return to your saved projects.'
+        : 'Could not open that backup as a copy. Reload to return to your saved projects.';
 }
 
-async function runOpenBrowserCopy({
-    isCurrent,
+async function executeStartupFolderReconnect(): Promise<string | null> {
+    const result = await reconnectStartupProjectFolder();
+    return result.status === 'opened' ? null : result.message;
+}
+
+async function executeOpenBrowserCopy(): Promise<string | null> {
+    const result = await openStartupBrowserCopy();
+    return result.status === 'opened' ? null : result.message;
+}
+
+function launchRecoveryAction({
+    mountedRef,
+    recoveringRef,
+    sessionRef,
+    setBusy,
     setRecoveryError,
-    onSettled,
-}: {
-    isCurrent: () => boolean;
-    setRecoveryError: (error: string | null) => void;
-    onSettled: () => void;
-}): Promise<void> {
-    try {
-        const result = await openStartupBrowserCopy();
-        if (!isCurrent()) {
-            return;
-        }
-        if (result.status !== 'opened') {
-            setRecoveryError(result.message);
-        }
-    } catch {
-        if (isCurrent()) {
-            setRecoveryError('Could not open the copy kept in this browser. Reload to try again.');
-        }
-    } finally {
-        onSettled();
+    execute,
+    fallbackError,
+}: LaunchRecoveryActionInput): void {
+    if (recoveringRef.current) {
+        return;
     }
+    recoveringRef.current = true;
+    const session = sessionRef.current;
+    const isCurrent = (): boolean => mountedRef.current && session === sessionRef.current;
+    setBusy(true);
+    setRecoveryError(null);
+
+    void (async () => {
+        try {
+            const errorMessage = await execute();
+            if (isCurrent() && errorMessage !== null) {
+                setRecoveryError(errorMessage);
+            }
+        } catch {
+            if (isCurrent()) {
+                setRecoveryError(fallbackError);
+            }
+        } finally {
+            if (session === sessionRef.current) {
+                recoveringRef.current = false;
+            }
+            if (isCurrent()) {
+                setBusy(false);
+            }
+        }
+    })();
 }
 
-/**
- * Look up startup folder and backup recovery options for a failed project load
- * and execute the chosen recovery action without touching unrelated projects.
- */
-export function useProjectLoadFailureRecovery(
-    projectLoadFailure: ProjectLoadFailureState | null
-): ProjectLoadFailureRecoveryState {
-    const projectId = projectLoadFailure?.projectId;
-    const startupFolder = projectLoadFailure?.startupFolder;
-    const canReconnectFolder = startupFolder?.reason === 'permission-needed';
-    const canOpenBrowserCopy = startupFolder?.hasUsableBrowserCopy === true;
-    const resetKey = `${projectId ?? ''}:${startupFolder?.reason ?? ''}:${String(canOpenBrowserCopy)}`;
-
+function useRecoveryBackupLookup(projectId: string | undefined): RecoveryBackup | null {
     const [prevProjectId, setPrevProjectId] = useState(projectId);
-    const [prevResetKey, setPrevResetKey] = useState(resetKey);
     const [recoveryBackup, setRecoveryBackup] = useState<RecoveryBackup | null>(null);
-    const [recoveringBackup, setRecoveringBackup] = useState(false);
-    const [reconnectingFolder, setReconnectingFolder] = useState(false);
-    const [openingBrowserCopy, setOpeningBrowserCopy] = useState(false);
-    const [recoveryError, setRecoveryError] = useState<string | null>(null);
-
-    const mountedRef = useRef(true);
-    const recoveringRef = useRef(false);
-    const sessionRef = useRef(0);
 
     if (prevProjectId !== projectId) {
         setPrevProjectId(projectId);
         setRecoveryBackup(null);
     }
-    if (prevResetKey !== resetKey) {
-        setPrevResetKey(resetKey);
-        setRecoveringBackup(false);
-        setReconnectingFolder(false);
-        setOpeningBrowserCopy(false);
-        setRecoveryError(null);
-    }
-
-    useEffect(() => {
-        mountedRef.current = true;
-        return () => {
-            mountedRef.current = false;
-        };
-    }, []);
-
-    useEffect(() => {
-        sessionRef.current += 1;
-        recoveringRef.current = false;
-    }, [resetKey]);
 
     useEffect(() => {
         if (!projectId) {
             return undefined;
         }
-
         const controller = new AbortController();
         void (async () => {
             try {
@@ -177,85 +122,63 @@ export function useProjectLoadFailureRecovery(
                 }
             }
         })();
-
         return () => {
             controller.abort();
         };
     }, [projectId]);
 
-    const onRecoverFromBackup = (): void => {
-        if (!recoveryBackup || recoveringRef.current) {
-            return;
-        }
-        recoveringRef.current = true;
-        const session = sessionRef.current;
-        const isCurrent = (): boolean => mountedRef.current && session === sessionRef.current;
-        setRecoveringBackup(true);
+    return recoveryBackup;
+}
+
+function useRecoverySession(resetKey: string): RecoverySessionRefs {
+    const mountedRef = useRef(true);
+    const recoveringRef = useRef(false);
+    const sessionRef = useRef(0);
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
+
+    useEffect(() => {
+        sessionRef.current += 1;
+        recoveringRef.current = false;
+    }, [resetKey]);
+
+    return { mountedRef, recoveringRef, sessionRef };
+}
+
+/**
+ * Look up startup folder and backup recovery options for a failed project load
+ * and execute the chosen recovery action without touching unrelated projects.
+ */
+export function useProjectLoadFailureRecovery(
+    projectLoadFailure: ProjectLoadFailureState | null
+): ProjectLoadFailureRecoveryState {
+    const startupFolder = projectLoadFailure?.startupFolder;
+    const canReconnectFolder = startupFolder?.reason === 'permission-needed';
+    const canOpenBrowserCopy = startupFolder?.hasUsableBrowserCopy === true;
+    const resetKey = `${projectLoadFailure?.projectId ?? ''}:${startupFolder?.reason ?? ''}:${String(canOpenBrowserCopy)}`;
+
+    const recoveryBackup = useRecoveryBackupLookup(projectLoadFailure?.projectId);
+    const sessionRefs = useRecoverySession(resetKey);
+    const [prevResetKey, setPrevResetKey] = useState(resetKey);
+    const [recoveringBackup, setRecoveringBackup] = useState(false);
+    const [reconnectingFolder, setReconnectingFolder] = useState(false);
+    const [openingBrowserCopy, setOpeningBrowserCopy] = useState(false);
+    const [recoveryError, setRecoveryError] = useState<string | null>(null);
+
+    if (prevResetKey !== resetKey) {
+        setPrevResetKey(resetKey);
+        setRecoveringBackup(false);
+        setReconnectingFolder(false);
+        setOpeningBrowserCopy(false);
         setRecoveryError(null);
+    }
 
-        void runBackupRecovery({
-            backupId: recoveryBackup.backupId,
-            isCurrent,
-            setRecoveryError,
-            onSettled: () => {
-                if (session === sessionRef.current) {
-                    recoveringRef.current = false;
-                }
-                if (isCurrent()) {
-                    setRecoveringBackup(false);
-                }
-            },
-        });
-    };
-
-    const onReconnectFolder = (): void => {
-        if (!canReconnectFolder || recoveringRef.current) {
-            return;
-        }
-        recoveringRef.current = true;
-        const session = sessionRef.current;
-        const isCurrent = (): boolean => mountedRef.current && session === sessionRef.current;
-        setReconnectingFolder(true);
-        setRecoveryError(null);
-
-        void runStartupFolderReconnect({
-            isCurrent,
-            setRecoveryError,
-            onSettled: () => {
-                if (session === sessionRef.current) {
-                    recoveringRef.current = false;
-                }
-                if (isCurrent()) {
-                    setReconnectingFolder(false);
-                }
-            },
-        });
-    };
-
-    const onOpenBrowserCopy = (): void => {
-        if (!canOpenBrowserCopy || recoveringRef.current) {
-            return;
-        }
-        recoveringRef.current = true;
-        const session = sessionRef.current;
-        const isCurrent = (): boolean => mountedRef.current && session === sessionRef.current;
-        setOpeningBrowserCopy(true);
-        setRecoveryError(null);
-
-        void runOpenBrowserCopy({
-            isCurrent,
-            setRecoveryError,
-            onSettled: () => {
-                if (session === sessionRef.current) {
-                    recoveringRef.current = false;
-                }
-                if (isCurrent()) {
-                    setOpeningBrowserCopy(false);
-                }
-            },
-        });
-    };
-
+    const shared = { ...sessionRefs, setRecoveryError };
     return {
         recoveryBackup,
         recoveringBackup,
@@ -264,8 +187,35 @@ export function useProjectLoadFailureRecovery(
         reconnectingFolder,
         openingBrowserCopy,
         recoveryError,
-        onRecoverFromBackup,
-        onReconnectFolder,
-        onOpenBrowserCopy,
+        onRecoverFromBackup: () => {
+            if (recoveryBackup) {
+                launchRecoveryAction({
+                    ...shared,
+                    setBusy: setRecoveringBackup,
+                    execute: () => executeBackupRecovery(recoveryBackup.backupId),
+                    fallbackError: 'Could not open that backup as a copy. Reload to return to your saved projects.',
+                });
+            }
+        },
+        onReconnectFolder: () => {
+            if (canReconnectFolder) {
+                launchRecoveryAction({
+                    ...shared,
+                    setBusy: setReconnectingFolder,
+                    execute: executeStartupFolderReconnect,
+                    fallbackError: 'Could not reconnect the project folder. Reload to try again.',
+                });
+            }
+        },
+        onOpenBrowserCopy: () => {
+            if (canOpenBrowserCopy) {
+                launchRecoveryAction({
+                    ...shared,
+                    setBusy: setOpeningBrowserCopy,
+                    execute: executeOpenBrowserCopy,
+                    fallbackError: 'Could not open the copy kept in this browser. Reload to try again.',
+                });
+            }
+        },
     };
 }

@@ -85,6 +85,8 @@ export async function settleBootFolderLink({
             forgetProjectDirectoryRootForSession(detachTarget.projectId);
             logger.warn('[loadProject] Failed to detach divergent project folder link:', detachError);
         }
+        pausedProjectDirectoryWrites.resume(detachTarget.projectId);
+        pendingStartupFolderBinding.clear();
         if (!isTransactionCurrent()) {
             return false;
         }

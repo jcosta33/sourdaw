@@ -21,28 +21,34 @@ function readErrorFields(error: unknown): { name: string; code: string; message:
     return { name: '', code: '', message: typeof error === 'string' ? error : '' };
 }
 
+function isPermissionError(candidate: unknown): boolean {
+    const { name, message } = readErrorFields(candidate);
+    return name === 'NotAllowedError' || name === 'SecurityError' || PERMISSION_MESSAGE_RE.test(message);
+}
+
+function isDamagedFolderError(candidate: unknown): boolean {
+    const { name, message } = readErrorFields(candidate);
+    return candidate instanceof SyntaxError || name === 'SyntaxError' || DAMAGED_MESSAGE_RE.test(message);
+}
+
+function isMissingFolderError(candidate: unknown): boolean {
+    const { name, code, message } = readErrorFields(candidate);
+    return name === 'NotFoundError' || code === 'ENOENT' || NOT_FOUND_MESSAGE_RE.test(message);
+}
+
 /** Classify why reopening a project's remembered startup folder failed. */
 export function classifyStartupFolderFailureReason(error: unknown): ProjectStartupFolderFailureReason {
     const chain = folderSaveFailureNotice.collectErrorChain(error);
-    for (const candidate of chain) {
-        const { name, message } = readErrorFields(candidate);
-        if (name === 'NotAllowedError' || name === 'SecurityError' || PERMISSION_MESSAGE_RE.test(message)) {
-            return 'permission-needed';
-        }
+    if (chain.some(isPermissionError)) {
+        return 'permission-needed';
     }
     // Check structural/manifest damage before NotFoundError so a missing manifest.json
     // inside an existing project folder classifies as damaged rather than missing.
-    for (const candidate of chain) {
-        const { name, message } = readErrorFields(candidate);
-        if (candidate instanceof SyntaxError || name === 'SyntaxError' || DAMAGED_MESSAGE_RE.test(message)) {
-            return 'folder-damaged';
-        }
+    if (chain.some(isDamagedFolderError)) {
+        return 'folder-damaged';
     }
-    for (const candidate of chain) {
-        const { name, code, message } = readErrorFields(candidate);
-        if (name === 'NotFoundError' || code === 'ENOENT' || NOT_FOUND_MESSAGE_RE.test(message)) {
-            return 'folder-missing';
-        }
+    if (chain.some(isMissingFolderError)) {
+        return 'folder-missing';
     }
     return 'folder-damaged';
 }

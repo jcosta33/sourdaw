@@ -25,7 +25,7 @@ import { readCommittedLoopStation } from '#/utils/loopStationProjectData';
 import { projectOriginalMediaPort } from '../../ports/projectOriginalMediaPort';
 import { type ProjectDirectoryBinding } from '../../repositories/project/projectDirectoryBinding';
 import { setOpenProjectAudioArrivesFromSession } from '../../stores/projectAudioArrival';
-import { type ProjectLoadFailureState } from '../../stores/projectLoadFailureStore';
+import { projectLoadFailureStore, type ProjectLoadFailureState } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
 import { getDurableProjectOwnerId } from '../getDurableProjectOwnerId';
 import { reportProjectLoadFailure } from '../reportProjectLoadFailure';
@@ -42,8 +42,8 @@ import { markProjectDurabilityPending } from './helpers/markProjectDurabilityPen
 import { migrateLoadedLegacyVcaGroups } from './helpers/migrateLoadedLegacyVcaGroups';
 import { prepareBrowserAudioWithFolderFallback } from './helpers/prepareBrowserAudioWithFolderFallback';
 import { type OutgoingProjectDisposition } from './helpers/replaceCrdtProjectWithTransportStopped';
-import { resolveBootDirectory } from './helpers/resolveBootDirectory';
 import { resetModuleStoresToDefault } from './helpers/resetModuleStoresToDefault';
+import { resolveBootDirectory } from './helpers/resolveBootDirectory';
 import { runProjectLoadTransaction, type ProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { settleBootFolderLink } from './helpers/settleBootFolderLink';
 import { stopActiveAutoSave } from './helpers/stopActiveAutoSave';
@@ -59,6 +59,8 @@ type LoadProjectInput = {
     explicit?: boolean;
     bootDirectoryMode?: 'default' | 'browser-copy';
     bootDirectoryPermissionMode?: 'read' | 'readwrite';
+    requireBootDirectory?: boolean;
+    expectedBootProjectId?: string;
     /** `discard` when the user chose to leave the outgoing project without saving. */
     outgoingProject?: OutgoingProjectDisposition;
     shouldProceed?: () => boolean;
@@ -99,25 +101,13 @@ async function restoreIncomingAudioGraph(
     }
 }
 
-function resolveFailedProjectId(directory: PreparedProjectDirectoryRead | undefined): string | undefined {
-    if (directory?.projectId) {
-        return directory.projectId;
+function publishPostSwitchFailure(directory: PreparedProjectDirectoryRead | undefined, loadingSet: boolean): void {
+    if (!directory && !loadingSet && !projectStore.value?.loading) {
+        return;
     }
     const project = projectStore.value;
-    if (project?.initialized) {
-        return project.projectId;
-    }
-    return undefined;
-}
-
-function buildPostSwitchFailure(directory: PreparedProjectDirectoryRead | undefined): ProjectLoadFailureState {
-    const projectId = resolveFailedProjectId(directory);
-    let projectName = 'Untitled Project';
-    if (directory?.projectName) {
-        projectName = directory.projectName;
-    } else if (projectStore.value?.name) {
-        projectName = projectStore.value.name;
-    }
+    const projectId = directory?.projectId ?? (project?.initialized ? project.projectId : undefined);
+    const projectName = directory?.projectName || project?.name || 'Untitled Project';
     const failure: ProjectLoadFailureState = {
         message: 'Your previous session was closed to open this project, and the project failed to open.',
         projectName,
@@ -125,14 +115,7 @@ function buildPostSwitchFailure(directory: PreparedProjectDirectoryRead | undefi
     if (projectId) {
         failure.projectId = projectId;
     }
-    return failure;
-}
-
-function publishPostSwitchFailure(directory: PreparedProjectDirectoryRead | undefined, loadingSet: boolean): void {
-    if (!directory && !loadingSet && !projectStore.value?.loading) {
-        return;
-    }
-    reportProjectLoadFailure(buildPostSwitchFailure(directory));
+    reportProjectLoadFailure(failure);
 }
 
 type HydrateLoadedProjectInput = {
@@ -167,7 +150,7 @@ async function hydrateLoadedProject({
         // arrangement still owns the current offsets, so working-view persistence
         // can flush before hydration. Implicit startup restore is not abortable.
         const outgoingProjectState = projectStore.value;
-        if (!directory && explicit && outgoingProjectState && !outgoingProjectState.loading) {
+        if (!directory && (explicit || projectLoadFailureStore.value !== null) && outgoingProjectState && !outgoingProjectState.loading) {
             projectStore.set({ ...outgoingProjectState, loading: true });
             onLoadingSet();
         }
@@ -385,6 +368,8 @@ export async function loadProject({
     explicit = false,
     bootDirectoryMode = 'default',
     bootDirectoryPermissionMode,
+    requireBootDirectory = false,
+    expectedBootProjectId,
     outgoingProject,
     shouldProceed,
     shouldContinue = () => true,
@@ -411,7 +396,9 @@ export async function loadProject({
         if (!directory && !explicit && bootDirectoryMode !== 'browser-copy') {
             const resolved = await resolveBootDirectory({
                 canActivate,
-                ...(bootDirectoryPermissionMode ? { permissionMode: bootDirectoryPermissionMode } : {}),
+                permissionMode: bootDirectoryPermissionMode,
+                requireDirectory: requireBootDirectory,
+                expectedProjectId: expectedBootProjectId,
             });
             if (resolved.status === 'aborted' || resolved.status === 'failed') {
                 return false;
@@ -543,6 +530,7 @@ export async function loadProject({
                 activeDirectory,
                 browserFallbackDirectory,
                 initialMarkDirtyAfterLoad: sourceOutcome.markDirtyAfterLoad,
+                deferClearLoadFailure: true,
                 isCurrent: isTransactionCurrent,
             }))
         ) {
@@ -577,6 +565,10 @@ export async function loadProject({
             }
             stopActiveAutoSave();
             setAutoSaveHandle(startCrdtAutoSave());
+        }
+
+        if (projectLoadFailureStore.value !== null) {
+            projectLoadFailureStore.set(null);
         }
 
         void restoreIncomingAudioGraph(activeDirectory, explicit, incomingRootIdentity, isTransactionCurrent);

@@ -198,4 +198,77 @@ describe('useProjectLoadFailureRecovery', () => {
         expect(openStartupBrowserCopy).toHaveBeenCalledTimes(2);
         expect(result.current.recoveryError).toBeNull();
     });
+
+    it('derives canOpenBrowserCopy=false when hasUsableBrowserCopy is false, guards concurrent actions, and catches rejections', async () => {
+        let resolveReconnect!: (value: { status: 'opened' }) => void;
+        vi.mocked(reconnectStartupProjectFolder).mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    resolveReconnect = resolve;
+                })
+        );
+
+        const { result, rerender } = renderHook<
+            ReturnType<typeof useProjectLoadFailureRecovery>,
+            { failure: ProjectLoadFailureState }
+        >(({ failure }) => useProjectLoadFailureRecovery(failure), {
+            initialProps: {
+                failure: {
+                    message: 'Permission needed',
+                    projectName: 'Night Shift',
+                    projectId: 'project-1',
+                    startupFolder: {
+                        reason: 'permission-needed',
+                        folderName: 'Night Shift Folder',
+                        hasUsableBrowserCopy: false,
+                    },
+                },
+            },
+        });
+
+        expect(result.current.canReconnectFolder).toBe(true);
+        expect(result.current.canOpenBrowserCopy).toBe(false);
+
+        await act(async () => {
+            result.current.onOpenBrowserCopy();
+        });
+        expect(openStartupBrowserCopy).not.toHaveBeenCalled();
+
+        rerender({
+            failure: {
+                message: 'Permission needed',
+                projectName: 'Night Shift',
+                projectId: 'project-1',
+                startupFolder: {
+                    reason: 'permission-needed',
+                    folderName: 'Night Shift Folder',
+                    hasUsableBrowserCopy: true,
+                },
+            },
+        });
+
+        act(() => {
+            result.current.onReconnectFolder();
+        });
+        expect(result.current.reconnectingFolder).toBe(true);
+
+        act(() => {
+            result.current.onOpenBrowserCopy();
+            result.current.onRecoverFromBackup();
+        });
+        expect(openStartupBrowserCopy).not.toHaveBeenCalled();
+        expect(openProjectBackupAsCopy).not.toHaveBeenCalled();
+
+        await act(async () => {
+            resolveReconnect({ status: 'opened' });
+        });
+        expect(result.current.reconnectingFolder).toBe(false);
+
+        vi.mocked(openStartupBrowserCopy).mockRejectedValueOnce(new Error('unexpected failure'));
+        await act(async () => {
+            result.current.onOpenBrowserCopy();
+        });
+        await waitFor(() => expect(result.current.openingBrowserCopy).toBe(false));
+        expect(result.current.recoveryError).toBe('Could not open the copy kept in this browser. Reload to try again.');
+    });
 });

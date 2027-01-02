@@ -2,14 +2,16 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
-import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 
 import { CURRENT_PROJECT_VERSION, type ProjectData } from '../../../models/ProjectData';
+import { createProjectVersionTooNewError } from '../../../models/ProjectVersionError';
 import { projectDirectoryBinding } from '../../../repositories/project/projectDirectoryBinding';
 import { defaultMissingMediaStoreState, missingMediaStore } from '../../../stores/missingMediaStore';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { projectStore, type ProjectStoreState } from '../../../stores/projectStore';
+import { getDurableProjectOwnerId } from '../../getDurableProjectOwnerId';
 import { pausedProjectDirectoryWrites } from '../helpers/pausedProjectDirectoryWrites';
 import { pendingStartupFolderBinding } from '../helpers/pendingStartupFolderBinding';
 import { runProjectLoadTransaction } from '../helpers/runProjectLoadTransaction';
@@ -479,13 +481,13 @@ describe('loadProject startup folder access recovery', () => {
         mocks.buildProjectData.mockResolvedValue(makeSavedProjectData());
         mocks.inspectStoredProjectCopy.mockResolvedValue({ status: 'unavailable' });
         mocks.projectCrdtToStores.mockImplementation(() => {
-            mocks.projectStoreValue.value = {
-                ...makeBootProjectStore({
-                    name: 'Browser Song',
-                    loading: true,
-                    initialized: false,
-                }),
-            };
+            const current = mocks.projectStoreValue.value;
+            mocks.projectStoreValue.value = makeBootProjectStore({
+                name: 'Browser Song',
+                dirty: current?.dirty ?? false,
+                loading: current?.loading ?? false,
+                initialized: current?.initialized ?? false,
+            });
         });
         setProjectIdentityTransitionDependencies({
             leaveCollaborationSession: () => Promise.resolve(),
@@ -559,6 +561,7 @@ describe('loadProject startup folder access recovery', () => {
                 hasUsableBrowserCopy: false,
             },
         });
+        expect(projectLoadFailureStore.value?.message).toContain('Missing Drive');
 
         const existingProjectFolder = new FakeDirectoryHandle(CANONICAL_PROJECT_ID);
         const existingProjectsDir = new FakeDirectoryHandle('projects', {
@@ -590,6 +593,45 @@ describe('loadProject startup folder access recovery', () => {
                 hasUsableBrowserCopy: false,
             },
         });
+
+        // When a usable browser copy exists, both messages state the folder cannot be reached/read and nothing is written to it.
+        mocks.inspectStoredProjectCopy.mockResolvedValueOnce({ status: 'usable', projectName: 'Browser Song' });
+        await projectDirectoryBinding.bindProjectDirectoryRoot(
+            CANONICAL_PROJECT_ID,
+            missingRoot,
+            'sourdaw:project:1700000000000'
+        );
+        await expect(loadProject({ transaction: runProjectLoadTransaction() })).resolves.toBe(false);
+        expect(projectLoadFailureStore.value?.message).toMatch(/could not be found or reached/i);
+        expect(projectLoadFailureStore.value?.message).toMatch(/nothing will be written to the folder/i);
+
+        mocks.inspectStoredProjectCopy.mockResolvedValueOnce({ status: 'usable', projectName: 'Browser Song' });
+        await projectDirectoryBinding.bindProjectDirectoryRoot(
+            CANONICAL_PROJECT_ID,
+            damagedRoot,
+            'sourdaw:project:1700000000000'
+        );
+        mocks.readForReopen.mockRejectedValueOnce(new Error('No valid project manifest generation is available'));
+        await expect(loadProject({ transaction: runProjectLoadTransaction() })).resolves.toBe(false);
+        expect(projectLoadFailureStore.value?.message).toMatch(/could not be read/i);
+        expect(projectLoadFailureStore.value?.message).toMatch(/nothing is written to the folder/i);
+    });
+
+    it('rethrows NewerProjectVersionError from resolveBootDirectory without setting projectLoadFailureStore', async () => {
+        const rootHandle = new FakeDirectoryHandle('Newer Folder');
+        await projectDirectoryBinding.bindProjectDirectoryRoot(
+            CANONICAL_PROJECT_ID,
+            rootHandle,
+            'sourdaw:project:1700000000000'
+        );
+        mocks.prepareProjectDirectoryRead.mockRejectedValueOnce(
+            createProjectVersionTooNewError('Project version 999 requires a newer version of Sourdaw')
+        );
+
+        await expect(loadProject({ transaction: runProjectLoadTransaction() })).rejects.toThrow(
+            'Project version 999 requires a newer version of Sourdaw'
+        );
+        expect(projectLoadFailureStore.value).toBeNull();
     });
 
     it('reconnectStartupProjectFolder requests readwrite permission, leaves failure intact on decline, runs #9060 comparison on grant, and clears failure only after open', async () => {
@@ -632,11 +674,13 @@ describe('loadProject startup folder access recovery', () => {
 
         let failureDuringHydration: unknown = null;
         mocks.projectCrdtToStores.mockImplementationOnce(() => {
+            const current = mocks.projectStoreValue.value;
             failureDuringHydration = projectLoadFailureStore.value;
             mocks.projectStoreValue.value = makeBootProjectStore({
                 name: 'Folder Song',
-                loading: true,
-                initialized: false,
+                dirty: current?.dirty ?? false,
+                loading: current?.loading ?? false,
+                initialized: current?.initialized ?? false,
             });
         });
 
@@ -653,6 +697,46 @@ describe('loadProject startup folder access recovery', () => {
         expect(failureDuringHydration).not.toBeNull();
         expect(projectLoadFailureStore.value).toBeNull();
         expect(projectStore.value?.loading).toBe(false);
+        expect(projectStore.value?.initialized).toBe(true);
+        expect(getDurableProjectOwnerId()).toBe(CANONICAL_PROJECT_ID);
+    });
+
+    it('reconnectStartupProjectFolder completes initialization and clears failure when #9060 picks stored-ahead browser copy', async () => {
+        const requestPermission = vi.fn<
+            (descriptor?: FileSystemHandlePermissionDescriptor) => Promise<PermissionState>
+        >(async () => 'denied');
+        const rootHandle = new FakeDirectoryHandle('Song Folder', {
+            queryPermission: async () => 'prompt',
+            requestPermission,
+        });
+        await projectDirectoryBinding.bindProjectDirectoryRoot(
+            CANONICAL_PROJECT_ID,
+            rootHandle,
+            'sourdaw:project:1700000000000'
+        );
+        mocks.inspectStoredProjectCopy.mockResolvedValueOnce({
+            status: 'usable',
+            projectName: 'Browser Song',
+        });
+
+        await expect(loadProject({ transaction: runProjectLoadTransaction() })).resolves.toBe(false);
+        expect(projectStore.value?.loading).toBe(false);
+        expect(projectStore.value?.initialized).toBe(false);
+
+        requestPermission.mockResolvedValueOnce('granted');
+        const directory = makeDirectoryRead({
+            compareWithStored: vi.fn(async () => ({ status: 'stored-ahead' as const, contentDiffers: true })),
+        });
+        mocks.prepareProjectDirectoryRead.mockResolvedValueOnce(directory);
+
+        await expect(reconnectStartupProjectFolder()).resolves.toEqual({ status: 'opened' });
+
+        expect(directory.commitDocument).not.toHaveBeenCalled();
+        expect(projectStore.value?.loading).toBe(false);
+        expect(projectStore.value?.initialized).toBe(true);
+        expect(projectStore.value?.dirty).toBe(true);
+        expect(getDurableProjectOwnerId()).toBe(CANONICAL_PROJECT_ID);
+        expect(projectLoadFailureStore.value).toBeNull();
     });
 
     it('openStartupBrowserCopy keeps failure store non-null until load finishes, preserves durable link, pauses folder writes, surfaces missing folder-only audio, and saves in browser only', async () => {
@@ -695,11 +779,13 @@ describe('loadProject startup folder access recovery', () => {
             return { publish: () => 1, cancel: vi.fn() };
         });
         mocks.projectCrdtToStores.mockImplementationOnce(() => {
+            const current = mocks.projectStoreValue.value;
             failureObservations.push({ phase: 'hydrate', present: projectLoadFailureStore.value !== null });
             mocks.projectStoreValue.value = makeBootProjectStore({
                 name: 'Browser Song',
-                loading: true,
-                initialized: false,
+                dirty: current?.dirty ?? false,
+                loading: current?.loading ?? false,
+                initialized: current?.initialized ?? false,
             });
             mocks.trackStoreValue.value = {
                 selectedTrackId: null,
@@ -775,5 +861,45 @@ describe('loadProject startup folder access recovery', () => {
         expect(mocks.showDirectoryPicker).not.toHaveBeenCalled();
         expect(mocks.projectDirectoryWrite).not.toHaveBeenCalled();
         expect(mocks.notifyUser).toHaveBeenCalledTimes(2);
+
+        // Selecting a new folder explicitly (forceFolderSelection: true) writes to the chosen folder and resumes folder writes.
+        const replacementFolder = new FakeDirectoryHandle('New Folder');
+        mocks.showDirectoryPicker.mockResolvedValueOnce(replacementFolder);
+        await expect(saveProject({ requestFolderSelection: true, forceFolderSelection: true })).resolves.toBe(true);
+        expect(mocks.showDirectoryPicker).toHaveBeenCalledOnce();
+        expect(mocks.projectDirectoryWrite).toHaveBeenCalledOnce();
+        expect(pausedProjectDirectoryWrites.isPaused(CANONICAL_PROJECT_ID)).toBe(false);
+
+        await expect(saveProject()).resolves.toBe(true);
+        expect(mocks.projectDirectoryWrite).toHaveBeenCalledTimes(2);
+    });
+
+    it('openStartupBrowserCopy leaves failure store intact and rolls back folder-write pause when loadCrdtProject returns false', async () => {
+        const rootHandle = new FakeDirectoryHandle('Song Folder', {
+            queryPermission: async () => 'prompt',
+            requestPermission: async () => 'denied',
+        });
+        await projectDirectoryBinding.bindProjectDirectoryRoot(
+            CANONICAL_PROJECT_ID,
+            rootHandle,
+            'sourdaw:project:1700000000000'
+        );
+        mocks.inspectStoredProjectCopy.mockResolvedValueOnce({
+            status: 'usable',
+            projectName: 'Browser Song',
+        });
+
+        await expect(loadProject({ transaction: runProjectLoadTransaction() })).resolves.toBe(false);
+        const failureSnapshot = projectLoadFailureStore.value;
+        expect(failureSnapshot).not.toBeNull();
+
+        mocks.loadCrdtProject.mockResolvedValueOnce(false);
+        await expect(openStartupBrowserCopy()).resolves.toEqual({
+            status: 'failed',
+            message: 'Could not open the copy kept in this browser. Reload to try again.',
+        });
+
+        expect(projectLoadFailureStore.value).toEqual(failureSnapshot);
+        expect(pausedProjectDirectoryWrites.isPaused(CANONICAL_PROJECT_ID)).toBe(false);
     });
 });

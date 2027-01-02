@@ -36,6 +36,12 @@ type ProjectLoadFailureOverlayProps = {
     onOpenBrowserCopy?: () => void;
 };
 
+type RecoveryActionDescriptor = {
+    label: string;
+    active: boolean;
+    onAction: () => void;
+};
+
 function formatRecoveryNote(backup: RecoveryBackupSummary): string {
     const timestamp = formatBackupTimestamp(backup.createdAt);
     const size = formatBackupSize(backup.byteLength);
@@ -85,116 +91,130 @@ function keepFocusInside(event: ReactKeyboardEvent<HTMLDivElement>): void {
     keys.at(current === -1 ? 0 : (current + step) % keys.length)?.focus();
 }
 
-type ProjectLoadFailureActionsProps = {
+function buildRecoveryActions(input: {
     showReconnectFolder: boolean;
     showOpenBrowserCopy: boolean;
     canRecover: boolean;
     reconnectingFolder: boolean;
     openingBrowserCopy: boolean;
     recoveringBackup: boolean;
-    recoveryError: string | null;
     onReconnectFolder?: () => void;
     onOpenBrowserCopy?: () => void;
     onRecoverFromBackup?: () => void;
+}): RecoveryActionDescriptor[] {
+    const actions: RecoveryActionDescriptor[] = [];
+    if (input.showReconnectFolder && input.onReconnectFolder) {
+        actions.push({ label: 'Reconnect folder', active: input.reconnectingFolder, onAction: input.onReconnectFolder });
+    }
+    if (input.showOpenBrowserCopy && input.onOpenBrowserCopy) {
+        actions.push({ label: 'Open browser copy', active: input.openingBrowserCopy, onAction: input.onOpenBrowserCopy });
+    }
+    if (input.canRecover && input.onRecoverFromBackup) {
+        actions.push({
+            label: 'Open Newest Backup as Copy',
+            active: input.recoveringBackup,
+            onAction: input.onRecoverFromBackup,
+        });
+    }
+    return actions;
+}
+
+type RecoveryActionButtonProps = {
+    label: string;
+    variant: 'primary' | 'default';
+    busy: boolean;
+    active: boolean;
+    onAction: () => void;
+};
+
+const RecoveryActionButton = ({
+    label,
+    variant,
+    busy,
+    active,
+    onAction,
+}: RecoveryActionButtonProps): ReactElement => (
+    <Button
+        variant={variant}
+        size="lg"
+        type="button"
+        aria-disabled={busy}
+        aria-busy={active}
+        onClick={() => {
+            if (!busy) {
+                onAction();
+            }
+        }}
+    >
+        {label}
+    </Button>
+);
+
+type ProjectLoadFailureActionsProps = {
+    actions: readonly RecoveryActionDescriptor[];
+    busy: boolean;
+    recoveryError: string | null;
     onReload: () => void;
     reloadRef: RefObject<HTMLButtonElement | null>;
 };
 
 const ProjectLoadFailureActions = ({
-    showReconnectFolder,
-    showOpenBrowserCopy,
-    canRecover,
-    reconnectingFolder,
-    openingBrowserCopy,
-    recoveringBackup,
+    actions,
+    busy,
     recoveryError,
-    onReconnectFolder,
-    onOpenBrowserCopy,
-    onRecoverFromBackup,
     onReload,
     reloadRef,
-}: ProjectLoadFailureActionsProps): ReactElement => {
-    const busy = recoveringBackup || reconnectingFolder || openingBrowserCopy;
-    const hasPrimaryRecoveryAction = showReconnectFolder || showOpenBrowserCopy || canRecover;
+}: ProjectLoadFailureActionsProps): ReactElement => (
+    <>
+        {actions.map((action, index) => (
+            <RecoveryActionButton
+                key={action.label}
+                label={action.label}
+                variant={index === 0 ? 'primary' : 'default'}
+                busy={busy}
+                active={action.active}
+                onAction={action.onAction}
+            />
+        ))}
+        <Button
+            variant={actions.length > 0 ? 'default' : 'primary'}
+            size="lg"
+            ref={reloadRef}
+            type="button"
+            onClick={onReload}
+        >
+            Reload
+        </Button>
+        {recoveryError ? (
+            <p role="alert" className="basis-full text-center text-caption text-state-danger">
+                {recoveryError}
+            </p>
+        ) : null}
+    </>
+);
 
-    return (
-        <>
-            {showReconnectFolder && onReconnectFolder ? (
-                <Button
-                    variant="primary"
-                    size="lg"
-                    type="button"
-                    aria-disabled={busy}
-                    aria-busy={reconnectingFolder}
-                    onClick={() => {
-                        if (!busy) {
-                            onReconnectFolder();
-                        }
-                    }}
-                >
-                    Reconnect folder
-                </Button>
-            ) : null}
-            {showOpenBrowserCopy && onOpenBrowserCopy ? (
-                <Button
-                    variant={showReconnectFolder ? 'default' : 'primary'}
-                    size="lg"
-                    type="button"
-                    aria-disabled={busy}
-                    aria-busy={openingBrowserCopy}
-                    onClick={() => {
-                        if (!busy) {
-                            onOpenBrowserCopy();
-                        }
-                    }}
-                >
-                    Open browser copy
-                </Button>
-            ) : null}
-            {canRecover && onRecoverFromBackup ? (
-                <Button
-                    variant={showReconnectFolder || showOpenBrowserCopy ? 'default' : 'primary'}
-                    size="lg"
-                    type="button"
-                    aria-disabled={busy}
-                    aria-busy={recoveringBackup}
-                    onClick={() => {
-                        if (!busy) {
-                            onRecoverFromBackup();
-                        }
-                    }}
-                >
-                    Open Newest Backup as Copy
-                </Button>
-            ) : null}
-            <Button
-                variant={hasPrimaryRecoveryAction ? 'default' : 'primary'}
-                size="lg"
-                ref={reloadRef}
-                type="button"
-                onClick={onReload}
-            >
-                Reload
-            </Button>
-            {recoveryError ? (
-                <p role="alert" className="basis-full text-center text-caption text-state-danger">
-                    {recoveryError}
-                </p>
-            ) : null}
-        </>
-    );
-};
+function useOverlayFocus(
+    overlayRef: RefObject<HTMLDivElement | null>,
+    reloadRef: RefObject<HTMLButtonElement | null>,
+    actionShapeKey: string
+): void {
+    // `aria-modal="true"` tells assistive tech to ignore everything outside this
+    // node. Move focus inside on mount, and recover it to Reload if the currently
+    // focused recovery button unmounts when the failure reason changes.
+    useEffect(() => {
+        reloadRef.current?.focus();
+    }, [reloadRef]);
+
+    useEffect(() => {
+        if (overlayRef.current && !overlayRef.current.contains(document.activeElement)) {
+            reloadRef.current?.focus();
+        }
+    }, [overlayRef, reloadRef, actionShapeKey]);
+}
 
 /**
  * Shown when a project open destroyed the previous session and could not put a
  * project in its place.
- *
- * Blocking and non-dismissing on purpose. The alternative — flags plus a toast —
- * puts the user in the full editor over an empty `Untitled Project` with an
- * 8-second notification, after which nothing on screen says anything went wrong
- * and every edit they make lands in a document that is not theirs. Reloading is
- * the real recovery: nothing was compacted, so the project is still in
- * IndexedDB and the boot restore reopens it.
  */
 export const ProjectLoadFailureOverlay = ({
     message,
@@ -212,29 +232,32 @@ export const ProjectLoadFailureOverlay = ({
     onReconnectFolder,
     onOpenBrowserCopy,
 }: ProjectLoadFailureOverlayProps): ReactElement => {
+    const overlayRef = useRef<HTMLDivElement>(null);
     const reloadRef = useRef<HTMLButtonElement>(null);
     useModalSurface(true);
-
-    // `aria-modal="true"` tells assistive tech to ignore everything outside this
-    // node. Without moving focus in, a screen-reader user is left parked in the
-    // content that instruction just suppressed, with no route to the only
-    // action on screen. `ConfirmDialog` sets the same precedent with `autoFocus`.
-    useEffect(() => {
-        reloadRef.current?.focus();
-    }, []);
 
     const showReconnectFolder = canReconnectFolder && onReconnectFolder !== undefined;
     const showOpenBrowserCopy = canOpenBrowserCopy && onOpenBrowserCopy !== undefined;
     const canRecover = recoveryBackup !== null && onRecoverFromBackup !== undefined;
-    const note = resolveFailureNote({
+    useOverlayFocus(overlayRef, reloadRef, `${String(showReconnectFolder)}:${String(showOpenBrowserCopy)}:${String(canRecover)}`);
+
+    const actions = buildRecoveryActions({
         showReconnectFolder,
         showOpenBrowserCopy,
         canRecover,
-        recoveryBackup,
+        reconnectingFolder,
+        openingBrowserCopy,
+        recoveringBackup,
+        onReconnectFolder,
+        onOpenBrowserCopy,
+        onRecoverFromBackup,
     });
+    const busy = recoveringBackup || reconnectingFolder || openingBrowserCopy;
+    const note = resolveFailureNote({ showReconnectFolder, showOpenBrowserCopy, canRecover, recoveryBackup });
 
     return (
         <Stack
+            ref={overlayRef}
             className="fixed inset-0 z-[10000]"
             role="alertdialog"
             aria-modal="true"
@@ -251,16 +274,9 @@ export const ProjectLoadFailureOverlay = ({
                 titleStrip={titleStrip}
                 actions={
                     <ProjectLoadFailureActions
-                        showReconnectFolder={showReconnectFolder}
-                        showOpenBrowserCopy={showOpenBrowserCopy}
-                        canRecover={canRecover}
-                        reconnectingFolder={reconnectingFolder}
-                        openingBrowserCopy={openingBrowserCopy}
-                        recoveringBackup={recoveringBackup}
+                        actions={actions}
+                        busy={busy}
                         recoveryError={recoveryError}
-                        onReconnectFolder={onReconnectFolder}
-                        onOpenBrowserCopy={onOpenBrowserCopy}
-                        onRecoverFromBackup={onRecoverFromBackup}
                         onReload={onReload}
                         reloadRef={reloadRef}
                     />

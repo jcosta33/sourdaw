@@ -505,12 +505,15 @@ async function createSavedDirectoryProject(files = [makeWave(new Float32Array([0
                 setProjectIdentityTransitionDependencies,
             })
         ),
-        Promise.all([import('../../../../stores/arrangementStore'), import('../../../../stores/projectStore')]).then(
-            ([arrangementStoreModule, projectStoreModule]) => ({
-                ...arrangementStoreModule,
-                ...projectStoreModule,
-            })
-        ),
+        Promise.all([
+            import('../../../../stores/arrangementStore'),
+            import('../../../../stores/projectLoadFailureStore'),
+            import('../../../../stores/projectStore'),
+        ]).then(([arrangementStoreModule, projectLoadFailureStoreModule, projectStoreModule]) => ({
+            ...arrangementStoreModule,
+            ...projectLoadFailureStoreModule,
+            ...projectStoreModule,
+        })),
         import('#/modules/Arrangement/stores'),
         import('#/modules/CrdtDocument/useCases'),
         import('../../helpers/resetModuleStoresToDefault'),
@@ -2506,12 +2509,14 @@ describe('project directory save and cold Recent open', () => {
                 transaction: runtime.runProjectLoadTransaction(),
                 shouldContinue: () => true,
             })
-        ).rejects.toThrow();
+        ).resolves.toBe(false);
+        expect(runtime.projectStores.projectLoadFailureStore.value?.startupFolder?.reason).toBe('folder-damaged');
         expect(captureDirectoryLoadBoundary(runtime, outgoingBufferId)).toEqual(held);
         runtime.directory.files.set('manifest.json', manifest);
         await expect(runtime.project.loadProject({ transaction: runtime.runProjectLoadTransaction() })).resolves.toBe(
             true
         );
+        expect(runtime.projectStores.projectLoadFailureStore.value).toBeNull();
         expect(runtime.project.getDurableProjectOwnerId()).toBe(runtime.projectId);
     }, 70_000);
 

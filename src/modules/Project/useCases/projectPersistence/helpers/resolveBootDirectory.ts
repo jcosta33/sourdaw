@@ -61,20 +61,71 @@ async function inspectBrowserCopySafely(
     }
 }
 
+function resolveFailureProjectName(
+    storedCopy: { status: 'unavailable' } | { status: 'usable'; projectName: string },
+    projectId: string
+): string {
+    if (storedCopy.status === 'usable') {
+        return storedCopy.projectName;
+    }
+    return (
+        getRecentProjects().find((entry) => entry.projectId === projectId)?.name ??
+        projectStore.value?.name ??
+        'Untitled Project'
+    );
+}
+
+async function handleBootDirectoryFailure(
+    binding: ProjectDirectoryBinding,
+    error: unknown,
+    canActivate: () => boolean
+): Promise<ResolveBootDirectoryResult> {
+    if (!canActivate()) {
+        return { status: 'aborted' };
+    }
+    if (isNewerProjectVersionError(error)) {
+        throw error;
+    }
+    pendingStartupFolderBinding.set(binding);
+    const reason = classifyStartupFolderFailureReason(error);
+    const storedCopy = await inspectBrowserCopySafely(binding.projectId);
+    if (!canActivate()) {
+        return { status: 'aborted' };
+    }
+    const hasUsableBrowserCopy = storedCopy.status === 'usable';
+    const projectName = resolveFailureProjectName(storedCopy, binding.projectId);
+    const folderName = binding.root.name;
+    reportProjectLoadFailure({
+        message: buildStartupFolderFailureMessage(reason, folderName, hasUsableBrowserCopy),
+        projectName,
+        projectId: binding.projectId,
+        startupFolder: {
+            reason,
+            folderName,
+            hasUsableBrowserCopy,
+        },
+    });
+    return { status: 'failed' };
+}
+
 /** Resolve the remembered startup project folder or publish a structured recovery failure when unreachable. */
 export async function resolveBootDirectory({
     canActivate,
     permissionMode,
+    requireDirectory = false,
+    expectedProjectId,
 }: {
     canActivate: () => boolean;
     permissionMode?: 'read' | 'readwrite';
+    requireDirectory?: boolean;
+    expectedProjectId?: string;
 }): Promise<ResolveBootDirectoryResult> {
     if (typeof window.showDirectoryPicker !== 'function') {
-        return { status: 'none' };
+        return requireDirectory ? { status: 'failed' } : { status: 'none' };
     }
     const binding = await projectDirectoryBinding.loadProjectDirectoryBinding('last');
-    if (!binding) {
-        return { status: 'none' };
+    if (!binding || (expectedProjectId !== undefined && binding.projectId !== expectedProjectId)) {
+        return requireDirectory ? { status: 'failed' } : { status: 'none' };
     }
     if (!canActivate()) {
         return { status: 'aborted' };
@@ -91,37 +142,6 @@ export async function resolveBootDirectory({
         pendingStartupFolderBinding.clear();
         return { status: 'ready', binding, directory };
     } catch (error) {
-        if (!canActivate()) {
-            return { status: 'aborted' };
-        }
-        if (isNewerProjectVersionError(error)) {
-            throw error;
-        }
-        pendingStartupFolderBinding.set(binding);
-        const reason = classifyStartupFolderFailureReason(error);
-        const storedCopy = await inspectBrowserCopySafely(binding.projectId);
-        if (!canActivate()) {
-            return { status: 'aborted' };
-        }
-        const hasUsableBrowserCopy = storedCopy.status === 'usable';
-        const projectName =
-            storedCopy.status === 'usable'
-                ? storedCopy.projectName
-                : (getRecentProjects().find((entry) => entry.projectId === binding.projectId)?.name ??
-                  projectStore.value?.name ??
-                  'Untitled Project');
-        const folderName = binding.root.name;
-        const message = buildStartupFolderFailureMessage(reason, folderName, hasUsableBrowserCopy);
-        reportProjectLoadFailure({
-            message,
-            projectName,
-            projectId: binding.projectId,
-            startupFolder: {
-                reason,
-                folderName,
-                hasUsableBrowserCopy,
-            },
-        });
-        return { status: 'failed' };
+        return handleBootDirectoryFailure(binding, error, canActivate);
     }
 }

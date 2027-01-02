@@ -14,6 +14,7 @@ import {
 } from '../projectPersistence/helpers/isHydratableProjectData';
 import { isNewerProjectVersionError } from '../projectPersistence/helpers/isNewerProjectVersionError';
 import { normalizeLegacyProjectData } from '../projectPersistence/helpers/normalizeLegacyProjectData';
+import { pausedProjectDirectoryWrites } from '../projectPersistence/helpers/pausedProjectDirectoryWrites';
 import { replaceProjectData } from '../projectPersistence/helpers/replaceProjectData';
 import {
     runProjectLoadTransaction,
@@ -131,7 +132,7 @@ async function loadRecentProjectDirectory({
     let enteredLoadProject = false;
     try {
         const binding = await loadProjectDirectoryBinding(`recent:${key}`);
-        if (!binding) {
+        if (!binding || pausedProjectDirectoryWrites.isPaused(binding.projectId)) {
             return null;
         }
         const canContinue = () => transaction.canActivate() && shouldProceed?.() !== false;

@@ -258,4 +258,72 @@ describe('ProjectLoadFailureOverlay', () => {
         fireEvent.click(busyOpenBrowser);
         expect(onOpenBrowserCopy).not.toHaveBeenCalled();
     });
+
+    it('renders Reconnect folder alone when no browser copy is usable, cross-disables during reconnect, and restores focus to Reload when Reconnect folder unmounts', () => {
+        const onReconnectFolder = vi.fn();
+        const onOpenBrowserCopy = vi.fn();
+        const onRecoverFromBackup = vi.fn();
+
+        const { rerender } = renderOverlay({
+            canReconnectFolder: true,
+            canOpenBrowserCopy: false,
+            onReconnectFolder,
+            onOpenBrowserCopy,
+        });
+
+        expect(screen.queryByRole('button', { name: 'Open browser copy' })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Reconnect folder' })).toHaveAttribute('data-variant', 'primary');
+        expect(
+            screen.getByText('Your saved projects were not modified. Reconnect the folder to reopen this project.')
+        ).toBeInTheDocument();
+
+        rerender(
+            <ProjectLoadFailureOverlay
+                message={MESSAGE}
+                projectName="Night Shift"
+                onReload={vi.fn()}
+                canReconnectFolder
+                canOpenBrowserCopy
+                reconnectingFolder
+                onReconnectFolder={onReconnectFolder}
+                onOpenBrowserCopy={onOpenBrowserCopy}
+                recoveryBackup={{
+                    createdAt: 1_700_000_060_000,
+                    byteLength: 1024,
+                    storageLocation: 'browser',
+                }}
+                onRecoverFromBackup={onRecoverFromBackup}
+            />
+        );
+
+        const reconnect = screen.getByRole('button', { name: 'Reconnect folder' });
+        const openBrowser = screen.getByRole('button', { name: 'Open browser copy' });
+        const recoverBackup = screen.getByRole('button', { name: 'Open Newest Backup as Copy' });
+        expect(reconnect).toHaveAttribute('aria-busy', 'true');
+        expect(reconnect).toHaveAttribute('aria-disabled', 'true');
+        expect(openBrowser).toHaveAttribute('aria-disabled', 'true');
+        expect(openBrowser).toHaveAttribute('aria-busy', 'false');
+        expect(recoverBackup).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(openBrowser);
+        fireEvent.click(recoverBackup);
+        expect(onOpenBrowserCopy).not.toHaveBeenCalled();
+        expect(onRecoverFromBackup).not.toHaveBeenCalled();
+
+        reconnect.focus();
+        expect(reconnect).toHaveFocus();
+
+        rerender(
+            <ProjectLoadFailureOverlay
+                message={MESSAGE}
+                projectName="Night Shift"
+                onReload={vi.fn()}
+                canReconnectFolder={false}
+                canOpenBrowserCopy
+                onOpenBrowserCopy={onOpenBrowserCopy}
+            />
+        );
+
+        expect(screen.queryByRole('button', { name: 'Reconnect folder' })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Reload' })).toHaveFocus();
+    });
 });
