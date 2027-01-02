@@ -245,13 +245,14 @@ function discardRetiredLoopSlotRawFields(slot: unknown): unknown {
     let nextLayers: unknown[] | undefined;
     if (Array.isArray(slot.layers)) {
         let layersChanged = false;
-        const mapped = slot.layers.map((layer) => {
+        const mapped: unknown[] = [];
+        for (const layer of slot.layers) {
             const cleaned = discardRetiredLoopLayerRawFields(layer);
             if (cleaned !== layer) {
                 layersChanged = true;
             }
-            return cleaned;
-        });
+            mapped.push(cleaned);
+        }
         if (layersChanged) {
             nextLayers = mapped;
         }
@@ -274,12 +275,13 @@ export function discardRetiredLoopStationRawFields(raw: unknown): unknown {
         return raw;
     }
     let changed = false;
-    const slots = raw.slots.map((slot) => {
+    const slots: unknown[] = [];
+    for (const slot of raw.slots) {
         const cleaned = discardRetiredLoopSlotRawFields(slot);
         if (cleaned !== slot) {
             changed = true;
         }
-        return cleaned;
-    });
+        slots.push(cleaned);
+    }
     return changed ? { ...raw, slots } : raw;
 }
