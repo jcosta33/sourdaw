@@ -171,9 +171,7 @@ export const dispatchFocusedNativeMenuIntent = ({
 };
 
 const isExternalOpenAction = (action: NativeMenuAction): boolean =>
-    action === 'project:open-file' ||
-    action === 'project:open-audio-file' ||
-    action === 'project:open-midi-file';
+    action === 'project:open-file' || action === 'project:open-audio-file' || action === 'project:open-midi-file';
 
 export const isNativeMenuIntent = (value: unknown): value is NativeMenuIntent => {
     if (

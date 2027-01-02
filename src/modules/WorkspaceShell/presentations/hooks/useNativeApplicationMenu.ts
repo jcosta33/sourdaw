@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 
+import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { clearClipSelection, selectAllClips, zoomTimelineBy } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction, executeUserRedo, executeUserUndo } from '#/modules/Command/useCases';
@@ -274,6 +275,37 @@ type SimpleMenuAction = keyof typeof SIMPLE_MENU_ACTIONS;
 const isSimpleMenuAction = (action: NativeMenuIntent['action']): action is SimpleMenuAction =>
     Object.hasOwn(SIMPLE_MENU_ACTIONS, action);
 
+const runProjectImportMenuAction = async (intent: NativeMenuIntent): Promise<boolean> => {
+    switch (intent.action) {
+        case 'project:import-project':
+            await pickAndImportProjectFile();
+            return true;
+        case 'project:import-audio':
+            await executeUserAppAction({ type: 'importAudioFile' });
+            return true;
+        case 'project:import-midi':
+            await executeUserAppAction({ type: 'importMidiFile' });
+            return true;
+        case 'project:open-file':
+            if (intent.filePath !== undefined) {
+                await importProjectFromPath(intent.filePath);
+            }
+            return true;
+        case 'project:open-audio-file':
+            if (intent.filePath !== undefined) {
+                await importExternalMediaFile('audio', intent.filePath);
+            }
+            return true;
+        case 'project:open-midi-file':
+            if (intent.filePath !== undefined) {
+                await importExternalMediaFile('midi', intent.filePath);
+            }
+            return true;
+        default:
+            return false;
+    }
+};
+
 const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
     const { action } = intent;
     const deviceHistory =
@@ -300,27 +332,12 @@ const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
         SIMPLE_MENU_ACTIONS[action]();
         return;
     }
+    if (await runProjectImportMenuAction(intent)) {
+        return;
+    }
     switch (action) {
         case 'project:new':
             await createNewProject();
-            return;
-        case 'project:import-project':
-            await pickAndImportProjectFile();
-            return;
-        case 'project:open-file':
-            if (intent.filePath !== undefined) {
-                await importProjectFromPath(intent.filePath);
-            }
-            return;
-        case 'project:open-audio-file':
-            if (intent.filePath !== undefined) {
-                await importExternalMediaFile('audio', intent.filePath);
-            }
-            return;
-        case 'project:open-midi-file':
-            if (intent.filePath !== undefined) {
-                await importExternalMediaFile('midi', intent.filePath);
-            }
             return;
         case 'project:save':
             await handleSaveProjectMenuAction(intent);
@@ -349,12 +366,6 @@ const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
             if (intent.recentKey !== undefined) {
                 await openRecentProject(intent.recentKey);
             }
-            return;
-        case 'project:import-audio':
-            await executeUserAppAction({ type: 'importAudioFile' });
-            return;
-        case 'project:import-midi':
-            await executeUserAppAction({ type: 'importMidiFile' });
             return;
         case 'project:export-file':
             await exportProjectFile();
@@ -405,8 +416,10 @@ export const useNativeApplicationMenu = (project: ProjectStoreState): void => {
                 intent.action === 'project:open-midi-file'
             ) {
                 projectTransition.current = projectTransition.current
-                    .catch(() => undefined)
-                    .then(() => runMenuAction(intent));
+                    .then(() => runMenuAction(intent))
+                    .catch((error: unknown) => {
+                        logger.error(new Error('Native menu transition failed', { cause: error }));
+                    });
                 return;
             }
             void runMenuAction(intent);

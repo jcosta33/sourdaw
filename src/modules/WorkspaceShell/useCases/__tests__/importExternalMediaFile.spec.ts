@@ -4,8 +4,10 @@ import { importExternalMediaFile } from '../importExternalMediaFile';
 
 const mocks = vi.hoisted(() => ({
     readExternalFile: vi.fn<(filePath: string) => Promise<File>>(),
-    importAudioFile: vi.fn<(file: File, options: { shouldContinue: () => boolean }) => Promise<'completed' | 'superseded'>>(),
-    importMidiFile: vi.fn<(file: File, options: { shouldContinue: () => boolean }) => Promise<'completed' | 'superseded'>>(),
+    importAudioFile:
+        vi.fn<(file: File, options: { shouldContinue: () => boolean }) => Promise<'completed' | 'superseded'>>(),
+    importMidiFile:
+        vi.fn<(file: File, options: { shouldContinue: () => boolean }) => Promise<'completed' | 'superseded'>>(),
     newProject: vi.fn<() => Promise<boolean>>(),
     isCurrent: vi.fn<() => boolean>(),
     projectInitialized: true,

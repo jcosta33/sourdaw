@@ -148,17 +148,13 @@ export const validateExternalFilePath = async (
     return { kind: canonicalKind, path: canonicalPath };
 };
 
-const intentActionForKind = (
-    kind: ExternalOpenFileKind
-): 'project:open-file' | 'project:open-audio-file' | 'project:open-midi-file' => {
-    switch (kind) {
-        case 'project':
-            return 'project:open-file';
-        case 'audio':
-            return 'project:open-audio-file';
-        case 'midi':
-            return 'project:open-midi-file';
-    }
+const INTENT_ACTION_BY_KIND: Record<
+    ExternalOpenFileKind,
+    'project:open-file' | 'project:open-audio-file' | 'project:open-midi-file'
+> = {
+    project: 'project:open-file',
+    audio: 'project:open-audio-file',
+    midi: 'project:open-midi-file',
 };
 
 export type CreateExternalFileOpenCoordinatorInput = {
@@ -207,7 +203,7 @@ export const createExternalFileOpenCoordinator = ({
             }
 
             focusMainWindow?.();
-            dispatch({ action: intentActionForKind(validated.kind), filePath: validated.path });
+            dispatch({ action: INTENT_ACTION_BY_KIND[validated.kind], filePath: validated.path });
         } catch (error) {
             logWarn(`[external-file-open] Failed to open external path ${rawPath}: ${String(error)}`);
         }
