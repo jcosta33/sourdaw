@@ -2,7 +2,9 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import {
+    type FactoryPresetMock,
     arrangementMocks,
+    commandMocks,
     renderWithTooltip,
     makePanelActions,
     playDoughCardLabels,
@@ -15,7 +17,6 @@ import {
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
-
 
 import { InstrumentsTab } from '../InstrumentsTab';
 

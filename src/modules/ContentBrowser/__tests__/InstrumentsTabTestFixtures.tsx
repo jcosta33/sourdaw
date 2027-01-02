@@ -120,7 +120,6 @@ export const playDoughCardLabels = (): Array<string | undefined> => {
     return Array.from(cards, (card) => PLAY_DOUGH_LABELS.find((label) => card.textContent.startsWith(label)));
 };
 
-
 export const mockTrack = {
     id: 'track-1',
     name: 'Track 1',
@@ -163,7 +162,6 @@ export const mockPreview: PreviewHandle = {
     stop: vi.fn(),
 };
 export const mockRoute = { id: 'instruments', title: 'Instruments' };
-
 
 export const setupInstrumentsTabMocks = (): void => {
     beforeEach(() => {

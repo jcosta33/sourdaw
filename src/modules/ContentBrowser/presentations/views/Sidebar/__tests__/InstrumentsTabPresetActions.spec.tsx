@@ -2,6 +2,7 @@ import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import {
+    type FactoryPresetMock,
     arrangementMocks,
     notificationMocks,
     loggerMocks,
@@ -25,7 +26,6 @@ import {
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
-
 
 import { InstrumentsTab } from '../InstrumentsTab';
 
@@ -392,6 +392,5 @@ describe('InstrumentsTab', () => {
         expect(arrangementMocks.deleteUserPreset).toHaveBeenCalledExactlyOnceWith('stored-preset');
         expect(screen.getByText('No presets in this category.')).toBeInTheDocument();
     });
-
 
 });
