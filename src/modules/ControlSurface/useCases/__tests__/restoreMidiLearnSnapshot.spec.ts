@@ -164,14 +164,10 @@ describe('restoreMidiLearnSnapshot', () => {
         };
 
         expect(() => restoreMidiLearnSnapshot(legacySnapshot)).not.toThrow();
-        expect(midiLearnStore.value?.mappings).toEqual([
-            expect.objectContaining({ id: 'legacy-map', deviceId: undefined }),
-        ]);
+        expect(midiLearnStore.value?.mappings).toEqual(legacySnapshot.mappings);
 
         wireDeps([baseTrack]);
         expect(() => restoreMidiLearnSnapshot(legacySnapshot)).not.toThrow();
-        expect(midiLearnStore.value?.mappings).toEqual([
-            expect.objectContaining({ id: 'legacy-map', deviceId: undefined }),
-        ]);
+        expect(midiLearnStore.value?.mappings).toEqual(legacySnapshot.mappings);
     });
 });

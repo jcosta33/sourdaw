@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const capability = vi.hoisted(() => ({
@@ -425,7 +425,9 @@ describe('MidiLearnRotaryKnob', () => {
         fireEvent.contextMenu(getRoot(secondKnob.container));
         expect(stopMidiLearn).toHaveBeenCalledTimes(1);
 
-        midiLearnStore.set({ ...baseMidiState });
+        act(() => {
+            midiLearnStore.set(baseMidiState);
+        });
         fireEvent.contextMenu(getRoot(secondKnob.container));
         expect(startMidiLearn).toHaveBeenCalledExactlyOnceWith({
             targetType: 'fermenterGlobalParam',
