@@ -73,6 +73,8 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'faust-rhodes': 'descriptor-v1:0a8866b4',
     // #11098 updates Minimoog Lead guidance to describe its bounded resonance ceiling below self-oscillation.
     'faust-minimoog-lead': 'descriptor-v1:5bbe15cf',
+    // #11418 updates Physical Model String guidance to describe per-second T60 damping, body cutoff, and soft-limiting.
+    'faust-physical-model-string': 'descriptor-v1:b3b25ed8',
     // The gain utility declares its Invert Phase switch (#10213).
     'faust-gain-utility': 'descriptor-v1:b5810593',
     // Levain declares absent-field defaults for its 8 performance knobs for undo.
