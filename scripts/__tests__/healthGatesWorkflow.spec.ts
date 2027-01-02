@@ -3198,6 +3198,28 @@ print('fixture passed')
             expect(uploads).toHaveLength(1);
             expect(uploads[0]?.['timeout-minutes']).toBe(7);
         });
+
+        it('keeps the Nightly E2E job bound and lets CI shard runs inherit config reporters', () => {
+            const e2eJob = getJob(workflows, 'nightly.yml', 'e2e');
+            expect(e2eJob['timeout-minutes']).toBe(75);
+
+            const e2eSteps = toArray(e2eJob.steps, 'e2e steps').map((step) => toObject(step, 'e2e step'));
+            const runShardStep = e2eSteps.find((step) => step.name === 'Run shard');
+            expect(runShardStep).toBeDefined();
+            expect(runShardStep?.run).toBe('pnpm test:e2e --shard=${{ matrix.shard }}/12');
+            expect(String(runShardStep?.run)).not.toContain('--reporter');
+
+            const uploadBlobStep = e2eSteps.find((step) => step.name === 'Upload blob report');
+            expect(uploadBlobStep).toBeDefined();
+            expect(toObject(uploadBlobStep?.with, 'Upload blob report with').path).toBe('blob-report/');
+
+            const reportJob = getJob(workflows, 'nightly.yml', 'e2e-report');
+            const mergeStep = toArray(reportJob.steps, 'e2e-report steps')
+                .map((step) => toObject(step, 'e2e-report step'))
+                .find((step) => step.name === 'Merge into one report');
+            expect(mergeStep).toBeDefined();
+            expect(mergeStep?.run).toBe('pnpm exec playwright merge-reports --reporter=html all-blob-reports');
+        });
     });
 
     describe('bounded child process trees', () => {

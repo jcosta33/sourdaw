@@ -124,9 +124,17 @@ export default defineConfig({
     // A result that needed a retry is a flaky result and creates the same duty as a failure.
     retries: 0,
     workers: 1,
-    reporter: 'html',
+    // In CI, `list` prints each finished case with its status and duration as
+    // it completes while `blob` keeps the mergeable shard report; local runs
+    // keep `'html'`.
+    reporter: env.CI ? [['list'], ['blob']] : 'html',
     use: {
         baseURL: e2eOrigin(port),
+        // Bound each individual Playwright action so a missing control fails
+        // quickly instead of burning minutes of the long per-test timeout;
+        // per-call `{ timeout }` and per-file `test.use({ actionTimeout })`
+        // still override it.
+        actionTimeout: 15_000,
         trace: 'retain-on-failure',
         // Decorative motion would otherwise put a fixed wait into every boot:
         // the launch overlay's exit fade alone is 650 ms. The full-motion path
