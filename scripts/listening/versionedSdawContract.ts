@@ -78,7 +78,7 @@ function requireSafeRelativePath(value: unknown, label: string): string {
 
 function requireFiniteNumber(value: unknown, label: string): number {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new Error(`${label} must be a finite number.`);
+        throw new TypeError(`${label} must be a finite number.`);
     }
     return value;
 }

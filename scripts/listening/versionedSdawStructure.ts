@@ -108,21 +108,21 @@ function reqString(value: unknown, label: string): string {
 
 function reqBoolean(value: unknown, label: string): boolean {
     if (typeof value !== 'boolean') {
-        throw new Error(`${label} must be a boolean.`);
+        throw new TypeError(`${label} must be a boolean.`);
     }
     return value;
 }
 
 function reqNumber(value: unknown, label: string): number {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new Error(`${label} must be a finite number.`);
+        throw new TypeError(`${label} must be a finite number.`);
     }
     return value;
 }
 
 function reqArray(value: unknown, label: string): unknown[] {
     if (!Array.isArray(value)) {
-        throw new Error(`${label} must be an array.`);
+        throw new TypeError(`${label} must be an array.`);
     }
     return value;
 }

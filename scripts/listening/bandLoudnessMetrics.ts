@@ -43,7 +43,7 @@ function round4(value: number): number {
 
 function assertFiniteMetric(label: string, value: number): number {
     if (!Number.isFinite(value)) {
-        throw new Error(`Acoustic measurement produced non-finite ${label}: ${String(value)}`);
+        throw new TypeError(`Acoustic measurement produced non-finite ${label}: ${String(value)}`);
     }
     return round4(value);
 }
@@ -61,13 +61,11 @@ function validateInputAudio(channels: Channels, length: number, sampleRate: numb
     for (let channelIndex = 0; channelIndex < channels.length; channelIndex++) {
         const channel = channels[channelIndex]!;
         if (channel.length < length) {
-            throw new Error(
-                `Channel ${channelIndex} length (${channel.length}) is shorter than expected (${length}).`
-            );
+            throw new Error(`Channel ${channelIndex} length (${channel.length}) is shorter than expected (${length}).`);
         }
         for (let frame = 0; frame < length; frame++) {
             if (!Number.isFinite(channel[frame]!)) {
-                throw new Error(`Audio contains non-finite sample at channel ${channelIndex}, frame ${frame}.`);
+                throw new TypeError(`Audio contains non-finite sample at channel ${channelIndex}, frame ${frame}.`);
             }
         }
     }

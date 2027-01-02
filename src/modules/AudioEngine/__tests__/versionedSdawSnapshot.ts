@@ -62,7 +62,7 @@ export function extractProjectStructureSnapshot(): ProjectStructureSnapshot {
         }
         takeLanesByTrack.set(lane.trackId, current);
     }
-    const takeLanes = [...takeLanesByTrack.entries()].map(([trackId, data]) => ({
+    const takeLanes = Array.from(takeLanesByTrack.entries(), ([trackId, data]) => ({
         trackId,
         laneCount: data.laneCount,
         compRegionCount: data.compRegions.length,
