@@ -3087,7 +3087,7 @@ describe('ExportDialog', () => {
         });
         render(<ExportDialog open={true} onClose={vi.fn()} />);
         fireEvent.click(screen.getByRole('radio', { name: /stems/i }));
-        fireEvent.click(screen.getByRole('radio', { name: '−14 LUFS' }));
+        fireEvent.click(screen.getByRole('radio', { name: '32-bit' }));
         fireEvent.click(screen.getByRole('button', { name: /export stems/i }));
         await waitFor(() => {
             expect(mocks.exportStems).toHaveBeenCalledTimes(1);

@@ -56,6 +56,9 @@ type LoudnessProps = {
 const describeLoudnessTarget = (draft: ExportDialogDraftModel): string => {
     const target = `${withMinusSign(draft.targetLufs)} LUFS`;
     const ceiling = `${withMinusSign(padDecimal(draft.ceilingDbTp))} dBTP`;
+    if (draft.mode === 'stems') {
+        return `Measures the mix's programme loudness and inter-sample peaks, then applies one gain to all stems to reach ${target} without exceeding ${ceiling}. If the ceiling or a stem's peak limits that gain, the whole set ends up quieter than ${target} so their balance stays unchanged.`;
+    }
     return `Measures programme loudness and inter-sample peaks, then applies one gain to reach ${target} without exceeding ${ceiling}.`;
 };
 

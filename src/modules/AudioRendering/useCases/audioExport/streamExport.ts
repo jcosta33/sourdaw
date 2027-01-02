@@ -35,7 +35,7 @@ type StreamExportAudioOptions = {
     stemId?: string;
     /** `fileName` is the written file's name, empty where the picker did not say what was chosen. */
     onProgress: (format: DeliveryFormat, fraction: number, targetId: string, fileName: string) => void;
-    onLimited: (target: Target) => void;
+    onLimited: (target: Target, reason?: 'ceiling' | 'stem-peak') => void;
 };
 
 const SHIPPED_FORMATS: readonly string[] = ['wav', 'mp3', 'flac', 'ogg', 'opus'];
@@ -310,6 +310,58 @@ function assertShippedFormats(formatLists: readonly (readonly DeliveryFormat[])[
     }
 }
 
+async function prepareTargetPass(input: {
+    source: ExportAudioSource;
+    target: Target;
+    rate: number;
+    stemSet: ReturnType<typeof createStemSet> | undefined;
+    reportedCeiling: boolean;
+    onLimited: StreamExportAudioOptions['onLimited'];
+    checkCancelled: () => void;
+    signal?: AbortSignal;
+}) {
+    const { source, target, rate, stemSet, onLimited, checkCancelled, signal } = input;
+    let precomputedNormalization: Parameters<typeof prepareDeliveryTarget>[0]['precomputedNormalization'];
+    let limitedByStemPeak = false;
+    if (target.normalization === 'r128') {
+        const stemNorm = stemSet?.normalizationFor({
+            channels: target.channels,
+            sampleRate: rate,
+            targetLufs: target.targetLufs,
+            ceilingDbTp: target.ceilingDbTp,
+        });
+        precomputedNormalization = stemNorm;
+        limitedByStemPeak = stemNorm?.limitedByStemPeak ?? false;
+    }
+    // Each codec rate starts at the borrowed render, never previously converted PCM.
+    const prepared = await awaitExportOperation(
+        prepareDeliveryTarget({
+            source,
+            target: {
+                sampleRate: rate,
+                channels: target.channels,
+                normalization: target.normalization,
+                targetLufs: target.targetLufs,
+                ceilingDbTp: target.ceilingDbTp,
+            },
+            precomputedNormalization,
+            checkCancelled,
+        }),
+        signal
+    );
+    let reportedCeiling = input.reportedCeiling;
+    if (!reportedCeiling) {
+        if (precomputedNormalization?.limitedByCeiling || prepared.normalization?.limitedByCeiling) {
+            reportedCeiling = true;
+            onLimited(target, 'ceiling');
+        } else if (limitedByStemPeak) {
+            reportedCeiling = true;
+            onLimited(target, 'stem-peak');
+        }
+    }
+    return { prepared, reportedCeiling };
+}
+
 /** Storage precedes rendering; each borrowed render drains all targets before its owner continues. */
 export async function streamExport(input: StreamExportInput) {
     const targets = 'targets' in input ? copyTargets(input.targets) : undefined;
@@ -349,26 +401,19 @@ export async function streamExport(input: StreamExportInput) {
                     input.checkCancelled();
                     const rate = resolveDeliveryRate(format, target.sampleRate);
                     if (rate !== preparedRate) {
-                        // Each codec rate starts at the borrowed render, never previously converted PCM.
-                        prepared = await awaitExportOperation(
-                            prepareDeliveryTarget({
-                                source: options.source,
-                                target: {
-                                    sampleRate: rate,
-                                    channels: target.channels,
-                                    normalization: target.normalization,
-                                    targetLufs: target.targetLufs,
-                                    ceilingDbTp: target.ceilingDbTp,
-                                },
-                                checkCancelled: input.checkCancelled,
-                            }),
-                            input.signal
-                        );
+                        const result = await prepareTargetPass({
+                            source: options.source,
+                            target,
+                            rate,
+                            stemSet,
+                            reportedCeiling,
+                            onLimited: options.onLimited,
+                            checkCancelled: input.checkCancelled,
+                            signal: input.signal,
+                        });
+                        prepared = result.prepared;
+                        reportedCeiling = result.reportedCeiling;
                         preparedRate = rate;
-                        if (prepared.normalization?.limitedByCeiling && !reportedCeiling) {
-                            reportedCeiling = true;
-                            options.onLimited(target);
-                        }
                     }
                     if (!prepared) {
                         throw new Error('Export PCM preparation is unavailable.');

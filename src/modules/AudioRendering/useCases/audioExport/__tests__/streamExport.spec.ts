@@ -7,8 +7,10 @@ import { pathToFileURL } from 'node:url';
 import { unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { measureIntegratedLoudness } from '#/utils/audioMetering/measureIntegratedLoudness';
 import { measureTruePeak } from '#/utils/audioMetering/measureTruePeak';
 
+import { installStemSpoolStorage } from '../../../__tests__/installStemSpoolStorage';
 import { DELIVERY_PRESETS } from '../../../models/DeliveryPresets';
 import { type WavLoudnessReport } from '../../../models/ExportLoudnessReport';
 import { createDeliveryPcmSource } from '../../../repositories/audioEncoders/createDeliveryPcmSource';
@@ -389,7 +391,10 @@ describe('multi-target actual output', () => {
         expect(peakDb('ceiling-1')).toBeLessThanOrEqual(-10);
         expect(peakDb('ceiling-1')).toBeGreaterThan(-11);
         expect(onLimited).toHaveBeenCalledTimes(1);
-        expect(onLimited).toHaveBeenCalledWith(expect.objectContaining({ id: 'ceiling-1', ceilingDbTp: -10 }));
+        expect(onLimited).toHaveBeenCalledWith(
+            expect.objectContaining({ id: 'ceiling-1', ceilingDbTp: -10 }),
+            'ceiling'
+        );
     });
     it('feeds a target Opus pass 48 kHz PCM while its other formats keep the target rate', async () => {
         useRealOggWorkerTransport();
@@ -897,5 +902,238 @@ describe('peaks above full scale', () => {
 
         expect(left).toEqual(samples);
         expect(lowered).toEqual([]);
+    });
+});
+
+describe('loudness-normalised stem exports', () => {
+    beforeEach(useRealOggWorkerTransport);
+
+    function stemTone(hz: number, amplitude: number, frames = 48_000) {
+        const pcm = [0, 1].map((channel) =>
+            Float32Array.from(
+                { length: frames },
+                (_, frame) => amplitude * Math.sin((2 * Math.PI * hz * frame) / 48_000 + channel * 0.37)
+            )
+        );
+        return {
+            length: frames,
+            numberOfChannels: 2,
+            sampleRate: 48_000,
+            pcm,
+            getChannelData: (channel: number) => pcm[channel]!,
+        };
+    }
+
+    function interleaveStem(pcm: readonly Float32Array[], length: number): Float32Array {
+        return Float32Array.from({ length: length * 2 }, (_, index) => pcm[index % 2]![Math.floor(index / 2)]!);
+    }
+
+    function gainBetween(written: Float32Array, source: Float32Array): number {
+        let dot = 0;
+        let energy = 0;
+        for (let i = 0; i < written.length; i++) {
+            dot += written[i]! * source[i]!;
+            energy += source[i]! * source[i]!;
+        }
+        return dot / energy;
+    }
+
+    it('applies one mix-derived gain across stems for all formats and sums to -14 LUFS', async () => {
+        const storage = installStemSpoolStorage();
+        try {
+            const sink = browserOutput();
+            const quiet = stemTone(431, 0.02);
+            const loud = stemTone(733, 0.1);
+            const targets = resolveDeliveryTargets({
+                targets: [
+                    {
+                        id: 'pcm24',
+                        name: 'All 24-bit',
+                        settings: {
+                            formats: ['wav', 'flac', 'mp3', 'ogg', 'opus'],
+                            sampleRate: 48_000,
+                            bitDepth: 24,
+                            channels: 2,
+                            mp3BitRate: 192,
+                            normalization: 'r128',
+                            targetLufs: -14,
+                            ceilingDbTp: -1,
+                        },
+                        dither: { mode: 'none' },
+                    },
+                    {
+                        id: 'float32',
+                        name: 'Float 32',
+                        settings: {
+                            formats: ['wav'],
+                            sampleRate: 48_000,
+                            bitDepth: 32,
+                            channels: 2,
+                            mp3BitRate: 192,
+                            normalization: 'r128',
+                            targetLufs: -14,
+                            ceilingDbTp: -1,
+                        },
+                        dither: { mode: 'none' },
+                    },
+                ],
+            });
+            const output = await streamExport({
+                targets,
+                destination: {
+                    kind: 'browser',
+                    suggestedName: 'stems.zip',
+                    extension: '.zip',
+                    mime: 'application/zip',
+                    archive: true,
+                },
+                exportMode: 'stems',
+                checkCancelled: () => {},
+            });
+            const stemSet = output.holdStems(async (source, stem) => {
+                await output.writeAudio({
+                    source,
+                    name: stem.name,
+                    stemId: stem.stemId,
+                    onProgress: () => {},
+                    onLimited: () => {},
+                });
+            });
+            await stemSet.plan({ stemCount: 2, frameCount: quiet.length, channelCount: 2 });
+            await stemSet.add(quiet, { name: 'Quiet', stemId: 'quiet', index: 0, total: 2 });
+            await stemSet.add(loud, { name: 'Loud', stemId: 'loud', index: 1, total: 2 });
+            await stemSet.writeHeld();
+            await output.commit(() => {});
+            await stemSet.dispose();
+
+            const entries = unzipSync(joinBytes(sink.chunks));
+            expect(Object.keys(entries)).toEqual(
+                expect.arrayContaining([
+                    'Quiet__pcm24.wav',
+                    'Quiet__pcm24.flac',
+                    'Quiet__pcm24.mp3',
+                    'Quiet__pcm24.ogg',
+                    'Quiet__pcm24.opus',
+                    'Quiet__float32.wav',
+                    'Loud__pcm24.wav',
+                    'Loud__pcm24.flac',
+                    'Loud__pcm24.mp3',
+                    'Loud__pcm24.ogg',
+                    'Loud__pcm24.opus',
+                    'Loud__float32.wav',
+                ])
+            );
+
+            const wasmDecoder = await decoder();
+            for (const targetId of ['pcm24', 'float32'] as const) {
+                const quietDecoded = wasmDecoder.decode_audio_bytes(entries[`Quiet__${targetId}.wav`]!).take_samples();
+                const loudDecoded = wasmDecoder.decode_audio_bytes(entries[`Loud__${targetId}.wav`]!).take_samples();
+                const quietGain = gainBetween(quietDecoded, interleaveStem(quiet.pcm, quiet.length));
+                const loudGain = gainBetween(loudDecoded, interleaveStem(loud.pcm, loud.length));
+                expect(quietGain).toBeCloseTo(loudGain, 4);
+
+                const summed = [0, 1].map((channel) =>
+                    Float32Array.from(
+                        { length: quiet.length },
+                        (_, frame) => quietDecoded[frame * 2 + channel]! + loudDecoded[frame * 2 + channel]!
+                    )
+                );
+                const lufs = measureIntegratedLoudness({ channels: summed, length: quiet.length, sampleRate: 48_000 });
+                expect(lufs).toBeCloseTo(-14, 1);
+            }
+            for (const [format, precision] of [
+                ['flac', 4],
+                ['ogg', 2],
+            ] as const) {
+                const quietDecoded = wasmDecoder.decode_audio_bytes(entries[`Quiet__pcm24.${format}`]!).take_samples();
+                const loudDecoded = wasmDecoder.decode_audio_bytes(entries[`Loud__pcm24.${format}`]!).take_samples();
+                expect(gainBetween(quietDecoded, interleaveStem(quiet.pcm, quiet.length))).toBeCloseTo(
+                    gainBetween(loudDecoded, interleaveStem(loud.pcm, loud.length)),
+                    precision
+                );
+            }
+            expect(storage.files()).toEqual([]);
+        } finally {
+            storage.restore();
+        }
+    });
+
+    it('writes matching WAV loudness reports for normalised stems summed to -14 LUFS', async () => {
+        const storage = installStemSpoolStorage();
+        try {
+            const sink = browserOutput();
+            const quiet = stemTone(431, 0.02);
+            const loud = stemTone(733, 0.1);
+            const targets = wavReportTargets({
+                normalization: 'r128',
+                targetLufs: -14,
+                ceilingDbTp: -1,
+                dither: { mode: 'none' },
+            });
+            const output = await streamExport({
+                targets,
+                destination: {
+                    kind: 'browser',
+                    suggestedName: 'stems.zip',
+                    extension: '.zip',
+                    mime: 'application/zip',
+                    archive: true,
+                },
+                includeWavLoudnessReports: true,
+                exportMode: 'stems',
+                checkCancelled: () => {},
+            });
+            const stemSet = output.holdStems(async (source, stem) => {
+                await output.writeAudio({
+                    source,
+                    name: stem.name,
+                    stemId: stem.stemId,
+                    onProgress: () => {},
+                    onLimited: () => {},
+                });
+            });
+            await stemSet.plan({ stemCount: 2, frameCount: quiet.length, channelCount: 2 });
+            await stemSet.add(quiet, { name: 'Quiet', stemId: 'track-quiet', index: 0, total: 2 });
+            await stemSet.add(loud, { name: 'Loud', stemId: 'track-loud', index: 1, total: 2 });
+            await stemSet.writeHeld();
+            await output.commit(() => {});
+            await stemSet.dispose();
+
+            const entries = unzipSync(joinBytes(sink.chunks));
+            expectReportDescribes(
+                entries['Quiet.wav.loudness.json']!,
+                entries['Quiet.wav']!,
+                'Quiet.wav',
+                'track-quiet',
+                targets[0]
+            );
+            expectReportDescribes(
+                entries['Loud.wav.loudness.json']!,
+                entries['Loud.wav']!,
+                'Loud.wav',
+                'track-loud',
+                targets[0]
+            );
+
+            const wasmDecoder = await decoder();
+            const quietDecoded = wasmDecoder.decode_audio_bytes(entries['Quiet.wav']!).take_samples();
+            const loudDecoded = wasmDecoder.decode_audio_bytes(entries['Loud.wav']!).take_samples();
+            expect(gainBetween(quietDecoded, interleaveStem(quiet.pcm, quiet.length))).toBeCloseTo(
+                gainBetween(loudDecoded, interleaveStem(loud.pcm, loud.length)),
+                4
+            );
+            const summed = [0, 1].map((channel) =>
+                Float32Array.from(
+                    { length: quiet.length },
+                    (_, frame) => quietDecoded[frame * 2 + channel]! + loudDecoded[frame * 2 + channel]!
+                )
+            );
+            expect(
+                measureIntegratedLoudness({ channels: summed, length: quiet.length, sampleRate: 48_000 })
+            ).toBeCloseTo(-14, 1);
+            expect(output.reportedFiles()).toBe(2);
+        } finally {
+            storage.restore();
+        }
     });
 });

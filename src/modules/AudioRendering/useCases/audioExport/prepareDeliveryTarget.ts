@@ -65,32 +65,14 @@ async function replayInBlocks(
     checkCancelled();
 }
 
-/**
- * Meter converted target PCM in bounded blocks, then use the existing single-gain law. This is where a
- * file's peak is measured: after rate and channel conversion, before gain and dither. An un-normalised
- * source that carries a `setPeak` is not read at all, since its gain can only answer to that.
- */
-export async function prepareDeliveryTarget(input: {
-    source: ExportAudioSource;
-    target: {
-        sampleRate: number;
-        channels: number;
-        normalization: 'off' | 'r128';
-        targetLufs: number;
-        ceilingDbTp: number;
-    };
+async function meterDeliverySource(input: {
+    source: ReturnType<typeof createDeliveryPcmSource>;
+    sourceGain: number;
+    target: { normalization: 'off' | 'r128'; targetLufs: number; ceilingDbTp: number };
+    existingSetPeak: number | undefined;
     checkCancelled: () => void;
 }) {
-    const { target, checkCancelled } = input;
-    const source = createDeliveryPcmSource({
-        source: input.source,
-        sampleRate: target.sampleRate,
-        channels: target.channels,
-    });
-    const sourceGain = source.gain ?? 1;
-    if (!Number.isFinite(sourceGain) || sourceGain < 0) {
-        throw new Error('Invalid delivery PCM gain.');
-    }
+    const { source, sourceGain, target, existingSetPeak, checkCancelled } = input;
     let samplePeak: number | undefined;
     const truePeak = createTruePeakAccumulator(source.numberOfChannels);
     const replay = async (relativeGatePower?: number) => {
@@ -122,7 +104,7 @@ export async function prepareDeliveryTarget(input: {
         return loudness;
     };
     // A normalised file answers to its own loudness target, never to the set it travels with.
-    const setPeak = target.normalization === 'off' ? input.source.setPeak : undefined;
+    const setPeak = target.normalization === 'off' ? existingSetPeak : undefined;
     checkCancelled();
     let first: Awaited<ReturnType<typeof replay>>;
     if (setPeak === undefined) {
@@ -140,6 +122,66 @@ export async function prepareDeliveryTarget(input: {
             measurements: { integratedLufs: second.integratedLufs(), truePeak: truePeak.finish() },
         });
     }
+    return { samplePeak, setPeak, normalization };
+}
+
+/**
+ * Meter converted target PCM in bounded blocks, then use the existing single-gain law. This is where a
+ * file's peak is measured: after rate and channel conversion, before gain and dither. An un-normalised
+ * source that carries a `setPeak` is not read at all, since its gain can only answer to that.
+ */
+export async function prepareDeliveryTarget(input: {
+    source: ExportAudioSource;
+    target: {
+        sampleRate: number;
+        channels: number;
+        normalization: 'off' | 'r128';
+        targetLufs: number;
+        ceilingDbTp: number;
+    };
+    precomputedNormalization?: {
+        measuredLufs: number | null;
+        measuredTruePeakDbTp: number | null;
+        appliedGain: number;
+        limitedByCeiling: boolean;
+        setPeak: number;
+    };
+    checkCancelled: () => void;
+}) {
+    const { target, precomputedNormalization, checkCancelled } = input;
+    const source = createDeliveryPcmSource({
+        source: input.source,
+        sampleRate: target.sampleRate,
+        channels: target.channels,
+    });
+    const sourceGain = source.gain ?? 1;
+    if (!Number.isFinite(sourceGain) || sourceGain < 0) {
+        throw new Error('Invalid delivery PCM gain.');
+    }
+    if (target.normalization === 'r128' && precomputedNormalization) {
+        checkCancelled();
+        return {
+            source: createPreparedSource(source, {
+                samplePeak: undefined,
+                setPeak: precomputedNormalization.setPeak,
+                gain: sourceGain * precomputedNormalization.appliedGain,
+                normalized: true,
+            }),
+            normalization: {
+                measuredLufs: precomputedNormalization.measuredLufs,
+                measuredTruePeakDbTp: precomputedNormalization.measuredTruePeakDbTp,
+                appliedGain: precomputedNormalization.appliedGain,
+                limitedByCeiling: precomputedNormalization.limitedByCeiling,
+            },
+        };
+    }
+    const { samplePeak, setPeak, normalization } = await meterDeliverySource({
+        source,
+        sourceGain,
+        target,
+        existingSetPeak: input.source.setPeak,
+        checkCancelled,
+    });
     // AudioBuffer's PCM access lives on its prototype and requires its original receiver.
     const prepared = createPreparedSource(source, {
         samplePeak,
