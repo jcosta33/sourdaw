@@ -13,6 +13,7 @@ import { type SidechainRouteSnapshot } from '../../events/arrangementTrackSnapsh
 import { captureTrackRemovalRuntimeAuthority } from '../../useCases/captureTrackRemovalRuntimeAuthority';
 import { captureDeviceSidechainHistory } from '../../useCases/device/captureDeviceSidechainHistory';
 import { captureClipReplayPublication } from '../clip/captureClipReplayPublication';
+import { withSidechainSoloReconciliation } from './withSidechainSoloReconciliation';
 
 type RemoveDeviceAction = Extract<AppAction, { type: 'removeDevice' }>;
 type RestoreDeviceAction = Extract<AppAction, { type: 'restoreDevice' }>;
@@ -149,12 +150,16 @@ function stageSidechainRemovalEffects(
     const afterCommit: HandlerAfterCommit[] = [];
     const afterAmbiguousCommit: HandlerAfterCommit[] = [];
     for (const route of routes) {
-        const removal = removeSidechainRouteSnapshot(route);
+        const removal = withSidechainSoloReconciliation(
+            removeSidechainRouteSnapshot({ ...route, tap: route.tap ?? 'post-fader' })
+        );
         if (removal.status !== 'written') {
             return { status: 'conflict' };
         }
         if (removal.afterCommit) {
             afterCommit.push(removal.afterCommit);
+        }
+        if (removal.afterAmbiguousCommit) {
             afterAmbiguousCommit.push(removal.afterAmbiguousCommit);
         }
     }

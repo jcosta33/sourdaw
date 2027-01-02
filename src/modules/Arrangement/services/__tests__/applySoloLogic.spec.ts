@@ -1195,11 +1195,11 @@ describe('applySoloLogic', () => {
                 sidechainRoutes: [{ sourceTrackId: 'kick', targetTrackId: 'bass' }],
             });
 
-            expect(result.actions).toContainEqual({ type: 'setSoloGated', trackId: 'kick', soloGated: false });
-            expect(result.actions).toContainEqual({ type: 'setSoloGated', trackId: 'other', soloGated: true });
+            expect(result.actions).toContainEqual({ type: 'setMute', trackId: 'kick', muted: false });
+            expect(result.actions).toContainEqual({ type: 'setMute', trackId: 'other', muted: true });
             expect(result.sendAudition.ungatedFeederTrackIds).toEqual(new Set(['kick']));
             expect(result.sendAudition.directOutputMutedTrackIds).toEqual(new Set(['kick']));
-            expect(result.sendAudition.allowedSendBusIdsByTrackId.get('kick')).not.toContain('reverb');
+            expect(result.sendAudition.allowedSendBusIdsByTrackId.get('kick')?.has('reverb')).toBe(false);
             expect(result.soloGatedTrackIds.has('kick')).toBe(true);
             expect(result.soloGatedTrackIds.has('bass')).toBe(false);
         });
@@ -1219,7 +1219,7 @@ describe('applySoloLogic', () => {
                 sidechainRoutes: [{ sourceTrackId: 'kick', targetTrackId: 'bass' }],
             });
 
-            expect(result.actions).toContainEqual({ type: 'setSoloGated', trackId: 'kick', soloGated: false });
+            expect(result.actions).toContainEqual({ type: 'setMute', trackId: 'kick', muted: false });
             expect(result.sendAudition.directOutputMutedTrackIds.has('kick')).toBe(false);
             expect(result.soloGatedTrackIds.has('kick')).toBe(false);
         });

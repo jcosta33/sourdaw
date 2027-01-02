@@ -7,7 +7,7 @@ import {
     type SoloMode,
 } from '../services/applySoloLogic';
 
-export type { SoloMode };
+export type { SendAuditionFeederPlan, SoloMode };
 
 /**
  * Effective-audibility read model (mute ∪ solo).

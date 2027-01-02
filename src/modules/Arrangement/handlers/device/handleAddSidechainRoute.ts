@@ -13,8 +13,9 @@ import { describeClapDetectorRoute, resolveClapDetectorRoute } from './resolveCl
 import { isValidSidechainTap, withSidechainSoloReconciliation } from './withSidechainSoloReconciliation';
 
 type AddSidechainRouteAction = Extract<AppAction, { type: 'addSidechainRoute' }>;
+type ResolvedSidechainRoute = Omit<SidechainRouteSnapshot, 'tap'> & { readonly tap: 'pre-fader' | 'post-fader' };
 type RouteResolution =
-    { status: 'resolved'; route: SidechainRouteSnapshot } | { status: 'absent' } | { status: 'conflict' };
+    { status: 'resolved'; route: ResolvedSidechainRoute } | { status: 'absent' } | { status: 'conflict' };
 
 function tracksAreProtected(action: AddSidechainRouteAction): boolean {
     const tracks = getTrackStoreState()?.tracks;
@@ -75,7 +76,11 @@ function hasInvalidExplicitRouteFields(action: AddSidechainRouteAction): boolean
     );
 }
 
-function resolveRoute(action: AddSidechainRouteAction, tracks: readonly Track[] | undefined): RouteResolution {
+function resolveRoute(
+    action: AddSidechainRouteAction,
+    tracks: readonly Track[] | undefined,
+    context?: HandlerValidationContext
+): RouteResolution {
     if (hasInvalidExplicitRouteFields(action)) {
         return { status: 'conflict' };
     }
@@ -101,7 +106,9 @@ function resolveRoute(action: AddSidechainRouteAction, tracks: readonly Track[] 
         return { status: 'conflict' };
     }
     const gain = action.payload.gain ?? 1;
-    const tap = action.payload.tap ?? 'pre-fader';
+    const defaultTap =
+        context?.replaysRecordedHistory === true && hasCompleteSnapshot(action) ? 'post-fader' : 'pre-fader';
+    const tap = action.payload.tap ?? defaultTap;
     action.payload.routeId = routeId;
     action.payload.targetDeviceId = targetDeviceId;
     action.payload.targetParameterId = targetParameterId;
@@ -145,9 +152,9 @@ function validateRoute(action: AddSidechainRouteAction, context?: HandlerValidat
                 const track = getPlannedTrackState(context, trackId);
                 return track ? [track] : [];
             });
-            return resolveRoute(action, tracks).status !== 'conflict';
+            return resolveRoute(action, tracks, context).status !== 'conflict';
         }
-        return resolveRoute(action, getTrackStoreState()?.tracks).status !== 'conflict';
+        return resolveRoute(action, getTrackStoreState()?.tracks, context).status !== 'conflict';
     }
     return resolveClapDetectorRoute(action) !== null && !tracksAreProtected(action);
 }
@@ -167,7 +174,7 @@ function hasCompleteSnapshot(action: AddSidechainRouteAction): boolean {
         targetParameterId.trim().length > 0 &&
         typeof gain === 'number' &&
         Number.isFinite(gain) &&
-        isValidSidechainTap(tap)
+        (tap === undefined || isValidSidechainTap(tap))
     );
 }
 
@@ -200,7 +207,7 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
             const route = resolveClapDetectorRoute(action);
             return route && !tracksAreProtected(action) ? addSidechainRouteSnapshot(route) : { status: 'conflict' };
         }
-        const resolution = resolveRoute(action, getTrackStoreState()?.tracks);
+        const resolution = resolveRoute(action, getTrackStoreState()?.tracks, context);
         if (resolution.status === 'absent') {
             return { status: 'no-write' };
         }
@@ -218,7 +225,7 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
         if (action.payload.clapDetector !== undefined) {
             return describeClapDetectorRoute(action);
         }
-        const resolution = resolveRoute(action, getTrackStoreState()?.tracks);
+        const resolution = resolveRoute(action, getTrackStoreState()?.tracks, context);
         if (resolution.status !== 'resolved') {
             return {
                 label: 'Add sidechain route',

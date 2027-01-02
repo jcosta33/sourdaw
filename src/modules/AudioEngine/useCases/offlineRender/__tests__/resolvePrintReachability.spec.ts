@@ -56,13 +56,25 @@ describe('resolvePrintReachability', () => {
                 {
                     sourceTrackId: 'pre-key',
                     targetTrackId: 'target',
-                    targetDeviceId: 'comp-1',
+                    targetDevice: {
+                        id: 'comp-1',
+                        name: 'Sidechain',
+                        type: 'builtin-sidechain-compressor',
+                        bypassed: false,
+                        parameterValues: {},
+                    },
                     tap: 'pre-fader',
                 },
                 {
                     sourceTrackId: 'post-key',
                     targetTrackId: 'target',
-                    targetDeviceId: 'comp-2',
+                    targetDevice: {
+                        id: 'comp-2',
+                        name: 'Sidechain',
+                        type: 'builtin-sidechain-compressor',
+                        bypassed: false,
+                        parameterValues: {},
+                    },
                     tap: 'post-fader',
                 },
             ],
@@ -87,7 +99,13 @@ describe('resolvePrintReachability', () => {
                 {
                     sourceTrackId: 'gated-key',
                     targetTrackId: 'target',
-                    targetDeviceId: 'comp-1',
+                    targetDevice: {
+                        id: 'comp-1',
+                        name: 'Sidechain',
+                        type: 'builtin-sidechain-compressor',
+                        bypassed: false,
+                        parameterValues: {},
+                    },
                     tap: 'pre-fader',
                 },
             ],

@@ -274,9 +274,9 @@ describe('drum bus prompt workflow', () => {
         const routeIds = sidechainStore.value?.routes.map((route) => route.id) ?? [];
         expect(routeIds).toHaveLength(3);
         expect(runtimeMocks.wireSidechainRoute.mock.calls).toEqual([
-            ['track-kick', 'track-bass-synth', 'device-bass-comp-a'],
-            ['track-kick', 'track-bass-synth', 'device-bass-comp-b'],
-            ['track-kick', 'track-bass-di', 'device-bass-di-comp'],
+            ['track-kick', 'track-bass-synth', 'device-bass-comp-a', 'pre-fader'],
+            ['track-kick', 'track-bass-synth', 'device-bass-comp-b', 'pre-fader'],
+            ['track-kick', 'track-bass-di', 'device-bass-di-comp', 'pre-fader'],
         ]);
         const receipt = chatStore.value?.messages.find(
             (message) => message.pendingActionConfirmationId === confirmation?.id
@@ -488,9 +488,9 @@ describe('drum bus prompt workflow', () => {
             }),
         ]);
         expect(runtimeMocks.wireSidechainRoute.mock.calls).toEqual([
-            ['track-kick', 'track-bass-synth', 'device-bass-comp-a'],
-            ['track-kick', 'track-bass-synth', 'device-bass-comp-b'],
-            ['track-kick', 'track-bass-di', 'device-bass-di-comp'],
+            ['track-kick', 'track-bass-synth', 'device-bass-comp-a', 'pre-fader'],
+            ['track-kick', 'track-bass-synth', 'device-bass-comp-b', 'pre-fader'],
+            ['track-kick', 'track-bass-di', 'device-bass-di-comp', 'pre-fader'],
         ]);
         const receipt = chatStore.value?.messages.find(
             (message) => message.pendingActionConfirmationId === confirmation?.id
@@ -613,6 +613,7 @@ describe('drum bus prompt workflow', () => {
             targetDeviceId: 'device-bass-comp-b',
             targetParameterId: 'threshold',
             gain: 0.5,
+            tap: 'pre-fader' as const,
         };
         sidechainStore.set({ routes: [collaboratorRoute] });
         settleFixtureProjectWrites();
@@ -860,6 +861,7 @@ describe('drum bus prompt workflow', () => {
                     targetDeviceId: 'device-bass-comp-a',
                     targetParameterId: 'threshold',
                     gain: 1,
+                    tap: 'pre-fader',
                 },
             ],
         });
@@ -898,6 +900,7 @@ describe('drum bus prompt workflow', () => {
             targetDeviceId: 'device-bass-comp-b',
             targetParameterId: 'threshold',
             gain: 0.5,
+            tap: 'pre-fader' as const,
         };
         sidechainStore.set({ routes: [collaboratorRoute] });
         settleFixtureProjectWrites();

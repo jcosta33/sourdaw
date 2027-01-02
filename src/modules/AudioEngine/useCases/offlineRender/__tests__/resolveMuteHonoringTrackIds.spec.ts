@@ -8,13 +8,25 @@ describe('resolveMuteHonoringTrackIds', () => {
             {
                 sourceTrackId: 'kick-pre',
                 targetTrackId: 'bass',
-                targetDeviceId: 'comp-pre',
+                targetDevice: {
+                    id: 'comp-pre',
+                    name: 'Sidechain',
+                    type: 'builtin-sidechain-compressor',
+                    bypassed: false,
+                    parameterValues: {},
+                },
                 tap: 'pre-fader',
             },
             {
                 sourceTrackId: 'snare-post',
                 targetTrackId: 'bass',
-                targetDeviceId: 'comp-post',
+                targetDevice: {
+                    id: 'comp-post',
+                    name: 'Sidechain',
+                    type: 'builtin-sidechain-compressor',
+                    bypassed: false,
+                    parameterValues: {},
+                },
                 tap: 'post-fader',
             },
         ]);

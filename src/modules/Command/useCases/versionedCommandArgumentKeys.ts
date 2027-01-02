@@ -6144,7 +6144,7 @@ const schemaDefinitions = [
             targetParameterId: 1,
             targetTrackId: 1,
         },
-        required: ['gain', 'id', 'sourceTrackId', 'tap', 'targetDeviceId', 'targetParameterId', 'targetTrackId'],
+        required: ['gain', 'id', 'sourceTrackId', 'targetDeviceId', 'targetParameterId', 'targetTrackId'],
         additionalProperties: false,
     },
     {

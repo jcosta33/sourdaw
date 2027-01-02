@@ -114,6 +114,10 @@ function isRouteTapChangeBlocked(
     return sourceTrack?.frozen === true || sourceTrack?.clips.some((clip) => clip.locked) === true;
 }
 
+function parseSidechainTap(value: string): SidechainRoute['tap'] | null {
+    return value === 'pre-fader' || value === 'post-fader' ? value : null;
+}
+
 function dispatchTapChange(route: SidechainRoute, nextTap: SidechainRoute['tap']): void {
     if (route.tap === nextTap) {
         return;
@@ -302,9 +306,12 @@ const MultiRouteKeyStatus = ({
                                     data-testid={`sidechain-tap-select-${route.id}`}
                                     value={route.tap}
                                     disabled={tapDisabled}
-                                    onChange={(event) =>
-                                        dispatchTapChange(route, event.target.value as SidechainRoute['tap'])
-                                    }
+                                    onChange={(event) => {
+                                        const nextTap = parseSidechainTap(event.target.value);
+                                        if (nextTap) {
+                                            dispatchTapChange(route, nextTap);
+                                        }
+                                    }}
                                 >
                                     <option value="pre-fader">Pre-fader</option>
                                     <option value="post-fader">Post-fader</option>
@@ -489,7 +496,12 @@ const SidechainTapSelect = ({
                 className="min-w-0 flex-1"
                 value={soleRoute.tap}
                 disabled={disabled}
-                onChange={(event) => dispatchTapChange(soleRoute, event.target.value as SidechainRoute['tap'])}
+                onChange={(event) => {
+                    const nextTap = parseSidechainTap(event.target.value);
+                    if (nextTap) {
+                        dispatchTapChange(soleRoute, nextTap);
+                    }
+                }}
             >
                 <option value="pre-fader">Pre-fader</option>
                 <option value="post-fader">Post-fader</option>

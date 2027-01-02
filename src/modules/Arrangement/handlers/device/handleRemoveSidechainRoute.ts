@@ -30,7 +30,8 @@ function hasSnapshotBaseFields(action: RemoveSidechainRouteAction): boolean {
 }
 
 function hasCompleteSnapshot(action: RemoveSidechainRouteAction): boolean {
-    return hasSnapshotBaseFields(action) && isValidSidechainTap(action.payload.tap);
+    const { tap } = action.payload;
+    return hasSnapshotBaseFields(action) && (tap === undefined || isValidSidechainTap(tap));
 }
 
 function resolveRoute(action: RemoveSidechainRouteAction): RouteResolution {

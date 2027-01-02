@@ -12,6 +12,7 @@ import { runAllAsyncEffects } from '#/utils/runEffects';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { captureTrackRemovalRuntimeAuthority } from '../../useCases/captureTrackRemovalRuntimeAuthority';
+import { withSidechainSoloReconciliation } from './withSidechainSoloReconciliation';
 import { captureDeviceHistoryCommitValidation } from '../../useCases/device/captureDeviceHistoryCommitValidation';
 import { captureDeviceSidechainHistory } from '../../useCases/device/captureDeviceSidechainHistory';
 import { getDevicePatchOwnerIncarnation } from '../../useCases/device/getDevicePatchOwnerIncarnation';
@@ -187,12 +188,16 @@ function stageSidechainRestoreEffects(
     const afterCommit: HandlerAfterCommit[] = [];
     const afterAmbiguousCommit: HandlerAfterCommit[] = [];
     for (const route of routes) {
-        const restoration = addSidechainRouteSnapshot(route);
+        const restoration = withSidechainSoloReconciliation(
+            addSidechainRouteSnapshot({ ...route, tap: route.tap ?? 'post-fader' })
+        );
         if (restoration.status !== 'written') {
             return { status: 'conflict' };
         }
         if (restoration.afterCommit) {
             afterCommit.push(restoration.afterCommit);
+        }
+        if (restoration.afterAmbiguousCommit) {
             afterAmbiguousCommit.push(restoration.afterAmbiguousCommit);
         }
     }

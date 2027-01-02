@@ -1,4 +1,4 @@
-import { deriveEffectiveAudibility } from '#/modules/Arrangement/stores';
+import { type SendAuditionFeederPlan, deriveEffectiveAudibility } from '#/modules/Arrangement/stores';
 
 import { hostsPadOutputs } from '../deviceCapabilities/hostsPadOutputs';
 
@@ -32,14 +32,31 @@ export function resolveOfflineMixAudibility(input: ReturnType<typeof captureOffl
             .filter((track) => track.kind === 'folder' && track.devices.some((device) => hostsPadOutputs(device.type)))
             .map((track) => track.id)
     );
-    const { audibleByTrackId, soloGatedByTrackId, withheldPadTrackIds, withheldPadHostTrackIds, sendAudition } =
-        deriveEffectiveAudibility({
-            tracks: projectTracks,
-            soloMode: input.soloMode,
-            stripTrackIds,
-            padHostTrackIds,
-            sidechainRoutes: input.scheduling.latency.routes,
-        });
+    const renderableTrackIds = new Set(allRenderableTracks.map((track) => track.id));
+    const hasRenderableSidechainRoutes = input.scheduling.latency.routes.some(
+        (route) => renderableTrackIds.has(route.sourceTrackId) && renderableTrackIds.has(route.targetTrackId)
+    );
+    const {
+        audibleByTrackId,
+        soloGatedByTrackId,
+        withheldPadTrackIds,
+        withheldPadHostTrackIds,
+        sendAudition: rawSendAudition,
+    } = deriveEffectiveAudibility({
+        tracks: projectTracks,
+        soloMode: input.soloMode,
+        stripTrackIds,
+        padHostTrackIds,
+        sidechainRoutes: hasRenderableSidechainRoutes ? input.scheduling.latency.routes : undefined,
+    });
+    const sendAudition: SendAuditionFeederPlan = hasRenderableSidechainRoutes
+        ? rawSendAudition
+        : {
+              ungatedFeederTrackIds: new Set(),
+              feederMutedByTrackId: new Map(),
+              directOutputMutedTrackIds: new Set(),
+              allowedSendBusIdsByTrackId: new Map(),
+          };
     const sourceTracks = allRenderableTracks.filter((track) => audibleByTrackId.get(track.id) ?? !track.muted);
     // FX-8 — a muted track is silenced by its own `postFaderGain`, which sits
     // downstream of the pre-fader send tap. Live, that leaves its pre-fader
@@ -56,7 +73,6 @@ export function resolveOfflineMixAudibility(input: ReturnType<typeof captureOffl
     const busTrackIds = new Set(allRenderableTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
     const trackTrackIds = new Set(allRenderableTracks.filter((track) => track.kind !== 'bus').map((track) => track.id));
     const sourceTrackIds = new Set(sourceTracks.map((track) => track.id));
-    const renderableTrackIds = new Set(allRenderableTracks.map((track) => track.id));
     const preFaderSidechainSourceIds = new Set(
         input.scheduling.latency.routes
             .filter((route) => route.tap === 'pre-fader' && renderableTrackIds.has(route.targetTrackId))

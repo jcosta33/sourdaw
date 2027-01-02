@@ -136,4 +136,20 @@ describe('resolveOfflineMixAudibility', () => {
         expect(audibility.sendAudition.directOutputMutedTrackIds).toEqual(new Set(['key']));
         expect(audibility.sendAudition.allowedSendBusIdsByTrackId.get('key')?.has('reverb')).toBe(false);
     });
+
+    it('returns an empty sendAudition when no renderable sidechain routes are present', () => {
+        const source = makeTrack({
+            id: 'source',
+            sends: [{ busId: 'reverb', level: 0.5, preFader: false }],
+        });
+        const reverb = makeTrack({ id: 'reverb', kind: 'bus', soloed: true, soloSafe: false });
+        const input = captureWithRoutes([source, reverb], []);
+
+        const audibility = resolveOfflineMixAudibility(input);
+
+        expect(audibility.sendAudition.ungatedFeederTrackIds.size).toBe(0);
+        expect(audibility.sendAudition.feederMutedByTrackId.size).toBe(0);
+        expect(audibility.sendAudition.directOutputMutedTrackIds.size).toBe(0);
+        expect(audibility.sendAudition.allowedSendBusIdsByTrackId.size).toBe(0);
+    });
 });
