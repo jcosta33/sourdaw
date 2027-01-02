@@ -285,6 +285,7 @@ async function recordManualAndRender(options: {
     }
     await vi.waitFor(() => expect(activeRecordingRef.current).toHaveLength(1), { interval: 1 });
     await vi.waitFor(() => expect(transportStore.value?.isPlaying).toBe(true), { interval: 1 });
+    await vi.waitFor(() => expect(hardware.schedulerWorker).not.toBeNull(), { interval: 1 });
     const rollSec = playheadClockRef.audioTimeSeconds;
     const captureDurationSec = ref.length / hardware.sampleRate + 0.06;
     await pumpCableAndTicks({
@@ -438,11 +439,13 @@ describe('browser web-audio virtual loopback alignment', () => {
             punchInBeat: 1,
             punchOutBeat: 1.4,
         });
+        flushAutomergeStorageWrites();
         hardware.baseLatencySeconds = 96 / hardware.sampleRate;
         hardware.outputLatencySeconds = 48 / hardware.sampleRate;
         const cable = new VirtualLoopbackCable(144);
         toggleRecording();
         await vi.waitFor(() => expect(transportStore.value?.isPlaying).toBe(true), { interval: 1 });
+        await vi.waitFor(() => expect(hardware.schedulerWorker).not.toBeNull(), { interval: 1 });
         const rollSec = playheadClockRef.audioTimeSeconds;
         const punchInSec = rollSec + 0.5;
         const punchOutSec = rollSec + 0.7;
@@ -489,12 +492,14 @@ describe('browser web-audio virtual loopback alignment', () => {
             loopEnd: 9,
             isLooping: true,
         });
+        flushAutomergeStorageWrites();
         hardware.baseLatencySeconds = 80 / hardware.sampleRate;
         hardware.outputLatencySeconds = 64 / hardware.sampleRate;
         const cable = new VirtualLoopbackCable(144);
         toggleRecording();
         await vi.waitFor(() => expect(activeRecordingRef.current).toHaveLength(1), { interval: 1 });
         await vi.waitFor(() => expect(transportStore.value?.isPlaying).toBe(true), { interval: 1 });
+        await vi.waitFor(() => expect(hardware.schedulerWorker).not.toBeNull(), { interval: 1 });
         const rollSec = playheadClockRef.audioTimeSeconds;
         await pumpCableAndTicks({
             startFrame: Math.round((rollSec - 0.05) * hardware.sampleRate),
