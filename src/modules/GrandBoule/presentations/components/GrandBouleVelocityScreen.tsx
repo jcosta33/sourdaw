@@ -28,7 +28,24 @@ export const GrandBouleVelocityScreen = ({
     sampleCount,
     lastVelocity,
 }: GrandBouleVelocityScreenProps): ReactElement => {
-    const geometry = buildVelocityCurveGeometry({ calibration, bins, lastVelocity });
+    let activeVelocity = lastVelocity;
+    if (sampleCount === 0) {
+        activeVelocity = null;
+    }
+    const geometry = buildVelocityCurveGeometry({ calibration, bins, lastVelocity: activeVelocity });
+
+    let histogramContent: ReactElement | ReactElement[];
+    if (sampleCount === 0) {
+        histogramContent = (
+            <text x={486} y={210} textAnchor="middle">
+                Play notes to calibrate
+            </text>
+        );
+    } else {
+        histogramContent = geometry.bars.map((bar) => (
+            <path key={bar.binIndex} d={bar.path} fill={bar.active ? 'var(--gb-c)' : 'var(--gb-restc)'} />
+        ));
+    }
 
     return (
         <section className="grand-boule-ctl-screen grand-boule-ctl-velocity" aria-label="Velocity">
@@ -44,15 +61,7 @@ export const GrandBouleVelocityScreen = ({
                 <path d={geometry.linearRefPath} stroke="var(--gb-quiet)" strokeDasharray="2 4" />
                 <path d={geometry.areaPath} fill="var(--gb-c)" fillOpacity="0.16" />
                 <path d={geometry.curvePath} fill="none" stroke="var(--gb-c)" strokeWidth={1.8} />
-                {sampleCount === 0 ? (
-                    <text x={486} y={210} textAnchor="middle">
-                        Play notes to calibrate
-                    </text>
-                ) : (
-                    geometry.bars.map((bar) => (
-                        <path key={bar.binIndex} d={bar.path} fill={bar.active ? 'var(--gb-c)' : 'var(--gb-restc)'} />
-                    ))
-                )}
+                {histogramContent}
                 {geometry.crosshair !== null ? (
                     <>
                         <path d={geometry.crosshair.guidePath} fill="none" stroke="var(--gb-ink3)" strokeWidth={1} />

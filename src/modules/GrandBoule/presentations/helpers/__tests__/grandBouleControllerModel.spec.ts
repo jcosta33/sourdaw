@@ -159,6 +159,6 @@ describe('grandBouleControllerModel', () => {
         const nearZero = buildPedalCurveGeometry({ sustain: 0.05, sustainThreshold: 0.15 });
         expect(nearZero.pedalLabel.anchor).toBe('start');
         expect(nearZero.pedalLabel.x).toBeGreaterThan(nearZero.dotX);
-        expect(nearZero.pedalLabel.y).toBeLessThan(nearZero.dotY);
+        expect(nearZero.pedalLabel.y).toBeLessThanOrEqual(nearZero.liftStartsY - 14);
     });
 });

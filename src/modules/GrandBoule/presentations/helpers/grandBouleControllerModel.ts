@@ -276,7 +276,7 @@ function buildPedalLabelPosition(
 
     let y = dotY + 20;
     if (liftedNow < 0.12) {
-        y = dotY - 14;
+        y = dotY - 30;
     }
 
     return { x, y, anchor };
