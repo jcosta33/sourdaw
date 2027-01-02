@@ -603,14 +603,16 @@ test('captures stereo input and repeats the compensated first pass at measured o
     expect(first.finalized).toMatchObject({ rate: first.rate, channels: 2, frame: first.capture.frame });
     expect(first.stoppedSamples).toBe(first.capture.count);
     expect(first.stoppedSamples % first.finalized.channels).toBe(0);
-    expect(first.expectedFrames).toBeGreaterThanOrEqual(65_673);
-    expect(first.finalized.frames).toBe(first.expectedFrames);
-    expect(first.launch).toMatchObject({ frames: first.expectedFrames, channels: 2, offset: 0 });
+    expect(first.capturedFrames).toBeGreaterThanOrEqual(65_673);
+    expect(first.finalized.frames).toBe(first.capturedFrames);
+    const fadeFrames = Math.floor(0.003 * first.rate);
+    const expectedTail = first.offsetFrames >= fadeFrames ? first.offsetFrames : first.offsetFrames + fadeFrames;
+    expect(first.launch).toMatchObject({ frames: first.capturedFrames - expectedTail, channels: 2, offset: 0 });
     expect(first.capturedWhileSilent).toEqual([0, 0]);
     const backingReads = await assertPunchRecordingBackingReads(
         page,
         first.finalized.tempFile,
-        first.expectedFrames,
+        first.finalized.frames,
         first.finalized.channels
     );
     expect(backingReads.reads.length).toBeGreaterThanOrEqual(3);
@@ -635,7 +637,7 @@ test('captures stereo input and repeats the compensated first pass at measured o
         expect(run.launch.offset).toBe(0);
         for (const [pass, channels] of run.passes.entries()) {
             for (const channel of channels) {
-                expect(channel.frame).toBe(run.launch.frame + pass * run.expectedFrames);
+                expect(channel.frame).toBe(run.launch.frame + pass * run.launch.frames);
                 expect(channel.gain).toBeGreaterThan(0.1);
                 expect(channel.error).toBeLessThan(1e-6);
             }
@@ -1094,11 +1096,13 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
             right: Math.round(right * 100) / 100,
         }))
     ).toEqual(expected.markers.map((marker) => ({ ...marker, frames: 2048 })));
-    expect(measured.actual).toEqual({ frame: expected.start, count: 2 * expected.period });
-    expect(measured.stoppedSamples).toBe(2 * expected.period);
+    const fadeFrames = Math.floor(0.003 * expected.rate);
+    const expectedTail = measured.offset >= fadeFrames ? measured.offset : measured.offset + fadeFrames;
+    expect(measured.actual).toEqual({ frame: expected.start, count: 2 * (expected.period + expectedTail) });
+    expect(measured.stoppedSamples).toBe(2 * (expected.period + expectedTail));
     expect(measured.finalized).toMatchObject({
         frame: expected.start,
-        frames: expected.period,
+        frames: expected.period + expectedTail,
         rate: expected.rate,
         channels: 2,
     });

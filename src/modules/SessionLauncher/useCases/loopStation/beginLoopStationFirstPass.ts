@@ -34,6 +34,7 @@ import { formatLoopPartialNotice } from './formatLoopPartialNotice';
 import { loopSlotAudio, type LoopSlotCapture } from './loopSlotAudio';
 import { prepareCapturedLoop } from './prepareCapturedLoop';
 import { publishCommittedLoopTake } from './publishCommittedLoopTake';
+import { resolveCapturedLoopTailFrames } from './resolveCapturedLoopTailFrames';
 import { resolveFreePassRecordedBeatsPerBar } from './resolveFreePassRecordedBeatsPerBar';
 import { stopSlot } from './stopSlot';
 import { triggerSlot } from './triggerSlot';
@@ -51,6 +52,7 @@ type RecordClock = ReturnType<typeof createLoopRecordClock>;
 type Boundary = ReturnType<RecordClock['nextBoundary']>;
 type QuantizedPass = { clock: RecordClock; start: Boundary };
 type CaptureEnd = { frame: number; lengthBeats: number; recordedBeatsPerBar: number | null };
+type CaptureStop = { loopFrames: number; captureEndFrame: number };
 type FixedEnd =
     | { kind: 'absolute'; end: CaptureEnd }
     | { kind: 'relative'; frames: number; lengthBeats: number; recordedBeatsPerBar: number | null };
@@ -234,6 +236,7 @@ type FirstPass = {
     timing: FirstPassTiming;
     firstFrame: FirstFrame | null;
     end: CaptureEnd | undefined;
+    captureStop: CaptureStop | undefined;
     finishing: boolean;
     unsubscribeClock: (() => void) | undefined;
 };
@@ -261,6 +264,7 @@ function observeFirstPass(
         timing,
         firstFrame: null,
         end: undefined,
+        captureStop: undefined,
         finishing: false,
         unsubscribeClock: undefined,
     };
@@ -292,13 +296,40 @@ function failCapture(pass: FirstPass, error: unknown): void {
     }
 }
 
+function resolveCaptureStop(pass: FirstPass, musicalEndFrame: number): CaptureStop | undefined {
+    if (pass.firstFrame === null) {
+        return undefined;
+    }
+    const { sampleZeroContextFrame, sampleRate, inputLatencySeconds } = pass.firstFrame;
+    const loopFrames = musicalEndFrame - sampleZeroContextFrame;
+    if (!Number.isSafeInteger(loopFrames) || loopFrames <= 0) {
+        return undefined;
+    }
+    const compensationSeconds = pass.timing.playbackDelay + (inputLatencySeconds ?? 0);
+    const tailFrames = resolveCapturedLoopTailFrames({ loopFrames, compensationSeconds, sampleRate });
+    if (tailFrames === null || !Number.isSafeInteger(musicalEndFrame + tailFrames)) {
+        throw new Error('The selected loop length is outside the capture clock.');
+    }
+    return { loopFrames, captureEndFrame: musicalEndFrame + tailFrames };
+}
+
 function finishFirstPass(pass: FirstPass): void {
     const { fixed, quantized } = pass.timing;
     if (fixed || !ownsCurrentPass(pass) || pass.finishing || (quantized && pass.firstFrame === null)) {
         return;
     }
     try {
-        requestFinish(pass, quantized ? nextManualEnd(quantized) : undefined);
+        if (quantized) {
+            const end = nextManualEnd(quantized);
+            requestFinish(pass, end, resolveCaptureStop(pass, end.frame));
+            return;
+        }
+        let captureStop: CaptureStop | undefined;
+        if (pass.firstFrame !== null) {
+            const currentFrame = Math.round(pass.timing.context.currentTime * pass.firstFrame.sampleRate);
+            captureStop = resolveCaptureStop(pass, currentFrame);
+        }
+        requestFinish(pass, undefined, captureStop);
     } catch (error) {
         failCapture(pass, error);
     }
@@ -313,12 +344,13 @@ function nextManualEnd({ clock, start }: QuantizedPass): CaptureEnd {
     };
 }
 
-function requestFinish(pass: FirstPass, end: CaptureEnd | undefined): void {
+function requestFinish(pass: FirstPass, end: CaptureEnd | undefined, captureStop: CaptureStop | undefined): void {
     pass.end = end;
+    pass.captureStop = captureStop;
     pass.finishing = true;
     updateLoopSlot(pass.slotId, (current) => ({ ...current, state: end ? 'queuedFinish' : 'finishing' }));
-    if (end) {
-        pass.capture.stop(end.frame);
+    if (captureStop) {
+        pass.capture.stop(captureStop.captureEndFrame);
         return;
     }
     pass.capture.stop();
@@ -347,7 +379,7 @@ function finishAtFixedEnd(pass: FirstPass, fixed: FixedEnd, firstFrame: FirstFra
     ) {
         throw new Error('The fixed Finish does not follow the admitted first PCM frame.');
     }
-    requestFinish(pass, end);
+    requestFinish(pass, end, resolveCaptureStop(pass, end.frame));
 }
 
 async function publishFirstFrame(pass: FirstPass): Promise<void> {
@@ -481,6 +513,7 @@ async function publishTerminal(pass: FirstPass): Promise<void> {
         buffer: result.buffer,
         compensationSeconds: timing.playbackDelay + (result.inputLatencySeconds ?? 0),
         createBuffer: timing.context.createBuffer.bind(timing.context),
+        loopFrames: pass.captureStop?.loopFrames,
     });
     if (!buffer) {
         throw new Error('Loop Station captured no audio after latency compensation.');
@@ -495,12 +528,18 @@ function validateTerminalCapture(pass: FirstPass, result: CaptureTerminal): Comp
             result.kind === 'failed' ? result.reason : 'Loop Station input ended before a complete first pass.';
         throw new Error(reason);
     }
-    const { trackId, firstFrame, timing, end } = pass;
+    const { trackId, firstFrame, timing, captureStop } = pass;
     if (!matchesAdmittedCapture(result, firstFrame, timing.context, trackId)) {
         throw new Error('Loop Station did not receive PCM from its admitted track and clock.');
     }
-    if (end && result.buffer.length !== end.frame - result.sampleZeroContextFrame) {
-        throw new Error('The captured PCM did not cover the selected bars.');
+    if (captureStop) {
+        const expectedCaptureFrames = captureStop.captureEndFrame - result.sampleZeroContextFrame;
+        const requiredFrames =
+            captureStop.loopFrames +
+            Math.round((timing.playbackDelay + (result.inputLatencySeconds ?? 0)) * result.sampleRate);
+        if (result.buffer.length !== expectedCaptureFrames || result.buffer.length < requiredFrames) {
+            throw new Error('The captured PCM did not cover the selected bars.');
+        }
     }
     return result;
 }

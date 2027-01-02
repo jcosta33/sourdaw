@@ -121,12 +121,22 @@ function createBuffer(channels: number, length: number, sampleRate: number): Aud
     } as AudioBuffer;
 }
 
+type CaptureFirstFrame = {
+    sampleZeroContextFrame: number;
+    sampleRate: number;
+    inputLatencySeconds?: number | null;
+};
+
 const SAMPLE_RATE = 1_000;
 let contextTime = 23;
-const FIRST_FRAME = { sampleZeroContextFrame: 23_040, sampleRate: SAMPLE_RATE };
+const FIRST_FRAME: CaptureFirstFrame = {
+    sampleZeroContextFrame: 23_040,
+    sampleRate: SAMPLE_RATE,
+    inputLatencySeconds: 0.002,
+};
 
 type Result =
-    | (typeof FIRST_FRAME & {
+    | (CaptureFirstFrame & {
           kind: 'completed';
           buffer: AudioBuffer;
           inputLatencySeconds: number;
@@ -147,15 +157,15 @@ type Result =
     | { kind: 'failed'; reason: string };
 
 function capture() {
-    const firstFrame = Promise.withResolvers<typeof FIRST_FRAME>();
+    const firstFrame = Promise.withResolvers<CaptureFirstFrame>();
     const terminal = Promise.withResolvers<Result>();
     const handle = { firstFrame: firstFrame.promise, terminal: terminal.promise, stop: vi.fn(), dispose: vi.fn() };
-    const complete = (buffer = createBuffer(2, 40, SAMPLE_RATE), frame = FIRST_FRAME) => {
+    const complete = (buffer = createBuffer(2, 40, SAMPLE_RATE), frame: CaptureFirstFrame = FIRST_FRAME) => {
         terminal.resolve({ ...frame, kind: 'completed', buffer, inputLatencySeconds: 0.002, correctedQuanta: 0 });
     };
     const partial = (
         buffer = createBuffer(2, 40, SAMPLE_RATE),
-        frame: typeof FIRST_FRAME | null = FIRST_FRAME,
+        frame: CaptureFirstFrame | null = FIRST_FRAME,
         reason: 'storage-write-failed' | 'ring-overrun' | 'worker-crash' = 'storage-write-failed',
         finalizeTempFile = vi.fn().mockResolvedValue(undefined)
     ) => {
@@ -393,7 +403,7 @@ describe('Loop Station first-pass Record', () => {
             toggleRecord('slot-a');
             expect(input.handle.stop).not.toHaveBeenCalled();
 
-            const frame = { sampleZeroContextFrame: 24000, sampleRate: SAMPLE_RATE };
+            const frame = { sampleZeroContextFrame: 24000, sampleRate: SAMPLE_RATE, inputLatencySeconds: 0.002 };
             input.firstFrame.resolve(frame);
             await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('recording'));
             contextTime = 24.375;
@@ -406,9 +416,9 @@ describe('Loop Station first-pass Record', () => {
 
             toggleRecord('slot-a');
             toggleRecord('slot-a');
-            expect(input.handle.stop).toHaveBeenCalledExactlyOnceWith(25500);
+            expect(input.handle.stop).toHaveBeenCalledExactlyOnceWith(25508);
             expect(readSlot('slot-a')).toMatchObject({ state: 'queuedFinish', layers: [] });
-            input.complete(createBuffer(2, 1500, SAMPLE_RATE), frame);
+            input.complete(createBuffer(2, 1508, SAMPLE_RATE), frame);
             await vi.waitFor(() =>
                 expect(readSlot('slot-a')).toMatchObject({ state: 'ready', lengthBeats: 3, recordedBeatsPerBar: 3 })
             );
@@ -498,13 +508,13 @@ describe('Loop Station first-pass Record', () => {
         expect(readSlot('slot-a')?.state).toBe('queuedRecord');
         expect(startCapture).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ startFrame: 24000 }));
 
-        const frame = { sampleZeroContextFrame: 24_000, sampleRate: SAMPLE_RATE };
+        const frame = { sampleZeroContextFrame: 24_000, sampleRate: SAMPLE_RATE, inputLatencySeconds: 0.002 };
         contextTime = 24.375;
         input.firstFrame.resolve(frame);
         await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('recording'));
         toggleRecord('slot-a');
-        expect(input.handle.stop).toHaveBeenCalledExactlyOnceWith(25500);
-        input.complete(createBuffer(2, 1500, SAMPLE_RATE), frame);
+        expect(input.handle.stop).toHaveBeenCalledExactlyOnceWith(25508);
+        input.complete(createBuffer(2, 1508, SAMPLE_RATE), frame);
         await vi.waitFor(() =>
             expect(readSlot('slot-a')).toMatchObject({ state: 'ready', lengthBeats: 3, recordedBeatsPerBar: 3 })
         );
@@ -518,7 +528,7 @@ describe('Loop Station first-pass Record', () => {
         transportStore.set({ ...defaultTransportState, isPlaying: true, timeSignatureNumerator: 3 });
         audio.readNativeClock.mockReturnValue(nativeReading());
         toggleRecord('slot-a');
-        const frame = { sampleZeroContextFrame: 24_000, sampleRate: SAMPLE_RATE };
+        const frame = { sampleZeroContextFrame: 24_000, sampleRate: SAMPLE_RATE, inputLatencySeconds: 0.002 };
         contextTime = 24.375;
         input.firstFrame.resolve(frame);
         await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('recording'));
@@ -526,7 +536,7 @@ describe('Loop Station first-pass Record', () => {
         expect(readSlot('slot-a')?.state).toBe('queuedFinish');
 
         audio.readNativeClock.mockReturnValue(nativeReading({ admission: { serial: 2 } }));
-        input.complete(createBuffer(2, 1500, SAMPLE_RATE), frame);
+        input.complete(createBuffer(2, 1508, SAMPLE_RATE), frame);
         await vi.waitFor(() => expect(readSlot('slot-a')?.state).toBe('empty'));
         expect(input.handle.dispose).toHaveBeenCalledTimes(1);
         expect(audio.cacheAudioBuffer).not.toHaveBeenCalled();
@@ -661,7 +671,7 @@ describe('Loop Station first-pass Record', () => {
         const committed = readSlot('slot-a');
         expect(committed).toMatchObject({
             state: 'playing',
-            lengthBeats: 0.08,
+            lengthBeats: 0.064,
             recordedBeatsPerBar: 4,
             layers: [{ layerIndex: 0 }],
         });
@@ -670,7 +680,7 @@ describe('Loop Station first-pass Record', () => {
         if (!buffer) {
             throw new Error('The committed slot did not own resident PCM');
         }
-        expect(buffer.length).toBe(40);
+        expect(buffer.length).toBe(32);
         // 2 ms base + 1 ms output + 3 ms track alignment + 2 ms input at 1 kHz.
         expect(buffer.getChannelData(0)[8]).toBeCloseTo(0.8);
         expect(buffer.getChannelData(1)[11]).toBeCloseTo(-0.6);
