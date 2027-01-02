@@ -27,17 +27,12 @@ type MeasuredStrip = {
     unmeasuredReason: string | null;
 };
 
-type RenderedEntry = {
-    descriptor:
-        | { kind: 'master'; label: string; track: Track | null }
-        | { kind: 'track' | 'bus'; label: string; track: Track };
-    target: RenderedTarget;
-};
+type MasterRenderedDescriptor = { kind: 'master'; label: string; track: Track | null };
+type StripRenderedDescriptor = { kind: 'track' | 'bus'; label: string; track: Track };
 
-type StripRenderedEntry = {
-    descriptor: { kind: 'track' | 'bus'; label: string; track: Track };
-    target: RenderedTarget;
-};
+type RenderedEntry = { descriptor: MasterRenderedDescriptor | StripRenderedDescriptor; target: RenderedTarget };
+
+type StripRenderedEntry = { descriptor: StripRenderedDescriptor; target: RenderedTarget };
 
 type AnalyzeMixHealthBatchInput = {
     classified: {
@@ -220,9 +215,12 @@ function resolveMasterMeasurement(input: {
     unmeasured: UnmeasuredPart[];
 }): MixHealthAnalysisResult['master'] {
     const masterLabel = input.masterTrack?.name ?? 'Master';
-    const liveAudibility =
-        input.masterEntry?.target.liveAudibility ??
-        (input.masterTrack ? (input.audibilityByTrackId.get(input.masterTrack.id) ?? 'audible') : 'audible');
+    let liveAudibility: LiveAudibility = 'audible';
+    if (input.masterEntry !== null) {
+        liveAudibility = input.masterEntry.target.liveAudibility;
+    } else if (input.masterTrack !== null) {
+        liveAudibility = input.audibilityByTrackId.get(input.masterTrack.id) ?? 'audible';
+    }
     if (input.masterMetrics === null) {
         return {
             track: input.masterTrack,
@@ -274,25 +272,39 @@ function runDiagnostics(
         countAnalysis();
     }
 
-    const diagnostics =
-        renderedTracks.length > 0 || masterEntry !== null
-            ? analyzeRelationalMixDiagnostics({
-                  tracks: renderedTracks.map((entry) => toMixTrackInput(entry.descriptor.track, entry.target.buffer)),
-                  masterBuffer: masterEntry?.target.buffer,
-                  sections: measuredSections,
-                  maxMaskingConflicts: MAX_MASKING_CONFLICTS,
-              })
-            : null;
-    const busDiagnostics =
-        renderedBuses.length > 0
-            ? analyzeRelationalMixDiagnostics({
-                  tracks: renderedBuses.map((entry) => toMixTrackInput(entry.descriptor.track, entry.target.buffer)),
-                  sections: measuredSections,
-                  maxMaskingConflicts: 0,
-              })
-            : null;
+    let diagnostics: RelationalDiagnostics | null = null;
+    if (renderedTracks.length > 0 || masterEntry !== null) {
+        diagnostics = analyzeRelationalMixDiagnostics({
+            tracks: renderedTracks.map((entry) => toMixTrackInput(entry.descriptor.track, entry.target.buffer)),
+            masterBuffer: masterEntry?.target.buffer,
+            sections: measuredSections,
+            maxMaskingConflicts: MAX_MASKING_CONFLICTS,
+        });
+    }
+    let busDiagnostics: RelationalDiagnostics | null = null;
+    if (renderedBuses.length > 0) {
+        busDiagnostics = analyzeRelationalMixDiagnostics({
+            tracks: renderedBuses.map((entry) => toMixTrackInput(entry.descriptor.track, entry.target.buffer)),
+            sections: measuredSections,
+            maxMaskingConflicts: 0,
+        });
+    }
 
     return { masterEntry, renderedTracks, renderedBuses, diagnostics, busDiagnostics };
+}
+
+function hasAnyMeasuredAudio(
+    master: MixHealthAnalysisResult['master'],
+    trackResults: readonly MeasuredStrip[],
+    busResults: readonly MeasuredStrip[]
+): boolean {
+    if (master.metrics !== null && !master.metrics.silent) {
+        return true;
+    }
+    return (
+        trackResults.some((item) => item.metrics !== null && !item.metrics.silent) ||
+        busResults.some((item) => item.metrics !== null && !item.metrics.silent)
+    );
 }
 
 /**
@@ -346,10 +358,7 @@ export function analyzeMixHealthBatch(input: AnalyzeMixHealthBatchInput): MixHea
     if (audibleAnalysis.unmeasuredReason !== null) {
         unmeasured.push({ target: 'Cross-track frequency masking', reason: audibleAnalysis.unmeasuredReason });
     }
-    const hasMeasurements =
-        (master.metrics !== null && !master.metrics.silent) ||
-        trackResults.some((item) => item.metrics !== null && !item.metrics.silent) ||
-        busResults.some((item) => item.metrics !== null && !item.metrics.silent);
+    const hasMeasurements = hasAnyMeasuredAudio(master, trackResults, busResults);
 
     return {
         hasMeasurements,

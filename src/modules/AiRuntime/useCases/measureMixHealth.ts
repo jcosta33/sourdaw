@@ -83,11 +83,7 @@ function classifyTargets(tracks: readonly Track[]): ClassifiedTargets {
         const eligibility = getTrackEligibility(track.kind);
         if (eligibility.rendersTrackContent) {
             contentTracks.push(track);
-        } else if (
-            eligibility.acceptsRoutingEndpoint &&
-            !eligibility.rendersTrackContent &&
-            shouldCreateLiveTrackStrip(track, hostsPadOutputs)
-        ) {
+        } else if (eligibility.acceptsRoutingEndpoint && shouldCreateLiveTrackStrip(track, hostsPadOutputs)) {
             busTracks.push(track);
         } else if (track.kind !== 'folder' && track.kind !== 'vca') {
             unsupportedTracks.push(track);
@@ -209,9 +205,10 @@ function buildUnmeasuredSnapshot(input: {
     reason: string;
 }): MixHealthMeasurement {
     const { classified, soloActive, audibilityByTrackId, reason } = input;
-    const masterLiveAudibility = classified.masterTrack
-        ? (audibilityByTrackId.get(classified.masterTrack.id) ?? 'audible')
-        : 'audible';
+    let masterLiveAudibility: LiveAudibility = 'audible';
+    if (classified.masterTrack !== null) {
+        masterLiveAudibility = audibilityByTrackId.get(classified.masterTrack.id) ?? 'audible';
+    }
     const unsupportedTracks = classified.unsupportedTracks.map((track) => ({
         track,
         unmeasuredReason: 'unsupported track kind for rendering',
@@ -223,13 +220,14 @@ function buildUnmeasuredSnapshot(input: {
         ...unsupportedTracks.map(({ track, unmeasuredReason }) => ({ target: track.name, reason: unmeasuredReason })),
         { target: 'Cross-track frequency masking', reason },
     ];
-    const mapStrips = (tracks: readonly Track[]) =>
-        tracks.map((track) => ({
+    function mapStrips(tracks: readonly Track[]) {
+        return tracks.map((track) => ({
             track,
             liveAudibility: audibilityByTrackId.get(track.id) ?? 'audible',
             metrics: null,
             unmeasuredReason: reason,
         }));
+    }
 
     return {
         hasMeasurements: false,

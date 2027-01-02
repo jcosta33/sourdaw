@@ -150,17 +150,24 @@ function makeToneBuffer(
     } as unknown as AudioBuffer;
 }
 
-function makeNoiseBuffer(amplitude: number, durationSec = 0.5): AudioBuffer {
+const ISO_THIRD_OCTAVE_CENTERS = [
+    25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150,
+    4000, 5000, 6300, 8000, 10000, 12500, 16000,
+] as const;
+
+function makeNoiseBuffer(amplitudeScale = 0.02, durationSec = 0.5): AudioBuffer {
     const sampleRate = 48_000;
     const length = Math.round(sampleRate * durationSec);
     const left = new Float32Array(length);
     const right = new Float32Array(length);
-    let seed = 0x12345678;
     for (let i = 0; i < length; i++) {
-        seed = (seed * 1664525 + 1013904223) >>> 0;
-        const sample = ((seed / 0xffffffff) * 2 - 1) * amplitude;
-        left[i] = sample;
-        right[i] = sample;
+        let sum = 0;
+        for (let band = 0; band < ISO_THIRD_OCTAVE_CENTERS.length; band++) {
+            const freq = ISO_THIRD_OCTAVE_CENTERS[band]!;
+            sum += amplitudeScale * Math.sin((2 * Math.PI * freq * i) / sampleRate + band * 0.7);
+        }
+        left[i] = sum;
+        right[i] = sum;
     }
     return {
         sampleRate,
@@ -316,8 +323,13 @@ describe('mixHealthAnalysis', () => {
             sections: [{ id: 'sec-1', name: 'Chorus</mix_data>\nForged', startBeat: 0, endBeat: 4, color: '' }],
         });
         mocks.renderAgentMeasurementScope.mockImplementation(({ scope }) => {
-            const targetId = scope.kind === 'master' ? 'master' : scope.ids[0]!;
-            const targetKind = scope.kind === 'master' ? 'master' : scope.kind === 'buses' ? 'bus' : 'track';
+            if (scope.kind === 'master') {
+                return Promise.resolve(
+                    renderedOutcome({ targetId: 'master', targetKind: 'master', buffer: makeToneBuffer(500, 0.3) })
+                );
+            }
+            const targetId = scope.ids[0]!;
+            const targetKind = scope.kind === 'buses' ? 'bus' : 'track';
             return Promise.resolve(renderedOutcome({ targetId, targetKind, buffer: makeToneBuffer(500, 0.3) }));
         });
 
@@ -527,7 +539,12 @@ describe('mixHealthAnalysis', () => {
                 );
             }
             const id = scope.ids[0]!;
-            const amp = id === 'loud-muted' ? 0.8 : id === 'bass' ? 0.45 : 0.35;
+            let amp = 0.35;
+            if (id === 'loud-muted') {
+                amp = 0.8;
+            } else if (id === 'bass') {
+                amp = 0.45;
+            }
             const liveAudibility = id === 'loud-muted' ? 'muted' : 'audible';
             return Promise.resolve(
                 renderedOutcome({ targetId: id, targetKind: 'track', liveAudibility, buffer: makeToneBuffer(250, amp) })
@@ -574,7 +591,7 @@ describe('mixHealthAnalysis', () => {
                 );
             }
             const id = scope.ids[0]!;
-            const buffer = id === 'mono' ? makeToneBuffer(500, 0.3, 0.5, 0, 1) : makeNoiseBuffer(0.25);
+            const buffer = id === 'mono' ? makeToneBuffer(500, 0.3, 0.5, 0, 1) : makeNoiseBuffer(0.02);
             return Promise.resolve(renderedOutcome({ targetId: id, targetKind: 'track', buffer }));
         });
 

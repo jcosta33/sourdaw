@@ -216,11 +216,7 @@ function describeMaster(measured: MixHealthMeasurement): string[] {
     return lines;
 }
 
-function describeStrip(
-    prefix: 'Track' | 'Bus',
-    strip: MeasuredStrip,
-    trackById: ReadonlyMap<string, Track>
-): string[] {
+function describeStrip(prefix: 'Track' | 'Bus', strip: MeasuredStrip, trackById: ReadonlyMap<string, Track>): string[] {
     const { track } = strip;
     const clipSuffix = prefix === 'Track' ? `, Clips ${track.clips.length}` : '';
     const gain = formatGain(track.gain);
@@ -271,10 +267,12 @@ function describeMixBalance(measured: MixHealthMeasurement): string[] {
     }
     const lines: string[] = [];
     for (const entry of mixBalance.loudnessRanking) {
-        const levelText =
-            mixBalance.loudnessRankingMetric === 'lufs'
-                ? formatNumber(entry.integratedLufs, 1, 'LUFS')
-                : formatNumber(entry.rmsDbfs, 1, 'dBFS');
+        let levelText: string;
+        if (mixBalance.loudnessRankingMetric === 'lufs') {
+            levelText = formatNumber(entry.integratedLufs, 1, 'LUFS');
+        } else {
+            levelText = formatNumber(entry.rmsDbfs, 1, 'dBFS');
+        }
         const avgSign = entry.relativeToMixAverageDb >= 0 ? '+' : '';
         const vsLoudest = entry.relativeToLoudestDb.toFixed(1);
         const vsAvg = `${avgSign}${entry.relativeToMixAverageDb.toFixed(1)}`;
@@ -310,12 +308,17 @@ function describeUnmeasuredParts(measured: MixHealthMeasurement): string[] {
 
 function buildMixDataEnvelope(tracks: readonly Track[], measured: MixHealthMeasurement): string {
     const trackById = new Map(tracks.map((track) => [track.id, track]));
-    const rangeSuffix = measured.truncatedRange
-        ? ` (truncated from ${measured.truncatedRange.fullSeconds.toFixed(1)} s)`
-        : '';
-    const windowSpan = measured.range
-        ? `beats ${formatBeat(measured.range.startBeat)}..${formatBeat(measured.range.endBeat)} (${measured.range.measuredSeconds.toFixed(1)} s)${rangeSuffix}`
-        : 'none (no clips in arrangement)';
+    let rangeSuffix = '';
+    if (measured.truncatedRange !== null) {
+        rangeSuffix = ` (truncated from ${measured.truncatedRange.fullSeconds.toFixed(1)} s)`;
+    }
+    let windowSpan = 'none (no clips in arrangement)';
+    if (measured.range !== null) {
+        const start = formatBeat(measured.range.startBeat);
+        const end = formatBeat(measured.range.endBeat);
+        const seconds = measured.range.measuredSeconds.toFixed(1);
+        windowSpan = `beats ${start}..${end} (${seconds} s)${rangeSuffix}`;
+    }
     const windowLine = `Measurement Window: ${windowSpan}`;
 
     const unsupportedLines = measured.unsupportedTracks.flatMap(({ track, unmeasuredReason }) => [

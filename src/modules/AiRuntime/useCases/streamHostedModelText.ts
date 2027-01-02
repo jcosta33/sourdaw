@@ -8,6 +8,8 @@ import {
 import {
     MODEL_PROVIDER_PROTOCOL_SCHEMA_VERSION,
     type ModelProviderMessage,
+    type ModelProviderName,
+    type ModelProviderRequestInput,
     type ModelProviderResult,
 } from '../models/ModelProviderProtocol';
 import { MODEL_TEXT_MAX_INPUT_TOKENS } from '../models/ModelTextRequestLimits';
@@ -83,6 +85,69 @@ function unavailableResult(
     };
 }
 
+function resolveHostedDataCategories(extra?: readonly AgentDataCategory[]): AgentDataCategory[] {
+    if (extra === undefined || extra.length === 0) {
+        return [...REMOTE_TEXT_AGENT_DATA_CATEGORIES];
+    }
+    return Array.from(new Set<AgentDataCategory>([...REMOTE_TEXT_AGENT_DATA_CATEGORIES, ...extra]));
+}
+
+function buildDisclosureInput(
+    input: StreamHostedModelTextInput,
+    categories: readonly AgentDataCategory[],
+    requestId: string,
+    provider: ModelProviderName
+) {
+    const disclosureInput: Parameters<typeof remoteTransmissionDisclosure.issue>[0] = {
+        categories,
+        correlationId: input.correlationId,
+        requestId,
+        provider,
+    };
+    if (input.runId !== undefined) {
+        disclosureInput.runId = input.runId;
+    }
+    return disclosureInput;
+}
+
+function buildCompileRequestInput(
+    input: StreamHostedModelTextInput,
+    dataCategories: readonly AgentDataCategory[],
+    requestId: string,
+    provider: ModelProviderName
+): ModelProviderRequestInput {
+    const maxOutputTokens = Math.min(input.maxOutputTokens, readAgentResourceLimits().maxModelOutputTokens);
+    const request: ModelProviderRequestInput = {
+        correlationId: input.correlationId,
+        operation: 'text',
+        modality: 'text',
+        messages: input.messages,
+        stream: true,
+        limits: { maxOutputTokens },
+        controls: { cache: 'provider-default', reasoning: 'provider-default' },
+        budget: {
+            maxInputTokens: MODEL_TEXT_MAX_INPUT_TOKENS,
+            maxOutputTokens,
+            maxTotalTokens: MODEL_TEXT_MAX_INPUT_TOKENS + maxOutputTokens,
+        },
+        dataPolicy: 'remote-allowed',
+        dataCategories: [...dataCategories],
+        remoteDisclosure: remoteTransmissionDisclosure.issue(
+            buildDisclosureInput(input, dataCategories, requestId, provider)
+        ),
+    };
+    if (input.runId !== undefined) {
+        request.runId = input.runId;
+    }
+    if (input.requestId !== undefined) {
+        request.requestId = input.requestId;
+    }
+    if (input.cancellationGeneration !== undefined) {
+        request.cancellationGeneration = input.cancellationGeneration;
+    }
+    return request;
+}
+
 export async function streamHostedModelText(input: StreamHostedModelTextInput): Promise<ModelProviderResult> {
     // Project data leaves the device only on the user's explicit hosted selection, never under
     // Automatic; the backend chain is the one place that rule lives.
@@ -99,9 +164,7 @@ export async function streamHostedModelText(input: StreamHostedModelTextInput): 
         model: providerInfo.model,
     });
     const requestId = input.requestId ?? input.correlationId;
-    const dataCategories = Array.from(
-        new Set<AgentDataCategory>([...REMOTE_TEXT_AGENT_DATA_CATEGORIES, ...(input.messageDataCategories ?? [])])
-    );
+    const dataCategories = resolveHostedDataCategories(input.messageDataCategories);
     const remoteDisclosure = {
         requestId,
         categories: dataCategories,
@@ -111,34 +174,9 @@ export async function streamHostedModelText(input: StreamHostedModelTextInput): 
         ...result,
         remoteDisclosure,
     });
-    /** A caller's own output ceiling holds only as far as the configured model ceiling allows. */
-    const maxOutputTokens = Math.min(input.maxOutputTokens, readAgentResourceLimits().maxModelOutputTokens);
-    const compiled = protocol.compileRequest({
-        correlationId: input.correlationId,
-        ...(input.runId === undefined ? {} : { runId: input.runId }),
-        ...(input.requestId === undefined ? {} : { requestId: input.requestId }),
-        ...(input.cancellationGeneration === undefined ? {} : { cancellationGeneration: input.cancellationGeneration }),
-        operation: 'text',
-        modality: 'text',
-        messages: input.messages,
-        stream: true,
-        limits: { maxOutputTokens },
-        controls: { cache: 'provider-default', reasoning: 'provider-default' },
-        budget: {
-            maxInputTokens: MODEL_TEXT_MAX_INPUT_TOKENS,
-            maxOutputTokens,
-            maxTotalTokens: MODEL_TEXT_MAX_INPUT_TOKENS + maxOutputTokens,
-        },
-        dataPolicy: 'remote-allowed',
-        dataCategories,
-        remoteDisclosure: remoteTransmissionDisclosure.issue({
-            categories: dataCategories,
-            correlationId: input.correlationId,
-            requestId,
-            ...(input.runId === undefined ? {} : { runId: input.runId }),
-            provider: providerInfo.provider,
-        }),
-    });
+    const compiled = protocol.compileRequest(
+        buildCompileRequestInput(input, dataCategories, requestId, providerInfo.provider)
+    );
     if (compiled.status === 'unavailable') {
         return finishWithDisclosure({
             ...unavailableResult(input),
