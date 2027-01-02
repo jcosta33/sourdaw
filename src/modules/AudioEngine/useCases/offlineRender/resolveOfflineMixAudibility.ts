@@ -42,14 +42,8 @@ function resolveCueSendOnlyTracks(params: {
     sendAudition: SendAuditionFeederPlan;
     soloGatedByTrackId: ReadonlyMap<string, boolean>;
 }): Track[] {
-    const {
-        allRenderableTracks,
-        sourceTracks,
-        busTrackIds,
-        wiredDetectorRoutes,
-        sendAudition,
-        soloGatedByTrackId,
-    } = params;
+    const { allRenderableTracks, sourceTracks, busTrackIds, wiredDetectorRoutes, sendAudition, soloGatedByTrackId } =
+        params;
     const sourceTrackIds = new Set(sourceTracks.map((track) => track.id));
     const preFaderSidechainSourceIds = new Set(
         wiredDetectorRoutes.filter((route) => route.tap === 'pre-fader').map((route) => route.sourceTrackId)
