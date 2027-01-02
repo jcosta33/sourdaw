@@ -413,13 +413,13 @@ describe('the navigation lockdown', () => {
         for (const url of rejectedAppUrls) {
             const decision = decideWindowOpen(url);
             expect(decision).toEqual({ action: 'deny', openExternally: false });
-            expect(decision.legalDocument).toBeUndefined();
+            expect(Reflect.get(decision, 'legalDocument')).toBeUndefined();
         }
 
         // Non-app origins never open locally; an ordinary https target follows the external-browser rule.
         const offOrigin = decideWindowOpen('https://sourdaw/legal/Llama-3.1-LICENSE.txt');
         expect(offOrigin).toEqual({ action: 'deny', openExternally: true });
-        expect(offOrigin.legalDocument).toBeUndefined();
+        expect(Reflect.get(offOrigin, 'legalDocument')).toBeUndefined();
     });
 
     it('keeps renderer window.open legal literals and the allowlist in sync with shipped files', () => {
@@ -456,5 +456,34 @@ describe('the navigation lockdown', () => {
             expect(existsSync(filePath)).toBe(true);
             expect(statSync(filePath).isFile()).toBe(true);
         }
+    });
+
+    it('allows only about:blank with an allowlisted detached panel frameName', () => {
+        expect(decideWindowOpen('about:blank', 'sourdaw-panel:mixer')).toEqual({
+            action: 'allow',
+            openExternally: false,
+            detachedPanelId: 'mixer',
+        });
+        expect(decideWindowOpen('about:blank', 'sourdaw-panel:editor')).toEqual({
+            action: 'allow',
+            openExternally: false,
+            detachedPanelId: 'editor',
+        });
+        expect(decideWindowOpen('about:blank', 'sourdaw-panel:device')).toEqual({
+            action: 'allow',
+            openExternally: false,
+            detachedPanelId: 'device',
+        });
+
+        expect(decideWindowOpen('about:blank')).toEqual({ action: 'deny', openExternally: false });
+        expect(decideWindowOpen('about:blank', 'other')).toEqual({ action: 'deny', openExternally: false });
+        expect(decideWindowOpen('https://evil.test', 'sourdaw-panel:mixer')).toEqual({
+            action: 'deny',
+            openExternally: true,
+        });
+        expect(decideWindowOpen(`${APP_ORIGIN}/index.html`, 'sourdaw-panel:mixer')).toEqual({
+            action: 'deny',
+            openExternally: false,
+        });
     });
 });

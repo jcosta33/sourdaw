@@ -15,7 +15,7 @@ import {
     useState,
 } from 'react';
 
-import { GripHorizontal, X } from 'lucide-react';
+import { ExternalLink, GripHorizontal, X } from 'lucide-react';
 
 import { DawUtilityPanel } from '#/components/daw/DawUtilityPanel';
 import { DevicePanelHeaderProvider } from '#/components/daw/DevicePanelHeader';
@@ -90,6 +90,7 @@ type FloatingDevicePanelProps = {
     openingPointer?: ShowDevicePanelGenericPayload['openingPointer'];
     setGeometry: Dispatch<SetStateAction<DevicePanelGeometry | null>>;
     otherSurfaceOwnsEscape: (dialog: Element | null, target: EventTarget | null) => boolean;
+    onDetach?: () => void;
     onClose: () => void;
     children: ReactNode;
 };
@@ -514,12 +515,14 @@ function PlainTitleRow({
     labelColor,
     titleId,
     movement,
+    onDetach,
     onDismiss,
 }: {
     label: string;
     labelColor: string;
     titleId: string;
     movement: TitleMovement;
+    onDetach?: () => void;
     onDismiss: () => void;
 }): ReactElement {
     return (
@@ -536,6 +539,19 @@ function PlainTitleRow({
                     {label}
                 </span>
             </button>
+            {onDetach === undefined ? null : (
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={onDetach}
+                    aria-label={`Open ${label} in separate window`}
+                    title="Open in separate window"
+                    data-testid="detach-panel-device"
+                >
+                    <ExternalLink className="size-3.5" aria-hidden="true" />
+                </Button>
+            )}
             <Button variant="ghost" size="icon-xs" onClick={onDismiss} aria-label={`Close ${label}`}>
                 <X className="size-3.5" />
             </Button>
@@ -604,6 +620,7 @@ export function FloatingDevicePanel({
     openingPointer,
     setGeometry,
     otherSurfaceOwnsEscape,
+    onDetach,
     onClose,
     children,
 }: FloatingDevicePanelProps): ReactElement {
@@ -655,6 +672,7 @@ export function FloatingDevicePanel({
                         labelColor={labelColor}
                         titleId={titleId}
                         movement={titleMovement}
+                        onDetach={onDetach}
                         onDismiss={dismiss}
                     />
                 ) : (
@@ -666,6 +684,7 @@ export function FloatingDevicePanel({
                         movement={titleMovement}
                         onPresetHost={setPresetHost}
                         onActionsHost={setActionsHost}
+                        onDetach={onDetach}
                         onDismiss={dismiss}
                     />
                 )}

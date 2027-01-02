@@ -2,4 +2,4 @@
 // Re-exports only from files within this folder.
 
 export { CommandPalette } from './CommandPalette';
-export { useGlobalKeyboardShortcuts } from './keyboardShortcutsContract';
+export { attachGlobalKeyboardShortcuts, useGlobalKeyboardShortcuts } from './keyboardShortcutsContract';

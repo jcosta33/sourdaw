@@ -1,6 +1,6 @@
 import { type ComponentProps, type ReactElement, type RefObject, useLayoutEffect, useRef, useState } from 'react';
 
-import { X } from 'lucide-react';
+import { ExternalLink, X } from 'lucide-react';
 
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -118,6 +118,7 @@ export function DeviceTitleRow({
     movement,
     onPresetHost,
     onActionsHost,
+    onDetach,
     onDismiss,
 }: {
     /** Two lines rather than one, for a window too narrow to hold the row on one. */
@@ -128,6 +129,7 @@ export function DeviceTitleRow({
     movement: TitleMovement;
     onPresetHost: (host: HTMLDivElement | null) => void;
     onActionsHost: (host: HTMLDivElement | null) => void;
+    onDetach?: () => void;
     onDismiss: () => void;
 }): ReactElement {
     const preset = (
@@ -150,6 +152,16 @@ export function DeviceTitleRow({
             onHost={onActionsHost}
         />
     );
+    const closeButtonClassName = cn(
+        'pointer-events-auto relative mb-px -mr-[min(9.625px,calc(var(--device-window-inset)-1px))] [&_svg]:translate-x-[max(0px,calc(10.625px-var(--device-window-inset)))]',
+        onDetach === undefined
+            ? stacked
+                ? 'col-start-3 row-start-1 self-start'
+                : 'ml-auto self-center peer-has-[>:not(:empty)]/actions:ml-2'
+            : stacked
+              ? 'self-start'
+              : 'self-center'
+    );
     const close = (
         <Button
             key="close"
@@ -159,18 +171,41 @@ export function DeviceTitleRow({
             // The cross, not the key, ends on the window's inner edge: it is drawn 9.625px inside the 28px key, so
             // the key reaches past the edge. It stops 1px short of the window's border, which would clip its focus
             // outline, and where the edge is too close for that the cross moves over inside the key instead.
-            className={cn(
-                'pointer-events-auto relative mb-px -mr-[min(9.625px,calc(var(--device-window-inset)-1px))] [&_svg]:translate-x-[max(0px,calc(10.625px-var(--device-window-inset)))]',
-                stacked
-                    ? 'col-start-3 row-start-1 self-start'
-                    : 'ml-auto self-center peer-has-[>:not(:empty)]/actions:ml-2'
-            )}
+            className={closeButtonClassName}
             onClick={onDismiss}
             aria-label={`Close ${label}`}
         >
             <X />
         </Button>
     );
+    const trailingControls =
+        onDetach === undefined ? (
+            close
+        ) : (
+            <div
+                key="window-controls"
+                className={cn(
+                    'pointer-events-none relative flex items-center gap-1',
+                    stacked
+                        ? 'col-start-3 row-start-1 self-start'
+                        : 'ml-auto self-center peer-has-[>:not(:empty)]/actions:ml-2'
+                )}
+            >
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-panel"
+                    className={cn('pointer-events-auto relative mb-px', stacked ? 'self-start' : 'self-center')}
+                    onClick={onDetach}
+                    aria-label={`Open ${label} in separate window`}
+                    title="Open in separate window"
+                    data-testid="detach-panel-device"
+                >
+                    <ExternalLink aria-hidden="true" />
+                </Button>
+                {close}
+            </div>
+        );
 
     return (
         <Row
@@ -194,7 +229,7 @@ export function DeviceTitleRow({
                 {...movement}
             />
             <DeviceName stacked={stacked} label={label} titleId={titleId} deviceColor={deviceColor} />
-            {stacked ? [actions, close, preset] : [preset, actions, close]}
+            {stacked ? [actions, trailingControls, preset] : [preset, actions, trailingControls]}
         </Row>
     );
 }

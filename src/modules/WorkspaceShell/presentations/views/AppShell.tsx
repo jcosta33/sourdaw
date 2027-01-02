@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, type RefObject, useRef } from 'react';
+import { type ReactElement, type ReactNode, type RefObject, useRef, useState } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
@@ -6,14 +6,17 @@ import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { aiStore } from '#/modules/AiGeneration/stores';
 import { clipSelectionStore, defaultClipSelectionState } from '#/modules/Arrangement/stores';
 import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
+import { MixerDockActions, MixerPanel } from '#/modules/MixerConsole/presentations/views';
 import { defaultOnboardingState, onboardingStore } from '#/modules/Onboarding/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { defaultPreferences } from '#/modules/Preferences/useCases';
 import { exportProjectFile, repairProjectData, unlockProjectScopedBrief } from '#/modules/Project/useCases';
-import { useArrangementMinimumHeight } from '#/modules/TimelineEditor/presentations/views';
+import { ClipView, useArrangementMinimumHeight } from '#/modules/TimelineEditor/presentations/views';
 import { MIN_ARRANGE_COLUMN_WIDTH } from '#/utils/Layout/allocateMainFirstWidths';
 import { cn } from '#/utils/Styles/cn';
 import { SURFACE_FOCUS_CLASS_NAME } from '#/utils/UI/focusOutline';
+
+import { type DetachedPanelId } from '../../models/DetachedPanel';
 
 import { alphaNoticeStore } from '../../stores/alphaNoticeStore';
 import { safeStartPromptStore } from '../../stores/safeStartStore';
@@ -42,6 +45,7 @@ import {
     useShellDialogs,
 } from './appShell/AppShellDialogs';
 import { BottomDock, VirtualKeyboardDock, useBottomDockTabs } from './appShell/BottomDock';
+import { DetachedPanelWindow } from './appShell/DetachedPanelWindow';
 import { ActiveDeviceEditor } from './appShell/deviceEditors';
 import { ShellSidePanels } from './appShell/ShellSidePanels';
 import { useLaunchOverlay } from './appShell/useLaunchOverlay';
@@ -79,6 +83,27 @@ const useShellState = (selectedClipId: string | null) => {
     const showAlphaNotice = project.initialized && !alphaDismissed;
     const onboarding = useStore(onboardingStore, defaultOnboardingState);
     const { activePanel, closeActivePanel } = useActiveDevicePanel();
+    const [detachedPanels, setDetachedPanels] = useState<ReadonlySet<DetachedPanelId>>(() => new Set());
+    const detachPanel = (panelId: DetachedPanelId): void => {
+        setDetachedPanels((current) => {
+            if (current.has(panelId)) {
+                return current;
+            }
+            const next = new Set(current);
+            next.add(panelId);
+            return next;
+        });
+    };
+    const redockPanel = (panelId: DetachedPanelId): void => {
+        setDetachedPanels((current) => {
+            if (!current.has(panelId)) {
+                return current;
+            }
+            const next = new Set(current);
+            next.delete(panelId);
+            return next;
+        });
+    };
 
     useAppInitialization();
     useAppUpdateCheck();
@@ -121,6 +146,9 @@ const useShellState = (selectedClipId: string | null) => {
         onboarding,
         activePanel,
         closeActivePanel,
+        detachedPanels,
+        detachPanel,
+        redockPanel,
         launch,
         viewportWidth,
         bottomTabs,
@@ -169,6 +197,9 @@ const ShellCenterColumn = ({
             bottomTabs={shell.bottomTabs}
             bottomDock={bottomDock}
             separatorRef={bottomDockSeparatorRef}
+            detachedPanels={shell.detachedPanels}
+            onDetachPanel={shell.detachPanel}
+            onRedockPanel={shell.redockPanel}
         />
         <VirtualKeyboardDock workspaceState={shell.workspaceState} separatorRef={keyboardSeparatorRef} />
     </Stack>
@@ -248,7 +279,32 @@ const ShellPlates = ({
                     {children}
                 </ShellCenterColumn>
                 <ShellSidePanels side="right" {...sidePanels} />
-                <ActiveDeviceEditor panel={shell.activePanel} onClose={shell.closeActivePanel} />
+                <ActiveDeviceEditor
+                    panel={shell.activePanel}
+                    onClose={shell.closeActivePanel}
+                    detached={shell.detachedPanels.has('device')}
+                    onDetach={() => shell.detachPanel('device')}
+                    onRedock={() => shell.redockPanel('device')}
+                />
+                {shell.detachedPanels.has('mixer') ? (
+                    <DetachedPanelWindow
+                        panelId="mixer"
+                        title="Sourdaw — Mixer"
+                        headerActions={<MixerDockActions />}
+                        onRedock={() => shell.redockPanel('mixer')}
+                    >
+                        <MixerPanel style={{ height: '100%' }} />
+                    </DetachedPanelWindow>
+                ) : null}
+                {shell.detachedPanels.has('editor') ? (
+                    <DetachedPanelWindow
+                        panelId="editor"
+                        title="Sourdaw — Editor"
+                        onRedock={() => shell.redockPanel('editor')}
+                    >
+                        <ClipView />
+                    </DetachedPanelWindow>
+                ) : null}
                 <ShellCollaborationPanel open={shell.workspaceState.collaborationPanelOpen} />
             </Row>
 

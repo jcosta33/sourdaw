@@ -13,6 +13,7 @@
 
 import type { NativeMenuIntent } from './applicationMenu.js';
 import type { CrashDumpSummary, CrashDumpsInfo } from './crashDumps.js';
+import type { DetachedPanelId } from './detachedPanelBounds.js';
 import type { DiagnosticLogEntry } from './diagnosticLog.js';
 import type {
     SafeStartLaunchState,
@@ -24,6 +25,7 @@ import type {
 export type {
     CrashDumpSummary,
     CrashDumpsInfo,
+    DetachedPanelId,
     DiagnosticLogEntry,
     SafeStartLaunchState,
     SafeStartMarker,
@@ -123,6 +125,11 @@ export const DIAGNOSTIC_REPORT_SAVE_CHANNEL = 'sourdaw:diagnostic-report:save';
 /** Renderer → main, invoke: privacy-respecting release update check and external release-page open. */
 export const APP_UPDATE_CHECK_CHANNEL = 'sourdaw:app-update:check';
 export const APP_UPDATE_OPEN_RELEASE_CHANNEL = 'sourdaw:app-update:open-release';
+
+/** Renderer → main, invoke: focus, close, or retitle a detached panel child window. */
+export const DETACHED_PANEL_FOCUS_CHANNEL = 'sourdaw:detached-panel:focus';
+export const DETACHED_PANEL_CLOSE_CHANNEL = 'sourdaw:detached-panel:close';
+export const DETACHED_PANEL_SET_TITLE_CHANNEL = 'sourdaw:detached-panel:set-title';
 
 export type AppUpdateCheckOptions = {
     readonly manual?: boolean;
@@ -386,5 +393,10 @@ export type SourdawBridge = {
     appUpdate: {
         readonly check: (options?: AppUpdateCheckOptions) => Promise<AppUpdateCheckResult>;
         readonly openReleasePage: (url: string) => Promise<boolean>;
+    };
+    detachedPanels: {
+        readonly focus: (panelId: DetachedPanelId) => Promise<boolean>;
+        readonly close: (panelId: DetachedPanelId) => Promise<boolean>;
+        readonly setTitle: (panelId: DetachedPanelId, title: string) => Promise<boolean>;
     };
 };

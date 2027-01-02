@@ -85,6 +85,7 @@ describe('the published surface', () => {
 
         expect(Object.keys(bridge).sort()).toEqual([
             'appUpdate',
+            'detachedPanels',
             'diagnosticReport',
             'dialog',
             'display',
@@ -103,6 +104,7 @@ describe('the published surface', () => {
             'voiceDictation',
             'windowControls',
         ]);
+        expect(Object.keys(bridge.detachedPanels).sort()).toEqual(['close', 'focus', 'setTitle']);
         expect(Object.keys(bridge.dialog).sort()).toEqual(['message', 'open', 'save']);
         expect(Object.keys(bridge.diagnosticReport).sort()).toEqual(['collect', 'save']);
         expect(Object.keys(bridge.appUpdate).sort()).toEqual(['check', 'openReleasePage']);

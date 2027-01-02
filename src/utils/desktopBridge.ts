@@ -449,6 +449,11 @@ export function desktopAppUpdate(): SourdawDesktopBridge['appUpdate'] {
     return sourdawBridge().appUpdate;
 }
 
+/** Detached child-window controls in the Electron main process. */
+export function desktopDetachedPanels(): SourdawDesktopBridge['detachedPanels'] {
+    return sourdawBridge().detachedPanels;
+}
+
 /**
  * True on the Linux desktop build, where the shell window is frameless and the
  * app draws its own minimize/maximize/close in the header. macOS chrome comes
