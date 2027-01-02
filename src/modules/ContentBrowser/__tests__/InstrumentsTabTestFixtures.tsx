@@ -39,7 +39,7 @@ vi.mock('#/infra/logger/appLogger', () => ({
         error: vi.fn(),
         setWriters: vi.fn(),
     },
-});
+}));
 
 export const toasterMocks = {
     compileToasterTrackStackActions: vi.fn(),
@@ -64,7 +64,7 @@ vi.mock('#/infra/release/deviceReleaseAdmission', async (importOriginal) => {
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: notificationMocks.notifyUser,
-});
+}));
 
 export const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider>{ui}</TooltipProvider>);
