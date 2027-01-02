@@ -10,6 +10,7 @@ import {
 } from '#/utils/audioSourceTime';
 import { resolveLoopAnchoredStartBeat } from '#/utils/clipLoopOrigin';
 import { compBaseGapWindows } from '#/utils/compBaseGapWindows';
+import { applySlicedClipFades } from '#/utils/sliceClipFades';
 import { boundStretchRatio } from '#/utils/stretchRatioBound';
 
 import { liveTempoTimeline, type ResolutionTempoTimeline } from '../livePlayback/liveTempoTimeline';
@@ -347,6 +348,14 @@ function resolveSelectedTakeRegion(
         fragment.midiTakeSource = take.midiSource;
         fragment.midiTakeId = take.id;
     }
+    if (sourceClip.type === 'audio') {
+        return applySlicedClipFades(
+            fragment,
+            sourceClip,
+            { startBeat: overlapStart, endBeat: overlapEnd },
+            timeline
+        );
+    }
     return fragment;
 }
 
@@ -401,7 +410,7 @@ function resolveOfflineBaseGapWindow(
             timeline.secondsAtBeat
         );
     }
-    return {
+    const fragment: ResolvedClip = {
         ...withMediaOffsetBeats(clip, clipMediaOffsetAt(clip, window.startBeat, timeline)),
         ...source,
         startBeat: window.startBeat,
@@ -414,6 +423,10 @@ function resolveOfflineBaseGapWindow(
             loopEnabled: clip.loopEnabled ?? false,
         }),
     };
+    if (clip.type === 'audio') {
+        return applySlicedClipFades(fragment, clip, { startBeat: window.startBeat, endBeat: window.endBeat }, timeline);
+    }
+    return fragment;
 }
 
 function resolveBaseGapClips(

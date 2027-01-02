@@ -7,6 +7,7 @@ import {
 } from '#/utils/audioSourceTime';
 import { resolveLoopAnchoredStartBeat } from '#/utils/clipLoopOrigin';
 import { compBaseGapWindows } from '#/utils/compBaseGapWindows';
+import { applySlicedClipFades } from '#/utils/sliceClipFades';
 import { boundStretchRatio } from '#/utils/stretchRatioBound';
 
 import { type ResolvedClip } from '../../models/ResolvedClip';
@@ -128,6 +129,14 @@ function resolveSelectedTakeRegion(
     if (sourceClip.type === 'midi' && take.midiSource) {
         fragment.midiTakeSource = take.midiSource;
         fragment.midiTakeId = take.id;
+    }
+    if (sourceClip.type === 'audio') {
+        return applySlicedClipFades(
+            fragment,
+            sourceClip,
+            { startBeat: overlapStart, endBeat: overlapEnd },
+            timeline
+        );
     }
     return fragment;
 }
