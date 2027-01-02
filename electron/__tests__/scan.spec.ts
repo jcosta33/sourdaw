@@ -310,18 +310,12 @@ describe('cancelling an active scan', () => {
     });
 
     it('rejects with PLUGIN_SCAN_CANCELLED_MESSAGE even when kill() fires onExit synchronously', async () => {
-        const messageListeners: ((message: unknown) => void)[] = [];
-        const exitListeners: (() => void)[] = [];
-        let kills = 0;
-        const syncExitWorker: ScanProcess = {
-            postMessage: () => undefined,
-            onMessage: (listener) => messageListeners.push(listener),
-            onExit: (listener) => exitListeners.push(listener),
+        const base = fakeProcess();
+        const syncExitWorker: FakeProcess = {
+            ...base,
             kill: () => {
-                kills += 1;
-                for (const listener of [...exitListeners]) {
-                    listener();
-                }
+                base.kill();
+                base.exit();
             },
         };
         const replacement = fakeProcess();
@@ -331,7 +325,7 @@ describe('cancelling an active scan', () => {
         expect(supervisor.cancel()).toBe(true);
 
         await expect(pending).rejects.toThrow(PLUGIN_SCAN_CANCELLED_MESSAGE);
-        expect(kills).toBe(1);
+        expect(syncExitWorker.killed()).toBe(1);
         expect(supervisor.isRunning()).toBe(false);
 
         const next = supervisor.scan({ paths: ['/CLAP'] });

@@ -11756,20 +11756,6 @@
             "count": 2
         }
     },
-    "src/modules/PluginHost/useCases/pluginScan/scanning/startPluginScan.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 4
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
     "src/modules/Preferences/stores/__tests__/validateStoredPreferences.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1

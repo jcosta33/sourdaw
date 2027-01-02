@@ -2,7 +2,7 @@ import { type QuarantinedPlugin, type ScannedPlugin } from '../../../models/Scan
 import { getDefaultPluginPaths } from '../../../repositories/pluginBridge/getDefaultPluginPaths';
 import { getPluginFolderGrants } from '../../../repositories/pluginBridge/getPluginFolderGrants';
 import { isScanPathAuthorized } from '../../../repositories/pluginBridge/isScanPathAuthorized';
-import { scanPlugins } from '../../../repositories/pluginBridge/scanPlugins';
+import { type PluginScanAttempt, scanPlugins } from '../../../repositories/pluginBridge/scanPlugins';
 import { type ScanResult } from '../../../repositories/pluginBridge/types';
 import { type PluginScanState, pluginScanStore } from '../../../stores/pluginScanStore';
 
@@ -72,6 +72,16 @@ function appendUniqueStrings(target: string[], incoming: readonly string[]): voi
     }
 }
 
+function invokeScanChunk(allPaths: string[], retryQuarantined: boolean, offset: number): Promise<PluginScanAttempt> {
+    if (offset > 0) {
+        return scanPlugins(allPaths, retryQuarantined, offset);
+    }
+    if (retryQuarantined) {
+        return scanPlugins(allPaths, true);
+    }
+    return scanPlugins(allPaths);
+}
+
 type ChunkAccumulation = {
     plugins: ScannedPlugin[];
     identities: Set<string>;
@@ -83,22 +93,47 @@ type ChunkAccumulation = {
     abortedReason: string | null;
 };
 
-async function runChunkedScan(
-    allPaths: string[],
-    retryQuarantined: boolean,
+type RunChunkedScanParams = {
+    allPaths: string[];
+    retryQuarantined: boolean;
+    availableGrantPaths: readonly string[];
+    cancellation: ScanCancellationToken;
+    accumulated: ChunkAccumulation;
+};
+
+function publishChunkProgress(
+    result: ScanResult,
+    nextOffset: number,
     availableGrantPaths: readonly string[],
-    cancellation: ScanCancellationToken,
     accumulated: ChunkAccumulation
-): Promise<void> {
+): void {
+    const scanned = result.scanned_candidates ?? nextOffset;
+    const total = result.total_candidates ?? nextOffset;
+    pluginScanStore.update((current) => {
+        const currentState = current ?? getState();
+        const stillGranted = new Set(currentState.grantedFolders.map((folder) => folder.path));
+        const removedFolders = availableGrantPaths.filter((folder) => !stillGranted.has(folder));
+        const merged = mergeScanChunksIntoList(
+            currentState.scannedPlugins,
+            accumulated.plugins,
+            accumulated.reachedPaths,
+            false
+        );
+        return {
+            ...currentState,
+            scanProgress: { scanned, total },
+            quarantined: accumulated.quarantined,
+            scannedPlugins: merged.filter((plugin) => !removedFolders.some((folder) => isWithinFolder(plugin.path, folder))),
+        };
+    });
+}
+
+async function runChunkedScan(params: RunChunkedScanParams): Promise<void> {
+    const { allPaths, retryQuarantined, availableGrantPaths, cancellation, accumulated } = params;
     let offset = 0;
 
     while (!cancellation.isCancelled()) {
-        const attempt =
-            offset === 0
-                ? retryQuarantined
-                    ? await scanPlugins(allPaths, true)
-                    : await scanPlugins(allPaths)
-                : await scanPlugins(allPaths, retryQuarantined, offset);
+        const attempt = await invokeScanChunk(allPaths, retryQuarantined, offset);
         if (!attempt.ran) {
             accumulated.abortedReason = attempt.reason;
             return;
@@ -111,10 +146,10 @@ async function runChunkedScan(
         appendUniqueStrings(accumulated.notices, result.notices);
         accumulated.quarantined = result.quarantined;
 
-        const nextOffset =
-            !result.complete && typeof result.next_offset === 'number' && result.next_offset > offset
-                ? result.next_offset
-                : null;
+        let nextOffset: number | null = null;
+        if (!result.complete && typeof result.next_offset === 'number' && result.next_offset > offset) {
+            nextOffset = result.next_offset;
+        }
         if (nextOffset === null) {
             accumulated.errors.push(...result.errors);
             return;
@@ -129,24 +164,7 @@ async function runChunkedScan(
             return;
         }
 
-        const scanned = result.scanned_candidates ?? nextOffset;
-        const total = result.total_candidates ?? nextOffset;
-        pluginScanStore.update((current) => {
-            const currentState = current ?? getState();
-            const stillGranted = new Set(currentState.grantedFolders.map((folder) => folder.path));
-            const removedFolders = availableGrantPaths.filter((folder) => !stillGranted.has(folder));
-            return {
-                ...currentState,
-                scanProgress: { scanned, total },
-                quarantined: accumulated.quarantined,
-                scannedPlugins: mergeScanChunksIntoList(
-                    currentState.scannedPlugins,
-                    accumulated.plugins,
-                    accumulated.reachedPaths,
-                    false
-                ).filter((plugin) => !removedFolders.some((folder) => isWithinFolder(plugin.path, folder))),
-            };
-        });
+        publishChunkProgress(result, nextOffset, availableGrantPaths, accumulated);
         offset = nextOffset;
     }
 }
@@ -172,15 +190,33 @@ function applySettledScanToStore(params: {
     const removedScanPaths = new Set(
         scanPathsBeforeScan.filter((scan_path) => !currentState.scanPaths.includes(scan_path))
     );
-    const scanPaths = [...new Set([...currentState.scanPaths, ...defaultPaths])].filter(
-        (scan_path) => !removedScanPaths.has(scan_path)
-    );
+    const scanPaths: string[] = [];
+    for (const scan_path of new Set([...currentState.scanPaths, ...defaultPaths])) {
+        if (!removedScanPaths.has(scan_path)) {
+            scanPaths.push(scan_path);
+        }
+    }
     const stillGranted = new Set(currentState.grantedFolders.map((folder) => folder.path));
     const removedFolders = availableGrantPaths.filter((folder) => !stillGranted.has(folder));
     const scanComplete = !cancelled && accumulated.lastResult?.complete === true;
-    const notices = cancelled
-        ? [...refusedPathNotice, ...accumulated.notices, CANCELLED_NOTICE]
-        : [...refusedPathNotice, ...accumulated.notices];
+    const notices = [...refusedPathNotice, ...accumulated.notices];
+    if (cancelled) {
+        notices.push(CANCELLED_NOTICE);
+    }
+
+    let quarantined = currentState.quarantined;
+    let lastScanTime = currentState.lastScanTime;
+    if (accumulated.lastResult !== null) {
+        quarantined = accumulated.quarantined;
+        lastScanTime = Date.now();
+    }
+
+    const merged = mergeScanChunksIntoList(
+        currentState.scannedPlugins,
+        accumulated.plugins,
+        accumulated.reachedPaths,
+        scanComplete
+    );
 
     return {
         ...currentState,
@@ -189,14 +225,9 @@ function applySettledScanToStore(params: {
         scanProgress: null,
         errors: accumulated.errors,
         notices,
-        quarantined: accumulated.lastResult !== null ? accumulated.quarantined : currentState.quarantined,
-        scannedPlugins: mergeScanChunksIntoList(
-            currentState.scannedPlugins,
-            accumulated.plugins,
-            accumulated.reachedPaths,
-            scanComplete
-        ).filter((plugin) => !removedFolders.some((folder) => isWithinFolder(plugin.path, folder))),
-        lastScanTime: accumulated.lastResult !== null ? Date.now() : currentState.lastScanTime,
+        quarantined,
+        scannedPlugins: merged.filter((plugin) => !removedFolders.some((folder) => isWithinFolder(plugin.path, folder))),
+        lastScanTime,
         scanComplete,
     };
 }
@@ -231,13 +262,16 @@ function commitSettledScan(ctx: ScanSettlementContext, cancelled: boolean): void
 }
 
 function commitAbortError(errorMessage: string): void {
-    pluginScanStore.update((current) => ({
-        ...(current ?? getState()),
-        isScanning: false,
-        scanProgress: null,
-        errors: [errorMessage],
-        notices: [],
-    }));
+    pluginScanStore.update((current) => {
+        const currentState = current ?? getState();
+        return {
+            ...currentState,
+            isScanning: false,
+            scanProgress: null,
+            errors: [errorMessage],
+            notices: [],
+        };
+    });
 }
 
 async function resolveScanRoots(ctx: ScanSettlementContext): Promise<string[]> {
@@ -251,17 +285,39 @@ async function resolveScanRoots(ctx: ScanSettlementContext): Promise<string[]> {
     );
     const refusedPaths = authorizations.filter((item) => !item.authorized).map((item) => item.path);
     const authorizedScanPaths = authorizations.filter((item) => item.authorized).map((item) => item.path);
-    ctx.refusedPathNotice =
-        refusedPaths.length > 0
-            ? [`Skipped ${refusedPaths.length} saved scan path(s) the app is not allowed to scan: ${refusedPaths.join(', ')}`]
-            : [];
+    if (refusedPaths.length > 0) {
+        const pathList = refusedPaths.join(', ');
+        ctx.refusedPathNotice = [
+            `Skipped ${refusedPaths.length} saved scan path(s) the app is not allowed to scan: ${pathList}`,
+        ];
+    }
     const grants = await getPluginFolderGrants();
     ctx.availableGrantPaths = grants.filter((grant) => grant.unavailable_reason === null).map((grant) => grant.path);
-    pluginScanStore.update((current) => ({
-        ...(current ?? getState()),
-        grantedFolders: grants.map((grant) => ({ path: grant.path, unavailableReason: grant.unavailable_reason })),
-    }));
+    pluginScanStore.update((current) => {
+        const currentState = current ?? getState();
+        return {
+            ...currentState,
+            grantedFolders: grants.map((grant) => ({ path: grant.path, unavailableReason: grant.unavailable_reason })),
+        };
+    });
     return [...new Set([...authorizedScanPaths, ...ctx.defaultPaths, ...ctx.availableGrantPaths])];
+}
+
+function handleScanError(ctx: ScanSettlementContext, cancellation: ScanCancellationToken, error: unknown): void {
+    if (cancellation.isCancelled()) {
+        commitSettledScan(ctx, true);
+        return;
+    }
+    let message = String(error);
+    if (error instanceof Error) {
+        message = error.message;
+    }
+    if (ctx.accumulated.lastResult !== null) {
+        ctx.accumulated.errors.push(message);
+        commitSettledScan(ctx, false);
+        return;
+    }
+    commitAbortError(message);
 }
 
 export async function startPluginScan(options: StartPluginScanOptions = {}): Promise<void> {
@@ -302,13 +358,13 @@ export async function startPluginScan(options: StartPluginScanOptions = {}): Pro
             return;
         }
 
-        await runChunkedScan(
+        await runChunkedScan({
             allPaths,
-            options.retryQuarantined === true,
-            ctx.availableGrantPaths,
+            retryQuarantined: options.retryQuarantined === true,
+            availableGrantPaths: ctx.availableGrantPaths,
             cancellation,
-            ctx.accumulated
-        );
+            accumulated: ctx.accumulated,
+        });
         if (cancellation.isCancelled()) {
             commitSettledScan(ctx, true);
             return;
@@ -324,17 +380,7 @@ export async function startPluginScan(options: StartPluginScanOptions = {}): Pro
         }
         commitSettledScan(ctx, false);
     } catch (error) {
-        if (cancellation.isCancelled()) {
-            commitSettledScan(ctx, true);
-            return;
-        }
-        const message = error instanceof Error ? error.message : String(error);
-        if (ctx.accumulated.lastResult !== null) {
-            ctx.accumulated.errors.push(message);
-            commitSettledScan(ctx, false);
-            return;
-        }
-        commitAbortError(message);
+        handleScanError(ctx, cancellation, error);
     } finally {
         scanCancellation.end(cancellation);
     }

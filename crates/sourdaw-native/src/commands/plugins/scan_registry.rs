@@ -22,6 +22,7 @@ use daw_plugin_host::scanner::ScannedPlugin;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::Path;
+#[cfg(test)]
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
