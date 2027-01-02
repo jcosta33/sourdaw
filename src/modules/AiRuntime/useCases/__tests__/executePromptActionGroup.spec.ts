@@ -95,6 +95,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     getCrdtDocIds: vi.fn(() => []),
     projectRevisionMatchesLiveIgnoringCommandCheckpoint: vi.fn(() => true),
     projectRevisionMatchesLiveIgnoringSaveWrites: vi.fn(() => true),
+    rootHeadsMatchLiveIgnoringSaveWrites: vi.fn(() => false),
     subscribeToCrdtChanges: vi.fn<typeof import('#/modules/CrdtDocument/useCases').subscribeToCrdtChanges>(() =>
         vi.fn()
     ),

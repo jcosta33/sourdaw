@@ -231,6 +231,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     projectActionHistoryToStore: vi.fn(),
     projectRevisionMatchesLiveIgnoringCommandCheckpoint: vi.fn(() => true),
     projectRevisionMatchesLiveIgnoringSaveWrites: vi.fn(() => true),
+    rootHeadsMatchLiveIgnoringSaveWrites: vi.fn(() => false),
     settledProjectRevisionMatchesLiveIgnoringSaveWrites: vi.fn(() => true),
     removeCrdtDoc: vi.fn(),
     projectBranchSession: vi.fn(),

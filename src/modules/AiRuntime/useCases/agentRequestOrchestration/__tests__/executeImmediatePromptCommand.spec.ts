@@ -95,6 +95,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     beginBranchSession: vi.fn(),
     projectRevisionMatchesLiveIgnoringCommandCheckpoint: vi.fn(() => true),
     projectRevisionMatchesLiveIgnoringSaveWrites: vi.fn(() => true),
+    rootHeadsMatchLiveIgnoringSaveWrites: vi.fn(() => false),
     removeCrdtDoc: vi.fn(),
     projectBranchSession: vi.fn(),
     replaceCrdtDoc: vi.fn(),

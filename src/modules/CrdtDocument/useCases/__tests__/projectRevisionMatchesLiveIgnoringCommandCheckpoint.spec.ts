@@ -4,9 +4,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { captureDurableDocumentWitness } from '../captureDurableDocumentWitness';
 import { captureProjectRevision } from '../captureProjectRevision';
+import { captureRootDocumentHeads } from '../captureRootDocumentHeads';
+import { createCrdtDoc } from '../createCrdtDoc';
 import { durableDocumentMatchesLiveIgnoringSaveWrites } from '../durableDocumentMatchesLiveIgnoringSaveWrites';
 import { projectRevisionMatchesLiveIgnoringCommandCheckpoint } from '../projectRevisionMatchesLiveIgnoringCommandCheckpoint';
 import { projectRevisionMatchesLiveIgnoringSaveWrites } from '../projectRevisionMatchesLiveIgnoringSaveWrites';
+import { rootHeadsMatchLiveIgnoringSaveWrites } from '../rootHeadsMatchLiveIgnoringSaveWrites';
 
 function projectTruth(document: Record<string, unknown> | undefined): unknown {
     if (!document) {
@@ -539,5 +542,21 @@ describe('projectRevisionMatchesLiveIgnoringSaveWrites', () => {
         stampSave(2);
 
         expect(projectRevisionMatchesLiveIgnoringSaveWrites(revision)).toBe(false);
+    });
+
+    it('matches root heads across active-arrangement sync after a non-root doc is added, while rejecting durable edits', () => {
+        const expectedHeads = captureRootDocumentHeads();
+
+        createCrdtDoc('branch_x');
+        changeArrangement(0, (entry) => {
+            entry.tracks.tracks.push('master', 'drums');
+        });
+        expect(rootHeadsMatchLiveIgnoringSaveWrites(expectedHeads)).toBe(true);
+
+        const syncedHeads = captureRootDocumentHeads();
+        changeArrangement(0, (entry) => {
+            entry.name = 'Intro';
+        });
+        expect(rootHeadsMatchLiveIgnoringSaveWrites(syncedHeads)).toBe(false);
     });
 });
