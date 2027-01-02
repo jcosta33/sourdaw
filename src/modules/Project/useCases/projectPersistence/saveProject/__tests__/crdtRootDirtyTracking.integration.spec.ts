@@ -680,11 +680,12 @@ describe('CRDT root dirty tracking integration', () => {
             }
             arrangementStore.set({
                 ...currentArrangements,
-                arrangements: currentArrangements.arrangements.map((entry) =>
-                    entry.id === currentArrangements.activeArrangementId
-                        ? { ...entry, name: 'Verse Arrangement' }
-                        : entry
-                ),
+                arrangements: currentArrangements.arrangements.map((entry) => {
+                    if (entry.id === currentArrangements.activeArrangementId) {
+                        return { ...entry, name: 'Verse Arrangement' };
+                    }
+                    return entry;
+                }),
             });
             flushAutomergeStorageWrites();
             expect(projectStore.value?.dirty).toBe(true);

@@ -247,10 +247,7 @@ function durableDocumentMatchesLiveWithinRootProjection(witness: string, project
     });
 }
 
-function rootHeadsMatchLiveWithinRootProjection(
-    expectedHeads: readonly string[],
-    project: RootProjection
-): boolean {
+function rootHeadsMatchLiveWithinRootProjection(expectedHeads: readonly string[], project: RootProjection): boolean {
     if (expectedHeads.length === 0) {
         return false;
     }
