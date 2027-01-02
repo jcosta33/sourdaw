@@ -158,6 +158,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 vi.mock('#/modules/AudioRendering/useCases', () => ({
     exportExactAgentSectionRenderArtifactAsWav: retainedPreviewMocks.exportWav,
     getExactAgentSectionRenderArtifact: retainedPreviewMocks.getExact,
+    renderAgentMeasurementScope: vi.fn(),
 }));
 
 vi.mock('../../../useCases/settleRetainedSectionRenderManualReview', () => ({

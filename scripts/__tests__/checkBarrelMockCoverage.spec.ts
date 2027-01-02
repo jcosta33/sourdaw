@@ -38,9 +38,9 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 import { loadConfigFromFile, resolveConfig, transformWithOxc } from 'vite';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -49,6 +49,7 @@ import {
     allBarrelKinds,
     analyzeSpecs,
     gatedBarrelKinds,
+    parseCliArgs,
     readFileFacts,
     resolveSpecifier,
     scanRepository,
@@ -1115,4 +1116,260 @@ describe('checkBarrelMockCoverage — the real tree', () => {
         expect(everyKind.resolvedMockCount).toBe(gated.resolvedMockCount);
         expect(everyKind.matchedBarrelKindCounts).toEqual(gated.matchedBarrelKindCounts);
     });
+});
+
+describe('checkBarrelMockCoverage — targeted spec-list scanning', () => {
+    it('parseCliArgs parses --specs, --specs=, repeated flags, and --all/--help', () => {
+        expect(parseCliArgs([])).toEqual({
+            help: false,
+            scanAll: false,
+            specs: undefined,
+            error: undefined,
+        });
+        expect(parseCliArgs(['--help'])).toEqual({
+            help: true,
+            scanAll: false,
+            specs: undefined,
+            error: undefined,
+        });
+        expect(parseCliArgs(['-h'])).toEqual({
+            help: true,
+            scanAll: false,
+            specs: undefined,
+            error: undefined,
+        });
+        expect(parseCliArgs(['--specs', 'a.spec.ts,b.spec.ts'])).toEqual({
+            help: false,
+            scanAll: false,
+            specs: ['a.spec.ts', 'b.spec.ts'],
+            error: undefined,
+        });
+        expect(parseCliArgs(['--specs=c.spec.ts'])).toEqual({
+            help: false,
+            scanAll: false,
+            specs: ['c.spec.ts'],
+            error: undefined,
+        });
+        expect(parseCliArgs(['--all', '--specs', 'a.spec.ts, b.spec.ts', '--specs=c.spec.ts'])).toEqual({
+            help: false,
+            scanAll: true,
+            specs: ['a.spec.ts', 'b.spec.ts', 'c.spec.ts'],
+            error: undefined,
+        });
+    });
+
+    it('parseCliArgs returns an error for missing, empty, or unknown --specs arguments', () => {
+        for (const badArgv of [
+            ['--specs'],
+            ['--specs', '--all'],
+            ['--specs='],
+            ['--specs', 'a.spec.ts,'],
+            ['--spec', 'a.spec.ts'],
+            ['--specs', 'a.spec.ts', 'b.spec.ts'],
+        ]) {
+            const parsed = parseCliArgs(badArgv);
+            expect(parsed.help).toBe(false);
+            expect(parsed.specs).toBeUndefined();
+            expect(parsed.error).toEqual(expect.stringMatching(/\S/));
+        }
+    });
+
+    it('scanRepository targeted scan reports only unexempted violations and ignores out-of-target exemptions', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-targeted-scan-active-'));
+        try {
+            const collaborationBarrel = '#/modules/Collaboration/presentations/views';
+            const consumerPath = join(directory, 'Consumer.ts');
+            const tempSpecPath = join(directory, 'targeted.spec.tsx');
+            writeFileSync(
+                consumerPath,
+                `import { CollaborationPanel, PresenceOverlay } from '${collaborationBarrel}';\nexport const Consumer = [CollaborationPanel, PresenceOverlay];\n`
+            );
+            writeFileSync(
+                tempSpecPath,
+                `import { vi } from 'vitest';\nvi.mock('${collaborationBarrel}', () => ({}));\nimport { Consumer } from './Consumer';\nexport { Consumer };\n`
+            );
+            const tempRelPath = relative(repoRoot, tempSpecPath).split(sep).join('/');
+            const customExemptions: ExemptionRow[] = [
+                {
+                    spec: tempRelPath,
+                    barrel: collaborationBarrel,
+                    missingKeys: ['CollaborationPanel'],
+                    reason: 'in-target active exemption',
+                },
+                {
+                    spec: 'src/modules/Unrelated/presentations/views/__tests__/Unrelated.spec.tsx',
+                    barrel: collaborationBarrel,
+                    missingKeys: ['PresenceOverlay'],
+                    reason: 'out-of-target exemption',
+                },
+            ];
+
+            const result = scanRepository(gatedBarrelKinds, customExemptions, () => undefined, [
+                tempSpecPath,
+                tempSpecPath,
+            ]);
+
+            expect(result.specCount).toBe(1);
+            expect(result.staleExemptions).toEqual([]);
+            expect(result.violations.map((v) => ({ barrel: v.barrel, missing: v.missing, usedBy: v.usedBy }))).toEqual([
+                {
+                    barrel: collaborationBarrel,
+                    missing: ['PresenceOverlay'],
+                    usedBy: consumerPath,
+                },
+            ]);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    it('scanRepository deduplicates targetSpecPaths and scopes exemptions to the target set', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-targeted-scan-'));
+        try {
+            const tempSpecPath = join(directory, 'targeted.spec.ts');
+            writeFileSync(
+                tempSpecPath,
+                "import { expect, it } from 'vitest';\nit('clean', () => {\n    expect(1).toBe(1);\n});\n"
+            );
+            const tempRelPath = relative(repoRoot, tempSpecPath).split(sep).join('/');
+            const customExemptions: ExemptionRow[] = [
+                {
+                    spec: tempRelPath,
+                    barrel: barrelSpecifier,
+                    missingKeys: ['Alpha'],
+                    reason: 'in-target stale exemption',
+                },
+                {
+                    spec: 'src/modules/Unrelated/presentations/views/__tests__/Unrelated.spec.tsx',
+                    barrel: barrelSpecifier,
+                    missingKeys: ['Beta'],
+                    reason: 'out-of-target exemption',
+                },
+            ];
+
+            const result = scanRepository(gatedBarrelKinds, customExemptions, () => undefined, [
+                tempSpecPath,
+                tempSpecPath,
+            ]);
+
+            expect(result.specCount).toBe(1);
+            expect(result.violations).toEqual([]);
+            expect(result.staleExemptions).toEqual([
+                {
+                    spec: tempRelPath,
+                    barrel: barrelSpecifier,
+                    unusedKeys: ['Alpha'],
+                },
+            ]);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    it('CLI --specs scans a clean temp spec file and exits 0', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-targeted-cli-'));
+        const diagnosticsDir = join(directory, 'diagnostics');
+        const tempSpecPath = join(directory, 'clean.spec.ts');
+        writeFileSync(
+            tempSpecPath,
+            "import { expect, it } from 'vitest';\nit('clean', () => {\n    expect(1).toBe(1);\n});\n"
+        );
+        try {
+            const env: NodeJS.ProcessEnv = { ...process.env, SOURDAW_VITEST_DIAGNOSTICS_DIR: diagnosticsDir };
+            delete env.SOURDAW_VITEST_PROGRESS;
+            const result = spawnSync(
+                process.execPath,
+                [join(repoRoot, 'scripts/checkBarrelMockCoverage.ts'), '--specs', tempSpecPath],
+                { cwd: repoRoot, encoding: 'utf8', env, timeout: 30_000 }
+            );
+            expect(result.error).toBeUndefined();
+            expect(result.status).toBe(0);
+            expect(result.stdout).toContain('OK');
+            expect(result.stdout).toContain('of 1 spec files');
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    }, 45_000);
+
+    it('CLI --specs exits 1 and names a nonexistent spec path', () => {
+        const diagnosticsDir = mkdtempSync(join(tmpdir(), 'sourdaw-targeted-cli-missing-'));
+        const missingPath = 'src/modules/DoesNotExist/__tests__/Missing.spec.ts';
+        try {
+            const env: NodeJS.ProcessEnv = { ...process.env, SOURDAW_VITEST_DIAGNOSTICS_DIR: diagnosticsDir };
+            delete env.SOURDAW_VITEST_PROGRESS;
+            const result = spawnSync(
+                process.execPath,
+                [join(repoRoot, 'scripts/checkBarrelMockCoverage.ts'), '--specs', missingPath],
+                { cwd: repoRoot, encoding: 'utf8', env, timeout: 30_000 }
+            );
+            expect(result.error).toBeUndefined();
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain(missingPath);
+        } finally {
+            rmSync(diagnosticsDir, { recursive: true, force: true });
+        }
+    }, 45_000);
+
+    it('CLI --specs with no value exits 1 and reports the argument error', () => {
+        const diagnosticsDir = mkdtempSync(join(tmpdir(), 'sourdaw-targeted-cli-bad-'));
+        try {
+            const env: NodeJS.ProcessEnv = { ...process.env, SOURDAW_VITEST_DIAGNOSTICS_DIR: diagnosticsDir };
+            delete env.SOURDAW_VITEST_PROGRESS;
+            const result = spawnSync(
+                process.execPath,
+                [join(repoRoot, 'scripts/checkBarrelMockCoverage.ts'), '--specs'],
+                { cwd: repoRoot, encoding: 'utf8', env, timeout: 30_000 }
+            );
+            expect(result.error).toBeUndefined();
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain('--specs');
+        } finally {
+            rmSync(diagnosticsDir, { recursive: true, force: true });
+        }
+    }, 45_000);
+
+    it('CLI --specs fails closed on extraction/parser failure in targeted mode', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-targeted-cli-parse-'));
+        const diagnosticsDir = join(directory, 'diagnostics');
+        const brokenSpecPath = join(directory, 'broken.spec.tsx');
+        writeFileSync(
+            brokenSpecPath,
+            "const broken = <div>\nvi.mock('#/modules/Collaboration/presentations/views', () => ({}));\n"
+        );
+        try {
+            const env: NodeJS.ProcessEnv = { ...process.env, SOURDAW_VITEST_DIAGNOSTICS_DIR: diagnosticsDir };
+            delete env.SOURDAW_VITEST_PROGRESS;
+            const result = spawnSync(
+                process.execPath,
+                [join(repoRoot, 'scripts/checkBarrelMockCoverage.ts'), '--specs', brokenSpecPath],
+                { cwd: repoRoot, encoding: 'utf8', env, timeout: 30_000 }
+            );
+            expect(result.error).toBeUndefined();
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain('parser');
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    }, 45_000);
+
+    it('CLI --specs exits 1 and names a directory path instead of a file', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-targeted-cli-dir-'));
+        const diagnosticsDir = join(directory, 'diagnostics');
+        const targetDir = join(directory, 'not-a-file');
+        mkdirSync(targetDir);
+        try {
+            const env: NodeJS.ProcessEnv = { ...process.env, SOURDAW_VITEST_DIAGNOSTICS_DIR: diagnosticsDir };
+            delete env.SOURDAW_VITEST_PROGRESS;
+            const result = spawnSync(
+                process.execPath,
+                [join(repoRoot, 'scripts/checkBarrelMockCoverage.ts'), '--specs', targetDir],
+                { cwd: repoRoot, encoding: 'utf8', env, timeout: 30_000 }
+            );
+            expect(result.error).toBeUndefined();
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain(targetDir);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    }, 45_000);
 });

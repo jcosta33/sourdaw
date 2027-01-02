@@ -26,7 +26,8 @@ vi.mock('../../../stores/midiStore', () => ({
     },
 }));
 
-vi.mock('#/modules/Arrangement/stores', () => ({
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     activeRecordingRef: mocks.activeRecordingRef,
     trackStore: {
         get value() {
@@ -39,7 +40,8 @@ vi.mock('../../../repositories/webMidi/getTargetTrackId', () => ({
     getTargetTrackId: () => mocks.targetTrackId.value,
 }));
 
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     resetActionReplayAuthority: vi.fn(),
     executeAppAction: async (action: AppAction): Promise<void> => {
         const { handleAppendOverdubControllers } =
