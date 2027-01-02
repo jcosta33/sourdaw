@@ -282,15 +282,15 @@ describe('NotificationToast placement over modal dialogs', () => {
         expect(dialog.style.getPropertyValue('--notice-top-clearance')).toBe('');
 
         // Closing the dialog while docked clears the inset too.
-        emitNotice();
+        const reopenedToast = emitNotice();
         expect(dialog).toHaveAttribute('data-notice-top-clearance', '');
         view.rerender(<ToastOverDialog open={false} />);
         await settle();
         expect(dialog).not.toHaveAttribute('data-notice-top-clearance');
         expect(dialog.style.getPropertyValue('--notice-top-clearance')).toBe('');
-        expect(toast.style.top).toBe('');
-        expect(toast.style.width).toBe('');
-        expect(toast.style.maxHeight).toBe('');
+        expect(reopenedToast.style.top).toBe('');
+        expect(reopenedToast.style.width).toBe('');
+        expect(reopenedToast.style.maxHeight).toBe('');
     });
 
     it('clears the previous dialog inset when a narrower dialog opens on top', async () => {
