@@ -124,9 +124,13 @@ pub(crate) fn negotiated_shared_period_for(
     if aligned_minimum > effective_max {
         return periods.default;
     }
-    BufferSizeRange::new(minimum as usize, effective_max as usize, fundamental as usize)
-        .and_then(|range| range.clamp_request(requested, MAX_CALLBACK_FRAMES))
-        .map_or(periods.default, |frames| frames as u32)
+    BufferSizeRange::new(
+        minimum as usize,
+        effective_max as usize,
+        fundamental as usize,
+    )
+    .and_then(|range| range.clamp_request(requested, MAX_CALLBACK_FRAMES))
+    .map_or(periods.default, |frames| frames as u32)
 }
 
 pub(crate) fn supported_buffer_size_range_from_periods(
@@ -532,13 +536,13 @@ impl OpenInput for NoWasapiInput {
 mod tests {
     use super::{
         exclusive_claim_outcome, format_ladder, negotiate_windows_stream, negotiated_shared_period,
-        negotiated_shared_period_for, shared_mode_needs_autoconvert,
-        stream_error_kind_for_hresult, supported_buffer_size_range_from_periods, CandidateSource,
-        DeviceNegotiation, ExclusiveClaimOutcome, FormatCandidate, FormatRefusal, FormatSpec,
-        MixFormatReport, NegotiationFailure, NegotiationStage, SampleLayout, SharedEnginePeriods,
-        WindowsStreamPath, AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED, AUDCLNT_E_DEVICE_INVALIDATED,
-        AUDCLNT_E_DEVICE_IN_USE, AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED,
-        AUDCLNT_E_SERVICE_NOT_RUNNING, AUDCLNT_E_UNSUPPORTED_FORMAT,
+        negotiated_shared_period_for, shared_mode_needs_autoconvert, stream_error_kind_for_hresult,
+        supported_buffer_size_range_from_periods, CandidateSource, DeviceNegotiation,
+        ExclusiveClaimOutcome, FormatCandidate, FormatRefusal, FormatSpec, MixFormatReport,
+        NegotiationFailure, NegotiationStage, SampleLayout, SharedEnginePeriods, WindowsStreamPath,
+        AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED, AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_E_DEVICE_IN_USE,
+        AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED, AUDCLNT_E_SERVICE_NOT_RUNNING,
+        AUDCLNT_E_UNSUPPORTED_FORMAT,
     };
     use super::{InputBackend, InputOpenRefusal, InputOpenRequest, WasapiInputBackend};
     use crate::engine_events::StreamErrorKind;
@@ -1035,7 +1039,8 @@ mod tests {
                 .insert(source, Err(AUDCLNT_E_DEVICE_IN_USE));
         }
 
-        let plan = negotiate_windows_stream(&mut session, true, false, None).expect("a shared stream");
+        let plan =
+            negotiate_windows_stream(&mut session, true, false, None).expect("a shared stream");
 
         // Degraded, not silent: the plan carries the refusal for the caller
         // to report, and the shared path still opened.
@@ -1062,7 +1067,8 @@ mod tests {
                 .insert(source, Err(AUDCLNT_E_UNSUPPORTED_FORMAT));
         }
 
-        let plan = negotiate_windows_stream(&mut session, true, false, None).expect("a shared stream");
+        let plan =
+            negotiate_windows_stream(&mut session, true, false, None).expect("a shared stream");
 
         assert_eq!(plan.exclusive_degraded, Some(AUDCLNT_E_UNSUPPORTED_FORMAT));
         assert_ne!(plan.path, WindowsStreamPath::Exclusive);
@@ -1200,7 +1206,9 @@ mod tests {
         );
 
         let mut session = FakeSession::new(MIX_F32_STEREO_48K);
-        session.periods.insert(CandidateSource::DeviceMix, Ok(bounded));
+        session
+            .periods
+            .insert(CandidateSource::DeviceMix, Ok(bounded));
         let plan =
             negotiate_windows_stream(&mut session, false, false, Some(256)).expect("a stream");
         assert_eq!(

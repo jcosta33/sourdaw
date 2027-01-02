@@ -61,10 +61,12 @@ pub(in crate::commands::graph) fn start_engine_if_needed(
     rolling_aux: bool,
 ) -> Result<(), Result<Value, GraphRefusal>> {
     if preview_count == 0 && !rolling_aux {
-        let requested_buffer_frames = *state
-            .preferred_buffer_frames
-            .lock()
-            .map_err(|error| Err(GraphRefusal::lock_poisoned("preferred_buffer_frames", &error)))?;
+        let requested_buffer_frames = *state.preferred_buffer_frames.lock().map_err(|error| {
+            Err(GraphRefusal::lock_poisoned(
+                "preferred_buffer_frames",
+                &error,
+            ))
+        })?;
         if let Err(failure) = start_into_empty_slot(&state.engine, || {
             daw_engine::EngineHandle::open(daw_engine::EngineOpenOptions {
                 requested_buffer_frames,

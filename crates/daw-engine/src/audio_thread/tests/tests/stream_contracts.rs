@@ -179,7 +179,10 @@ fn open_fake_output(
 
 #[test]
 fn requesting_a_buffer_size_clamps_to_the_supported_range_and_reports_bounds() {
-    let bounded = SupportedBufferSize::Range { min: 128, max: 2048 };
+    let bounded = SupportedBufferSize::Range {
+        min: 128,
+        max: 2048,
+    };
     let expected_range = crate::device::BufferSizeRange::new(128, 2048, 1);
 
     for (requested, expected_granted) in [(64, 128), (256, 256), (4096, 2048)] {
@@ -215,7 +218,10 @@ fn unrequested_or_unknown_or_fallback_opens_preserve_default_non_intervention() 
     assert_eq!(unknown.supported_buffer_size_range, None);
 
     let fallback = open_fake_output(
-        SupportedBufferSize::Range { min: 128, max: 2048 },
+        SupportedBufferSize::Range {
+            min: 128,
+            max: 2048,
+        },
         Some(256),
         true,
     );

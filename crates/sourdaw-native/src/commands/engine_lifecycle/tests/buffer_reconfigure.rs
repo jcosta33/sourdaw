@@ -77,7 +77,10 @@ fn changing_preferred_buffer_frames_updates_preference_and_retires_rendering_eng
         }
     );
     assert_eq!(
-        *state.preferred_buffer_frames.lock().expect("preference lock"),
+        *state
+            .preferred_buffer_frames
+            .lock()
+            .expect("preference lock"),
         Some(256)
     );
     assert!(!slot_holds_an_engine(&state));
@@ -87,11 +90,7 @@ fn changing_preferred_buffer_frames_updates_preference_and_retires_rendering_eng
         .expect("engine_plugins lock")
         .is_empty());
     assert_eq!(retired_runtime_count(&state), 0);
-    assert!(!state
-        .graph
-        .lock()
-        .expect("registry lock")
-        .holds_strip("t1"));
+    assert!(!state.graph.lock().expect("registry lock").holds_strip("t1"));
 }
 
 #[test]
@@ -115,7 +114,10 @@ fn unchanged_or_stopped_buffer_reconfigure_behaves_predictably() {
         }
     );
     assert_eq!(
-        *state.preferred_buffer_frames.lock().expect("preference lock"),
+        *state
+            .preferred_buffer_frames
+            .lock()
+            .expect("preference lock"),
         Some(512)
     );
 
@@ -146,7 +148,10 @@ fn unchanged_or_stopped_buffer_reconfigure_behaves_predictably() {
 fn zero_buffer_frames_is_rejected_without_touching_preference_or_engine() {
     let state = AppState::default();
     let crumbs = CrumbsState::default();
-    *state.preferred_buffer_frames.lock().expect("preference lock") = Some(256);
+    *state
+        .preferred_buffer_frames
+        .lock()
+        .expect("preference lock") = Some(256);
     let _commands = fill_slot_with_capture_engine(&state);
 
     let result = reconfigure(Some(0), &state, &crumbs);
@@ -179,7 +184,10 @@ fn buffer_reconfigure_is_refused_while_crumbs_or_engine_is_recording() {
         ReconfigureBufferOutcome::RefusedWhileRecording
     );
     assert_eq!(
-        *state.preferred_buffer_frames.lock().expect("preference lock"),
+        *state
+            .preferred_buffer_frames
+            .lock()
+            .expect("preference lock"),
         None
     );
     assert!(slot_holds_an_engine(&state));
@@ -201,7 +209,10 @@ fn buffer_reconfigure_is_refused_while_crumbs_or_engine_is_recording() {
         ReconfigureBufferOutcome::RefusedWhileRecording
     );
     assert_eq!(
-        *state.preferred_buffer_frames.lock().expect("preference lock"),
+        *state
+            .preferred_buffer_frames
+            .lock()
+            .expect("preference lock"),
         None
     );
     assert!(slot_holds_an_engine(&state));
@@ -236,9 +247,15 @@ fn buffer_reconfigure_stays_refused_while_first_project_take_is_active_even_if_s
     }
 
     let refused = reconfigure(Some(128), &state, &crumbs);
-    assert_eq!(refused.outcome, ReconfigureBufferOutcome::RefusedWhileRecording);
     assert_eq!(
-        *state.preferred_buffer_frames.lock().expect("preference lock"),
+        refused.outcome,
+        ReconfigureBufferOutcome::RefusedWhileRecording
+    );
+    assert_eq!(
+        *state
+            .preferred_buffer_frames
+            .lock()
+            .expect("preference lock"),
         None
     );
     assert!(slot_holds_an_engine(&state));
@@ -276,11 +293,7 @@ fn audio_buffer_status_reports_stopped_and_running_negotiated_values() {
         .expect("engine lock")
         .as_mut()
         .expect("capture engine")
-        .set_negotiated_buffer_for_test(
-            Some(512),
-            Some(1024),
-            BufferSizeRange::new(128, 2048, 64),
-        );
+        .set_negotiated_buffer_for_test(Some(512), Some(1024), BufferSizeRange::new(128, 2048, 64));
 
     assert_eq!(
         get_audio_buffer_status(&state),

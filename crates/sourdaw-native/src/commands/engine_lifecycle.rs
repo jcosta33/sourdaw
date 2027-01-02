@@ -299,7 +299,10 @@ async fn drain_for_buffer_reconfigure(
 
     let handle = {
         let mut slot = locked_or_poisoned(&state.engine);
-        if slot.as_ref().is_some_and(|engine| engine.has_active_recording()) {
+        if slot
+            .as_ref()
+            .is_some_and(|engine| engine.has_active_recording())
+        {
             return BufferReconfigureDrain::NothingToRetire(
                 ReconfigureBufferOutcome::RefusedWhileRecording,
             );

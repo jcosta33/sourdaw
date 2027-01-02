@@ -54,8 +54,8 @@ pub use self::recording::{
 pub use self::samples::{load_sample, SampleLoadResult};
 #[cfg(test)]
 pub(crate) use self::state::insert_active_take_for_test;
-pub(crate) use self::state::{has_active_recording, DrainedCrumbsWork};
 pub use self::state::{
     drain_pending_recording_commits, CrumbsEngineSlot, CrumbsInstanceData, CrumbsInstanceEnds,
     CrumbsSlotEnds, CrumbsState, DormantCrumbsWrites, PendingSampleMirror,
 };
+pub(crate) use self::state::{has_active_recording, DrainedCrumbsWork};

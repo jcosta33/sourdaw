@@ -355,7 +355,7 @@ pub(crate) fn insert_active_take_for_test(
     writes.recording.take = Some(Arc::clone(&take));
     let instance = CrumbsInstanceData {
         samples: HashMap::new(),
-        metering: Arc::new(CrumbsMetering::new()),
+        metering: Arc::new(CrumbsMetering::default()),
         engine_slot: CrumbsEngineSlot::Dormant(writes),
         next_sample_id: 1,
         pending_mirror: Vec::new(),
