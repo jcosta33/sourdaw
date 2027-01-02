@@ -70,6 +70,7 @@ const WORKFLOW_PERMISSION_PINS: Readonly<Record<string, Readonly<Record<string, 
     'cargo-dependency-seed.yml': { contents: 'read' },
     'guest-kernel-cache.yml': { contents: 'read' },
     'ledger-measurement.yml': { contents: 'read' },
+    'soak.yml': { contents: 'read' },
 };
 
 const CONTINUE_ON_ERROR_STEP_ALLOWLIST = new Set<string>([
@@ -2451,7 +2452,9 @@ print('fixture passed')
             expect(job['continue-on-error']).toBeUndefined();
 
             const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
-            expect(validationGateRun).toContain('.["affected-unit-plan"].result == selected(.decide.outputs.web)');
+            expect(validationGateRun).toContain('.["affected-unit-plan"].result == selected($affected_unit)');
+            expect(validationGateRun).toContain('.decide.outputs.tooling == "true"');
+            expect(validationGateRun).toContain('.decide.outputs.e2e == "true"');
             expect(validationGateRun).toContain('.["affected-unit-plan"].outputs.outcome');
             const runGate = (results: string): number | null =>
                 spawnSync('bash', ['-c', validationGateRun], {
@@ -2512,6 +2515,7 @@ print('fixture passed')
                         outcome,
                         shardCount: shardCount ?? (runsMatrix ? '2' : '0'),
                         shards: runsMatrix ? '[1,2]' : '[]',
+                        isolatedShards: '[]',
                     },
                 };
                 mutated['affected-unit'] = { result: matrixResult ?? (runsMatrix ? 'success' : 'skipped') };
@@ -2566,6 +2570,22 @@ print('fixture passed')
             webFalse['affected-unit'] = { result: 'skipped' };
             expect(runGate(JSON.stringify(webFalse)).status).not.toBe(0);
 
+            for (const activeFlag of ['tooling', 'e2e'] as const) {
+                const active = structuredClone(base);
+                const activeDecide = toObject(active.decide, `${activeFlag} decide`);
+                const activeOutputs = toObject(activeDecide.outputs, `${activeFlag} outputs`);
+                activeOutputs.web = 'false';
+                activeOutputs[activeFlag] = 'true';
+                activeDecide.outputs = activeOutputs;
+                active.decide = activeDecide;
+                expect(runGate(JSON.stringify(active)).status, activeFlag).toBe(0);
+
+                const skippedPlan = structuredClone(active);
+                skippedPlan['affected-unit-plan'] = { result: 'skipped' };
+                skippedPlan['affected-unit'] = { result: 'skipped' };
+                expect(runGate(JSON.stringify(skippedPlan)).status, `${activeFlag} skipped`).not.toBe(0);
+            }
+
             const folder = mkdtempSync(join(tmpdir(), 'sourdaw-affected-unit-outcome-'));
             try {
                 const fullSummary = join(folder, 'full.md');
@@ -2607,12 +2627,15 @@ print('fixture passed')
             const planJob = getJob(workflows, 'validation.yml', 'affected-unit-plan');
             expect(planJob.name).toBe('Plan affected unit tests');
             expect(planJob.needs).toBe('decide');
-            expect(planJob.if).toBe("needs.decide.outputs.web == 'true'");
+            expect(planJob.if).toBe(
+                "needs.decide.outputs.web == 'true' || needs.decide.outputs.tooling == 'true' || needs.decide.outputs.e2e == 'true'"
+            );
             expect(planJob['continue-on-error']).toBeUndefined();
             expect(toObject(planJob.outputs, 'affected-unit-plan outputs')).toEqual({
                 outcome: '${{ steps.plan.outputs.outcome }}',
                 shardCount: '${{ steps.plan.outputs.shardCount }}',
                 shards: '${{ steps.plan.outputs.shards }}',
+                isolatedShards: '${{ steps.plan.outputs.isolatedShards }}',
             });
             const planJobEnv = planJob.env === undefined ? {} : toObject(planJob.env, 'affected-unit-plan job env');
             expect(planJobEnv).not.toHaveProperty('GITHUB_SHA');
@@ -2673,7 +2696,7 @@ print('fixture passed')
             );
             expect(toArray(job.needs, 'affected-unit needs')).toEqual(['decide', 'affected-unit-plan']);
             expect(job.if).toBe(
-                "needs.decide.outputs.web == 'true' && (needs.affected-unit-plan.outputs.outcome == 'affected' || needs.affected-unit-plan.outputs.outcome == 'partial')"
+                "(needs.decide.outputs.web == 'true' || needs.decide.outputs.tooling == 'true' || needs.decide.outputs.e2e == 'true') && (needs.affected-unit-plan.outputs.outcome == 'affected' || needs.affected-unit-plan.outputs.outcome == 'partial')"
             );
             expect(job['continue-on-error']).toBeUndefined();
             expect(toObject(job.strategy, 'affected-unit strategy')).toEqual({
@@ -2684,6 +2707,25 @@ print('fixture passed')
             expect(jobEnvironment).not.toHaveProperty('GITHUB_SHA');
 
             const steps = toArray(job.steps, 'affected-unit steps').map((step) => toObject(step, 'affected-unit step'));
+            const fastCondition =
+                '${{ !contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}';
+            const isolatedCondition =
+                '${{ contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}';
+            for (const fastStepName of ['Set up pnpm', 'Set up Node', 'Install dependencies']) {
+                const fastStep = steps.find((step) => step.name === fastStepName);
+                expect(fastStep?.if, fastStepName).toBe(fastCondition);
+            }
+            for (const isolatedStepName of [
+                'Prepare unit tool directory',
+                'Set up isolated pnpm',
+                'Set up isolated Node',
+                'Prepare isolated unit account',
+                'Install isolated dependencies',
+            ]) {
+                const isolatedStep = steps.find((step) => step.name === isolatedStepName);
+                expect(isolatedStep, isolatedStepName).toBeDefined();
+                expect(isolatedStep?.if, isolatedStepName).toBe(isolatedCondition);
+            }
             const downloadIndex = steps.findIndex((step) => {
                 if (typeof step.uses !== 'string' || !step.uses.startsWith('actions/download-artifact@')) {
                     return false;
@@ -2706,6 +2748,7 @@ print('fixture passed')
                 BASE_SHA: '${{ github.event.pull_request.base.sha }}',
                 HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
                 AFFECTED_UNIT_SHARD: '${{ matrix.shard }}',
+                AFFECTED_UNIT_ISOLATED_CONTEXT: '${{ steps.unit_isolation.outputs.context }}',
             });
             expect(executeEnvironment).not.toHaveProperty('GITHUB_SHA');
             const executeTimeout = executeStep['timeout-minutes'];
@@ -2938,7 +2981,33 @@ print('fixture passed')
                     tooling: 'true',
                 },
                 codeOnlyStaticSelected: false,
-                selectedJobs: ['static', 'lint', 'dependency-review', 'pr-secrets'],
+                selectedJobs: [
+                    'static',
+                    'lint',
+                    'affected-unit-plan',
+                    'affected-unit',
+                    'dependency-review',
+                    'pr-secrets',
+                ],
+            },
+            {
+                label: 'broad e2e pull request',
+                profile: 'broad',
+                filters: { ...allFalseFilters, E2E: 'true' },
+                expectedOutputs: {
+                    ...allScopeOutputs,
+                    e2e: 'true',
+                    code: 'true',
+                },
+                codeOnlyStaticSelected: true,
+                selectedJobs: [
+                    'static',
+                    'lint',
+                    'affected-unit-plan',
+                    'affected-unit',
+                    'dependency-review',
+                    'pr-secrets',
+                ],
             },
             {
                 label: 'broad web pull request',
@@ -3310,6 +3379,29 @@ print('fixture passed')
                 .find((step) => step.name === 'Merge into one report');
             expect(mergeStep).toBeDefined();
             expect(mergeStep?.run).toBe('pnpm exec playwright merge-reports --reporter=html all-blob-reports');
+        });
+    });
+
+    describe('scheduled soak workflow contract', () => {
+        it('triggers only on schedule/workflow_dispatch, bounds timeout, and runs pnpm soak:run without Gate', () => {
+            const soakWorkflow = toObject(workflows['soak.yml'], 'soak.yml');
+            const triggers = toObject(soakWorkflow.on, 'soak.yml on');
+            expect(Object.keys(triggers).sort()).toEqual(['schedule', 'workflow_dispatch']);
+            expect(triggers.schedule).toBeDefined();
+            expect(triggers.workflow_dispatch).toBeDefined();
+            expect(triggers.pull_request).toBeUndefined();
+            expect(triggers.pull_request_target).toBeUndefined();
+            expect(triggers.push).toBeUndefined();
+
+            const soakJob = getJob(workflows, 'soak.yml', 'soak');
+            expect(typeof soakJob['timeout-minutes']).toBe('number');
+            expect(Number(soakJob['timeout-minutes'])).toBeGreaterThan(0);
+            expect(Number(soakJob['timeout-minutes'])).toBeLessThanOrEqual(360);
+            expect(soakJob.name).not.toBe('Gate');
+
+            const steps = toArray(soakJob.steps, 'soak steps').map((step) => toObject(step, 'soak step'));
+            const runStep = steps.find((step) => typeof step.run === 'string' && step.run.includes('pnpm soak:run'));
+            expect(runStep).toBeDefined();
         });
     });
 
@@ -6407,6 +6499,11 @@ print('fixture passed')
             allowedDownstreamIf: Readonly<Record<string, string>>;
         };
 
+        const AFFECTED_UNIT_FAST_CONDITION =
+            '${{ !contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}';
+        const AFFECTED_UNIT_ISOLATED_CONDITION =
+            '${{ contains(fromJSON(needs.affected-unit-plan.outputs.isolatedShards), matrix.shard) }}';
+
         const REMAINING_CHECKOUT_SPECS: readonly RemainingCheckoutSpec[] = [
             {
                 jobId: 'boundaries',
@@ -6437,11 +6534,20 @@ print('fixture passed')
                 jobTimeout: 40,
                 checkoutId: 'affected-unit-checkout',
                 stepTimeout: 4,
-                expectedWith: { 'persist-credentials': false },
+                expectedWith: { 'fetch-depth': 0, 'persist-credentials': false },
                 nextStepName: 'Set up pnpm',
                 nonSoftStepName: 'Set up pnpm',
                 softStepNames: ['Checkout', 'Set up Node'],
-                allowedDownstreamIf: {},
+                allowedDownstreamIf: {
+                    'Set up pnpm': AFFECTED_UNIT_FAST_CONDITION,
+                    'Set up Node': AFFECTED_UNIT_FAST_CONDITION,
+                    'Install dependencies': AFFECTED_UNIT_FAST_CONDITION,
+                    'Prepare unit tool directory': AFFECTED_UNIT_ISOLATED_CONDITION,
+                    'Set up isolated pnpm': AFFECTED_UNIT_ISOLATED_CONDITION,
+                    'Set up isolated Node': AFFECTED_UNIT_ISOLATED_CONDITION,
+                    'Prepare isolated unit account': AFFECTED_UNIT_ISOLATED_CONDITION,
+                    'Install isolated dependencies': AFFECTED_UNIT_ISOLATED_CONDITION,
+                },
             },
             {
                 jobId: 'rust',

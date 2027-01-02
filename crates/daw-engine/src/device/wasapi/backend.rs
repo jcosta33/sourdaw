@@ -9,6 +9,7 @@
 //! the API.
 
 use super::clock::{clock_pair, ClockConsumer, ClockPosition, ClockProducer, StreamContext};
+use super::devices;
 use super::policy::{
     self, negotiate_windows_stream, stream_error_kind_for_hresult, CandidateSource,
     DeviceNegotiation, FormatCandidate, MixFormatReport, NegotiatedPlan, NegotiationFailure,
@@ -17,8 +18,9 @@ use super::policy::{
 use super::transaction::{run_buffer_transaction, BufferTransaction};
 use crate::capture_clock::PresentationTime;
 use crate::device::{
-    BufferSizeRange, DeviceOpenRequest, NegotiatedOutput, OpenOutput, OutputBackend,
-    OutputDeviceError, OutputTiming, RenderFn, StreamErrorFn,
+    AudioDeviceDescriptor, BufferSizeRange, DeviceOpenRequest, NegotiatedOutput, OpenOutput,
+    OutputBackend, OutputDeviceError, OutputOpenByIdError, OutputTiming, RenderFn,
+    RequestedAudioDevice, StreamErrorFn,
 };
 use crate::engine_events::StreamErrorKind;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -30,7 +32,7 @@ use std::time::Duration;
 use windows::core::{w, Interface, GUID, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, S_OK, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::Media::Audio::{
-    eConsole, eRender, IAudioClient, IAudioClient3, IAudioClock, IAudioRenderClient, IMMDevice,
+    eRender, IAudioClient, IAudioClient3, IAudioClock, IAudioRenderClient, IMMDevice,
     IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT,
     AUDCLNT_SHAREMODE_EXCLUSIVE, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
     AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, WAVEFORMATEX,
@@ -118,6 +120,8 @@ pub enum WasapiOutputError {
     DeviceEnumerator(ComCause),
     /// No default render endpoint exists.
     NoDefaultDevice(ComCause),
+    /// The requested output device ID was not found or is inactive.
+    RequestedDeviceNotFound,
     /// The format and mode ladder found nothing the endpoint accepts.
     Negotiation(NegotiationError),
     /// Negotiation succeeded without leaving an initialised client.
@@ -158,6 +162,9 @@ impl core::fmt::Display for WasapiOutputError {
             Self::NoDefaultDevice(cause) => {
                 write!(f, "No default audio output device found ({cause})")
             }
+            Self::RequestedDeviceNotFound => {
+                f.write_str("Requested audio output device was not found")
+            }
             Self::Negotiation(error) => write!(f, "{error}"),
             Self::NegotiationWithoutClient => {
                 f.write_str("Negotiation reported success without an initialized client")
@@ -179,7 +186,7 @@ impl std::error::Error for WasapiOutputError {}
 pub struct ComCause(String);
 
 impl ComCause {
-    fn of(error: &windows::core::Error) -> Self {
+    pub(super) fn of(error: &windows::core::Error) -> Self {
         Self(error.to_string())
     }
 }
@@ -271,13 +278,31 @@ impl OutputBackend for WasapiOutputBackend {
             }
         }
     }
+
+    fn open_output_by_id(
+        device_id: &str,
+        mut request: DeviceOpenRequest,
+    ) -> Result<WasapiOpenOutput, OutputOpenByIdError> {
+        request.requested_output_device = Some(RequestedAudioDevice {
+            id: device_id.to_string(),
+            name: None,
+        });
+        Self::open_default_output(request).map_err(|error| match error {
+            WasapiOutputError::RequestedDeviceNotFound => OutputOpenByIdError::Missing,
+            other => OutputOpenByIdError::Failed(other),
+        })
+    }
+
+    fn enumerate_outputs() -> Vec<AudioDeviceDescriptor> {
+        devices::enumerate_wasapi_devices(eRender)
+    }
 }
 
 impl OpenOutput for WasapiOpenOutput {
     type Stream = WasapiStream;
 
     fn negotiated(&self) -> NegotiatedOutput {
-        self.negotiated
+        self.negotiated.clone()
     }
 
     fn start(
@@ -931,6 +956,8 @@ struct StreamRuntime {
     format: DeviceFormat,
     buffer_frames: u32,
     supported_buffer_size_range: Option<BufferSizeRange>,
+    device_id: Option<String>,
+    device_name: Option<String>,
     exclusive: bool,
     scratch: Vec<f32>,
     submitted_frames: Arc<AtomicU64>,
@@ -988,6 +1015,13 @@ impl StreamRuntime {
             channels: usize::from(self.format.channels),
             granted_buffer_frames: Some(self.buffer_frames as usize),
             supported_buffer_size_range: self.supported_buffer_size_range,
+            device_id: self.device_id.clone(),
+            device_name: self.device_name.clone(),
+            fallback_notice: None,
+            supported_sample_rates: crate::device::collect_supported_sample_rates(
+                &[],
+                Some(self.format.rate),
+            ),
         }
     }
 
@@ -1209,7 +1243,7 @@ fn open_stream_runtime(
     request: &DeviceOpenRequest,
     epoch: u64,
 ) -> Result<StreamRuntime, WasapiOutputError> {
-    let request = *request;
+    let request = request.clone();
     let (tx, rx) = mpsc::channel();
     thread::Builder::new()
         .name("sourdaw-wasapi-owner".to_string())
@@ -1259,15 +1293,15 @@ fn attach_owned_stream(
     let enumerator: IMMDeviceEnumerator =
         unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
             .map_err(|error| WasapiOutputError::DeviceEnumerator(ComCause::of(&error)))?;
-    // SAFETY: the enumerator is live and the arguments are valid enum values.
-    let device = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }
-        .map_err(|error| WasapiOutputError::NoDefaultDevice(ComCause::of(&error)))?;
+    let (device, device_id, device_name) =
+        devices::resolve_output_device(&enumerator, request.requested_output_device.as_ref())?;
     let mut negotiation = LiveNegotiation::new(device);
     let plan = negotiate_windows_stream(
         &mut negotiation,
         request.exclusive,
         request.force_default_period,
         request.requested_buffer_frames,
+        request.preferred_sample_rate,
     )
     .map_err(|failure| WasapiOutputError::Negotiation(NegotiationError(failure)))?;
     let supported_buffer_size_range =
@@ -1318,6 +1352,8 @@ fn attach_owned_stream(
         format: initialized.format,
         buffer_frames,
         supported_buffer_size_range,
+        device_id,
+        device_name,
         exclusive: initialized.exclusive,
         scratch,
         submitted_frames,
@@ -1520,11 +1556,13 @@ fn reopen_after_invalidation(
     original_rate: f32,
     epoch: u64,
 ) -> ReopenOutcome {
+    let mut recovery_request = request.clone();
+    recovery_request.requested_output_device = None;
     for _ in 0..REOPEN_ATTEMPTS {
         if stop.load(Ordering::Acquire) {
             return ReopenOutcome::Stopped;
         }
-        match open_stream_runtime(request, epoch) {
+        match open_stream_runtime(&recovery_request, epoch) {
             Ok(mut runtime) => {
                 if (runtime.negotiated().sample_rate - original_rate).abs() > f32::EPSILON {
                     return ReopenOutcome::RateChanged;

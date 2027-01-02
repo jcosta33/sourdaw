@@ -234,6 +234,7 @@ vi.mock('#/modules/Knead/useCases', async () => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        ...actual,
         readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         initializeRetiredCrumbsFromSnapshot: vi.fn(),
         engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
@@ -417,7 +418,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         sendNativeLiveMidiNote: () => Promise.resolve(true),
     };
 });
-vi.mock('#/modules/Routing/useCases', () => ({
+vi.mock('#/modules/Routing/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Routing/useCases')>()),
     prepareLiveClapAuxReturnRemoval: vi.fn(() => ({ reason: 'The selected CLAP return is unavailable.' })),
     captureClapAuxReturnProject: vi.fn(() => () => true),
     describeClapAuxReturnEndpointRefusal: vi.fn(() => 'The CLAP instrument is unavailable on its source track.'),

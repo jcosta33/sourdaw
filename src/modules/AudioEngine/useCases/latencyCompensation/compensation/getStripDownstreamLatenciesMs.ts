@@ -1,8 +1,12 @@
-import { trackStore } from '#/modules/Arrangement/stores';
+import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { sidechainStore } from '#/modules/Routing/stores';
 
 import { getTrackLatency } from './getTrackLatency';
 import { type LatencyCompensationInput } from './LatencyCompensationInput';
+
+function readTrackSends(track: Partial<Pick<Track, 'sends'>>): readonly Track['sends'][number][] {
+    return track.sends ?? [];
+}
 
 export type StripDownstreamLatenciesMs = {
     maxDownstreamMs: number;
@@ -70,7 +74,7 @@ export function getStripDownstreamLatenciesMs(
 
     let maxDownstreamMs = outputDownstreamMs;
     const sendDownstreamMsByBusId = new Map<string, number>();
-    for (const send of track.sends) {
+    for (const send of readTrackSends(track)) {
         const sendLatencyMs = getTrackLatency(
             send.busId,
             visited,

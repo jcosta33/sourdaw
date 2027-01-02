@@ -42,7 +42,8 @@ vi.mock('../newProject', () => create);
 vi.mock('../captureProjectTransitionAuthority', () => ({
     captureProjectTransitionAuthority: () => ({ isCurrent: () => transitionAuthority.current }),
 }));
-vi.mock('#/modules/CrdtDocument/useCases', () => ({
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
     compactProject: crdt.compactProject,
     captureProjectIdentity: crdt.captureProjectIdentity,
     captureProjectRootIdentity: crdt.captureProjectRootIdentity,

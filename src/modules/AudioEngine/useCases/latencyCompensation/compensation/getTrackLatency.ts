@@ -1,10 +1,14 @@
-import { trackStore } from '#/modules/Arrangement/stores';
+import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { sidechainStore } from '#/modules/Routing/stores';
 
 import { type TrackLatency } from '../../../models/LatencyCompensationTypes';
 
 import { getTrackDeviceLatencyMs } from './getTrackDeviceLatencyMs';
 import { type LatencyCompensationInput } from './LatencyCompensationInput';
+
+function readTrackSends(track: Partial<Pick<Track, 'sends'>>): readonly Track['sends'][number][] {
+    return track.sends ?? [];
+}
 
 /**
  * What one strip's signal has waited by the time it reaches the mix, in
@@ -54,7 +58,7 @@ export function getTrackLatency(
         maxDownstreamMs = Math.max(maxDownstreamMs, outLatency.totalLatencyMs);
     }
 
-    for (const send of track.sends) {
+    for (const send of readTrackSends(track)) {
         const sendLatency = getTrackLatency(send.busId, visited, undefined, engineHostedStripIds, input);
         maxDownstreamMs = Math.max(maxDownstreamMs, sendLatency.totalLatencyMs);
     }

@@ -53,7 +53,37 @@ function decodedStereo(): AudioBuffer {
     return buffer;
 }
 
-function projectZip(title: string): ArrayBuffer {
+function writeAscii(view: DataView, offset: number, text: string): void {
+    for (let index = 0; index < text.length; index += 1) {
+        view.setUint8(offset + index, text.charCodeAt(index));
+    }
+}
+
+function buildStereoPcm16Wav(sampleRate: number, frames: ReadonlyArray<readonly [number, number]>): Uint8Array {
+    const dataSize = frames.length * 4;
+    const bytes = new Uint8Array(44 + dataSize);
+    const view = new DataView(bytes.buffer);
+    writeAscii(view, 0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    writeAscii(view, 8, 'WAVE');
+    writeAscii(view, 12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 2, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 4, true);
+    view.setUint16(32, 4, true);
+    view.setUint16(34, 16, true);
+    writeAscii(view, 36, 'data');
+    view.setUint32(40, dataSize, true);
+    for (const [frameIndex, [left, right]] of frames.entries()) {
+        view.setInt16(44 + frameIndex * 4, left, true);
+        view.setInt16(44 + frameIndex * 4 + 2, right, true);
+    }
+    return bytes;
+}
+
+function projectZip(title: string, audioBytes: Uint8Array = new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4])): ArrayBuffer {
     const xml = `<Project version="1.0">
         <Transport><Tempo value="143"/><TimeSignature numerator="3" denominator="4"/></Transport>
         <Structure>
@@ -68,7 +98,7 @@ function projectZip(title: string): ArrayBuffer {
     const bytes = zipSync({
         'project.xml': strToU8(xml),
         'metadata.xml': strToU8(`<MetaData><Title>${title}</Title></MetaData>`),
-        'audio/stereo.wav': new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4]),
+        'audio/stereo.wav': audioBytes,
     });
     return Uint8Array.from(bytes).buffer;
 }
@@ -344,5 +374,34 @@ describe('DAWproject import project truth and PCM publication', () => {
             expect(successorBuffer?.getChannelData(index)).toEqual(channel);
         }
         expect(successor.isCurrent()).toBe(true);
+    });
+
+    it('decodes matching-rate stereo PCM16 WAV assets directly with exact / 32768 scaling', async () => {
+        if (!audioContext) {
+            throw new Error('Expected initialized AudioContext');
+        }
+        expect(audioContext.sampleRate).toBe(SAMPLE_RATE);
+        const sampleRate = audioContext.sampleRate;
+        const wavBytes = buildStereoPcm16Wav(sampleRate, [
+            [8192, -16384],
+            [8192, -16384],
+            [-4096, 12288],
+            [-4096, 12288],
+        ]);
+
+        const result = await runtime.interchange.importDawProject({
+            buffer: projectZip('Direct PCM16 WAV import', wavBytes),
+            fileName: 'pcm16-stereo.dawproject',
+            outgoingProject: 'discard',
+        });
+
+        expect(result).toEqual({ ok: true, warnings: [] });
+        expect(decode).not.toHaveBeenCalled();
+
+        const { bufferId } = currentAudioClip();
+        const buffer = runtime.audio.getCachedAudioBuffer({ bufferId });
+        expect(buffer).toMatchObject({ numberOfChannels: 2, sampleRate, length: 4 });
+        expect(buffer?.getChannelData(0)).toEqual(new Float32Array([0.25, 0.25, -0.125, -0.125]));
+        expect(buffer?.getChannelData(1)).toEqual(new Float32Array([-0.5, -0.5, 0.375, 0.375]));
     });
 });

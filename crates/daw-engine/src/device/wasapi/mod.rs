@@ -16,3 +16,6 @@ mod transaction;
 
 #[cfg(windows)]
 pub(crate) mod backend;
+
+#[cfg(windows)]
+pub(crate) mod devices;

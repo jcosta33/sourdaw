@@ -80,7 +80,8 @@ vi.mock('../../../stores/trackStore', async (importOriginal) => ({
     },
 }));
 
-vi.mock('#/modules/SampleLibrary/useCases', () => ({
+vi.mock('#/modules/SampleLibrary/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/SampleLibrary/useCases')>()),
     ensureFactorySampleBuffer: mocks.ensureFactorySampleBuffer,
     resolveDroppedSampleFile: mocks.resolveDroppedSampleFile,
     rememberLibraryAssetMapping: mocks.rememberLibraryAssetMapping,
@@ -138,7 +139,8 @@ vi.mock('../../../useCases/device/executeAddDeviceAction', () => ({
     executeAddDeviceAction: mocks.executeAddDeviceAction,
 }));
 
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),

@@ -114,23 +114,44 @@ describe('GrandBoulePanel MIDI pedal subscription', () => {
         pedalWrites.ready = false;
     });
 
-    it('keeps collecting velocity samples while Controller is hidden', async () => {
+    it('starts empty and keeps collecting velocity samples while Controller is hidden', async () => {
         const deviceId = 'panel-midi-A';
         render(<GrandBoulePanel deviceId={deviceId} />);
         const controller = screen.getByRole('tab', { name: 'Controller' });
         const piano = screen.getByRole('tab', { name: 'Piano' });
 
-        await act(() => testEventBus.emit('midi.noteOn', { deviceId, midiNote: 60, velocity: 0.4 }));
-        expect(screen.queryByRole('img', { name: /Velocity histogram/ })).not.toBeInTheDocument();
         fireEvent.click(controller);
-        expect(controller).toHaveAttribute('aria-selected', 'true');
-        expect(screen.getByRole('slider', { name: 'Velocity Curve' })).toBeVisible();
-        expect(screen.getByRole('img', { name: 'Velocity histogram of the last 2 notes' })).toBeVisible();
+        expect(
+            screen.getByRole('img', {
+                name: 'Velocity played against velocity sent to the piano, no notes recorded yet',
+            })
+        ).toBeVisible();
+        expect(screen.getByText('Play notes to calibrate')).toBeVisible();
+        expect(screen.getByText('No note yet')).toBeVisible();
 
         fireEvent.click(piano);
-        await act(() => testEventBus.emit('midi.noteOn', { deviceId, midiNote: 61, velocity: 0.8 }));
+        await act(() => testEventBus.emit('midi.noteOn', { deviceId, midiNote: 60, velocity: 0.4 }));
+        expect(
+            screen.queryByRole('img', { name: /Velocity played against velocity sent to the piano/ })
+        ).not.toBeInTheDocument();
         fireEvent.click(controller);
-        expect(screen.getByRole('img', { name: 'Velocity histogram of the last 3 notes' })).toBeVisible();
+        expect(controller).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByRole('slider', { name: 'Velocity curve' })).toBeVisible();
+        expect(
+            screen.getByRole('img', {
+                name: 'Velocity played against velocity sent to the piano, with the last 1 note',
+            })
+        ).toBeVisible();
+
+        fireEvent.click(piano);
+        await act(() => testEventBus.emit('midi.noteOn', { deviceId, midiNote: 61, velocity: 0.4 }));
+        await act(() => testEventBus.emit('midi.noteOn', { deviceId, midiNote: 62, velocity: 0.8 }));
+        fireEvent.click(controller);
+        expect(
+            screen.getByRole('img', {
+                name: 'Velocity played against velocity sent to the piano, with the last 3 notes',
+            })
+        ).toBeVisible();
     });
 
     it.each(['blur', 'lostpointercapture'] as const)('releases the preview and reopens silent after %s', (event) => {

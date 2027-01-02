@@ -50,11 +50,11 @@ const trackStripStub = {
     preFaderTap: { connect: () => {} },
 };
 
-vi.mock('#/modules/CrdtDocument/useCases', () => ({ captureProjectRootIdentity: () => 'scheduler-fixture-root' }));
 vi.mock('#/infra/logger/appLogger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>();
     return {
+        ...actual,
         getCrdtDoc: actual.getCrdtDoc,
         captureProjectRootIdentity: vi.fn<typeof import('#/modules/CrdtDocument/useCases').captureProjectRootIdentity>(
             () => 'root-identity'
@@ -159,6 +159,7 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
  * barrel the scheduler calls through and read through `vi.mocked` below.
  */
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    getTrackStoreState: vi.fn(),
     acceptsExternalPluginAutomationParameter: vi.fn(),
     clampDeviceParameterValue: vi.fn(),
     clampExternalPluginAutomationValue: vi.fn(),

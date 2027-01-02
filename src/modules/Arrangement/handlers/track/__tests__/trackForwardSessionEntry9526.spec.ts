@@ -23,7 +23,8 @@ const mocks = vi.hoisted(() => ({
     soloTrack: vi.fn(),
 }));
 
-vi.mock('#/modules/Automation/useCases', () => ({
+vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Automation/useCases')>()),
     captureAutomationRecordingRollback: mocks.captureAutomationRecordingRollback,
 }));
 vi.mock('#/modules/MIDI/useCases', () => ({

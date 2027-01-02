@@ -79,12 +79,14 @@ describe('applySoloLogic use case', () => {
             soloMode: 'pfl',
             unityHeldTrackIds: new Set(),
             liveStripTrackIds: new Set(['t1']),
+            sidechainRoutes: [],
         } satisfies ApplySoloLogicInput);
         expect(mocks.calculateSoloLogic).toHaveBeenNthCalledWith(2, {
             tracks: state.tracks,
             soloMode: 'pfl',
             unityHeldTrackIds: new Set(['t1']),
             liveStripTrackIds: new Set(['t1']),
+            sidechainRoutes: [],
         } satisfies ApplySoloLogicInput);
         expect(mocks.setTrackGain).toHaveBeenNthCalledWith(1, 't1', 1);
         expect(mocks.setTrackMute).toHaveBeenNthCalledWith(1, 't1', false);

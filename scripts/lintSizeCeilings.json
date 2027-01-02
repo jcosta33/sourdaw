@@ -254,8 +254,6 @@
     "src/modules/Fermenter/presentations/views/TransformPad.tsx": 600,
     "src/modules/Gluten/presentations/components/GlutenCurve.tsx": 600,
     "src/modules/Gluten/useCases/glutenParamBridge/hydrateGlutenPatchFromProject.ts": 600,
-    "src/modules/GrandBoule/presentations/components/MidiCalibrationPanel.tsx": 600,
-    "src/modules/GrandBoule/presentations/components/SpectralWaterfall.tsx": 600,
     "src/modules/Grinder/useCases/grinderParamBridge/syncGrinderPatchToAudio.ts": 600,
     "src/modules/Levain/models/LevainPatch.ts": 600,
     "src/modules/Levain/presentations/views/LevainPanel.tsx": 600,

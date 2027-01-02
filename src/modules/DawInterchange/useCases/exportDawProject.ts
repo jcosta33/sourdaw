@@ -4,9 +4,10 @@ import { audioBufferToWav } from '#/modules/AudioRendering/useCases';
 import { buildProjectData } from '#/modules/Project/useCases';
 
 import { buildDawProjectZip } from './buildDawProjectZip';
+import { collectDawProjectExportOmissions } from './collectDawProjectExportOmissions';
 import { type ProjectData } from './projectDataContract';
 import { serializeMetadataXml } from './serializeMetadataXml';
-import { serializeProjectXml } from './serializeProjectXml';
+import { type DawProjectAudioMetadata, serializeProjectXml } from './serializeProjectXml';
 
 export type ExportDawProjectOutput = Promise<{
     bytes: Uint8Array;
@@ -20,6 +21,7 @@ export type ExportDawProjectOutput = Promise<{
      * `includeAudioBuffers: false`, which is how this path calls it.
      */
     missingAudioCount: number;
+    omittedFeatures: string[];
 }>;
 
 function collectAudioBufferIds(project: ProjectData): string[] {
@@ -107,6 +109,7 @@ export async function exportDawProject(): ExportDawProjectOutput {
 
     const bufferIds = collectAudioBufferIds(projectData);
     const audioPathByBufferId = new Map<string, string>();
+    const audioMetadataByBufferId = new Map<string, DawProjectAudioMetadata>();
     const audioFiles = new Map<string, Uint8Array>();
 
     const residentById = new Map<string, AudioBuffer>();
@@ -128,8 +131,14 @@ export async function exportDawProject(): ExportDawProjectOutput {
     for (const id of bufferIds) {
         const resident = residentById.get(id);
         let wavBytes: Uint8Array<ArrayBuffer>;
+        let metadata: DawProjectAudioMetadata;
         if (resident) {
             wavBytes = await encodeBufferToWav24(resident);
+            metadata = {
+                channels: resident.numberOfChannels,
+                sampleRate: resident.sampleRate,
+                duration: resident.duration,
+            };
         } else {
             const evicted = capturedEvicted[id];
             if (!evicted) {
@@ -137,6 +146,11 @@ export async function exportDawProject(): ExportDawProjectOutput {
                 continue;
             }
             wavBytes = await encodeCapturedBufferToWav(evicted);
+            metadata = {
+                channels: evicted.numberOfChannels,
+                sampleRate: evicted.sampleRate,
+                duration: evicted.length / evicted.sampleRate,
+            };
         }
         const contentHash = hashBytesSha256(wavBytes);
         const relativePath = formatContentAddressedWavPath('audio', contentHash);
@@ -144,12 +158,16 @@ export async function exportDawProject(): ExportDawProjectOutput {
             audioFiles.set(relativePath, wavBytes);
         }
         audioPathByBufferId.set(id, relativePath);
+        audioMetadataByBufferId.set(id, metadata);
     }
 
     const projectXml = serializeProjectXml({
         project: projectData,
         audioPathByBufferId,
+        audioMetadataByBufferId,
     });
+
+    const omittedFeatures = collectDawProjectExportOmissions(projectData);
 
     const metadataXml = serializeMetadataXml({
         title: projectData.meta.name,
@@ -164,5 +182,5 @@ export async function exportDawProject(): ExportDawProjectOutput {
     });
 
     const fileName = `${sanitizeForPath(projectData.meta.name || 'Sourdaw_Export')}.dawproject`;
-    return { bytes, fileName, missingAudioCount };
+    return { bytes, fileName, missingAudioCount, omittedFeatures };
 }

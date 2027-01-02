@@ -120,6 +120,14 @@ pub struct AppState {
     pub offline_renders: Arc<Mutex<crate::commands::offline_plugins::OfflineRenders>>,
     /// User-preferred audio output buffer size in frames (`None` = backend default).
     pub preferred_buffer_frames: Arc<Mutex<Option<usize>>>,
+    /// User-preferred output device (`None` = system default output).
+    pub preferred_output_device: Arc<Mutex<Option<daw_engine::RequestedAudioDevice>>>,
+    /// User-preferred input device (`None` = system default input).
+    pub preferred_input_device: Arc<Mutex<Option<daw_engine::RequestedAudioDevice>>>,
+    /// Notice recorded when opening the preferred output device fell back to default.
+    pub output_fallback_notice: Arc<Mutex<Option<daw_engine::OutputDeviceFallbackNotice>>>,
+    /// User-preferred audio output sample rate in Hz (`None` = device default).
+    pub preferred_sample_rate: Arc<Mutex<Option<u32>>>,
 }
 
 impl AppState {
@@ -214,6 +222,10 @@ impl Default for AppState {
                 crate::commands::offline_plugins::OfflineRenders::default(),
             )),
             preferred_buffer_frames: Arc::new(Mutex::new(None)),
+            preferred_output_device: Arc::new(Mutex::new(None)),
+            preferred_input_device: Arc::new(Mutex::new(None)),
+            output_fallback_notice: Arc::new(Mutex::new(None)),
+            preferred_sample_rate: Arc::new(Mutex::new(None)),
         }
     }
 }

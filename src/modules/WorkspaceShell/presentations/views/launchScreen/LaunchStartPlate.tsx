@@ -2,6 +2,7 @@ import { type ReactElement, useId } from 'react';
 
 import { Plus } from 'lucide-react';
 
+import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawInfoTip } from '#/components/daw/DawInfoTip';
 import { SourdawMark } from '#/components/daw/SourdawMark';
 import { Button } from '#/components/ui/button';
@@ -117,7 +118,7 @@ const LaunchRecents = ({ flow }: FlowProps): ReactElement | null => {
     );
 };
 
-const IMPORT_SOURCES = 'Import from Ableton, Bitwig, Studio One…';
+const IMPORT_SOURCES = 'Import from Bitwig, Studio One, Cubase…';
 
 const LaunchDawImport = ({ flow }: FlowProps): ReactElement => {
     const descriptionId = useId();
@@ -153,14 +154,14 @@ const LaunchSafeStartToggle = ({ flow }: FlowProps): ReactElement => {
 
     return (
         <div className="mt-4 flex items-start gap-2.5">
-            <input
-                type="checkbox"
-                id="launch-open-without-plugins"
-                checked={flow.openWithoutPlugins}
-                aria-describedby={hintId}
-                className="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
-                onChange={(event) => flow.setOpenWithoutPlugins(event.target.checked)}
-            />
+            <div className="mt-0.5 flex shrink-0">
+                <DawCompactCheckbox
+                    id="launch-open-without-plugins"
+                    checked={flow.openWithoutPlugins}
+                    aria-describedby={hintId}
+                    onChange={(event) => flow.setOpenWithoutPlugins(event.target.checked)}
+                />
+            </div>
             <div className="min-w-0">
                 <label
                     htmlFor="launch-open-without-plugins"

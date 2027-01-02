@@ -310,3 +310,57 @@ fn an_empty_renderer_renders_silence_and_drops_cleanly() {
     assert!(right.iter().all(|sample| *sample == 0.0));
     drop(renderer);
 }
+
+#[test]
+fn render_block_into_refuses_zero_length_slices() {
+    let mut renderer = renderer_with_clip_and_gain();
+    let mut left = [];
+    let mut right = [];
+
+    assert_eq!(
+        renderer.render_block_into(&mut left, &mut right),
+        Err(OfflineBlockError::ZeroBlock)
+    );
+}
+
+#[test]
+fn render_block_into_refuses_slices_above_callback_ceiling() {
+    let mut renderer = renderer_with_clip_and_gain();
+    let mut left = vec![0.0f32; MAX_CALLBACK_FRAMES + 1];
+    let mut right = vec![0.0f32; MAX_CALLBACK_FRAMES + 1];
+
+    assert_eq!(
+        renderer.render_block_into(&mut left, &mut right),
+        Err(OfflineBlockError::BlockAboveCallbackCeiling {
+            requested: MAX_CALLBACK_FRAMES + 1,
+        })
+    );
+}
+
+#[test]
+fn render_block_into_matches_render_in_blocks_bit_for_bit() {
+    const TOTAL_FRAMES: usize = 1024;
+    const BLOCK_FRAMES: usize = 137;
+
+    let expected = renderer_with_clip_and_gain()
+        .render_in_blocks(TOTAL_FRAMES, BLOCK_FRAMES)
+        .expect("137 is a legal block size");
+
+    let mut renderer = renderer_with_clip_and_gain();
+    let mut actual_left = vec![0.0f32; TOTAL_FRAMES];
+    let mut actual_right = vec![0.0f32; TOTAL_FRAMES];
+    let mut offset = 0;
+    while offset < TOTAL_FRAMES {
+        let end = (offset + BLOCK_FRAMES).min(TOTAL_FRAMES);
+        renderer
+            .render_block_into(
+                &mut actual_left[offset..end],
+                &mut actual_right[offset..end],
+            )
+            .expect("each slice is within the callback ceiling");
+        offset = end;
+    }
+
+    assert!(actual_left.iter().any(|sample| *sample != 0.0));
+    assert_eq!((actual_left, actual_right), expected);
+}

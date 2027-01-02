@@ -84,6 +84,13 @@ pub(crate) fn engine_handle_fixture(
         requested_buffer_frames: None,
         negotiated_buffer_frames: None,
         supported_buffer_size_range: None,
+        requested_output_device: None,
+        granted_output_device_id: None,
+        granted_output_device_name: None,
+        output_fallback_notice: None,
+        requested_input_device: None,
+        requested_sample_rate: None,
+        supported_sample_rates: Vec::new(),
         active_project_takes: Vec::new(),
     })
 }
@@ -99,6 +106,32 @@ impl EngineHandle {
         self.requested_buffer_frames = requested;
         self.negotiated_buffer_frames = negotiated;
         self.supported_buffer_size_range = supported;
+    }
+
+    pub fn set_negotiated_devices_for_test(
+        &mut self,
+        requested_output_device: Option<crate::RequestedAudioDevice>,
+        granted_output_device_id: Option<String>,
+        granted_output_device_name: Option<String>,
+        output_fallback_notice: Option<crate::OutputDeviceFallbackNotice>,
+        requested_input_device: Option<crate::RequestedAudioDevice>,
+    ) {
+        self.requested_output_device = requested_output_device;
+        self.granted_output_device_id = granted_output_device_id;
+        self.granted_output_device_name = granted_output_device_name;
+        self.output_fallback_notice = output_fallback_notice;
+        self.requested_input_device = requested_input_device;
+    }
+
+    pub fn set_negotiated_sample_rate_for_test(
+        &mut self,
+        sample_rate: f32,
+        requested_sample_rate: Option<u32>,
+        supported_sample_rates: Vec<u32>,
+    ) {
+        self.sample_rate = sample_rate;
+        self.requested_sample_rate = requested_sample_rate;
+        self.supported_sample_rates = supported_sample_rates;
     }
 
     pub fn push_active_project_take_for_test(&mut self, active: Arc<AtomicBool>) {

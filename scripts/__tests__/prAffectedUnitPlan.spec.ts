@@ -1,13 +1,19 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ISOLATED_ACCOUNT_UNIT_SPECS } from '../isolatedUnitSpecs';
+import { isV1UnitSpecPath, type AffectedUnitGraph } from '../prAffectedUnitGraph';
+import * as pathTriggers from '../prAffectedUnitPathTriggers.ts';
 import {
+    AFFECTED_UNIT_PATH_TRIGGERS,
     AffectedUnitPlanFailure,
     BASE_UNIT_SPEC_COST_MS,
+    DEDICATED_AFFECTED_UNIT_SHARD_MS,
     MAX_AFFECTED_UNIT_SHARDS,
     SINGLE_SHARD_MAX_SPECS,
     TARGET_AFFECTED_UNIT_SHARD_MS,
@@ -15,13 +21,16 @@ import {
     classifyAffectedUnitChanges,
     estimateAffectedUnitCostMs,
     estimateAffectedUnitSpecCostMs,
+    isolatedShardIndices,
     makePlanContent,
+    matchAffectedUnitPathTriggers,
     partitionAffectedUnitShards,
     planAffectedUnits,
     renderAffectedUnitAnnotations,
     renderAffectedUnitOutputs,
     renderAffectedUnitStepSummary,
     sealAffectedUnitPlan,
+    shardNeedsIsolatedAccount,
     validateValidationScopeManifest,
     type AffectedUnitPlanContent,
     type AffectedUnitReason,
@@ -29,7 +38,6 @@ import {
 import { manifestDigest } from '../prManifestDigest';
 import { prUnitTestDurationsMs } from '../prUnitTestDurations';
 
-import type { AffectedUnitGraph } from '../prAffectedUnitGraph';
 import type { ChangedRecord } from '../prValidationScopeCheckout';
 
 const BASE = '1'.repeat(40);
@@ -215,14 +223,7 @@ describe('affected unit plan classification', () => {
         '.oxlint-plugins.json',
         'oxlint-quality-baseline.json',
         'scripts/lintSizeCeilings.json',
-        'public/legal/RELINKING.md',
-        'scripts/releaseProof.ts',
-        'scripts/releaseProofGitTree.ts',
-        'scripts/releaseProofLgplSource.ts',
-        'scripts/releaseProofSource.ts',
         'electron/__tests__/webviewSecurity.spec.ts',
-        'scripts/__tests__/releaseProof.spec.ts',
-        'tests/e2e/outside-v1-demo.spec.ts',
     ])('keeps proven v1-independent input %s outside the unit graph', async (path) => {
         const classification = classifyAffectedUnitChanges([change(path)], []);
         expect(classification.fullReasons).toEqual([]);
@@ -237,20 +238,18 @@ describe('affected unit plan classification', () => {
         expect(calls.affected).toEqual([]);
     });
 
-    it.each([
-        '.oxlintrc.json',
-        'public/legal/RELINKING.md',
-        'scripts/releaseProofGitTree.ts',
-        'electron/__tests__/webviewSecurity.spec.ts',
-    ])('keeps added proven v1-independent input %s outside the unit graph', async (path) => {
-        const { content, calls } = await planFor([change(path, 'A')], {
-            unitSpecs: [SPEC_A],
-            diffSummary: [`create mode 100644 ${path}`],
-        });
-        expect(content.outcome).toBe('not-applicable');
-        expect(content.reasons).toEqual([{ code: 'outside-v1-scope', path }]);
-        expect(calls.affected).toEqual([]);
-    });
+    it.each(['.oxlintrc.json', 'electron/__tests__/webviewSecurity.spec.ts'])(
+        'keeps added proven v1-independent input %s outside the unit graph',
+        async (path) => {
+            const { content, calls } = await planFor([change(path, 'A')], {
+                unitSpecs: [SPEC_A],
+                diffSummary: [`create mode 100644 ${path}`],
+            });
+            expect(content.outcome).toBe('not-applicable');
+            expect(content.reasons).toEqual([{ code: 'outside-v1-scope', path }]);
+            expect(calls.affected).toEqual([]);
+        }
+    );
 
     it.each([
         ['public/legal/RELINKING.md', 'R100'],
@@ -268,20 +267,20 @@ describe('affected unit plan classification', () => {
 
     it('routes deleted and verified renamed proven v1-independent inputs to not-applicable', async () => {
         const deleted = '.oxlintrc.json';
-        const oldLegal = 'public/legal/RELINKING.md';
-        const newLegal = 'public/legal/NOTICE.md';
+        const oldSpec = 'electron/__tests__/oldSecurity.spec.ts';
+        const newSpec = 'electron/__tests__/newSecurity.spec.ts';
         const { content, calls } = await planFor(
-            [change(deleted, 'D'), change(oldLegal, 'R100'), change(newLegal, 'R100')],
+            [change(deleted, 'D'), change(oldSpec, 'R100'), change(newSpec, 'R100')],
             {
                 unitSpecs: [SPEC_A],
-                diffSummary: [`delete mode 100644 ${deleted}`, `rename ${oldLegal} => ${newLegal} (100%)`],
+                diffSummary: [`delete mode 100644 ${deleted}`, `rename ${oldSpec} => ${newSpec} (100%)`],
             }
         );
         expect(content.outcome).toBe('not-applicable');
         expect(content.reasons).toEqual([
             { code: 'outside-v1-scope', path: deleted },
-            { code: 'outside-v1-scope', path: newLegal },
-            { code: 'outside-v1-scope', path: oldLegal },
+            { code: 'outside-v1-scope', path: newSpec },
+            { code: 'outside-v1-scope', path: oldSpec },
         ]);
         expect(content.selectedSpecs).toEqual([]);
         expect(calls.affected).toEqual([]);
@@ -389,30 +388,44 @@ describe('affected unit plan classification', () => {
         expect(calls.affected).toEqual([[added, changedSpec].sort()]);
     });
 
-    it('plans a relinking and release-proof change set as not-applicable', async () => {
+    it('plans relinking and release-proof changes as partial with release inventory selected', async () => {
+        const releaseInventorySpec = 'scripts/__tests__/checkReleaseInventory.spec.ts';
+        const releaseProofSpec = 'scripts/__tests__/releaseProof.spec.ts';
         const { content, calls } = await planFor(
             [
                 change('docs/release.md'),
                 change('public/legal/RELINKING.md'),
-                change('scripts/__tests__/releaseProof.spec.ts'),
+                change(releaseProofSpec),
                 change('scripts/releaseProof.ts'),
                 change('scripts/releaseProofGitTree.ts', 'A'),
                 change('scripts/releaseProofLgplSource.ts', 'A'),
                 change('scripts/releaseProofSource.ts'),
             ],
             {
-                unitSpecs: [SPEC_A],
+                unitSpecs: [SPEC_A, releaseInventorySpec],
+                selectedByPath: {
+                    'scripts/releaseProof.ts': [SPEC_A],
+                    'scripts/releaseProofGitTree.ts': [SPEC_A],
+                    'scripts/releaseProofLgplSource.ts': [SPEC_A],
+                    'scripts/releaseProofSource.ts': [SPEC_A],
+                },
+                combined: [SPEC_A],
                 diffSummary: [
                     'create mode 100644 scripts/releaseProofGitTree.ts',
                     'create mode 100644 scripts/releaseProofLgplSource.ts',
                 ],
             }
         );
-        expect(content.outcome).toBe('not-applicable');
-        expect(content.reasons).toHaveLength(7);
-        expect(content.reasons.every((reason) => reason.code === 'outside-v1-scope')).toBe(true);
-        expect(content.selectedSpecs).toEqual([]);
-        expect(calls.affected).toEqual([]);
+        expect(content.outcome).toBe('partial');
+        expect(content.selectedSpecs).toEqual([releaseInventorySpec, SPEC_A].sort());
+        expect(content.reasons).toContainEqual({ code: 'existing-runner-excluded', path: releaseProofSpec });
+        expect(content.reasons).toContainEqual({
+            code: 'path-trigger',
+            path: 'public/legal/RELINKING.md',
+            detail: releaseInventorySpec,
+        });
+        expect(content.reasons).not.toContainEqual({ code: 'no-covering-spec', path: 'public/legal/RELINKING.md' });
+        expect(calls.affected[0]).not.toContain(releaseProofSpec);
     });
 
     it('plans a legal-links change set as affected without the Electron spec input', async () => {
@@ -2031,7 +2044,7 @@ describe('affected unit plan classification', () => {
         const affected = sealAffectedUnitPlan(affectedContent);
         expect(affected.affectedCount).toBe(2);
         expect(renderAffectedUnitOutputs(affected)).toBe(
-            'outcome=affected\nselectedCount=2\naffectedCount=2\ntotalUnitSpecs=2\nskippedCount=0\nshardCount=1\nshards=[1]\n'
+            'outcome=affected\nselectedCount=2\naffectedCount=2\ntotalUnitSpecs=2\nskippedCount=0\nshardCount=1\nshards=[1]\nisolatedShards=[]\n'
         );
 
         const { content: fullContent } = await planFor([change('scripts/prAffectedUnitRules.ts')], {
@@ -2040,7 +2053,7 @@ describe('affected unit plan classification', () => {
         const full = sealAffectedUnitPlan(fullContent);
         expect(full.affectedCount).toBeNull();
         expect(renderAffectedUnitOutputs(full)).toBe(
-            'outcome=full\nselectedCount=0\naffectedCount=\ntotalUnitSpecs=1\nskippedCount=1\nshardCount=0\nshards=[]\n'
+            'outcome=full\nselectedCount=0\naffectedCount=\ntotalUnitSpecs=1\nskippedCount=1\nshardCount=0\nshards=[]\nisolatedShards=[]\n'
         );
 
         const { content: notApplicableContent } = await planFor([change('src/modules/Sample/models/uncovered.ts')], {
@@ -2050,7 +2063,7 @@ describe('affected unit plan classification', () => {
         const notApplicable = sealAffectedUnitPlan(notApplicableContent);
         expect(notApplicable.affectedCount).toBe(0);
         expect(renderAffectedUnitOutputs(notApplicable)).toBe(
-            'outcome=not-applicable\nselectedCount=0\naffectedCount=0\ntotalUnitSpecs=1\nskippedCount=1\nshardCount=0\nshards=[]\n'
+            'outcome=not-applicable\nselectedCount=0\naffectedCount=0\ntotalUnitSpecs=1\nskippedCount=1\nshardCount=0\nshards=[]\nisolatedShards=[]\n'
         );
 
         const { content: errorContent } = await planFor([change(SOURCE)], {
@@ -2060,7 +2073,7 @@ describe('affected unit plan classification', () => {
         const selectionError = sealAffectedUnitPlan(errorContent);
         expect(selectionError.outcome).toBe('error');
         expect(renderAffectedUnitOutputs(selectionError)).toBe(
-            'outcome=error\nselectedCount=0\naffectedCount=\ntotalUnitSpecs=1\nskippedCount=1\nshardCount=0\nshards=[]\n'
+            'outcome=error\nselectedCount=0\naffectedCount=\ntotalUnitSpecs=1\nskippedCount=1\nshardCount=0\nshards=[]\nisolatedShards=[]\n'
         );
     });
 });
@@ -2141,6 +2154,382 @@ describe('affected unit shard partitioning', () => {
         expect(shards[2]?.specs).toHaveLength(75);
         expect(shards[3]?.specs).toHaveLength(75);
         expect(shards.flatMap((shard) => shard.specs).sort()).toEqual([oversizedA, oversizedB, ...regular].sort());
+    });
+
+    it('gives slow scripts specs (>= 60s) dedicated shards when paired with regular specs', () => {
+        expect(DEDICATED_AFFECTED_UNIT_SHARD_MS).toBe(60_000);
+        const slowBarrel = 'scripts/__tests__/checkBarrelMockCoverage.spec.ts';
+        const slowOxlint = 'scripts/__tests__/oxlintPluginMigration.spec.ts';
+        const regular = [SPEC_A, SPEC_B, SPEC_OTHER];
+        const shards = partitionAffectedUnitShards([slowBarrel, slowOxlint, ...regular]);
+        expect(shards).toEqual([
+            { index: 1, specs: [slowOxlint], estimatedMs: 472_000 },
+            { index: 2, specs: [slowBarrel], estimatedMs: 70_000 },
+            { index: 3, specs: [...regular].sort(), estimatedMs: 3 * BASE_UNIT_SPEC_COST_MS },
+        ]);
+    });
+
+    it('groups isolated guard specs into their own dedicated shard and emits isolatedShards output', () => {
+        const guardA = ISOLATED_ACCOUNT_UNIT_SPECS[0];
+        const guardB = ISOLATED_ACCOUNT_UNIT_SPECS[1];
+        const slowBarrel = 'scripts/__tests__/checkBarrelMockCoverage.spec.ts';
+        const shards = partitionAffectedUnitShards([guardB, SPEC_A, slowBarrel, guardA, SPEC_B]);
+        expect(shards).toEqual([
+            { index: 1, specs: [slowBarrel], estimatedMs: 70_000 },
+            { index: 2, specs: [SPEC_A, SPEC_B], estimatedMs: 2 * BASE_UNIT_SPEC_COST_MS },
+            {
+                index: 3,
+                specs: [guardA, guardB].sort(),
+                estimatedMs: estimateAffectedUnitCostMs([guardA, guardB]),
+            },
+        ]);
+        const [firstShard, secondShard, thirdShard] = shards;
+        if (firstShard === undefined || secondShard === undefined || thirdShard === undefined) {
+            throw new Error('expected 3 shards');
+        }
+        expect(shardNeedsIsolatedAccount(firstShard)).toBe(false);
+        expect(shardNeedsIsolatedAccount(secondShard)).toBe(false);
+        expect(shardNeedsIsolatedAccount(thirdShard)).toBe(true);
+        expect(isolatedShardIndices(shards)).toEqual([3]);
+
+        const sealed = sealAffectedUnitPlan(
+            makePlanContent('affected', [], [guardB, SPEC_A, slowBarrel, guardA, SPEC_B], IDENTITY, 5, ENGINES)
+        );
+        expect(renderAffectedUnitOutputs(sealed)).toContain('isolatedShards=[3]\n');
+    });
+
+    function withMeasuredDurations<T>(durations: Readonly<Record<string, number>>, run: () => T): T {
+        const overrides = new Map<string, number>(Object.entries(durations));
+        const originalGet = prUnitTestDurationsMs.get.bind(prUnitTestDurationsMs);
+        const spy = vi.spyOn(prUnitTestDurationsMs, 'get').mockImplementation((path) => {
+            const override = overrides.get(path);
+            return override !== undefined ? override : originalGet(path);
+        });
+        try {
+            return run();
+        } finally {
+            spy.mockRestore();
+        }
+    }
+
+    function syntheticRegularSpecs(count: number): string[] {
+        return Array.from(
+            { length: count },
+            (_, index) => `src/synthetic/__tests__/reg${String(index).padStart(4, '0')}.spec.ts`
+        );
+    }
+
+    it('balances 4 oversized specs across all 8 shards on a 2,263-spec run when no spec dominates the average', () => {
+        const oversizedA = 'src/synthetic/__tests__/oversizedA.spec.ts';
+        const oversizedB = 'src/synthetic/__tests__/oversizedB.spec.ts';
+        const oversizedC = 'src/synthetic/__tests__/oversizedC.spec.ts';
+        const oversizedD = 'src/synthetic/__tests__/oversizedD.spec.ts';
+        const regular = syntheticRegularSpecs(2_259);
+        const allSpecs = [oversizedA, oversizedB, oversizedC, oversizedD, ...regular];
+
+        withMeasuredDurations(
+            {
+                [oversizedA]: 350_000,
+                [oversizedB]: 192_000,
+                [oversizedC]: 89_000,
+                [oversizedD]: 70_000,
+            },
+            () => {
+                const shards = partitionAffectedUnitShards(allSpecs);
+                expect(shards).toHaveLength(8);
+                expect(shards.map((shard) => shard.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+                expect(shards.flatMap((shard) => shard.specs).sort()).toEqual([...allSpecs].sort());
+
+                for (const shard of shards) {
+                    expect(shard.specs.length).toBeGreaterThanOrEqual(130);
+                    expect(shard.specs.length).toBeLessThanOrEqual(340);
+                }
+
+                const costs = shards.map((shard) => shard.estimatedMs);
+                expect(Math.max(...costs) - Math.min(...costs)).toBeLessThanOrEqual(BASE_UNIT_SPEC_COST_MS);
+                const totalEstimatedMs = costs.reduce((sum, cost) => sum + cost, 0);
+                expect(totalEstimatedMs).toBe(estimateAffectedUnitCostMs(allSpecs));
+                expect(partitionAffectedUnitShards([...allSpecs].reverse())).toEqual(shards);
+            }
+        );
+    });
+
+    it('packs regular specs into all remaining shards when one oversized spec exceeds the 8-shard average', () => {
+        const dominant = 'src/synthetic/__tests__/dominant.spec.ts';
+        const oversizedB = 'src/synthetic/__tests__/oversizedB.spec.ts';
+        const oversizedC = 'src/synthetic/__tests__/oversizedC.spec.ts';
+        const oversizedD = 'src/synthetic/__tests__/oversizedD.spec.ts';
+        const regular = syntheticRegularSpecs(2_259);
+        const allSpecs = [dominant, oversizedB, oversizedC, oversizedD, ...regular];
+
+        withMeasuredDurations(
+            {
+                [dominant]: 1_236_000,
+                [oversizedB]: 350_000,
+                [oversizedC]: 192_000,
+                [oversizedD]: 89_000,
+            },
+            () => {
+                const shards = partitionAffectedUnitShards(allSpecs);
+                expect(shards).toHaveLength(8);
+                expect(shards.map((shard) => shard.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+                expect(shards.flatMap((shard) => shard.specs).sort()).toEqual([...allSpecs].sort());
+                expect(shards[0]).toEqual({ index: 1, specs: [dominant], estimatedMs: 1_236_000 });
+
+                const remaining = shards.slice(1);
+                for (const shard of remaining) {
+                    expect(shard.specs.length).toBeGreaterThanOrEqual(170);
+                    expect(shard.specs.length).toBeLessThanOrEqual(380);
+                }
+                const remainingCosts = remaining.map((shard) => shard.estimatedMs);
+                expect(Math.max(...remainingCosts) - Math.min(...remainingCosts)).toBeLessThanOrEqual(
+                    BASE_UNIT_SPEC_COST_MS
+                );
+            }
+        );
+    });
+
+    it('keeps isolated guard specs strictly in their own shard while balancing all 7 non-isolated shards on a broad run', () => {
+        const oversizedA = 'src/synthetic/__tests__/oversizedA.spec.ts';
+        const oversizedB = 'src/synthetic/__tests__/oversizedB.spec.ts';
+        const oversizedC = 'src/synthetic/__tests__/oversizedC.spec.ts';
+        const oversizedD = 'src/synthetic/__tests__/oversizedD.spec.ts';
+        const regular = syntheticRegularSpecs(2_259);
+        const guardA = ISOLATED_ACCOUNT_UNIT_SPECS[0];
+        const guardB = ISOLATED_ACCOUNT_UNIT_SPECS[1];
+        const allSpecs = [oversizedA, oversizedB, oversizedC, oversizedD, ...regular, guardA, guardB];
+
+        withMeasuredDurations(
+            {
+                [oversizedA]: 350_000,
+                [oversizedB]: 192_000,
+                [oversizedC]: 89_000,
+                [oversizedD]: 70_000,
+            },
+            () => {
+                const shards = partitionAffectedUnitShards(allSpecs);
+                expect(shards).toHaveLength(8);
+                expect(isolatedShardIndices(shards)).toEqual([8]);
+
+                const nonIsolated = shards.slice(0, 7);
+                for (const shard of nonIsolated) {
+                    expect(shardNeedsIsolatedAccount(shard)).toBe(false);
+                    expect(shard.specs.length).toBeGreaterThanOrEqual(175);
+                    expect(shard.specs.length).toBeLessThanOrEqual(385);
+                }
+                const nonIsolatedCosts = nonIsolated.map((shard) => shard.estimatedMs);
+                expect(Math.max(...nonIsolatedCosts) - Math.min(...nonIsolatedCosts)).toBeLessThanOrEqual(
+                    BASE_UNIT_SPEC_COST_MS
+                );
+
+                const isolatedShard = shards[7];
+                expect(isolatedShard?.specs).toEqual([guardA, guardB].sort());
+            }
+        );
+    });
+
+    it('keeps a single 60s oversized spec alone when regular specs total less than 60s', () => {
+        const boundarySlow = 'src/synthetic/__tests__/boundarySlow.spec.ts';
+        const regular = syntheticRegularSpecs(30);
+
+        withMeasuredDurations({ [boundarySlow]: DEDICATED_AFFECTED_UNIT_SHARD_MS }, () => {
+            const shards = partitionAffectedUnitShards([boundarySlow, ...regular]);
+            expect(shards).toHaveLength(2);
+            expect(shards[0]).toEqual({
+                index: 1,
+                specs: [boundarySlow],
+                estimatedMs: DEDICATED_AFFECTED_UNIT_SHARD_MS,
+            });
+            expect(shards[1]).toEqual({
+                index: 2,
+                specs: [...regular].sort(),
+                estimatedMs: 30 * BASE_UNIT_SPEC_COST_MS,
+            });
+        });
+    });
+
+    it('handles isolated-only and oversized-only inputs without empty shards', () => {
+        const guardA = ISOLATED_ACCOUNT_UNIT_SPECS[0];
+        const guardB = ISOLATED_ACCOUNT_UNIT_SPECS[1];
+        const isolatedOnly = partitionAffectedUnitShards([guardB, guardA]);
+        expect(isolatedOnly).toEqual([
+            {
+                index: 1,
+                specs: [guardA, guardB].sort(),
+                estimatedMs: estimateAffectedUnitCostMs([guardA, guardB]),
+            },
+        ]);
+        expect(isolatedShardIndices(isolatedOnly)).toEqual([1]);
+
+        const slowLow = 'src/synthetic/__tests__/slowLow.spec.ts';
+        const slowHigh = 'src/synthetic/__tests__/slowHigh.spec.ts';
+        withMeasuredDurations({ [slowLow]: 70_000, [slowHigh]: 120_000 }, () => {
+            const oversizedOnly = partitionAffectedUnitShards([slowLow, slowHigh]);
+            expect(oversizedOnly).toEqual([
+                { index: 1, specs: [slowHigh], estimatedMs: 120_000 },
+                { index: 2, specs: [slowLow], estimatedMs: 70_000 },
+            ]);
+        });
+    });
+});
+
+describe('affected unit path triggers', () => {
+    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+    const allTriggerSpecs = AFFECTED_UNIT_PATH_TRIGGERS.map((trigger) => trigger.spec);
+
+    it('references only existing specs in the repo that satisfy isV1UnitSpecPath', () => {
+        expect(AFFECTED_UNIT_PATH_TRIGGERS).toHaveLength(5);
+        for (const trigger of AFFECTED_UNIT_PATH_TRIGGERS) {
+            expect(existsSync(resolve(repoRoot, trigger.spec)), trigger.spec).toBe(true);
+            expect(isV1UnitSpecPath(trigger.spec), trigger.spec).toBe(true);
+        }
+    });
+
+    const expectedTriggerCases: readonly { spec: string; triggerPaths: readonly string[] }[] = [
+        {
+            spec: 'scripts/__tests__/checkReleaseInventory.spec.ts',
+            triggerPaths: [
+                'release/open-source-inventory.json',
+                'public/legal/THIRD-PARTY-NOTICES.md',
+                'public/wasm/manifest.json',
+                'build/icons/icon.icns',
+                'public/icon.png',
+                'public/icon-transparent.png',
+                'public/icon-192.png',
+                'public/favicon.ico',
+                'sourdaw.png',
+            ],
+        },
+        {
+            spec: 'scripts/__tests__/e2eRuntimeModuleImports.spec.ts',
+            triggerPaths: ['tests/e2e/sample.spec.ts'],
+        },
+        {
+            spec: 'scripts/__tests__/e2eSharedTestFixture.spec.ts',
+            triggerPaths: ['tests/e2e/sample.spec.ts'],
+        },
+        {
+            spec: 'scripts/__tests__/e2eDevServerOnlySpecs.spec.ts',
+            triggerPaths: ['tests/e2e/sample.spec.ts'],
+        },
+        {
+            spec: 'scripts/__tests__/e2eLaunchOverlayBound.spec.ts',
+            triggerPaths: ['tests/e2e/sample.spec.ts'],
+        },
+    ];
+
+    it('covers every AFFECTED_UNIT_PATH_TRIGGERS entry in the hardcoded trigger matrix', () => {
+        expect(expectedTriggerCases.map((entry) => entry.spec).sort()).toEqual(
+            AFFECTED_UNIT_PATH_TRIGGERS.map((trigger) => trigger.spec).sort()
+        );
+    });
+
+    it.each(expectedTriggerCases)(
+        'selects $spec for its concrete trigger paths and ignores unrelated paths',
+        async ({ spec, triggerPaths }) => {
+            for (const triggerPath of triggerPaths) {
+                expect(matchAffectedUnitPathTriggers(triggerPath).map((entry) => entry.spec)).toContain(spec);
+                const { content } = await planFor([change(triggerPath)], {
+                    unitSpecs: [spec, SPEC_A],
+                    selectedByPath: { [triggerPath]: [SPEC_A] },
+                    combined: [SPEC_A],
+                });
+                expect(content.selectedSpecs, triggerPath).toContain(spec);
+                expect(content.reasons, triggerPath).toContainEqual({
+                    code: 'path-trigger',
+                    path: triggerPath,
+                    detail: spec,
+                });
+            }
+
+            const unrelatedPath = 'electron/unrelated.ts';
+            expect(matchAffectedUnitPathTriggers(unrelatedPath)).toEqual([]);
+            const { content: unrelatedPlan } = await planFor([change(unrelatedPath)], {
+                unitSpecs: [spec, SPEC_A],
+                combined: [],
+            });
+            expect(unrelatedPlan.outcome).toBe('not-applicable');
+            expect(unrelatedPlan.selectedSpecs).toEqual([]);
+        }
+    );
+
+    it('does not trigger removed src/ repository scanners and leaves an uncovered src/ source not-applicable', async () => {
+        const uncoveredSource = 'src/modules/Sample/models/uncovered.ts';
+        expect(matchAffectedUnitPathTriggers(uncoveredSource)).toEqual([]);
+        const { content } = await planFor([change(uncoveredSource)], {
+            unitSpecs: [
+                'scripts/__tests__/checkBarrelMockCoverage.spec.ts',
+                'scripts/__tests__/savedProjectStatePaths.spec.ts',
+                ...allTriggerSpecs,
+                SPEC_A,
+            ],
+            combined: [],
+        });
+        expect(content.outcome).toBe('not-applicable');
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.reasons).toEqual([{ code: 'no-covering-spec', path: uncoveredSource }]);
+    });
+
+    it('keeps an uncovered src/ source partial even when path triggers match', async () => {
+        const uncoveredSource = 'src/modules/Sample/models/uncovered.ts';
+        const matchedSpec = 'scripts/__tests__/checkReleaseInventory.spec.ts';
+        const triggerSpy = vi.spyOn(pathTriggers, 'matchAffectedUnitPathTriggers').mockImplementation((path) => {
+            if (path === uncoveredSource) {
+                return [{ spec: matchedSpec, prefixes: ['src/'], reason: 'test fixture trigger' }];
+            }
+            return [];
+        });
+        try {
+            const { content } = await planFor([change(uncoveredSource)], {
+                unitSpecs: [...allTriggerSpecs, SPEC_A],
+                combined: [],
+            });
+            expect(content.outcome).toBe('partial');
+            expect(content.selectedSpecs).toEqual([matchedSpec]);
+            expect(content.reasons).toContainEqual({ code: 'no-covering-spec', path: uncoveredSource });
+            expect(content.reasons).toContainEqual({
+                code: 'path-trigger',
+                path: uncoveredSource,
+                detail: matchedSpec,
+            });
+        } finally {
+            triggerSpy.mockRestore();
+        }
+    });
+
+    it('selects all four E2E census specs for tests/e2e/ changes without coverage gaps', async () => {
+        const e2eSpecs = [
+            'scripts/__tests__/e2eRuntimeModuleImports.spec.ts',
+            'scripts/__tests__/e2eSharedTestFixture.spec.ts',
+            'scripts/__tests__/e2eDevServerOnlySpecs.spec.ts',
+            'scripts/__tests__/e2eLaunchOverlayBound.spec.ts',
+        ].sort();
+        for (const e2ePath of ['tests/e2e/smoke.spec.ts', 'tests/e2e/helpers/fixture.ts']) {
+            const { content } = await planFor([change(e2ePath)], {
+                unitSpecs: [...allTriggerSpecs, SPEC_A],
+                combined: [],
+            });
+            expect(content.outcome, e2ePath).toBe('affected');
+            expect(content.selectedSpecs, e2ePath).toEqual(e2eSpecs);
+            expect(content.reasons, e2ePath).not.toContainEqual(expect.objectContaining({ code: 'outside-v1-scope' }));
+            expect(content.reasons, e2ePath).not.toContainEqual(expect.objectContaining({ code: 'no-covering-spec' }));
+            for (const spec of e2eSpecs) {
+                expect(content.reasons, e2ePath).toContainEqual({ code: 'path-trigger', path: e2ePath, detail: spec });
+            }
+        }
+    });
+
+    it('selects checkReleaseInventory.spec.ts for release/ changes as affected without no-covering-spec', async () => {
+        const releaseInventorySpec = 'scripts/__tests__/checkReleaseInventory.spec.ts';
+        const releasePath = 'release/open-source-inventory.json';
+        const { content, calls } = await planFor([change(releasePath)], {
+            unitSpecs: [...allTriggerSpecs, SPEC_A],
+            combined: [],
+        });
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual([releaseInventorySpec]);
+        expect(content.reasons).toEqual([{ code: 'path-trigger', path: releasePath, detail: releaseInventorySpec }]);
+        expect(calls.affected).toEqual([[releasePath]]);
     });
 });
 
@@ -2449,7 +2838,7 @@ describe('validation scope manifest validation and error outcomes', () => {
         expect(plan.reasons).toContainEqual(expect.objectContaining({ code: 'scope-manifest-digest-mismatch' }));
         expect(typeof plan.digest).toBe('string');
         expect(readFileSync(output, 'utf8')).toBe(
-            'outcome=error\nselectedCount=0\naffectedCount=\ntotalUnitSpecs=\nskippedCount=\nshardCount=0\nshards=[]\n'
+            'outcome=error\nselectedCount=0\naffectedCount=\ntotalUnitSpecs=\nskippedCount=\nshardCount=0\nshards=[]\nisolatedShards=[]\n'
         );
         expect(readFileSync(summary, 'utf8')).toContain('required execution');
         expect(result.stdout).toContain('::error title=Affected unit tests::');
@@ -2508,7 +2897,7 @@ describe('validation scope manifest validation and error outcomes', () => {
         const { digest, ...content } = plan;
         expect(manifestDigest(content)).toBe(digest);
         expect(readFileSync(output, 'utf8')).toBe(
-            'outcome=not-applicable\nselectedCount=0\naffectedCount=0\ntotalUnitSpecs=0\nskippedCount=0\nshardCount=0\nshards=[]\n'
+            'outcome=not-applicable\nselectedCount=0\naffectedCount=0\ntotalUnitSpecs=0\nskippedCount=0\nshardCount=0\nshards=[]\nisolatedShards=[]\n'
         );
         const summaryText = readFileSync(summary, 'utf8');
         expect(summaryText).toContain('required execution');

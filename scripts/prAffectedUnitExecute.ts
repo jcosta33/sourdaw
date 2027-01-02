@@ -14,6 +14,7 @@ import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { isIsolatedAccountUnitSpec } from './isolatedUnitSpecs.ts';
 import {
     AffectedUnitExecutionError,
     assertCollectedSpecsMatchSelection,
@@ -158,9 +159,10 @@ function analyzeRunnerResult(result: AffectedUnitRunnerResult): RunnerAnalysis {
     };
 }
 
-function runSelectedSpecs(
+function invokeRunner(
+    command: string,
+    args: readonly string[],
     root: string,
-    absoluteSpecs: readonly string[],
     env: Readonly<Record<string, string | undefined>>,
     runner: AffectedUnitRunner
 ): AffectedUnitRunnerResult {
@@ -169,7 +171,6 @@ function runSelectedSpecs(
         ...env,
         VITEST_MAX_WORKERS: String(AFFECTED_UNIT_MAX_WORKERS),
     };
-    const args = ['test:run', ...absoluteSpecs, `--maxWorkers=${AFFECTED_UNIT_MAX_WORKERS}`];
     const options: AffectedUnitRunnerOptions = {
         cwd: root,
         stdio: 'inherit',
@@ -178,7 +179,7 @@ function runSelectedSpecs(
         shell: false,
     };
     try {
-        return runner('pnpm', args, options);
+        return runner(command, args, options);
     } catch (error) {
         return {
             status: null,
@@ -186,6 +187,34 @@ function runSelectedSpecs(
             error: error instanceof Error ? error : new Error(String(error)),
         };
     }
+}
+
+function runSelectedSpecs(
+    root: string,
+    absoluteSpecs: readonly string[],
+    env: Readonly<Record<string, string | undefined>>,
+    runner: AffectedUnitRunner
+): AffectedUnitRunnerResult {
+    const args = ['test:run', ...absoluteSpecs, `--maxWorkers=${AFFECTED_UNIT_MAX_WORKERS}`];
+    return invokeRunner('pnpm', args, root, env, runner);
+}
+
+function runIsolatedSpecs(
+    root: string,
+    isolatedContext: string,
+    specs: readonly string[],
+    env: Readonly<Record<string, string | undefined>>,
+    runner: AffectedUnitRunner
+): AffectedUnitRunnerResult {
+    const args = [
+        resolve(root, 'scripts/runIsolatedUnitShard.ts'),
+        'affected-specs',
+        '--context',
+        isolatedContext,
+        '--specs',
+        specs.join(','),
+    ];
+    return invokeRunner(process.execPath, args, root, env, runner);
 }
 
 function summaryStart(headingLabel: string): string[] {
@@ -435,6 +464,23 @@ export async function executeAffectedUnitPlan(
         absoluteSpecs = resolveSelectedSpecPaths(root, shardSelection.specs);
     } catch (error) {
         return rejectionResult(error);
+    }
+
+    const needsIsolation = shardSelection.specs.some(isIsolatedAccountUnitSpec);
+    const trimmedContext = env.AFFECTED_UNIT_ISOLATED_CONTEXT?.trim();
+    const isolatedContext = trimmedContext !== undefined && trimmedContext !== '' ? trimmedContext : undefined;
+    if (needsIsolation && isolatedContext === undefined && env.GITHUB_ACTIONS === 'true' && env.RUNNER_OS === 'Linux') {
+        return rejectionResult(
+            new AffectedUnitExecutionError(
+                'isolated-account-required',
+                'selected shard contains isolated guard specs that require AFFECTED_UNIT_ISOLATED_CONTEXT on hosted Linux'
+            )
+        );
+    }
+
+    if (isolatedContext !== undefined) {
+        const runnerResult = runIsolatedSpecs(root, isolatedContext, shardSelection.specs, env, runner);
+        return selectedResult(plan, affectedCount, shardSelection, absoluteSpecs, analyzeRunnerResult(runnerResult));
     }
 
     let collectedSpecs: readonly string[];

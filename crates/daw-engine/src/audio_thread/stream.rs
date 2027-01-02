@@ -12,7 +12,8 @@ use crate::capture_clock::CaptureClock;
 use crate::device::BufferSizeRange;
 use crate::device::{
     DeviceOpenRequest, InputBackend, NegotiatedOutput, OpenInput, OpenOutput, OutputBackend,
-    OutputTiming, PlatformInputStream, PlatformOutputBackend, PlatformStream, RenderFn,
+    OutputDeviceFallbackNotice, OutputFallbackReason, OutputOpenByIdError, OutputTiming,
+    PlatformInputStream, PlatformOutputBackend, PlatformStream, RenderFn, RequestedAudioDevice,
     StreamErrorFn,
 };
 use crate::engine_events::{EngineEvent, StreamErrorKind, StreamSide};
@@ -115,6 +116,15 @@ pub(crate) fn effective_buffer_size(
     super::negotiated_buffer_size(supported)
 }
 
+#[derive(Default)]
+pub(crate) struct AudioThreadOpenConfig {
+    pub requested_buffer_frames: Option<usize>,
+    pub force_default_buffer: bool,
+    pub requested_output_device: Option<RequestedAudioDevice>,
+    pub requested_input_device: Option<RequestedAudioDevice>,
+    pub preferred_sample_rate: Option<u32>,
+}
+
 /// Everything an input open still needs once the output stream is running.
 ///
 /// It is built while the output stream is, because these are the ends that
@@ -125,6 +135,7 @@ pub(crate) fn effective_buffer_size(
 pub(super) struct PendingCapture {
     pub(super) capture_event_tx: Option<Producer<EngineEvent>>,
     pub(super) sample_rate: f32,
+    pub(super) requested_input_device: Option<RequestedAudioDevice>,
     pub(super) feed_tx: CaptureFeedSender,
     pub(super) input_latency_slot: Arc<AtomicUsize>,
     pub(super) capture_refusal_slot: Arc<AtomicU8>,
@@ -163,6 +174,7 @@ pub(super) fn open_pending_capture<B: InputBackend>(
     );
     let attempt = attach_capture::<B>(
         pending.sample_rate,
+        pending.requested_input_device.clone(),
         Box::new(move |kind| {
             period.runtime_failed(kind);
             report_error(kind);
@@ -371,27 +383,76 @@ impl Drop for OwnedDeviceStreams {
     }
 }
 
-pub(super) fn open_negotiated_output<B: OutputBackend>(
-    requested_buffer_frames: Option<usize>,
-    force_default_buffer: bool,
-    negotiated_out: &OnceLock<NegotiatedOutput>,
+fn open_default_with_fallback<B: OutputBackend>(
+    mut request: DeviceOpenRequest,
+    requested: RequestedAudioDevice,
+    reason: OutputFallbackReason,
 ) -> Result<(B::Open, NegotiatedOutput), AudioThreadError> {
-    let open = B::open_default_output(DeviceOpenRequest {
-        force_default_period: force_default_buffer,
-        requested_buffer_frames,
-        // WASAPI Exclusive is an explicit user opt-in. No engine setting is
-        // wired to it yet, so every open today takes the shared default; the
-        // flag exists on the seam so wiring the setting is a one-line change
-        // here and nowhere else.
-        exclusive: false,
-    })?;
-
-    let negotiated = open.negotiated();
+    request.requested_output_device = None;
+    let open = B::open_default_output(request)?;
+    let mut negotiated = open.negotiated();
     if negotiated.channels == 0 {
         return Err(AudioThreadError::ZeroOutputChannels);
     }
+    negotiated.fallback_notice = Some(OutputDeviceFallbackNotice {
+        requested_device_id: requested.id,
+        requested_device_name: requested.name,
+        granted_device_id: negotiated.device_id.clone(),
+        granted_device_name: negotiated.device_name.clone(),
+        reason,
+    });
+    Ok((open, negotiated))
+}
 
-    let _ = negotiated_out.set(negotiated);
+pub(super) fn open_negotiated_output<B: OutputBackend>(
+    request: DeviceOpenRequest,
+    negotiated_out: &OnceLock<NegotiatedOutput>,
+) -> Result<(B::Open, NegotiatedOutput), AudioThreadError> {
+    let requested_output_device = request.requested_output_device.clone();
+    let (open, negotiated) = match requested_output_device {
+        Some(requested) => match B::open_output_by_id(&requested.id, request.clone()) {
+            Ok(open) => {
+                let negotiated = open.negotiated();
+                if negotiated.channels == 0 {
+                    drop(open);
+                    open_default_with_fallback::<B>(
+                        request,
+                        requested,
+                        OutputFallbackReason::OpenFailed,
+                    )?
+                } else {
+                    (open, negotiated)
+                }
+            }
+            Err(OutputOpenByIdError::Missing) => open_default_with_fallback::<B>(
+                request,
+                requested,
+                OutputFallbackReason::DeviceMissing,
+            )?,
+            Err(OutputOpenByIdError::Failed(error)) => {
+                eprintln!(
+                    "[Engine] Requested output device '{}' failed to open ({error}); \
+                     falling back to default",
+                    requested.id
+                );
+                open_default_with_fallback::<B>(
+                    request,
+                    requested,
+                    OutputFallbackReason::OpenFailed,
+                )?
+            }
+        },
+        None => {
+            let open = B::open_default_output(request)?;
+            let negotiated = open.negotiated();
+            if negotiated.channels == 0 {
+                return Err(AudioThreadError::ZeroOutputChannels);
+            }
+            (open, negotiated)
+        }
+    };
+
+    let _ = negotiated_out.set(negotiated.clone());
     Ok((open, negotiated))
 }
 
@@ -406,8 +467,7 @@ pub(super) fn build_audio_stream(
     meter_tx: Input<MeterSnapshot>,
     engine_event_tx: Producer<EngineEvent>,
     capture_event_tx: Option<Producer<EngineEvent>>,
-    requested_buffer_frames: Option<usize>,
-    force_default_buffer: bool,
+    device_config: AudioThreadOpenConfig,
     negotiated_out: &OnceLock<NegotiatedOutput>,
     input_latency_slot: &Arc<AtomicUsize>,
     output_buffer_frames_slot: &Arc<AtomicUsize>,
@@ -423,9 +483,25 @@ pub(super) fn build_audio_stream(
     master_pcm_left_tx: Producer<f32>,
     master_pcm_right_tx: Producer<f32>,
 ) -> Result<OwnedDeviceStreams, AudioThreadError> {
-    let (open, negotiated) = open_negotiated_output::<PlatformOutputBackend>(
+    let AudioThreadOpenConfig {
         requested_buffer_frames,
         force_default_buffer,
+        requested_output_device,
+        requested_input_device,
+        preferred_sample_rate,
+    } = device_config;
+    let (open, negotiated) = open_negotiated_output::<PlatformOutputBackend>(
+        DeviceOpenRequest {
+            force_default_period: force_default_buffer,
+            requested_buffer_frames,
+            // WASAPI Exclusive is an explicit user opt-in. No engine setting is
+            // wired to it yet, so every open today takes the shared default; the
+            // flag exists on the seam so wiring the setting is a one-line change
+            // here and nowhere else.
+            exclusive: false,
+            requested_output_device,
+            preferred_sample_rate,
+        },
         negotiated_out,
     )?;
 
@@ -483,6 +559,7 @@ pub(super) fn build_audio_stream(
             Some(tx) => Some(PendingCapture {
                 capture_event_tx: Some(tx),
                 sample_rate,
+                requested_input_device,
                 feed_tx: capture_feed_tx,
                 input_latency_slot: Arc::clone(input_latency_slot),
                 capture_refusal_slot: Arc::clone(capture_refusal_slot),

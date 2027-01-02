@@ -45,7 +45,8 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
     selectPointsInRange: mocks.selectPointsInRange,
 }));
 
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeAppAction: vi.fn(),
     executeUserAppAction: mocks.executeUserAppAction,
     commitUndoEntry: vi.fn(),

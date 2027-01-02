@@ -1,9 +1,11 @@
+import { isIsolatedAccountUnitSpec } from './isolatedUnitSpecs.ts';
 import { prUnitTestDurationsMs } from './prUnitTestDurations.ts';
 
 export const BASE_UNIT_SPEC_COST_MS = 1_800;
 export const MAX_AFFECTED_UNIT_SHARDS = 8;
 export const SINGLE_SHARD_MAX_SPECS = 120;
 export const TARGET_AFFECTED_UNIT_SHARD_MS = SINGLE_SHARD_MAX_SPECS * BASE_UNIT_SPEC_COST_MS;
+export const DEDICATED_AFFECTED_UNIT_SHARD_MS = 60_000;
 
 export type AffectedUnitShard = {
     index: number;
@@ -86,6 +88,14 @@ function binCountForRegular(items: readonly SpecCost[], maxBins: number): number
     return Math.min(maxBins, items.length, desired);
 }
 
+export function shardNeedsIsolatedAccount(shard: Pick<AffectedUnitShard, 'specs'>): boolean {
+    return shard.specs.some(isIsolatedAccountUnitSpec);
+}
+
+export function isolatedShardIndices(shards: readonly AffectedUnitShard[]): number[] {
+    return shards.filter(shardNeedsIsolatedAccount).map((shard) => shard.index);
+}
+
 export function partitionAffectedUnitShards(selectedSpecs: readonly string[]): AffectedUnitShard[] {
     const uniqueSpecs = [...new Set(selectedSpecs)].sort(compareText);
     if (uniqueSpecs.length === 0) {
@@ -99,36 +109,35 @@ export function partitionAffectedUnitShards(selectedSpecs: readonly string[]): A
         return [{ index: 1, specs: [onlySpec], estimatedMs: estimateAffectedUnitSpecCostMs(onlySpec) }];
     }
 
+    const isolated: SpecCost[] = [];
     const oversized: SpecCost[] = [];
     const regular: SpecCost[] = [];
     for (const spec of uniqueSpecs) {
         const costMs = estimateAffectedUnitSpecCostMs(spec);
-        if (costMs >= TARGET_AFFECTED_UNIT_SHARD_MS) {
+        if (isIsolatedAccountUnitSpec(spec)) {
+            isolated.push({ spec, costMs });
+        } else if (costMs >= DEDICATED_AFFECTED_UNIT_SHARD_MS) {
             oversized.push({ spec, costMs });
         } else {
             regular.push({ spec, costMs });
         }
     }
-    oversized.sort(compareSpecCostDesc);
-    regular.sort(compareSpecCostDesc);
+    const hasIsolated = isolated.length > 0;
+    const nonIsolatedMax = MAX_AFFECTED_UNIT_SHARDS - (hasIsolated ? 1 : 0);
+    const nonIsolated = [...oversized, ...regular].sort(compareSpecCostDesc);
+    let nonIsolatedBins: MutableBin[] = [];
+    if (nonIsolated.length > 0) {
+        const regularBins = regular.length > 0 ? binCountForRegular(regular, nonIsolatedMax) : 0;
+        const binCount = Math.min(nonIsolatedMax, nonIsolated.length, oversized.length + regularBins);
+        nonIsolatedBins = packIntoBins(nonIsolated, binCount);
+    }
 
-    let bins: MutableBin[];
-    if (oversized.length === 0) {
-        bins = packIntoBins(regular, binCountForRegular(regular, MAX_AFFECTED_UNIT_SHARDS));
-    } else if (oversized.length >= MAX_AFFECTED_UNIT_SHARDS) {
-        bins = packIntoBins([...oversized, ...regular], MAX_AFFECTED_UNIT_SHARDS);
-    } else {
-        const dedicated: MutableBin[] = oversized.map((item) => ({
-            specs: [item.spec],
-            estimatedMs: item.costMs,
-        }));
-        if (regular.length === 0) {
-            bins = dedicated;
-        } else {
-            const remaining = MAX_AFFECTED_UNIT_SHARDS - oversized.length;
-            const regularBins = packIntoBins(regular, binCountForRegular(regular, remaining));
-            bins = [...dedicated, ...regularBins];
-        }
+    const bins = [...nonIsolatedBins];
+    if (hasIsolated) {
+        bins.push({
+            specs: isolated.map((item) => item.spec),
+            estimatedMs: isolated.reduce((sum, item) => sum + item.costMs, 0),
+        });
     }
 
     return bins.map((bin, idx) => {
