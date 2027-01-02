@@ -22,7 +22,8 @@ const mocks = vi.hoisted(() => ({
 // this spec never exercises (Automation, ElasticAudio), and ElasticAudio reaches
 // `executeUserAppAction`; the barrel-mock coverage check needs both named here
 // even though no test calls them.
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     isAppActionConflictError: vi.fn(() => false),
     // The persistence init dispatches through its episodes object; route it to the captured door so
     // these cases observe the committed action. Refusal handling is pinned in the refusal spec.

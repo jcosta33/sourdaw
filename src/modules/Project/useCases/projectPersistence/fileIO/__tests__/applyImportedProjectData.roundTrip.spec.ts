@@ -155,7 +155,8 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
 // runs on a reset, and this spec stubs the reset; the real AiRuntime barrel
 // builds its tool catalog from Command exports the Command mock below omits.
 vi.mock('#/modules/AiRuntime/useCases', () => ({ cancelActiveAgentRuns: vi.fn() }));
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppActionBatch: vi.fn(),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),

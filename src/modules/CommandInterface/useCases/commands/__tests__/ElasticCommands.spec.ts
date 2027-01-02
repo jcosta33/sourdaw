@@ -6,7 +6,10 @@ import { detectTransientsFromCommand } from '#/modules/ElasticAudio/useCases';
 
 import { elasticCommands } from '../ElasticCommands';
 
-vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppAction: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('#/modules/ElasticAudio/useCases', () => ({
     detectTransientsFromCommand: vi.fn().mockResolvedValue(undefined),
 }));
