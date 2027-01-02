@@ -20,7 +20,7 @@ import {
     unisonStringCount,
 } from '../helpers/grandBouleStringsModel';
 
-import { SpectralWaterfall } from './SpectralWaterfall';
+import { GrandBouleSpectrumView } from './GrandBouleSpectrumView';
 import { useVerticalKeyboardPreview } from './useVerticalKeyboardPreview';
 
 export type GrandBouleLastNote = {
@@ -41,6 +41,7 @@ type GrandBouleStringsScreenProps = {
     sampleRate: number | undefined;
     onPreviewNote: (midiNote: number, velocity: number) => (() => void) | undefined;
     onPreviewHoldChange: (held: boolean) => void;
+    isVisible?: boolean;
 };
 
 type StringsViewMode = 'strings' | 'spectrum';
@@ -305,6 +306,88 @@ const StringsViewContent = ({ keyboardHandlers, ...svgProps }: StringsViewConten
     </>
 );
 
+type StringsScreenBodyProps = {
+    view: StringsViewMode;
+    svgRef: { current: SVGSVGElement | null };
+    preview: ReturnType<typeof useVerticalKeyboardPreview>;
+    singleLinePerKey: boolean;
+    deviceId: string;
+    activeNotes: ReadonlyMap<number, number>;
+    lastNote: GrandBouleLastNote | null;
+    engineReady: boolean;
+    stretchAmount: number;
+    temperament: TemperamentIndex;
+    sustain: number;
+    sustainThreshold: number;
+    analyser: AnalyserNode | null;
+    sampleRate: number | undefined;
+    isVisible: boolean;
+    onPreviewNote: (midiNote: number, velocity: number) => (() => void) | undefined;
+    onPreviewHoldChange: (held: boolean) => void;
+};
+
+const StringsScreenBody = ({
+    view,
+    svgRef,
+    preview,
+    singleLinePerKey,
+    deviceId,
+    activeNotes,
+    lastNote,
+    engineReady,
+    stretchAmount,
+    temperament,
+    sustain,
+    sustainThreshold,
+    analyser,
+    sampleRate,
+    isVisible,
+    onPreviewNote,
+    onPreviewHoldChange,
+}: StringsScreenBodyProps): ReactElement => {
+    if (view === 'strings') {
+        const geometry = buildStringsGeometry({
+            activeNotes,
+            engineReady,
+            stretchAmount,
+            temperament,
+            sustain,
+            sustainThreshold,
+            singleLinePerKey,
+        });
+        return (
+            <StringsViewContent
+                svgRef={svgRef}
+                geometry={geometry}
+                focusedKey={preview.focusedKey}
+                keyboardFocused={preview.keyboardFocused}
+                pointerHandlers={preview.pointerHandlers}
+                keyboardHandlers={preview.keyboardHandlers}
+                lastNote={lastNote}
+                engineReady={engineReady}
+                stretchAmount={stretchAmount}
+                temperament={temperament}
+                sustain={sustain}
+                sustainThreshold={sustainThreshold}
+            />
+        );
+    }
+    return (
+        <GrandBouleSpectrumView
+            deviceId={deviceId}
+            activeNotes={activeNotes}
+            engineReady={engineReady}
+            sustain={sustain}
+            sustainThreshold={sustainThreshold}
+            analyser={analyser}
+            sampleRate={sampleRate}
+            active={isVisible}
+            onPreviewNote={onPreviewNote}
+            onPreviewHoldChange={onPreviewHoldChange}
+        />
+    );
+};
+
 export const GrandBouleStringsScreen = ({
     deviceId,
     activeNotes,
@@ -318,6 +401,7 @@ export const GrandBouleStringsScreen = ({
     sampleRate,
     onPreviewNote,
     onPreviewHoldChange,
+    isVisible = true,
 }: GrandBouleStringsScreenProps): ReactElement => {
     const [view, setView] = useState<StringsViewMode>('strings');
     const singleLinePerKey = useSingleLinePerKey();
@@ -327,45 +411,30 @@ export const GrandBouleStringsScreen = ({
         svgRef,
         onPreviewNote,
         onPreviewHoldChange,
-        active: view === 'strings',
-    });
-
-    const geometry = buildStringsGeometry({
-        activeNotes,
-        engineReady,
-        stretchAmount,
-        temperament,
-        sustain,
-        sustainThreshold,
-        singleLinePerKey,
+        active: isVisible && view === 'strings',
     });
 
     return (
         <section className="grand-boule-strings-screen" aria-label={view === 'spectrum' ? 'Spectrum' : 'Strings'}>
-            {view === 'strings' ? (
-                <StringsViewContent
-                    svgRef={svgRef}
-                    geometry={geometry}
-                    focusedKey={preview.focusedKey}
-                    keyboardFocused={preview.keyboardFocused}
-                    pointerHandlers={preview.pointerHandlers}
-                    keyboardHandlers={preview.keyboardHandlers}
-                    lastNote={lastNote}
-                    engineReady={engineReady}
-                    stretchAmount={stretchAmount}
-                    temperament={temperament}
-                    sustain={sustain}
-                    sustainThreshold={sustainThreshold}
-                />
-            ) : (
-                <div className="grand-boule-strings-spectrum">
-                    {analyser === null ? (
-                        <p className="grand-boule-strings-empty">No track analyser is available.</p>
-                    ) : (
-                        <SpectralWaterfall analyser={analyser} sampleRate={sampleRate} className="h-full w-full" />
-                    )}
-                </div>
-            )}
+            <StringsScreenBody
+                view={view}
+                svgRef={svgRef}
+                preview={preview}
+                singleLinePerKey={singleLinePerKey}
+                deviceId={deviceId}
+                activeNotes={activeNotes}
+                lastNote={lastNote}
+                engineReady={engineReady}
+                stretchAmount={stretchAmount}
+                temperament={temperament}
+                sustain={sustain}
+                sustainThreshold={sustainThreshold}
+                analyser={analyser}
+                sampleRate={sampleRate}
+                isVisible={isVisible}
+                onPreviewNote={onPreviewNote}
+                onPreviewHoldChange={onPreviewHoldChange}
+            />
             <div className="grand-boule-strings-seg" role="group" aria-label="Display">
                 <button type="button" aria-pressed={view === 'strings'} onClick={() => setView('strings')}>
                     Strings

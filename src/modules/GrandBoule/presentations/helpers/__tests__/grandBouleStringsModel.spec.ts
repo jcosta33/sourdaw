@@ -114,6 +114,15 @@ describe('grandBouleStringsModel', () => {
         expect(held.toFixed(1)).toBe('10.8');
         expect(released.toFixed(1)).toBe('3.0');
 
+        const firmerDamper = keyRingTimeSeconds({
+            ...tuning,
+            isHeld: false,
+            sustain: 0.76,
+            sustainThreshold: 0.15,
+            damperFirmness: 1.5,
+        });
+        expect(firmerDamper.toFixed(1)).toBe('2.2');
+
         const a0Held = keyRingTimeSeconds({
             key: 1,
             isHeld: true,
