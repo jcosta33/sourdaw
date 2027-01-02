@@ -84,13 +84,18 @@ function dispatchPreparedActivationStart(input: {
     }
 }
 
-function activatePreparedRecordingSession(input: PromotePreparedInput): RecordingSession {
-    const { candidatePrepared, trackId, onTerminal, onCaptureClock, ctx, hasBrowserStopClock, log } = input;
+function createSessionFromPrepared(input: PromotePreparedInput, initialStatus: 'starting' | 'recording'): {
+    session: RecordingSession;
+    recordingNode: AudioWorkletNode;
+    recordingWorker: Worker;
+    control: Int32Array;
+    tempFile: string;
+} {
+    const { candidatePrepared, trackId, onTerminal, ctx, hasBrowserStopClock } = input;
     const { recordingNode, recordingWorker, control, tempFile } = candidatePrepared;
     if (!recordingNode || !recordingWorker || !control || !tempFile) {
         throw new Error(`Prepared recording session for track ${trackId} is incomplete`);
     }
-    const wasArmed = candidatePrepared.status === 'armed';
     const session: RecordingSession = {
         trackId,
         mediaStream: candidatePrepared.mediaStream,
@@ -99,7 +104,7 @@ function activatePreparedRecordingSession(input: PromotePreparedInput): Recordin
         recordingWorker,
         captureSampleRate: candidatePrepared.captureSampleRate,
         channelCount: candidatePrepared.channelCount,
-        status: 'recording',
+        status: initialStatus,
         onTerminal,
         stopFlushTimer: null,
         producerStopFrameCount: null,
@@ -109,6 +114,25 @@ function activatePreparedRecordingSession(input: PromotePreparedInput): Recordin
     if (hasBrowserStopClock) {
         session.manualStop = { context: ctx, hasBrowserClock: hasBrowserStopClock };
     }
+    return { session, recordingNode, recordingWorker, control, tempFile };
+}
+
+function activatePreparedRecordingSession(input: PromotePreparedInput): RecordingSession {
+    const { candidatePrepared, trackId, onCaptureClock, ctx, log } = input;
+    const workerAlreadyReady = candidatePrepared.workerReady;
+    const wasArmed = candidatePrepared.status === 'armed';
+    const initialStatus = workerAlreadyReady ? 'recording' : 'starting';
+    const { session, recordingNode, recordingWorker, control, tempFile } = createSessionFromPrepared(
+        input,
+        initialStatus
+    );
+    if (!workerAlreadyReady) {
+        candidatePrepared.handedOff = true;
+        const resolveReady = candidatePrepared.resolveReady;
+        candidatePrepared.resolveReady = undefined;
+        resolveReady?.(candidatePrepared);
+    }
+
     activeSessions.set(trackId, session);
     wireRecordingSessionHandlers({
         trackId,
@@ -120,19 +144,22 @@ function activatePreparedRecordingSession(input: PromotePreparedInput): Recordin
         onCaptureClock,
         log,
     });
-    dispatchPreparedActivationStart({
-        candidatePrepared,
-        recordingNode,
-        recordingWorker,
-        control,
-        wasArmed,
-        onCaptureClock,
-    });
 
-    const currentAudioRecording = audioRecordingStore.value;
-    if (currentAudioRecording) {
-        audioRecordingStore.set({ ...currentAudioRecording, isRecording: true });
+    if (workerAlreadyReady) {
+        dispatchPreparedActivationStart({
+            candidatePrepared,
+            recordingNode,
+            recordingWorker,
+            control,
+            wasArmed,
+            onCaptureClock,
+        });
+        const currentAudioRecording = audioRecordingStore.value;
+        if (currentAudioRecording) {
+            audioRecordingStore.set({ ...currentAudioRecording, isRecording: true });
+        }
     }
+
     if (onCaptureClock?.recoveryMetadata) {
         writePreparedRecoveryMetadata({
             candidatePrepared,
@@ -177,7 +204,7 @@ export async function promotePreparedRecordingSession(input: PromotePreparedInpu
             if (onCaptureClock?.startFrame !== undefined) {
                 candidatePrepared.armedStartFrame = onCaptureClock.startFrame;
             }
-            readyPrepared = await candidatePrepared.readyPromise;
+            readyPrepared = await candidatePrepared.graphReadyPromise;
         }
         if (!validateReadyPreparedSession(input, readyPrepared)) {
             return false;

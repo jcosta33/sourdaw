@@ -97,12 +97,13 @@ function resolvePunchedEndBeat(
     finalizedClip: RecordingClip,
     lastGoodEndBeat: number,
     partial: PartialInfo | undefined
-): number {
+): number | undefined {
+    const existingEndBeat: number | undefined = finalizedClip.endBeat;
     if (!partial) {
-        return finalizedClip.endBeat;
+        return existingEndBeat;
     }
-    if (finalizedClip.endBeat > finalizedClip.startBeat) {
-        return Math.min(finalizedClip.endBeat, lastGoodEndBeat);
+    if (typeof existingEndBeat === 'number' && existingEndBeat > finalizedClip.startBeat) {
+        return Math.min(existingEndBeat, lastGoodEndBeat);
     }
     return lastGoodEndBeat;
 }
@@ -186,6 +187,25 @@ function dispatchPunchedAudioCommit(input: {
     );
 }
 
+function buildRecordedPunchedClip(
+    finalizedClip: RecordingClip,
+    bufferId: string,
+    startBeat: number,
+    endBeat: number | undefined
+): RecordingClip & { audioBufferId: string } {
+    const recordedClip: RecordingClip & { audioBufferId: string } = {
+        ...finalizedClip,
+        audioBufferId: bufferId,
+    };
+    if (startBeat !== finalizedClip.startBeat) {
+        recordedClip.startBeat = startBeat;
+    }
+    if (endBeat !== undefined) {
+        recordedClip.endBeat = endBeat;
+    }
+    return recordedClip;
+}
+
 function finalizePunchedAudioClip(input: {
     changes: readonly TempoChange[];
     tempo: number;
@@ -245,16 +265,7 @@ function finalizePunchedAudioClip(input: {
     if (startBeat === null) {
         return;
     }
-    const recordedClip: RecordingClip & { audioBufferId: string } = {
-        ...finalizedClip,
-        audioBufferId: bufferId,
-    };
-    if (startBeat !== finalizedClip.startBeat) {
-        recordedClip.startBeat = startBeat;
-    }
-    if (endBeat !== undefined) {
-        recordedClip.endBeat = endBeat;
-    }
+    const recordedClip = buildRecordedPunchedClip(finalizedClip, bufferId, startBeat, endBeat);
     const capture = {
         provisionalStartBeat: admission.captureAnchor
             ? admission.captureAnchor.provisionalStartBeat
@@ -266,7 +277,7 @@ function finalizePunchedAudioClip(input: {
         recordedClip,
         captureEvidence: { ...capture, sourceDurationSeconds: buffer.duration },
         bufferId,
-        endBeat,
+        endBeat: endBeat ?? lastGoodEndBeat,
         durationSeconds: buffer.duration,
         ownsCapture,
         takeHold,

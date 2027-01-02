@@ -90,10 +90,13 @@ export type PreparedRecordingSession = {
     releaseTakeLock: (() => Promise<void>) | null;
     armedStartFrame: number | null;
     workerReady: boolean;
+    graphReadyPromise: Promise<PreparedRecordingSession | null>;
     readyPromise: Promise<PreparedRecordingSession | null>;
     error: Error | null;
     claimed?: boolean;
     claimedStartGeneration?: number;
+    handedOff?: boolean;
+    resolveGraphReady?: (session: PreparedRecordingSession | null) => void;
     resolveReady?: (session: PreparedRecordingSession | null) => void;
 };
 

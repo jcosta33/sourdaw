@@ -14,6 +14,9 @@ export function retirePreparedRecordingSession(prepared: PreparedRecordingSessio
     }
     cleanupNodesForRecordingSession(prepared);
     removeRecordingTempFile(prepared);
+    const resolveGraphReady = prepared.resolveGraphReady;
+    prepared.resolveGraphReady = undefined;
+    resolveGraphReady?.(null);
     const resolveReady = prepared.resolveReady;
     prepared.resolveReady = undefined;
     resolveReady?.(null);

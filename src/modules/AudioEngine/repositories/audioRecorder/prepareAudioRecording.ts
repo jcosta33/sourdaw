@@ -43,9 +43,10 @@ function createPreparedSessionRecord(input: {
     trackId: string;
     inputKey: string;
     sampleRate: number;
+    graphReadyResolvers: PromiseWithResolvers<PreparedRecordingSession | null>;
     readyResolvers: PromiseWithResolvers<PreparedRecordingSession | null>;
 }): PreparedRecordingSession {
-    const { trackId, inputKey, sampleRate, readyResolvers } = input;
+    const { trackId, inputKey, sampleRate, graphReadyResolvers, readyResolvers } = input;
     const prepared: PreparedRecordingSession = {
         trackId,
         inputKey,
@@ -63,9 +64,14 @@ function createPreparedSessionRecord(input: {
         releaseTakeLock: null,
         armedStartFrame: null,
         workerReady: false,
+        graphReadyPromise: graphReadyResolvers.promise,
         readyPromise: readyResolvers.promise,
         error: null,
         claimed: false,
+        resolveGraphReady: (session) => {
+            prepared.resolveGraphReady = undefined;
+            graphReadyResolvers.resolve(session);
+        },
         resolveReady: (session) => {
             prepared.resolveReady = undefined;
             readyResolvers.resolve(session);
@@ -142,6 +148,29 @@ function failPreparedSession(
     retirePreparedRecordingSession(prepared);
 }
 
+function handlePreparedWorkerReady(
+    prepared: PreparedRecordingSession,
+    trackId: string,
+    recordingNode: AudioWorkletNode,
+    recordingWorker: Worker
+): void {
+    if (prepared.handedOff || !isPreparedSessionOwned(prepared, trackId)) {
+        return;
+    }
+    prepared.workerReady = true;
+    if (prepared.armedStartFrame !== null) {
+        prepared.status = 'armed';
+        recordingNode.port.postMessage({
+            type: 'start',
+            startFrame: prepared.armedStartFrame,
+            allowLateStart: true,
+        });
+        recordingWorker.postMessage({ type: 'start' });
+        return;
+    }
+    prepared.status = 'ready';
+}
+
 function awaitPreparedWorkerReady(input: {
     prepared: PreparedRecordingSession;
     trackId: string;
@@ -150,9 +179,11 @@ function awaitPreparedWorkerReady(input: {
     sampleRate: number;
     tempFile: string;
     captureChannelCount: 1 | 2;
+    onGraphReady: () => void;
     log: typeof logger;
 }): Promise<void> {
-    const { prepared, trackId, recordingNode, sab, sampleRate, tempFile, captureChannelCount, log } = input;
+    const { prepared, trackId, recordingNode, sab, sampleRate, tempFile, captureChannelCount, onGraphReady, log } =
+        input;
     const recordingWorker = new Worker(new URL('../../workers/recordingWorker.ts', import.meta.url), {
         type: 'module',
     });
@@ -160,24 +191,12 @@ function awaitPreparedWorkerReady(input: {
 
     const workerReady = Promise.withResolvers<void>();
     recordingWorker.onmessage = ({ data }: MessageEvent): void => {
+        if (prepared.handedOff) {
+            return;
+        }
         const msg = data as WorkerPrepMessage;
         if (msg.type === 'ready') {
-            if (!isPreparedSessionOwned(prepared, trackId)) {
-                workerReady.resolve();
-                return;
-            }
-            prepared.workerReady = true;
-            if (prepared.armedStartFrame !== null) {
-                prepared.status = 'armed';
-                recordingNode.port.postMessage({
-                    type: 'start',
-                    startFrame: prepared.armedStartFrame,
-                    allowLateStart: true,
-                });
-                recordingWorker.postMessage({ type: 'start' });
-            } else {
-                prepared.status = 'ready';
-            }
+            handlePreparedWorkerReady(prepared, trackId, recordingNode, recordingWorker);
             workerReady.resolve();
             return;
         }
@@ -190,6 +209,9 @@ function awaitPreparedWorkerReady(input: {
         failPreparedSession(prepared, trackId, err, log);
     };
     recordingWorker.onerror = (event): void => {
+        if (prepared.handedOff) {
+            return;
+        }
         const err = new Error(`Recording worker crashed on track ${trackId}`, { cause: event });
         if (!prepared.workerReady) {
             workerReady.reject(err);
@@ -198,7 +220,36 @@ function awaitPreparedWorkerReady(input: {
         failPreparedSession(prepared, trackId, err, log);
     };
     recordingWorker.postMessage({ type: 'init', sab, sampleRate, tempFile, channelCount: captureChannelCount });
+    onGraphReady();
     return workerReady.promise;
+}
+
+function handlePreparedSetupFailure(input: {
+    prepared: PreparedRecordingSession;
+    trackId: string;
+    error: unknown;
+    graphReadyResolvers: PromiseWithResolvers<PreparedRecordingSession | null>;
+    readyResolvers: PromiseWithResolvers<PreparedRecordingSession | null>;
+}): void {
+    const { prepared, trackId, error, graphReadyResolvers, readyResolvers } = input;
+    if (prepared.handedOff) {
+        return;
+    }
+    if (!isPreparedSessionOwned(prepared, trackId)) {
+        retirePreparedRecordingSession(prepared);
+        return;
+    }
+    const failure = error instanceof Error ? error : new Error(String(error));
+    prepared.error = failure;
+    prepared.status = 'failed';
+    if (preparedSessions.get(trackId) === prepared) {
+        preparedSessions.delete(trackId);
+    }
+    prepared.resolveGraphReady = undefined;
+    prepared.resolveReady = undefined;
+    retirePreparedRecordingSession(prepared);
+    graphReadyResolvers.reject(failure);
+    readyResolvers.reject(failure);
 }
 
 async function runPreparedAudioSetup(input: {
@@ -208,10 +259,21 @@ async function runPreparedAudioSetup(input: {
     audioConstraints: MediaTrackConstraints;
     channelMode: AudioInputChannelMode;
     trackStopPrefix: boolean;
+    graphReadyResolvers: PromiseWithResolvers<PreparedRecordingSession | null>;
     readyResolvers: PromiseWithResolvers<PreparedRecordingSession | null>;
     log: typeof logger;
 }): Promise<void> {
-    const { prepared, trackId, ctx, audioConstraints, channelMode, trackStopPrefix, readyResolvers, log } = input;
+    const {
+        prepared,
+        trackId,
+        ctx,
+        audioConstraints,
+        channelMode,
+        trackStopPrefix,
+        graphReadyResolvers,
+        readyResolvers,
+        log,
+    } = input;
     try {
         const mediaStream = await acquireSharedMediaStream(audioConstraints);
         if (!isPreparedSessionOwned(prepared, trackId)) {
@@ -252,8 +314,15 @@ async function runPreparedAudioSetup(input: {
             sampleRate: ctx.sampleRate,
             tempFile,
             captureChannelCount,
+            onGraphReady: () => {
+                prepared.resolveGraphReady = undefined;
+                graphReadyResolvers.resolve(prepared);
+            },
             log,
         });
+        if (prepared.handedOff) {
+            return;
+        }
         if (!isPreparedSessionOwned(prepared, trackId)) {
             retirePreparedRecordingSession(prepared);
             return;
@@ -261,19 +330,7 @@ async function runPreparedAudioSetup(input: {
         prepared.resolveReady = undefined;
         readyResolvers.resolve(prepared);
     } catch (error) {
-        if (!isPreparedSessionOwned(prepared, trackId)) {
-            retirePreparedRecordingSession(prepared);
-            return;
-        }
-        const failure = error instanceof Error ? error : new Error(String(error));
-        prepared.error = failure;
-        prepared.status = 'failed';
-        if (preparedSessions.get(trackId) === prepared) {
-            preparedSessions.delete(trackId);
-        }
-        prepared.resolveReady = undefined;
-        retirePreparedRecordingSession(prepared);
-        readyResolvers.reject(failure);
+        handlePreparedSetupFailure({ prepared, trackId, error, graphReadyResolvers, readyResolvers });
     }
 }
 
@@ -297,11 +354,14 @@ export const prepareAudioRecording: PrepareAudioRecording = inject({ audioEngine
                 releasePreparedAudioRecording(trackId);
             }
 
+            const graphReadyResolvers = Promise.withResolvers<PreparedRecordingSession | null>();
+            graphReadyResolvers.promise.catch(() => undefined);
             const readyResolvers = Promise.withResolvers<PreparedRecordingSession | null>();
             const prepared = createPreparedSessionRecord({
                 trackId,
                 inputKey,
                 sampleRate: audioEngine.context.sampleRate,
+                graphReadyResolvers,
                 readyResolvers,
             });
             preparedSessions.set(trackId, prepared);
@@ -313,6 +373,7 @@ export const prepareAudioRecording: PrepareAudioRecording = inject({ audioEngine
                 audioConstraints,
                 channelMode,
                 trackStopPrefix: options?.trackStopPrefix === true,
+                graphReadyResolvers,
                 readyResolvers,
                 log: logger,
             });
