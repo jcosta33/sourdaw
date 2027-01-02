@@ -7,30 +7,26 @@ import {
     getAudioContext,
     prepareCachedAudioBuffersFromIdb,
 } from '#/modules/AudioEngine/useCases';
-import { clearUndoHistory, executeAppAction, reconcileSessionUndoForProject } from '#/modules/Command/useCases';
+import { clearUndoHistory, reconcileSessionUndoForProject } from '#/modules/Command/useCases';
 import {
     captureDurableDocumentWitness,
     captureProjectRootIdentity,
     compactProject,
     DOC_PREFIX_ROOT,
     getCrdtDoc,
-    persistCrdtProject,
     projectCrdtToStores,
-    startCrdtAutoSave,
 } from '#/modules/CrdtDocument/useCases';
-import { migrateAbsoluteMidiNotes, readLegacyChordTrackMigration } from '#/modules/MIDI/useCases';
+import { migrateAbsoluteMidiNotes } from '#/modules/MIDI/useCases';
 import { ensureTrackStrips, isTransportIdle } from '#/modules/Transport/useCases';
 import { readCommittedLoopStation } from '#/utils/loopStationProjectData';
 
-import { projectOriginalMediaPort } from '../../ports/projectOriginalMediaPort';
 import { type ProjectDirectoryBinding } from '../../repositories/project/projectDirectoryBinding';
 import { setOpenProjectAudioArrivesFromSession } from '../../stores/projectAudioArrival';
 import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
-import { getDurableProjectOwnerId } from '../getDurableProjectOwnerId';
 
-import { setAutoSaveHandle } from './helpers/autoSaveHandle';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
+import { completeLoadedProjectActivation } from './helpers/completeLoadedProjectActivation';
 import { finishLoadedProjectDirtyState } from './helpers/finishLoadedProjectDirtyState';
 import {
     type IncomingProjectSourceResult,
@@ -46,11 +42,9 @@ import { resetModuleStoresToDefault } from './helpers/resetModuleStoresToDefault
 import { resolveBootDirectory } from './helpers/resolveBootDirectory';
 import { runProjectLoadTransaction, type ProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { settleBootFolderLink } from './helpers/settleBootFolderLink';
-import { stopActiveAutoSave } from './helpers/stopActiveAutoSave';
 import { verifyAudioBufferReferences } from './helpers/verifyAudioBufferReferences';
 import { migrateActiveProjectIdentity } from './migrateActiveProjectIdentity';
 import { type PreparedProjectDirectoryRead } from './projectDirectoryRead';
-import { readProjectIdentityTransitionDependencies } from './readProjectIdentityTransitionDependencies';
 import { whenProjectIdentityTransitionDependenciesConfigured } from './whenProjectIdentityTransitionDependenciesConfigured';
 
 type LoadProjectInput = {
@@ -230,33 +224,6 @@ function collectRootAudioBufferIds(root: { tracks?: unknown; loopStation?: unkno
     return [...bufferIds];
 }
 
-async function runLegacyChordTrackMigration(
-    rootDoc: { chordTrack?: unknown } | undefined,
-    isCurrent: () => boolean
-): Promise<boolean> {
-    if (!rootDoc || Object.hasOwn(rootDoc, 'chordTrack')) {
-        return true;
-    }
-    const migration = readLegacyChordTrackMigration();
-    if (!migration) {
-        return true;
-    }
-    await executeAppAction(migration.action, {
-        shouldExecute: isCurrent,
-        skipMacroRecording: true,
-        skipUndo: true,
-    });
-    if (!isCurrent()) {
-        return false;
-    }
-    await persistCrdtProject();
-    if (!isCurrent()) {
-        return false;
-    }
-    migration.remove();
-    return true;
-}
-
 function notifyIncomingSourceDeclined(
     status: Exclude<IncomingProjectSourceResult['status'], 'ready'>,
     onUserDeclined: LoadProjectInput['onUserDeclined']
@@ -320,30 +287,54 @@ async function persistLoadedProjectAudio(input: {
     return { status: 'ok', directoryDurable: persisted.durable };
 }
 
-function resolveMediaActivationDirectory(
-    activeDirectory: PreparedProjectDirectoryRead | undefined,
-    browserFallbackDirectory: PreparedProjectDirectoryRead | undefined
-): PreparedProjectDirectoryRead | undefined {
-    if (activeDirectory) {
-        return activeDirectory;
-    }
-    if (browserFallbackDirectory && browserFallbackDirectory.media.size > 0) {
-        return browserFallbackDirectory;
-    }
-    return undefined;
-}
+type ResolvedIncomingBootDirectory =
+    | { status: 'aborted' }
+    | {
+          status: 'ready';
+          bootBinding: ProjectDirectoryBinding | null;
+          directory: PreparedProjectDirectoryRead | undefined;
+      };
 
-async function activateLoadedOriginalMedia(
-    activeDirectory: PreparedProjectDirectoryRead | undefined,
-    browserFallbackDirectory: PreparedProjectDirectoryRead | undefined,
-    isTransactionCurrent: () => boolean
-): Promise<boolean> {
-    const mediaDir = resolveMediaActivationDirectory(activeDirectory, browserFallbackDirectory);
-    if (!mediaDir) {
-        return true;
+async function resolveIncomingBootDirectory({
+    providedDirectory,
+    explicit,
+    bootDirectoryMode,
+    bootDirectoryPermissionMode,
+    requireBootDirectory,
+    expectedBootProjectId,
+    canActivate,
+}: {
+    providedDirectory: PreparedProjectDirectoryRead | undefined;
+    explicit: boolean;
+    bootDirectoryMode: 'default' | 'browser-copy';
+    bootDirectoryPermissionMode: 'read' | 'readwrite' | undefined;
+    requireBootDirectory: boolean;
+    expectedBootProjectId: string | undefined;
+    canActivate: () => boolean;
+}): Promise<ResolvedIncomingBootDirectory> {
+    if (providedDirectory || explicit || bootDirectoryMode === 'browser-copy') {
+        return { status: 'ready', bootBinding: null, directory: providedDirectory };
     }
-    await projectOriginalMediaPort.activate(mediaDir.projectId, [...mediaDir.media.keys()], isTransactionCurrent);
-    return isTransactionCurrent();
+    try {
+        const resolved = await resolveBootDirectory({
+            canActivate,
+            permissionMode: bootDirectoryPermissionMode,
+            requireDirectory: requireBootDirectory,
+            expectedProjectId: expectedBootProjectId,
+        });
+        if (resolved.status === 'aborted' || resolved.status === 'failed') {
+            return { status: 'aborted' };
+        }
+        if (resolved.status === 'ready') {
+            return { status: 'ready', bootBinding: resolved.binding, directory: resolved.directory };
+        }
+        return { status: 'ready', bootBinding: null, directory: undefined };
+    } catch (error) {
+        if (!canActivate()) {
+            return { status: 'aborted' };
+        }
+        throw error;
+    }
 }
 
 export async function loadProject({
@@ -374,33 +365,19 @@ export async function loadProject({
     // transaction itself and caller disposal (`shouldContinue`) govern completion.
     const isTransactionCurrent = () => transaction.isCurrent() && shouldContinue();
     const canProceedBeforeSwitch = () => isTransactionCurrent() && shouldProceed?.() !== false;
-    let directory = providedDirectory;
-    let bootBinding: ProjectDirectoryBinding | null = null;
-    try {
-        if (!directory && !explicit && bootDirectoryMode !== 'browser-copy') {
-            const resolved = await resolveBootDirectory({
-                canActivate,
-                permissionMode: bootDirectoryPermissionMode,
-                requireDirectory: requireBootDirectory,
-                expectedProjectId: expectedBootProjectId,
-            });
-            if (resolved.status === 'aborted' || resolved.status === 'failed') {
-                return false;
-            }
-            if (resolved.status === 'ready') {
-                bootBinding = resolved.binding;
-                directory = resolved.directory;
-            }
-        }
-    } catch (error) {
-        if (!canActivate()) {
-            return false;
-        }
-        throw error;
-    }
-    if (!canActivate()) {
+    const bootResult = await resolveIncomingBootDirectory({
+        providedDirectory,
+        explicit,
+        bootDirectoryMode,
+        bootDirectoryPermissionMode,
+        requireBootDirectory,
+        expectedBootProjectId,
+        canActivate,
+    });
+    if (bootResult.status === 'aborted' || !canActivate()) {
         return false;
     }
+    const { bootBinding, directory } = bootResult;
     const sourceOutcome = await loadIncomingProjectSource({
         directory,
         explicit,
@@ -521,38 +498,16 @@ export async function loadProject({
             return false;
         }
 
-        const durableOwnerId = getDurableProjectOwnerId();
-        if (!isTransactionCurrent() || (!durableOwnerId && (!activeDirectory || directoryDurable))) {
+        const completed = await completeLoadedProjectActivation({
+            activeDirectory,
+            browserFallbackDirectory,
+            directoryDurable,
+            rootDoc,
+            signal: transaction.signal,
+            isTransactionCurrent,
+        });
+        if (!completed) {
             return false;
-        }
-        if (durableOwnerId) {
-            await readProjectIdentityTransitionDependencies().resumeDurableAssetOwnerHandoffsAfterProjectLoad?.({
-                ownerId: durableOwnerId,
-                isCurrent: () => isTransactionCurrent() && getDurableProjectOwnerId() === durableOwnerId,
-                signal: transaction.signal,
-            });
-            if (!isTransactionCurrent()) {
-                return false;
-            }
-        }
-
-        if (!(await activateLoadedOriginalMedia(activeDirectory, browserFallbackDirectory, isTransactionCurrent))) {
-            return false;
-        }
-
-        // Legacy chord migration writes to CRDT persistence, and autosave
-        // begins incremental persistence; both wait until a directory load has
-        // finalized its replacement durability.
-        if (!activeDirectory || directoryDurable) {
-            if (!(await runLegacyChordTrackMigration(rootDoc, isTransactionCurrent))) {
-                return false;
-            }
-            stopActiveAutoSave();
-            setAutoSaveHandle(startCrdtAutoSave());
-        }
-
-        if (projectLoadFailureStore.value !== null) {
-            projectLoadFailureStore.set(null);
         }
 
         void restoreIncomingAudioGraph(activeDirectory, explicit, incomingRootIdentity, isTransactionCurrent);
