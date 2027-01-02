@@ -1,5 +1,6 @@
 import { expect, test } from './e2eTest';
 import { launch_new_project, select_dock_tab, setupWorkspace } from './e2eUtils';
+import { expectNewMidiClip } from './helpers/timelineClips';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -30,7 +31,7 @@ test.describe('Bottom Dock — Modulation, Automation & Elastic', () => {
         const timeline = page.getByLabel('Timeline editor surface');
         await timeline.click({ button: 'right', position: { x: 300, y: 30 } });
         await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
-        await expect(page.getByText(/New midi clip/i).first()).toBeVisible();
+        await expectNewMidiClip(page, 'MIDI 1');
 
         await timeline.dblclick({ position: { x: 300, y: 30 } });
         await expect(page.getByLabel('Piano roll editor')).toBeVisible();

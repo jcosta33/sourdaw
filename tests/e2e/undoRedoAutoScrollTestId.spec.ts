@@ -3,6 +3,7 @@ import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 import { pianoRollTool } from './helpers/pianoRollToolbar';
+import { expectNewMidiClip } from './helpers/timelineClips';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -44,7 +45,7 @@ async function openPianoRollOnNewClip(page: Page): Promise<Locator> {
     const y = await midiLaneY(page);
     await canvas.click({ button: 'right', position: { x: 300, y } });
     await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
-    await expect(page.getByText(/New midi clip/i).first()).toBeVisible();
+    await expectNewMidiClip(page, 'MIDI 1');
     await canvas.dblclick({ position: { x: 300, y } });
     const pianoRoll = page.getByLabel('Piano roll editor');
     await expect(pianoRoll).toBeVisible();

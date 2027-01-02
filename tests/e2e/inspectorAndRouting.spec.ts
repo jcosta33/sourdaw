@@ -8,6 +8,7 @@ import {
     togglePianoRollScaleKey,
     withPianoRollOptions,
 } from './helpers/pianoRollToolbar';
+import { expectNewMidiClip } from './helpers/timelineClips';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -207,7 +208,7 @@ test.describe('MIDI editor — advanced lane controls', () => {
         const canvas = page.getByLabel('Timeline editor surface');
         await canvas.click({ button: 'right', position: { x: 300, y: 30 } });
         await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
-        await expect(page.getByText(/New midi clip/i).first()).toBeVisible();
+        await expectNewMidiClip(page, 'MIDI 1');
         await canvas.dblclick({ position: { x: 300, y: 30 } });
     });
 
