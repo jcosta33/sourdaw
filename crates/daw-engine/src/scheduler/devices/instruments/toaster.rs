@@ -203,6 +203,7 @@ impl ToasterBody {
     ///
     /// Nothing here allocates: the runs write into buffers the instrument
     /// already owns, and a hit is a call rather than a queued message.
+    #[cfg(test)]
     pub(in crate::scheduler::devices) fn process(
         &mut self,
         left: &mut [f32],

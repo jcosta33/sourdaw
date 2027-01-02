@@ -155,7 +155,7 @@ impl PluginCore {
                 true
             }
             Self::Levain(body) => {
-                body.process_with_resting(left, right, frames, events, resting_enabled);
+                body.process(left, right, frames, events);
                 true
             }
             Self::Native(plugin) => {

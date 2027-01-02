@@ -135,17 +135,27 @@ fn self_generating_movement_does_not_rest() {
 #[test]
 fn latency_lines_keep_advancing_while_resting() {
     let impulse_at = 48_000 * 3 + 17;
-    let total_blocks = (impulse_at as usize / BLOCK) + 4;
+    let proof_probe = PluginCore::proof_with_patch(
+        RATE,
+        &patch(&[("lim_lookahead", 5.0), ("lim_ceiling", -6.0)]),
+    );
+    let proof_latency = proof_probe.declared_latency_frames().unwrap_or(0);
+    assert!(proof_latency > 0);
+    let knead_probe = PluginCore::builtin(BuiltinEffectType::Knead, RATE).unwrap();
+    let knead_latency = match &knead_probe {
+        PluginCore::Knead(engine) => engine.latency_samples() as usize,
+        _ => unreachable!(),
+    };
+    assert!(knead_latency >= 2047);
+    let total_blocks = (impulse_at as usize + proof_latency + knead_latency) / BLOCK + 4;
 
-    let build = |resting_enabled: bool| {
+    let build = |resting_enabled: bool, bypass_proof_before_impulse: bool| {
         let mut renderer = OfflineRenderer::new(RATE, 32);
         renderer.set_device_resting_enabled(resting_enabled);
         let proof = PluginCore::proof_with_patch(
             RATE,
             &patch(&[("lim_lookahead", 5.0), ("lim_ceiling", -6.0)]),
         );
-        let proof_latency = proof.declared_latency_frames().unwrap_or(0);
-        assert!(proof_latency > 0);
         renderer
             .push(GraphCommand::AddTrack(TimelineTrack::new(1)))
             .unwrap();
@@ -200,12 +210,26 @@ fn latency_lines_keep_advancing_while_resting() {
                 ..TransportState::default()
             }))
             .unwrap();
+
+        if bypass_proof_before_impulse {
+            // Render through the 2.5s+ holdover so Proof rests, then bypass
+            // Proof before the impulse arrives so its dry_delay pass runs.
+            let pre_bypass_frames = 48_000 * 3;
+            let (mut l, mut r) = renderer.render(pre_bypass_frames);
+            renderer.push(GraphCommand::SetBypass(40, true)).unwrap();
+            let remaining = total_blocks * BLOCK - pre_bypass_frames;
+            let (l2, r2) = renderer.render(remaining);
+            l.extend(l2);
+            r.extend(r2);
+            return ((l, r), renderer);
+        }
+
         let output = renderer.render(total_blocks * BLOCK);
         (output, renderer)
     };
 
-    let ((resting_l, resting_r), resting_renderer) = build(true);
-    let ((active_l, active_r), _) = build(false);
+    let ((resting_l, resting_r), resting_renderer) = build(true, false);
+    let ((active_l, active_r), _) = build(false, false);
 
     assert_eq!(resting_l, active_l);
     assert_eq!(resting_r, active_r);
@@ -215,4 +239,65 @@ fn latency_lines_keep_advancing_while_resting() {
     assert!(proof_slot.rest_gate.rested_blocks > 0);
     let knead_slot = effect_by_id(&resting_renderer.scheduler().effects, 41);
     assert!(knead_slot.rest_gate.rested_blocks > 0);
+
+    // Solo Knead verification: emits its delayed impulse at/after `impulse_at + knead_latency`.
+    let build_knead_only = |resting_enabled: bool| {
+        let mut renderer = OfflineRenderer::new(RATE, 16);
+        renderer.set_device_resting_enabled(resting_enabled);
+        let knead = PluginCore::builtin(BuiltinEffectType::Knead, RATE).unwrap();
+        renderer
+            .push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+            .unwrap();
+        renderer
+            .push(GraphCommand::AddDetachedEffect(42, knead, None))
+            .unwrap();
+        renderer
+            .push(insert_track_device(1, effect(42), 0))
+            .unwrap();
+        renderer
+            .push(GraphCommand::AddClip(
+                1,
+                TimelineClip::new(
+                    1,
+                    vec![0.5].into(),
+                    [].into(),
+                    placement(impulse_at, 0, 1),
+                    ClipPlayback::at_gain(1.0),
+                ),
+            ))
+            .unwrap();
+        renderer
+            .push(GraphCommand::SetTransport(TransportState {
+                is_playing: true,
+                ..TransportState::default()
+            }))
+            .unwrap();
+        let output = renderer.render(total_blocks * BLOCK);
+        (output, renderer)
+    };
+    let ((knead_rest_l, knead_rest_r), knead_renderer) = build_knead_only(true);
+    let ((knead_act_l, knead_act_r), _) = build_knead_only(false);
+    assert_eq!(knead_rest_l, knead_act_l);
+    assert_eq!(knead_rest_r, knead_act_r);
+    assert!(knead_rest_l[impulse_at as usize + knead_latency..]
+        .iter()
+        .any(|s| *s != 0.0));
+    assert!(
+        effect_by_id(&knead_renderer.scheduler().effects, 42)
+            .rest_gate
+            .rested_blocks
+            > 0
+    );
+
+    // Proof bypassed after entering rest: dry_delay line stays aligned.
+    let ((bypass_rest_l, bypass_rest_r), bypass_renderer) = build(true, true);
+    let ((bypass_act_l, bypass_act_r), _) = build(false, true);
+    assert_eq!(bypass_rest_l, bypass_act_l);
+    assert_eq!(bypass_rest_r, bypass_act_r);
+    assert!(
+        effect_by_id(&bypass_renderer.scheduler().effects, 40)
+            .rest_gate
+            .rested_blocks
+            > 0
+    );
 }

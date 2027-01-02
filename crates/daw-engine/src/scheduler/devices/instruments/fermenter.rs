@@ -127,6 +127,7 @@ impl FermenterBody {
     ///
     /// Nothing here allocates: the runs write into buffers the instrument
     /// already owns, and the events are pushed into its fixed block list.
+    #[cfg(test)]
     pub(in crate::scheduler::devices) fn process(
         &mut self,
         left: &mut [f32],
@@ -167,7 +168,10 @@ impl FermenterBody {
                 self.push_event(event, at.saturating_sub(rendered) as u32, diagnostics);
                 next_event += 1;
             }
-            if resting_enabled && self.instance.lifecycle_state() == ProcessLifecycle::SLEEP_CODE {
+            if resting_enabled
+                && run == FERMENTER_BLOCK_FRAMES
+                && self.instance.lifecycle_state() == ProcessLifecycle::SLEEP_CODE
+            {
                 self.instance.advance_silence();
                 if !self.telemetry_silent {
                     self.record_silent_telemetry(run);

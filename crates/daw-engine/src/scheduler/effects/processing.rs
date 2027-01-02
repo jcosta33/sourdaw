@@ -115,6 +115,7 @@ pub(in crate::scheduler) fn process_device(
             }
             Some((policy, input_silent))
         } else {
+            effect.rest_gate.wake();
             None
         }
     } else {

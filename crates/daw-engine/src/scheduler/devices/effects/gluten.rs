@@ -55,6 +55,10 @@ pub(in crate::scheduler::devices) const GLUTEN_MACRO_KEYS: &[&str] =
 /// handed the callback's own pair has nothing to do with any of them.
 pub struct GlutenBody {
     engine: GlutenEngine,
+    release_ms: f32,
+    topology: u8,
+    blend_topology: u8,
+    blend_amount: f32,
 }
 
 impl GlutenBody {
@@ -64,7 +68,21 @@ impl GlutenBody {
     pub(in crate::scheduler::devices) fn new(sample_rate: f32) -> Self {
         Self {
             engine: GlutenEngine::new(sample_rate),
+            release_ms: 800.0,
+            topology: 0,
+            blend_topology: 1,
+            blend_amount: 0.0,
         }
+    }
+
+    pub(in crate::scheduler::devices) fn quiet_holdover_frames(&self, sample_rate: f32) -> usize {
+        let opto_active =
+            self.topology == 1 || (self.blend_amount > 0.001 && self.blend_topology == 1);
+        let mut seconds = (self.release_ms.max(800.0) * 0.001 * 5.5 + 0.5).max(2.5);
+        if opto_active {
+            seconds = seconds.max(11.5);
+        }
+        (sample_rate.max(1.0) * seconds).ceil() as usize
     }
 
     /// Compress the block in place.
@@ -107,6 +125,41 @@ impl GlutenBody {
     /// ([`BuiltinParamName`]) and the compressor resolves it by comparison,
     /// allocating nothing.
     pub(in crate::scheduler::devices) fn set_param(&mut self, name: &str, value: f32) {
+        if value.is_finite() {
+            match name {
+                "release" | "release_ms" => self.release_ms = value.clamp(25.0, 5000.0),
+                "topology" => {
+                    self.topology = match value as u8 {
+                        1 => 1,
+                        2 => 2,
+                        3 => 3,
+                        _ => 0,
+                    };
+                }
+                "blend_topology" => {
+                    self.blend_topology = match value as u8 {
+                        0 => 0,
+                        2 => 2,
+                        3 => 3,
+                        _ => 1,
+                    };
+                }
+                "blend_amount" => self.blend_amount = value.clamp(0.0, 1.0),
+                "style" => match value as u8 {
+                    1 => {
+                        self.topology = 2;
+                        self.release_ms = 250.0;
+                    }
+                    2 => self.topology = 1,
+                    3 => {
+                        self.topology = 0;
+                        self.release_ms = 800.0;
+                    }
+                    _ => self.topology = 0,
+                },
+                _ => {}
+            }
+        }
         self.engine.set_param(name, value);
     }
 

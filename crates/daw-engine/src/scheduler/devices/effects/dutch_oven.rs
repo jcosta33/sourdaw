@@ -87,6 +87,7 @@ pub(in crate::scheduler::devices) const DUTCH_OVEN_PATCH_PRECEDENCE: &[&str] = &
 pub struct DutchOvenBody {
     instance: ProofChamberInstance,
     mod_depth: f32,
+    algorithm: u8,
 }
 
 impl DutchOvenBody {
@@ -104,6 +105,7 @@ impl DutchOvenBody {
         Self {
             instance: ProofChamberInstance::new(sample_rate),
             mod_depth: 0.3,
+            algorithm: 0,
         }
     }
 
@@ -112,6 +114,13 @@ impl DutchOvenBody {
     #[inline]
     pub(in crate::scheduler::devices) fn has_modulation(&self) -> bool {
         self.mod_depth.abs() > 0.0
+    }
+
+    /// Whether the reverse algorithm (`algorithm == 6`) is selected, which
+    /// buffers up to 3.0s before emitting its reversed grain.
+    #[inline]
+    pub(in crate::scheduler::devices) fn is_reverse(&self) -> bool {
+        self.algorithm == 6
     }
 
     /// Process the block in place.
@@ -188,8 +197,10 @@ impl DutchOvenBody {
     /// instance's fixed-capacity parameter cache — which evicts rather than
     /// grows — and forwarded to the selected engine.
     pub(in crate::scheduler::devices) fn set_param(&mut self, name: &str, value: f32) {
-        if name == "mod_depth" {
+        if name == "mod_depth" && value.is_finite() {
             self.mod_depth = value.clamp(0.0, 1.0);
+        } else if name == "algorithm" && value.is_finite() {
+            self.algorithm = value.clamp(0.0, 255.0) as u8;
         }
         self.instance.set_param(name, value);
     }

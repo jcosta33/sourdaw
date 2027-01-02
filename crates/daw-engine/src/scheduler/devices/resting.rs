@@ -131,8 +131,8 @@ impl PluginCore {
             Self::TransientShaper(_) => EffectRestPolicy::QuietHoldover {
                 holdover_frames: rate.ceil() as usize,
             },
-            Self::Gluten(_) => EffectRestPolicy::QuietHoldover {
-                holdover_frames: (rate * 2.5).ceil() as usize,
+            Self::Gluten(body) => EffectRestPolicy::QuietHoldover {
+                holdover_frames: body.quiet_holdover_frames(rate),
             },
             Self::Crust(_) => EffectRestPolicy::QuietHoldover {
                 holdover_frames: (rate * 2.0).ceil() as usize,
@@ -144,26 +144,26 @@ impl PluginCore {
                 holdover_frames: rate.ceil() as usize,
             },
             Self::Proof(body) => EffectRestPolicy::QuietHoldover {
-                holdover_frames: body.latency_samples() as usize + (rate * 2.5).ceil() as usize,
+                holdover_frames: body.quiet_holdover_frames(rate),
             },
             Self::DutchOven(body) => {
                 if body.has_modulation() {
                     EffectRestPolicy::AlwaysActive
                 } else {
+                    let min_holdover_secs = if body.is_reverse() { 3.1 } else { 0.6 };
                     EffectRestPolicy::QuietHoldover {
                         holdover_frames: body.latency_samples() as usize
-                            + (rate * 0.6).ceil() as usize,
+                            + (rate * min_holdover_secs).ceil() as usize,
                     }
                 }
             }
             Self::Scoring(_) => EffectRestPolicy::QuietHoldover {
-                holdover_frames: (rate * 0.25).ceil() as usize,
+                holdover_frames: (rate * 1.2).ceil() as usize,
             },
-            Self::Bacteria(_) | Self::Native(_) => EffectRestPolicy::AlwaysActive,
+            Self::Bacteria(_) | Self::Levain(_) | Self::Native(_) => EffectRestPolicy::AlwaysActive,
             Self::Fermenter(_)
             | Self::Toaster(_)
             | Self::GrandBoule(_)
-            | Self::Levain(_)
             | Self::StockGain(_)
             | Self::StockEq(_)
             | Self::StockFilter(_)

@@ -110,6 +110,7 @@ impl StockFilterBody {
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn process(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
         self.process_with_resting(left, right, frames, true);
     }

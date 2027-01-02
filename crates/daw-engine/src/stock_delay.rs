@@ -114,6 +114,7 @@ impl StockDelayBody {
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn process(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
         self.process_with_resting(left, right, frames, true);
     }
@@ -178,7 +179,7 @@ impl StockDelayBody {
             }
         }
         if resting_enabled {
-            if input_silent && crate::scheduler::is_block_silent(left, right, frames) {
+            if self.mix > 0.0 && input_silent && crate::scheduler::is_block_silent(left, right, frames) {
                 self.quiet_frames = self.quiet_frames.saturating_add(frames);
                 if self.quiet_frames >= self.left.history.len() + 8 {
                     self.resting = true;

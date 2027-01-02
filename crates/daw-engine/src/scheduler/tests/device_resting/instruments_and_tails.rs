@@ -24,7 +24,6 @@ fn instruments_rest_when_silent_wake_on_exact_sample_finish_tails_and_decay_tele
         12,
         PluginCore::grand_boule_with_patch(RATE, &[]),
     );
-    attach_generator(&mut harness, 4, 13, build_levain_with_sine_zone());
     harness.playing();
 
     // Cold silent blocks increment `rested_runs` for every instrument.
@@ -44,16 +43,11 @@ fn instruments_rest_when_silent_wake_on_exact_sample_finish_tails_and_decay_tele
         PluginCore::GrandBoule(body) => body.rested_runs,
         _ => unreachable!(),
     };
-    let cold_levain = match &effect_by_id(&harness.scheduler.effects, 13).instance {
-        PluginCore::Levain(body) => body.rested_runs,
-        _ => unreachable!(),
-    };
     assert!(cold_fermenter > 0);
     assert!(cold_toaster > 0);
     assert!(cold_boule > 0);
-    assert!(cold_levain > 0);
 
-    // Fermenter: sample-exact wake at offset 37, then tail decay + zeroed telemetry.
+    // Fermenter: sample-exact wake in run 0 at offset 37, then tail decay + zeroed telemetry.
     let base = harness.scheduler.playhead_frames();
     harness.send(schedule_phrase(
         10,
@@ -61,7 +55,7 @@ fn instruments_rest_when_silent_wake_on_exact_sample_finish_tails_and_decay_tele
     ));
     let (left, _right) = harness.render(BLOCK);
     assert!(left[..37].iter().all(|s| *s == 0.0));
-    assert!(left[37..].iter().any(|s| *s != 0.0));
+    assert!(left[37..128].iter().any(|s| *s != 0.0));
 
     for _ in 0..300 {
         harness.render(BLOCK);
@@ -94,7 +88,7 @@ fn instruments_rest_when_silent_wake_on_exact_sample_finish_tails_and_decay_tele
     };
     assert!(settled_toaster > cold_toaster);
 
-    // GrandBoule: sample-exact wake at offset 41.
+    // GrandBoule: sample-exact wake in run 0 at offset 41.
     let base = harness.scheduler.playhead_frames();
     harness.send(schedule_phrase(
         12,
@@ -102,7 +96,7 @@ fn instruments_rest_when_silent_wake_on_exact_sample_finish_tails_and_decay_tele
     ));
     let (left, _right) = harness.render(BLOCK);
     assert!(left[..41].iter().all(|s| *s == 0.0));
-    assert!(left[41..].iter().any(|s| *s != 0.0));
+    assert!(left[41..128].iter().any(|s| *s != 0.0));
     let before_boule_tail = match &effect_by_id(&harness.scheduler.effects, 12).instance {
         PluginCore::GrandBoule(body) => body.rested_runs,
         _ => unreachable!(),
@@ -115,28 +109,6 @@ fn instruments_rest_when_silent_wake_on_exact_sample_finish_tails_and_decay_tele
         _ => unreachable!(),
     };
     assert!(settled_boule > before_boule_tail);
-
-    // Levain: run 0 rests, note at 130 wakes run 1, then rests after tail decay.
-    let base = harness.scheduler.playhead_frames();
-    harness.send(schedule_phrase(
-        13,
-        &[(base + 130, 69, true), (base + 450, 69, false)],
-    ));
-    let (left, _right) = harness.render(BLOCK);
-    assert!(left[..128].iter().all(|s| *s == 0.0));
-    assert!(left[128..256].iter().any(|s| *s != 0.0));
-    let before_levain_tail = match &effect_by_id(&harness.scheduler.effects, 13).instance {
-        PluginCore::Levain(body) => body.rested_runs,
-        _ => unreachable!(),
-    };
-    for _ in 0..250 {
-        harness.render(BLOCK);
-    }
-    let settled_levain = match &effect_by_id(&harness.scheduler.effects, 13).instance {
-        PluginCore::Levain(body) => body.rested_runs,
-        _ => unreachable!(),
-    };
-    assert!(settled_levain > before_levain_tail);
 }
 
 #[test]
@@ -210,6 +182,21 @@ fn effects_finish_full_tails_before_resting() {
     harness.playing();
     let (first, _) = harness.render(BLOCK);
     assert!(first.iter().any(|s| *s != 0.0));
+
+    // Inside the reverb tail and well under the 0.6s holdover window, audio must
+    // still be non-zero and the gate must remain awake.
+    let mut tail_nonzero = false;
+    for _ in 0..8 {
+        let (tail_l, tail_r) = harness.render(BLOCK);
+        if tail_l.iter().chain(&tail_r).any(|s| *s != 0.0) {
+            tail_nonzero = true;
+        }
+    }
+    assert!(tail_nonzero, "DutchOven must emit reverb tail past block 0");
+    let oven_mid = effect_by_id(&harness.scheduler.effects, 21);
+    assert!(!oven_mid.rest_gate.is_resting());
+    assert_eq!(oven_mid.rest_gate.rested_blocks, 0);
+
     for _ in 0..1000 {
         harness.render(BLOCK);
         if effect_by_id(&harness.scheduler.effects, 21)
@@ -252,7 +239,7 @@ fn effects_finish_full_tails_before_resting() {
     assert!(!gluten_mid.rest_gate.is_resting());
     assert_eq!(gluten_mid.rest_gate.rested_blocks, 0);
 
-    for _ in 0..200 {
+    for _ in 0..450 {
         harness.render(BLOCK);
     }
     let gluten_end = effect_by_id(&harness.scheduler.effects, 22);

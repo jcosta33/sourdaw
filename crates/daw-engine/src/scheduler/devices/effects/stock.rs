@@ -35,15 +35,6 @@ impl StockGainBody {
         true
     }
 
-    pub(in crate::scheduler::devices) fn process(
-        &mut self,
-        left: &mut [f32],
-        right: &mut [f32],
-        frames: usize,
-    ) {
-        self.process_with_resting(left, right, frames, true);
-    }
-
     pub(in crate::scheduler::devices) fn process_with_resting(
         &mut self,
         left: &mut [f32],

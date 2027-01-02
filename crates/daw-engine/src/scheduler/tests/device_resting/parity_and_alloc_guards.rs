@@ -6,9 +6,11 @@ use crate::scheduler::devices::registry::PluginCore;
 use crate::scheduler::tests::support::*;
 use crate::stock_modulation::StockModulationKind;
 use crate::timeline::ClipPlayback;
+#[cfg(debug_assertions)]
 use crate::timeline::DeviceParam;
 use crate::timeline::TimelineClip;
 use crate::timeline::TimelineTrack;
+#[cfg(debug_assertions)]
 use assert_no_alloc::assert_no_alloc;
 
 #[test]
@@ -347,15 +349,13 @@ fn resting_and_waking_perform_zero_rt_allocations() {
         31,
         PluginCore::grand_boule_with_patch(RATE, &[]),
     );
-    attach_generator(&mut harness, 4, 32, build_levain_with_sine_zone());
 
     // Schedule audible notes -> silence -> rest -> mid-block wake.
     harness.send(schedule_phrase(10, &[(0, 60, true), (256, 60, false)]));
     harness.send(schedule_phrase(30, &[(0, 36, true), (256, 36, false)]));
     harness.send(schedule_phrase(31, &[(0, 84, true), (256, 84, false)]));
-    harness.send(schedule_phrase(32, &[(0, 69, true), (256, 69, false)]));
 
-    const REST_BLOCKS: usize = 470;
+    const REST_BLOCKS: usize = 560;
     let wake_frame = (REST_BLOCKS * BLOCK) as u64 + 29;
     harness.send(schedule_phrase(
         10,
@@ -369,10 +369,6 @@ fn resting_and_waking_perform_zero_rt_allocations() {
         31,
         &[(wake_frame, 86, true), (wake_frame + 200, 86, false)],
     ));
-    harness.send(schedule_phrase(
-        32,
-        &[(wake_frame, 69, true), (wake_frame + 200, 69, false)],
-    ));
     harness.playing();
 
     let mut left = vec![0.0_f32; BLOCK];
@@ -384,7 +380,7 @@ fn resting_and_waking_perform_zero_rt_allocations() {
     });
     assert!(left.iter().chain(&right).any(|s| *s != 0.0));
 
-    // Render ~5s of silence through tail decay into full rest.
+    // Render ~6s of silence through tail decay into full rest.
     for _ in 0..(REST_BLOCKS - 1) {
         left.fill(0.0);
         right.fill(0.0);
@@ -411,7 +407,34 @@ fn resting_and_waking_perform_zero_rt_allocations() {
     });
     assert!(left[29..].iter().any(|s| *s != 0.0));
 
-    // Parameter write wake on resting/awake devices under assert_no_alloc.
+    // Wait until Gluten (18) and GrandBoule (31) re-enter rest before testing
+    // parameter-write wakes under `assert_no_alloc`.
+    let boule_before_re_rest = match &effect_by_id(&harness.scheduler.effects, 31).instance {
+        PluginCore::GrandBoule(b) => b.rested_runs,
+        _ => unreachable!(),
+    };
+    let mut both_resting = false;
+    for _ in 0..800 {
+        left.fill(0.0);
+        right.fill(0.0);
+        assert_no_alloc(|| {
+            harness.scheduler.process_block(&mut left, &mut right, BLOCK);
+        });
+        let gluten_resting = effect_by_id(&harness.scheduler.effects, 18)
+            .rest_gate
+            .is_resting();
+        let boule_rested = match &effect_by_id(&harness.scheduler.effects, 31).instance {
+            PluginCore::GrandBoule(b) => b.rested_runs > boule_before_re_rest,
+            _ => unreachable!(),
+        };
+        if gluten_resting && boule_rested {
+            both_resting = true;
+            break;
+        }
+    }
+    assert!(both_resting, "Gluten and GrandBoule must re-enter rest before SetParam wake");
+
+    // Parameter write wake on confirmed-resting devices under assert_no_alloc.
     assert!(harness
         .command_tx
         .push(GraphCommand::SetParam(
@@ -428,18 +451,13 @@ fn resting_and_waking_perform_zero_rt_allocations() {
             0.5,
         ))
         .is_ok());
-    assert!(harness
-        .command_tx
-        .push(GraphCommand::SetParam(
-            32,
-            DeviceParam::BuiltinNamed(param_name("release")),
-            0.5,
-        ))
-        .is_ok());
     left.fill(0.0);
     right.fill(0.0);
     assert_no_alloc(|| {
         harness.scheduler.update_graph();
         harness.scheduler.process_block(&mut left, &mut right, BLOCK);
     });
+    assert!(!effect_by_id(&harness.scheduler.effects, 18)
+        .rest_gate
+        .is_resting());
 }

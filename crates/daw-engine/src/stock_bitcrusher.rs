@@ -83,6 +83,7 @@ impl StockBitcrusherBody {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn process(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
         self.process_with_resting(left, right, frames, true);
     }
@@ -220,6 +221,34 @@ mod tests {
                     fast.frames_until_grab
                 );
             }
+        }
+
+        // Also start from a non-zero fractional `frames_until_grab` after an active block.
+        for frames in 1..=512 {
+            let mut iterative = StockBitcrusherBody::new();
+            assert!(iterative.set_param("bits", 8.0));
+            assert!(iterative.set_param("rate", 7.3));
+            let mut fast = StockBitcrusherBody::new();
+            assert!(fast.set_param("bits", 8.0));
+            assert!(fast.set_param("rate", 7.3));
+
+            let mut active_l = [0.25, -0.5, 0.125];
+            let mut active_r = [-0.25, 0.5, -0.125];
+            iterative.process(&mut active_l, &mut active_r, 3);
+            let mut active_l2 = [0.25, -0.5, 0.125];
+            let mut active_r2 = [-0.25, 0.5, -0.125];
+            fast.process(&mut active_l2, &mut active_r2, 3);
+
+            for _ in 0..frames {
+                iterative.capture_frame(0.0, 0.0);
+            }
+            fast.advance_silence(frames);
+            assert!(
+                (iterative.frames_until_grab - fast.frames_until_grab).abs() < 1e-12,
+                "fractional start frames={frames}: iter={} fast={}",
+                iterative.frames_until_grab,
+                fast.frames_until_grab
+            );
         }
     }
 }
