@@ -7,6 +7,7 @@
 //! same `setupProcessing`, and the same `process`. What is faked is the plugin,
 //! not the path to it.
 
+mod aux_outputs;
 mod bus_activation;
 mod bus_inactive;
 mod bus_layout;

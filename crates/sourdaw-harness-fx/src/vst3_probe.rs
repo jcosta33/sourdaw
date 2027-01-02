@@ -57,7 +57,7 @@ const RECONFIGURING_CLASS_NAME: &str = "Sourdaw Harness Fx Reconfiguring";
 const RECONFIGURING_INSTRUMENT_CLASS_NAME: &str = "Sourdaw Harness Fx Reconfiguring Instrument";
 
 /// How many classes this module adds to the factory's list.
-pub(crate) const PROBE_CLASSES: int32 = 5;
+pub(crate) const PROBE_CLASSES: int32 = 7;
 
 /// Writing this above one half widens the output to stereo and asks for
 /// `kIoChanged`.
@@ -113,6 +113,14 @@ pub(crate) fn class_at(index: int32) -> Option<(TUID, &'static str)> {
             crate::vst3_emitter::EMITTER_CLASS_NAME,
         )),
         4 => Some((VST3_DETECTOR_CLASS_ID, DETECTOR_CLASS_NAME)),
+        5 => Some((
+            crate::vst3_aux::VST3_AUX_INSTRUMENT_CLASS_ID,
+            crate::vst3_aux::AUX_INSTRUMENT_CLASS_NAME,
+        )),
+        6 => Some((
+            crate::vst3_aux::VST3_AUX_REORDERED_CLASS_ID,
+            crate::vst3_aux::AUX_REORDERED_CLASS_NAME,
+        )),
         _ => None,
     }
 }
@@ -120,12 +128,16 @@ pub(crate) fn class_at(index: int32) -> Option<(TUID, &'static str)> {
 /// Whether the factory lists `class_id` under the `Instrument` sub-category.
 pub(crate) fn is_instrument_class(class_id: &TUID) -> bool {
     *class_id == VST3_RECONFIGURING_INSTRUMENT_CLASS_ID
+        || crate::vst3_aux::is_aux_instrument_class(class_id)
 }
 
 /// A fresh instance of the probe `class_id` names, or `None` for another id.
 pub(crate) fn create(class_id: &TUID) -> Option<ComPtr<FUnknown>> {
     if *class_id == crate::vst3_emitter::VST3_EMITTER_CLASS_ID {
         return crate::vst3_emitter::create();
+    }
+    if let Some(aux) = crate::vst3_aux::create(class_id) {
+        return Some(aux);
     }
     let detector = *class_id == VST3_DETECTOR_CLASS_ID;
     let (inputs, outputs) = if detector {

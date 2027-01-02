@@ -103,7 +103,13 @@ pub(in crate::vst3_wrapper::tests) unsafe fn component_bus_info(
                     .copied()
                     .flatten()
             } else {
-                None
+                state
+                    .custom_output_names
+                    .lock()
+                    .expect("custom output names mutex")
+                    .get(index as usize)
+                    .copied()
+                    .flatten()
             };
             let name = custom_name.unwrap_or(match declared.bus_type {
                 kind if kind == BusTypes_::kMain as int32 => "Main",
@@ -634,6 +640,50 @@ pub(in crate::vst3_wrapper::tests) unsafe fn fake_process(
                 }
             };
             notes.push((note.channel, note.pitch, is_on, event.sampleOffset));
+        }
+    }
+
+    {
+        let aux_values = state
+            .aux_output_values
+            .lock()
+            .expect("aux output values mutex");
+        if !aux_values.is_empty() && data.numOutputs >= 1 && !data.outputs.is_null() {
+            let fake_buses = state.buses.lock().expect("bus mutex");
+            for (row, channel_values) in aux_values.iter().enumerate() {
+                if row >= data.numOutputs as usize {
+                    break;
+                }
+                if !fake_buses.outputs.get(row).is_some_and(|bus| bus.active) {
+                    continue;
+                }
+                // SAFETY: `row < data.numOutputs` within the host's live array.
+                let output_ptr = unsafe { data.outputs.add(row) };
+                // SAFETY: `output_ptr` addresses a readable `AudioBusBuffers` entry.
+                let output = unsafe { &*output_ptr };
+                // SAFETY: 32-bit sample arm for an active bus.
+                let out_buffers = unsafe { output.__field0.channelBuffers32 };
+                if out_buffers.is_null() {
+                    continue;
+                }
+                let channels = (output.numChannels.max(0) as usize).min(channel_values.len());
+                for (channel, value) in channel_values.iter().copied().enumerate().take(channels) {
+                    // SAFETY: `channel < output.numChannels`.
+                    let slot = unsafe { out_buffers.add(channel) };
+                    // SAFETY: `slot` addresses an initialized channel pointer entry.
+                    let target = unsafe { *slot };
+                    if target.is_null() {
+                        continue;
+                    }
+                    for sample in 0..data.numSamples.max(0) as usize {
+                        // SAFETY: `sample < data.numSamples` in host scratch.
+                        let dst = unsafe { target.add(sample) };
+                        // SAFETY: `dst` addresses a writable `f32` in the output buffer.
+                        unsafe { *dst = value };
+                    }
+                }
+            }
+            return kResultOk;
         }
     }
 

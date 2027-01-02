@@ -62,6 +62,9 @@ pub enum Vst3Error {
     DetectorSetupRefused {
         name: String,
     },
+    AuxOutputSetupRefused {
+        name: String,
+    },
     /// `setupProcessing` refused the host's setup.
     ProcessingSetupRefused {
         name: String,
@@ -152,6 +155,12 @@ impl std::fmt::Display for Vst3Error {
                 write!(
                     f,
                     "[VST3] '{name}' refused the selected detector activation or changed its layout"
+                )
+            }
+            Self::AuxOutputSetupRefused { name } => {
+                write!(
+                    f,
+                    "[VST3] '{name}' refused the selected auxiliary output activation or changed its layout"
                 )
             }
             Self::ProcessingSetupRefused { name } => {

@@ -12,7 +12,7 @@ use super::phase_continuity::{
     phase_projection_matches, phase_ring_capacity_refusal,
 };
 use super::request::LiveRequest;
-use super::{attach, bootstrap, detector, native, request};
+use super::{attach, bootstrap, detector, native, request, vst3_aux};
 use crate::commands::crumbs::CrumbsState;
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::hosted_parameter_touch;
@@ -95,6 +95,7 @@ fn admit_live_batch(
         has_aux_edit,
         rolling_aux,
         vst3_setup,
+        vst3_aux_setup,
     } = parsed;
     let project_clap_target = batch.commands.iter().find_map(project_clap_detector_target);
     let project_vst3_target = batch.commands.iter().find_map(project_vst3_detector_target);
@@ -103,7 +104,7 @@ fn admit_live_batch(
     // VST3 activation releases the graph locks for a UI-thread hop, a normal
     // graph writer (including Play) refuses promptly instead of racing it or
     // blocking the UI thread needed by the activation.
-    let (_setup, _batch) = if vst3_setup.is_some() {
+    let (_setup, _batch) = if vst3_setup.is_some() || vst3_aux_setup.is_some() {
         let Ok(setup) = state.detector_setup.try_write() else {
             return batch_reply(&GraphApplyResultPayload::rejected(
                 GraphRefusal::DetectorVst3Busy.to_string(),
@@ -132,6 +133,8 @@ fn admit_live_batch(
     // locks have dropped. The plugin control visit alone crosses the UI hop.
     let detector_runtime;
     let mut prepared_detector = None;
+    let aux_runtime;
+    let mut prepared_vst3_aux = None;
     let mut registry_guard = state
         .graph
         .lock()
@@ -351,13 +354,25 @@ fn admit_live_batch(
     // share the same guards. An unrelated batch cannot invalidate an exact
     // release to a Grand Boule it leaves in place.
     let native_receipts = if preview_only
-        || has_aux_edit
+        || (has_aux_edit && vst3_aux_setup.is_none())
         || (has_detector_edit && native_transaction.is_none() && vst3_setup.is_none())
     {
         Vec::new()
     } else {
         drop(engine_guard);
         drop(registry_guard);
+        if let Some(source) = vst3_aux_setup {
+            let crumbs = attached_crumbs.named_with(&attached_crumbs_this_batch);
+            aux_runtime = match vst3_aux::aux_runtime(&hosted, &source) {
+                Ok(runtime) => runtime,
+                Err(reason) => return batch_reply(&vst3_aux::rejected(reason, crumbs)),
+            };
+            let prepared = vst3_aux::prepare(&aux_runtime, detector_ui, &source, &working);
+            prepared_vst3_aux = match prepared {
+                Ok(admission) => Some(admission),
+                Err(reason) => return batch_reply(&vst3_aux::rejected(reason, crumbs)),
+            };
+        }
         if let Some(target) = vst3_setup {
             let preparation_target = match working
                 .detector_route()
@@ -474,6 +489,14 @@ fn admit_live_batch(
                     break;
                 }
             }
+        }
+    }
+
+    if let Some(admission) = prepared_vst3_aux.as_ref() {
+        let res = vst3_aux::patch(engine, baseline_fence, admission, &mut working, &mut mapped);
+        if let Err(reason) = res {
+            let crumbs = attached_crumbs.named_with(&attached_crumbs_this_batch);
+            return batch_reply(&vst3_aux::rejected(reason, crumbs));
         }
     }
 
@@ -620,6 +643,9 @@ fn admit_live_batch(
     if let Some(admission) = prepared_detector.take() {
         admission.accept();
     }
+    if let Some(admission) = prepared_vst3_aux.take() {
+        admission.accept();
+    }
 
     samples.residency.record_graph_replacement(
         registry_guard.timeline_owner.as_deref(),
@@ -707,6 +733,7 @@ fn admit_live_batch(
         applied.grinder_models = Some(native_receipts);
     }
     drop(registry_guard);
+    drop(prepared_vst3_aux);
     drop(prepared_detector);
     drop(native_transaction);
     drop(_setup);

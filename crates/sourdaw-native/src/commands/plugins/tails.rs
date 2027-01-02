@@ -43,6 +43,14 @@ pub struct ClapAuxOutputOption {
     pub channel_count: usize,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Vst3AuxOutputOption {
+    pub port_name: String,
+    pub layout_witness: String,
+    pub channel_count: usize,
+}
+
 /// Read cached port declarations from the exact loaded instance. The same
 /// activation witness follows an already-active dormant plugin into the engine.
 pub fn read_clap_aux_outputs(
@@ -89,6 +97,43 @@ pub fn read_clap_aux_outputs(
         }
         Ok(outputs)
     }).map_err(|error| error.to_string())
+}
+
+/// Read cached routable auxiliary output declarations from the loaded VST3 instrument.
+pub fn read_vst3_aux_outputs(
+    instance_id: &str,
+    state: &AppState,
+) -> Result<Vec<Vst3AuxOutputOption>, String> {
+    let runtime = state
+        .engine_plugins
+        .lock()
+        .map_err(|_| "The native plugin registry is unavailable")?
+        .get(instance_id)
+        .map(|instance| RuntimeClone::engine_owned(&instance.runtime));
+    let runtime = match runtime {
+        Some(runtime) => runtime,
+        None => dormant_plugin_runtime(state, instance_id)
+            .map_err(|error| error.to_string())?
+            .ok_or("The VST3 instrument is not loaded")?,
+    };
+    runtime
+        .try_with_control(Duration::from_millis(20), |plugin| {
+            let options = plugin.routable_vst3_aux_outputs();
+            if options.is_empty() {
+                return Err(
+                    "No mono or stereo auxiliary output is available on the loaded zero-latency VST3 instrument",
+                );
+            }
+            Ok(options
+                .into_iter()
+                .map(|option| Vst3AuxOutputOption {
+                    port_name: option.port_name,
+                    layout_witness: option.layout_generation.to_string(),
+                    channel_count: option.channel_count,
+                })
+                .collect())
+        })
+        .map_err(|error| error.to_string())
 }
 
 /// Re-read the tail of each named instance from the plugin itself.

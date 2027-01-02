@@ -38,7 +38,8 @@ pub use self::scan_roots::{get_default_plugin_paths, is_scan_path_authorized};
 pub use self::scan_run::scan_plugins;
 pub use self::tails::send_plugin_midi;
 pub use self::tails::{
-    read_clap_aux_outputs, read_plugin_tails, ClapAuxOutputOption, PluginTailReading,
+    read_clap_aux_outputs, read_plugin_tails, read_vst3_aux_outputs, ClapAuxOutputOption,
+    PluginTailReading, Vst3AuxOutputOption,
 };
 pub use self::unload::unload_plugin;
 
