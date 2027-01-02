@@ -49,6 +49,7 @@ import { recordAcceptedExternalPluginState } from './recordAcceptedExternalPlugi
 import { releaseConsumedCarry } from './releaseConsumedCarry';
 import { rememberOvertakenTask } from './rememberOvertakenTask';
 import { requireMatchingHeldAdoption } from './requireMatchingHeldAdoption';
+import { resolveAlreadyLoadedActivation } from './resolveAlreadyLoadedActivation';
 import { resolveDevicePluginLoad, type DevicePluginLoad } from './resolveDevicePluginLoad';
 import { restoreCarriedForActivation } from './restoreCarriedForActivation';
 import { restorePluginState } from './restorePluginState';
@@ -89,10 +90,6 @@ type ActivateExternalPluginInput = {
      */
     onLatencyMs?: (latencyMs: number) => void;
 };
-
-function isRestoreFailure(outcome: ExternalPluginActivationResult | undefined): boolean {
-    return outcome?.status === 'failed' && outcome.stage === 'restore';
-}
 
 /** What a capture writes beside this instance's state, when a scanned row supplied it. */
 function recordLoadedPortableId(instanceId: string, portableId: string | undefined): void {
@@ -530,7 +527,9 @@ function startActivation(
         holdsInstance,
         leftOnInstance: { left: 'published' },
     };
-    const activationTask = runWithSafeStartPluginLoadMarker(input, (beforeLoad) => runActivation(input, previous, attempt, beforeLoad)).then((outcome) => {
+    const activationTask = runWithSafeStartPluginLoadMarker(input, (beforeLoad) =>
+        runActivation(input, previous, attempt, beforeLoad)
+    ).then((outcome) => {
         settleActivationTask(instanceId, epoch, outcome, activationTask);
         rememberOvertakenTask(instanceId, outcome, activationTask, attempt.leftOnInstance);
         if (attempt.restoredCarry !== undefined) {
@@ -557,19 +556,13 @@ function startActivation(
  * (`add_hosted_plugin` enqueues to the RT ring before the restore command
  * returns); state converges to the saved chunk shortly after.
  */
-export function activateExternalPlugin({
-    pluginId,
-    portableId,
-    pluginName,
-    instanceId,
-    stateChunk,
-    reloadIdentity,
-    onLatencyMs,
-}: ActivateExternalPluginInput): Promise<ExternalPluginActivationResult> {
+export function activateExternalPlugin(
+    input: ActivateExternalPluginInput
+): Promise<ExternalPluginActivationResult> {
+    const { pluginId, instanceId, stateChunk, reloadIdentity } = input;
     if (reloadIdentity && !reloadIdentity.isCurrent()) {
         return Promise.resolve(SUPERSEDED_LOAD);
     }
-    const input = { pluginId, portableId, pluginName, instanceId, stateChunk, reloadIdentity, onLatencyMs };
     const rebuildCompletion = pluginLifecycleScheduler.currentRebuildCompletion();
     if (rebuildCompletion) {
         return rebuildCompletion.then(() => activateExternalPlugin(input));
@@ -588,12 +581,11 @@ export function activateExternalPlugin({
     if (activeTask) {
         return activeTask;
     }
-    if (loadedExternalInstances.has(instanceId) && previous.heldLoad === null) {
-        const priorOutcome = externalPluginActivationOutcomes.get(instanceId);
-        if (stateChunk && (previous.chunkUnapplied || isRestoreFailure(priorOutcome))) {
-            return retryLoadedRestore(pluginId, instanceId, stateChunk, activationEpoch);
-        }
-        return Promise.resolve(priorOutcome ?? { status: 'active' });
+    const alreadyLoaded = resolveAlreadyLoadedActivation(instanceId, stateChunk, previous, (chunk) =>
+        retryLoadedRestore(pluginId, instanceId, chunk, activationEpoch)
+    );
+    if (alreadyLoaded) {
+        return alreadyLoaded;
     }
     return startActivation(input, previous, activationEpoch);
 }

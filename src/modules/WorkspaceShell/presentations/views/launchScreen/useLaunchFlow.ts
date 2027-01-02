@@ -296,12 +296,7 @@ const useLaunchProjectActions = ({
         };
     }, []);
 
-    const openProjectByKey = (
-        key: string,
-        name: string,
-        projectId?: string,
-        explicitWithoutPlugins = false
-    ): void => {
+    const openProjectByKey = (key: string, name: string, projectId?: string, explicitWithoutPlugins = false): void => {
         if (openingRef.current) {
             return;
         }

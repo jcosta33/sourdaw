@@ -29,7 +29,8 @@ function reportSafeStartLoadFailure(message: string, prompt: SafeStartPromptStat
         return;
     }
     const project = projectStore.value;
-    const projectId = prompt?.projectId ?? (project?.initialized ? project.projectId : getRecentProjects()[0]?.projectId);
+    const fallbackProjectId = project?.initialized ? project.projectId : getRecentProjects()[0]?.projectId;
+    const projectId = prompt?.projectId ?? fallbackProjectId;
     const failure: ProjectLoadFailureState = {
         message,
         projectName: prompt?.projectName ?? project?.name ?? 'Untitled Project',

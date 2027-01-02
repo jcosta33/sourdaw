@@ -124,12 +124,17 @@ const normalizeMarker = (parsed: unknown, now: () => number): SafeStartMarker =>
         return fallbackCrashMarker(now);
     }
     const rawStartedAt: unknown = Reflect.get(parsed, 'startedAtMs');
-    const startedAtMs =
-        typeof rawStartedAt === 'number' && Number.isFinite(rawStartedAt) && rawStartedAt >= 0
-            ? rawStartedAt
-            : now();
+    let startedAtMs: number;
+    if (typeof rawStartedAt === 'number' && Number.isFinite(rawStartedAt) && rawStartedAt >= 0) {
+        startedAtMs = rawStartedAt;
+    } else {
+        startedAtMs = now();
+    }
     const rawProjectOpen: unknown = Reflect.get(parsed, 'projectOpen');
-    const projectOpen = typeof rawProjectOpen === 'boolean' ? rawProjectOpen : true;
+    let projectOpen = true;
+    if (typeof rawProjectOpen === 'boolean') {
+        projectOpen = rawProjectOpen;
+    }
     const projectId = normalizeOptionalString(Reflect.get(parsed, 'projectId'));
     const projectName = normalizeOptionalString(Reflect.get(parsed, 'projectName'));
     const rawPlugins: unknown = Reflect.get(parsed, 'loadingPlugins');
@@ -192,8 +197,10 @@ const fsyncDirectoryBestEffort = (dir: string): void => {
         if (dirFd !== undefined) {
             try {
                 closeSync(dirFd);
-            } catch {
-                // Best-effort descriptor cleanup after directory fsync.
+            } catch (closeError) {
+                if (errorCode(closeError) !== 'EBADF') {
+                    console.warn('[safe-start] close dir fd failed:', closeError);
+                }
             }
         }
     }
@@ -218,8 +225,10 @@ const writeFileAtomicSync = (targetPath: string, contents: string): void => {
     } catch (error) {
         try {
             unlinkSync(tempPath);
-        } catch {
-            // Preserve the primary write or rename failure.
+        } catch (cleanupError) {
+            if (errorCode(cleanupError) !== 'ENOENT') {
+                console.warn('[safe-start] cleanup temp marker failed:', cleanupError);
+            }
         }
         throw error;
     }

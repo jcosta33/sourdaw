@@ -19,12 +19,7 @@ import type {
     SafeStartProjectOpenInput,
 } from './safeStartMarker.js';
 
-export type {
-    SafeStartLaunchState,
-    SafeStartMarker,
-    SafeStartPluginEntry,
-    SafeStartProjectOpenInput,
-};
+export type { SafeStartLaunchState, SafeStartMarker, SafeStartPluginEntry, SafeStartProjectOpenInput };
 
 /** Main → renderer: one pushed event, as `(name, payload)`. */
 export const EVENT_CHANNEL = 'sourdaw:event';

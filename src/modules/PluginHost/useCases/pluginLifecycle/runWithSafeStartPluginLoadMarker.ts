@@ -6,23 +6,26 @@ import { endSafeStartPluginLoad } from '../../repositories/pluginBridge/endSafeS
  * `serializePluginLifecycle` immediately before native load, and clears that
  * marker in `finally` only when a load was attempted.
  */
-export function runWithSafeStartPluginLoadMarker<T>(
+export async function runWithSafeStartPluginLoadMarker<Result>(
     input: { instanceId: string; pluginId: string; pluginName?: string },
-    fn: (beforeLoad: () => Promise<void> | undefined) => Promise<T>
-): Promise<T> {
+    run: (beforeLoad: () => Promise<void> | undefined) => Promise<Result>
+): Promise<Result> {
     let loadAttempted = false;
-    const beforeLoad = (): Promise<void> | undefined => {
+
+    function beforeLoad(): Promise<void> | undefined {
         loadAttempted = true;
         return beginSafeStartPluginLoad({
             instanceId: input.instanceId,
             pluginId: input.pluginId,
             pluginName: input.pluginName ?? input.pluginId,
         });
-    };
-    return fn(beforeLoad).finally(() => {
+    }
+
+    try {
+        return await run(beforeLoad);
+    } finally {
         if (loadAttempted) {
-            return endSafeStartPluginLoad(input.instanceId);
+            await endSafeStartPluginLoad(input.instanceId);
         }
-        return undefined;
-    });
+    }
 }

@@ -9,7 +9,9 @@ export type HostedEffectActivations = Readonly<{
     hostedEffectActivations?: readonly {
         instanceId: string;
         activation: Promise<
-            { status: 'active'; attachment?: 'pending' } | { status: 'disabled'; message: string } | { status: 'failed'; reason: string }
+            | { status: 'active'; attachment?: 'pending' }
+            | { status: 'disabled'; message: string }
+            | { status: 'failed'; reason: string }
         >;
     }[];
 }>;

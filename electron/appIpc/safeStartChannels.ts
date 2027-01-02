@@ -8,11 +8,7 @@ import {
 } from '../channels.js';
 import { withTrustedSender, type IpcMainLike } from '../router.js';
 
-import type {
-    SafeStartMarkerStore,
-    SafeStartPluginEntry,
-    SafeStartProjectOpenInput,
-} from '../safeStartMarker.js';
+import type { SafeStartMarkerStore, SafeStartPluginEntry, SafeStartProjectOpenInput } from '../safeStartMarker.js';
 import type { TrustGuard } from './inputs.js';
 
 const MAX_SAFE_START_STRING_LENGTH = 512;
@@ -35,11 +31,7 @@ const readOwnField = (record: Record<string, unknown>, key: string): unknown =>
     Object.hasOwn(record, key) ? record[key] : undefined;
 
 const requireBoundedNonEmptyString = (value: unknown, label: string): string => {
-    if (
-        typeof value !== 'string' ||
-        value.trim().length === 0 ||
-        value.length > MAX_SAFE_START_STRING_LENGTH
-    ) {
+    if (typeof value !== 'string' || value.trim().length === 0 || value.length > MAX_SAFE_START_STRING_LENGTH) {
         throw new TypeError(`${label} must be a non-empty string within ${String(MAX_SAFE_START_STRING_LENGTH)} chars`);
     }
     return value;
@@ -81,10 +73,7 @@ const parsePluginLoadInput = (value: unknown): SafeStartPluginEntry => {
         throw new TypeError('safeStart.beginPluginLoad input must be an object');
     }
     for (const key of Object.keys(value)) {
-        if (
-            !Object.hasOwn(value, key) ||
-            (key !== 'instanceId' && key !== 'pluginId' && key !== 'pluginName')
-        ) {
+        if (!Object.hasOwn(value, key) || (key !== 'instanceId' && key !== 'pluginId' && key !== 'pluginName')) {
             throw new TypeError(`safeStart.beginPluginLoad received unexpected field ${key}`);
         }
     }

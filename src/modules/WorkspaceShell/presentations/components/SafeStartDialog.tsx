@@ -93,7 +93,10 @@ export const SafeStartDialog = ({
                 )}
             >
                 <DialogTitle className="text-heading leading-[28px] text-text-primary">Safe Start</DialogTitle>
-                <DialogDescription id={descriptionId} className="mt-3 text-[13px] leading-5 text-pretty text-text-secondary">
+                <DialogDescription
+                    id={descriptionId}
+                    className="mt-3 text-[13px] leading-5 text-pretty text-text-secondary"
+                >
                     {describePrompt(prompt)}
                 </DialogDescription>
 

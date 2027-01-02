@@ -48,7 +48,7 @@ export function loadPlugin(
     externalPluginStateCaptureAuthority.invalidate(instanceId);
     return serializePluginLifecycle(instanceId, () => {
         const load = admitLoad(instanceId, scope);
-        const invokeLoad = (): ReturnType<typeof loadPluginRepo> => {
+        function invokeLoad(): ReturnType<typeof loadPluginRepo> {
             if (!readRetryId) {
                 return load(pluginId);
             }
@@ -59,7 +59,7 @@ export function loadPlugin(
                 }
                 return load(retryId);
             });
-        };
+        }
         const pendingBeforeLoad = beforeLoad?.();
         if (pendingBeforeLoad !== undefined) {
             return pendingBeforeLoad.then(invokeLoad);

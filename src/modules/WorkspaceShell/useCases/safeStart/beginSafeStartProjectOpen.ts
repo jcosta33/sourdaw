@@ -16,10 +16,7 @@ function normalizeField(value: string | undefined): string | undefined {
 }
 
 /** Write the on-disk project-open marker before loading a project and its audio strips. */
-export async function beginSafeStartProjectOpen(input?: {
-    projectId?: string;
-    projectName?: string;
-}): Promise<void> {
+export async function beginSafeStartProjectOpen(input?: { projectId?: string; projectName?: string }): Promise<void> {
     const desktop = safeStartDesktop();
     if (!desktop) {
         return;

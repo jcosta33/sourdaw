@@ -147,16 +147,10 @@ describe('safeStartChannels', () => {
 
         const beginPluginLoad = handlers.get(SAFE_START_BEGIN_PLUGIN_LOAD_CHANNEL);
         expect(() => beginPluginLoad?.(APP_FRAME, undefined)).toThrow(TypeError);
-        expect(() =>
-            beginPluginLoad?.(APP_FRAME, JSON.parse('{"__proto__":{"instanceId":"i"}}'))
-        ).toThrow(TypeError);
+        expect(() => beginPluginLoad?.(APP_FRAME, JSON.parse('{"__proto__":{"instanceId":"i"}}'))).toThrow(TypeError);
         expect(() => beginPluginLoad?.(APP_FRAME, new Date())).toThrow(TypeError);
-        expect(() =>
-            beginPluginLoad?.(APP_FRAME, { instanceId: 'i', pluginId: 'p', pluginName: '' })
-        ).toThrow(TypeError);
-        expect(() =>
-            beginPluginLoad?.(APP_FRAME, { instanceId: 'i', pluginId: 42, pluginName: 'n' })
-        ).toThrow(TypeError);
+        expect(() => beginPluginLoad?.(APP_FRAME, { instanceId: 'i', pluginId: 'p', pluginName: '' })).toThrow(TypeError);
+        expect(() => beginPluginLoad?.(APP_FRAME, { instanceId: 'i', pluginId: 42, pluginName: 'n' })).toThrow(TypeError);
         expect(() =>
             beginPluginLoad?.(APP_FRAME, { instanceId: oversized, pluginId: 'p', pluginName: 'n' })
         ).toThrow(TypeError);

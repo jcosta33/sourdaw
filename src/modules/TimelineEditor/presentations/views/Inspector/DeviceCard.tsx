@@ -102,6 +102,21 @@ function reorderDevice(event: DragEvent, trackId: string, targetDeviceId: string
     }
 }
 
+function resolvePowerLabel(
+    unavailable: boolean,
+    safeStartDisabled: boolean,
+    bypassed: boolean,
+    accessibleName: string
+): string {
+    if (safeStartDisabled) {
+        return `${accessibleName} switched off for safe start`;
+    }
+    if (unavailable) {
+        return `${accessibleName} unavailable`;
+    }
+    return `${bypassed ? 'Enable' : 'Bypass'} ${accessibleName}`;
+}
+
 const DevicePowerKey = ({
     device,
     accessibleName,
@@ -115,12 +130,7 @@ const DevicePowerKey = ({
 }): ReactElement => {
     const off = unavailable || safeStartDisabled;
     const lit = !device.bypassed && !off;
-    const switchLabel = `${device.bypassed ? 'Enable' : 'Bypass'} ${accessibleName}`;
-    const powerLabel = safeStartDisabled
-        ? `${accessibleName} switched off for safe start`
-        : unavailable
-          ? `${accessibleName} unavailable`
-          : switchLabel;
+    const powerLabel = resolvePowerLabel(unavailable, safeStartDisabled, device.bypassed, accessibleName);
 
     return (
         <Button
@@ -265,6 +275,48 @@ type DeviceCardStatusProps = {
     onReplaceState: (deviceId: string) => void;
 };
 
+const DeviceCardStatusLabel = ({
+    safeStartDisabled,
+    unavailable,
+}: {
+    safeStartDisabled: boolean;
+    unavailable: boolean;
+}): ReactElement | null => {
+    if (safeStartDisabled) {
+        return <span className="block text-[11px] leading-[14px] text-text-secondary">Off (safe start)</span>;
+    }
+    if (unavailable) {
+        return <span className="block text-[11px] leading-[14px] text-text-secondary">Unavailable</span>;
+    }
+    return null;
+};
+
+const SafeStartTurnOnButton = ({
+    trackId,
+    instanceId,
+    accessibleName,
+    describedById,
+}: {
+    trackId: string;
+    instanceId: string;
+    accessibleName: string;
+    describedById: string | undefined;
+}): ReactElement => (
+    <Button
+        variant="default"
+        size="sm"
+        type="button"
+        aria-label={`Turn on ${accessibleName}`}
+        aria-describedby={describedById}
+        onClick={() => {
+            enableSafeStartExternalPlugin(instanceId);
+            projectTrackToLiveStrip({ trackId, activateDormantExternalPlugins: true });
+        }}
+    >
+        Turn on
+    </Button>
+);
+
 /** What the slot has to say, and the ways out of it. It never hides behind the pointer. */
 const DeviceCardStatus = ({
     trackId,
@@ -278,21 +330,20 @@ const DeviceCardStatus = ({
         return null;
     }
     const messageId = `device-activation-message-${device.id}`;
+    const instanceId = device.externalInstanceId;
+    const describedById = activationMessage ? messageId : undefined;
+    const messageClassName = safeStartDisabled ? 'text-text-secondary' : 'text-[var(--color-state-warning)]';
 
     return (
         <div className="flex items-start gap-2 pr-2.5 pb-2 pl-[34px]">
             <div className="min-w-0 flex-1">
-                {safeStartDisabled ? (
-                    <span className="block text-[11px] leading-[14px] text-text-secondary">Off (safe start)</span>
-                ) : unavailable ? (
-                    <span className="block text-[11px] leading-[14px] text-text-secondary">Unavailable</span>
-                ) : null}
+                <DeviceCardStatusLabel safeStartDisabled={safeStartDisabled} unavailable={unavailable} />
                 {activationMessage ? (
                     <span
                         id={messageId}
                         className={cn(
                             'block break-words text-[length:var(--text-nano)] leading-tight',
-                            safeStartDisabled ? 'text-text-secondary' : 'text-[var(--color-state-warning)]'
+                            messageClassName
                         )}
                         data-testid={messageId}
                     >
@@ -300,32 +351,22 @@ const DeviceCardStatus = ({
                     </span>
                 ) : null}
             </div>
-            {safeStartDisabled && device.externalInstanceId ? (
-                <Button
-                    variant="default"
-                    size="sm"
-                    type="button"
-                    aria-label={`Turn on ${accessibleName}`}
-                    aria-describedby={activationMessage ? messageId : undefined}
-                    onClick={() => {
-                        if (!device.externalInstanceId) {
-                            return;
-                        }
-                        enableSafeStartExternalPlugin(device.externalInstanceId);
-                        projectTrackToLiveStrip({ trackId, activateDormantExternalPlugins: true });
-                    }}
-                >
-                    Turn on
-                </Button>
+            {safeStartDisabled && instanceId ? (
+                <SafeStartTurnOnButton
+                    trackId={trackId}
+                    instanceId={instanceId}
+                    accessibleName={accessibleName}
+                    describedById={describedById}
+                />
             ) : null}
-            {unavailable && device.externalInstanceId ? (
+            {unavailable && instanceId ? (
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <Button
                             variant="ghost"
                             size="icon-sm"
                             aria-label={`Retry ${accessibleName}`}
-                            aria-describedby={activationMessage ? messageId : undefined}
+                            aria-describedby={describedById}
                             onClick={() => {
                                 projectTrackToLiveStrip({ trackId, activateDormantExternalPlugins: true });
                             }}

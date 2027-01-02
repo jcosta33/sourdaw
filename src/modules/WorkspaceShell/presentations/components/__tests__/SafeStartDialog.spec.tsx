@@ -93,7 +93,8 @@ describe('SafeStartDialog', () => {
 
         expect(screen.getByRole('dialog', { name: 'Safe Start' })).toHaveTextContent('Heavy Mix');
         expect(screen.getAllByRole('button')).toHaveLength(3);
-        expect(screen.getByRole('button', { name: 'Open without plug-ins' })).toHaveAttribute('data-variant', 'primary');
+        const openWithoutPluginsButton = screen.getByRole('button', { name: 'Open without plug-ins' });
+        expect(openWithoutPluginsButton).toHaveAttribute('data-variant', 'primary');
         expect(screen.getByRole('button', { name: 'Open normally' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Go to start screen' })).toBeInTheDocument();
     });

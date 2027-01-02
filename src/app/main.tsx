@@ -67,6 +67,10 @@ function importApplicationModules() {
     ]);
 }
 
+function initBootShiftDetection(): void {
+    void import('#/modules/WorkspaceShell/useCases').then(({ initBootShiftDetector }) => initBootShiftDetector());
+}
+
 async function renderApplication(): Promise<void> {
     if (hasDesktopBridge) {
         // The window's first hidden-state answer arrives over IPC; hold the
@@ -84,9 +88,7 @@ async function renderApplication(): Promise<void> {
         clearInheritedRetrospectiveCaptureArm();
         await resetDisplayScaleForStartup();
     } else {
-        void import('#/modules/WorkspaceShell/useCases').then(({ initBootShiftDetector }) => {
-            initBootShiftDetector();
-        });
+        initBootShiftDetection();
         resetBrowserDisplayScaleForChildStartup();
         paintAppShellMarker(root);
     }
