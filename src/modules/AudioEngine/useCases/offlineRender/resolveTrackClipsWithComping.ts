@@ -10,7 +10,7 @@ import {
 } from '#/utils/audioSourceTime';
 import { resolveLoopAnchoredStartBeat } from '#/utils/clipLoopOrigin';
 import { compBaseGapWindows } from '#/utils/compBaseGapWindows';
-import { applySlicedClipFades } from '#/utils/sliceClipFades';
+import { applyCompFragmentFades } from '#/utils/sliceClipFades';
 import { boundStretchRatio } from '#/utils/stretchRatioBound';
 
 import { liveTempoTimeline, type ResolutionTempoTimeline } from '../livePlayback/liveTempoTimeline';
@@ -284,6 +284,14 @@ function takeOccurrenceOriginBeat(
     return frozenMidiTakeOccurrenceOriginBeat(take.midiSource);
 }
 
+function isShiftedAudioTake(take: Take): boolean {
+    return (
+        take.sourceOffsetBeats !== undefined ||
+        take.sourceOffsetSeconds !== undefined ||
+        take.passAnchorSeconds !== undefined
+    );
+}
+
 function resolveSelectedTakeRegion(
     region: TakeLaneStoreState['lanes'][number]['activeCompRegions'][number],
     lane: TakeLaneStoreState['lanes'][number],
@@ -348,15 +356,14 @@ function resolveSelectedTakeRegion(
         fragment.midiTakeSource = take.midiSource;
         fragment.midiTakeId = take.id;
     }
-    if (sourceClip.type === 'audio') {
-        return applySlicedClipFades(
-            fragment,
-            sourceClip,
-            { startBeat: overlapStart, endBeat: overlapEnd },
-            timeline
-        );
-    }
-    return fragment;
+    const shifted = isShiftedAudioTake(take);
+    return applyCompFragmentFades(
+        fragment,
+        sourceClip,
+        { startBeat: overlapStart, endBeat: overlapEnd },
+        { start: overlapStart > sourceClip.startBeat || shifted, end: overlapEnd < sourceClip.endBeat || shifted },
+        timeline
+    );
 }
 
 function resolveEffectiveCompRegions(
@@ -423,10 +430,13 @@ function resolveOfflineBaseGapWindow(
             loopEnabled: clip.loopEnabled ?? false,
         }),
     };
-    if (clip.type === 'audio') {
-        return applySlicedClipFades(fragment, clip, { startBeat: window.startBeat, endBeat: window.endBeat }, timeline);
-    }
-    return fragment;
+    return applyCompFragmentFades(
+        fragment,
+        clip,
+        { startBeat: window.startBeat, endBeat: window.endBeat },
+        { start: window.startBeat > clip.startBeat, end: window.endBeat < clip.endBeat },
+        timeline
+    );
 }
 
 function resolveBaseGapClips(

@@ -1,4 +1,5 @@
 import { type Track } from '#/modules/Arrangement/stores';
+import { hasPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 
@@ -81,6 +82,12 @@ export function buildNativeTrackClipCommands(
         warn,
     } = context;
     const { track, clip, compensationDelay, remainingClipSlots, contributesAudio } = params;
+    if (hasPartialFadeEndpoints(clip)) {
+        return {
+            outcome: 'declined',
+            reason: `track "${track.name}" plays a clip partial fade the native render does not apply`,
+        };
+    }
     const source = readPlayableClipBuffer(buffers, track, clip, warn);
     if (source === null) {
         return { outcome: 'skipped', remainingClipSlots };

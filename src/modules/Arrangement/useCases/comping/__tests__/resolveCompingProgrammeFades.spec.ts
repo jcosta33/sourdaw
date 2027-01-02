@@ -99,7 +99,14 @@ describe('resolveCompingProgramme fade slicing', () => {
                     id: 'lane-1',
                     trackId: TRACK_ID,
                     takes: [
-                        { id: 'take-1', clipId: sourceClip.id, name: 'Take 1', startBeat: 0, endBeat: 32, selected: false },
+                        {
+                            id: 'take-1',
+                            clipId: sourceClip.id,
+                            name: 'Take 1',
+                            startBeat: 0,
+                            endBeat: 32,
+                            selected: false,
+                        },
                         {
                             id: 'take-2',
                             clipId: sourceClip.id,
@@ -153,7 +160,14 @@ describe('resolveCompingProgramme fade slicing', () => {
                     id: 'lane-1',
                     trackId: TRACK_ID,
                     takes: [
-                        { id: 'take-1', clipId: sourceClip.id, name: 'Take 1', startBeat: 0, endBeat: 32, selected: false },
+                        {
+                            id: 'take-1',
+                            clipId: sourceClip.id,
+                            name: 'Take 1',
+                            startBeat: 0,
+                            endBeat: 32,
+                            selected: false,
+                        },
                         {
                             id: 'take-2',
                             clipId: sourceClip.id,
@@ -221,7 +235,13 @@ describe('resolveCompingProgramme fade slicing', () => {
 
         const centered = resolveCompingProgramme(TRACK_ID, [sourceClip], centeredState, flatTimeline120);
         expect(centered).toHaveLength(3);
-        expect(centered[0]).toMatchObject({ startBeat: 0, endBeat: 12, fadeInBeats: 8, fadeInEndGain: 1, fadeOutBeats: 0 });
+        expect(centered[0]).toMatchObject({
+            startBeat: 0,
+            endBeat: 12,
+            fadeInBeats: 8,
+            fadeInEndGain: 1,
+            fadeOutBeats: 0,
+        });
         expectNoPartialKeys(centered[0]!, ['fadeInEndGain']);
         expect(centered[1]).toMatchObject({ startBeat: 12, endBeat: 20, fadeInBeats: 0, fadeOutBeats: 0 });
         expectNoPartialKeys(centered[1]!);
@@ -350,7 +370,14 @@ describe('resolveCompingProgramme fade slicing', () => {
                     id: 'lane-1',
                     trackId: TRACK_ID,
                     takes: [
-                        { id: 'take-1', clipId: midiClip.id, name: 'Take 1', startBeat: 0, endBeat: 32, selected: false },
+                        {
+                            id: 'take-1',
+                            clipId: midiClip.id,
+                            name: 'Take 1',
+                            startBeat: 0,
+                            endBeat: 32,
+                            selected: false,
+                        },
                     ],
                     activeCompRegions: [{ startBeat: 12, endBeat: 20, takeId: 'take-1' }],
                 },
@@ -368,6 +395,122 @@ describe('resolveCompingProgramme fade slicing', () => {
         }
     });
 
+    it('strips skipMicroFadeIn/skipMicroFadeOut on cut seams and shifted takes while keeping outer edges', () => {
+        const sourceClip = makeAudioClip({
+            startBeat: 0,
+            endBeat: 32,
+            fadeInBeats: 8,
+            fadeOutBeats: 8,
+            skipMicroFadeIn: true,
+            skipMicroFadeOut: true,
+        });
+
+        const fullShiftedState: TakeLaneStoreState = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: TRACK_ID,
+                    takes: [
+                        {
+                            id: 'take-2',
+                            clipId: sourceClip.id,
+                            name: 'Take 2',
+                            startBeat: 0,
+                            endBeat: 32,
+                            selected: false,
+                            sourceOffsetBeats: 32,
+                        },
+                    ],
+                    activeCompRegions: [{ startBeat: 0, endBeat: 32, takeId: 'take-2' }],
+                },
+            ],
+        };
+        const [fullShifted] = resolveCompingProgramme(TRACK_ID, [sourceClip], fullShiftedState, flatTimeline120);
+        expect(Object.hasOwn(fullShifted!, 'skipMicroFadeIn')).toBe(false);
+        expect(Object.hasOwn(fullShifted!, 'skipMicroFadeOut')).toBe(false);
+
+        const baseGapState: TakeLaneStoreState = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: TRACK_ID,
+                    takes: [
+                        {
+                            id: 'take-2',
+                            clipId: sourceClip.id,
+                            name: 'Take 2',
+                            startBeat: 0,
+                            endBeat: 32,
+                            selected: false,
+                            sourceOffsetBeats: 32,
+                        },
+                    ],
+                    activeCompRegions: [{ startBeat: 12, endBeat: 20, takeId: 'take-2' }],
+                },
+            ],
+        };
+        const baseGapResolved = resolveCompingProgramme(TRACK_ID, [sourceClip], baseGapState, flatTimeline120);
+        expect(baseGapResolved[0]!.skipMicroFadeIn).toBe(true);
+        expect(Object.hasOwn(baseGapResolved[0]!, 'skipMicroFadeOut')).toBe(false);
+        expect(Object.hasOwn(baseGapResolved[1]!, 'skipMicroFadeIn')).toBe(false);
+        expect(Object.hasOwn(baseGapResolved[1]!, 'skipMicroFadeOut')).toBe(false);
+        expect(Object.hasOwn(baseGapResolved[2]!, 'skipMicroFadeIn')).toBe(false);
+        expect(baseGapResolved[2]!.skipMicroFadeOut).toBe(true);
+
+        const threePieceState: TakeLaneStoreState = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: TRACK_ID,
+                    takes: [
+                        {
+                            id: 'take-1',
+                            clipId: sourceClip.id,
+                            name: 'Take 1',
+                            startBeat: 0,
+                            endBeat: 32,
+                            selected: false,
+                        },
+                        {
+                            id: 'take-2',
+                            clipId: sourceClip.id,
+                            name: 'Take 2',
+                            startBeat: 0,
+                            endBeat: 32,
+                            selected: false,
+                            sourceOffsetBeats: 32,
+                        },
+                    ],
+                    activeCompRegions: [
+                        { startBeat: 0, endBeat: 12, takeId: 'take-1' },
+                        { startBeat: 12, endBeat: 20, takeId: 'take-2' },
+                        { startBeat: 20, endBeat: 32, takeId: 'take-1' },
+                    ],
+                },
+            ],
+        };
+        const threePieceResolved = resolveCompingProgramme(TRACK_ID, [sourceClip], threePieceState, flatTimeline120);
+        expect(threePieceResolved[0]!.skipMicroFadeIn).toBe(true);
+        expect(Object.hasOwn(threePieceResolved[0]!, 'skipMicroFadeOut')).toBe(false);
+        expect(Object.hasOwn(threePieceResolved[1]!, 'skipMicroFadeIn')).toBe(false);
+        expect(Object.hasOwn(threePieceResolved[1]!, 'skipMicroFadeOut')).toBe(false);
+        expect(Object.hasOwn(threePieceResolved[2]!, 'skipMicroFadeIn')).toBe(false);
+        expect(threePieceResolved[2]!.skipMicroFadeOut).toBe(true);
+
+        const track = TrackDummy.create({ id: TRACK_ID, kind: 'audio', clips: [sourceClip] });
+        trackStore.set({ tracks: [track], selectedTrackId: TRACK_ID, ghostClips: [] });
+        takeLaneStore.set(threePieceState);
+        expect(flattenComp(TRACK_ID)).toBe(true);
+
+        const flattened = trackStore.value!.tracks[0]!.clips;
+        expect(flattened[0]!.skipMicroFadeIn).toBe(true);
+        expect(Object.hasOwn(flattened[0]!, 'skipMicroFadeOut')).toBe(false);
+        expect(Object.hasOwn(flattened[1]!, 'skipMicroFadeIn')).toBe(false);
+        expect(Object.hasOwn(flattened[1]!, 'skipMicroFadeOut')).toBe(false);
+        expect(Object.hasOwn(flattened[2]!, 'skipMicroFadeIn')).toBe(false);
+        expect(flattened[2]!.skipMicroFadeOut).toBe(true);
+    });
+
     it('persists sliced fades through flattenComp and supports a subsequent splitClip without double-slicing', () => {
         const sourceClip = makeAudioClip({ startBeat: 0, endBeat: 32, fadeInBeats: 8, fadeOutBeats: 8 });
         const track = TrackDummy.create({ id: TRACK_ID, kind: 'audio', clips: [sourceClip] });
@@ -378,7 +521,14 @@ describe('resolveCompingProgramme fade slicing', () => {
                     id: 'lane-1',
                     trackId: TRACK_ID,
                     takes: [
-                        { id: 'take-1', clipId: sourceClip.id, name: 'Take 1', startBeat: 0, endBeat: 32, selected: false },
+                        {
+                            id: 'take-1',
+                            clipId: sourceClip.id,
+                            name: 'Take 1',
+                            startBeat: 0,
+                            endBeat: 32,
+                            selected: false,
+                        },
                         {
                             id: 'take-2',
                             clipId: sourceClip.id,
@@ -402,7 +552,13 @@ describe('resolveCompingProgramme fade slicing', () => {
 
         const flattened = trackStore.value!.tracks[0]!.clips;
         expect(flattened).toHaveLength(3);
-        expect(flattened[0]).toMatchObject({ startBeat: 0, endBeat: 12, fadeInBeats: 8, fadeInEndGain: 1, fadeOutBeats: 0 });
+        expect(flattened[0]).toMatchObject({
+            startBeat: 0,
+            endBeat: 12,
+            fadeInBeats: 8,
+            fadeInEndGain: 1,
+            fadeOutBeats: 0,
+        });
         expectNoPartialKeys(flattened[0]!, ['fadeInEndGain']);
         expect(flattened[1]).toMatchObject({ startBeat: 12, endBeat: 20, fadeInBeats: 0, fadeOutBeats: 0 });
         expectNoPartialKeys(flattened[1]!);

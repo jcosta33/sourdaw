@@ -86,6 +86,7 @@ export async function tryNativeOfflineRender(
         frameCount,
         renderableTracks: allRenderableTracks,
         scheduledTracks,
+        takeLanes: input.scheduling.takeLanes,
         gainEnvelopes: input.scheduling.gainEnvelopes,
         // The routes this render's own latency and detector wiring read.
         sidechainRoutes: input.scheduling.latency.routes,
