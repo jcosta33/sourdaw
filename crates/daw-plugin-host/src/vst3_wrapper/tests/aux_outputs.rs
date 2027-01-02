@@ -190,7 +190,9 @@ fn aux_outputs_isolate_main_mono_and_stereo_signals_and_zero_alloc_on_audio_thre
     assert!(stereo_r.iter().all(|s| *s == 0.03125));
 
     // Discard the latest aux preparation (LIFO) and verify bus deactivation + token invalidation.
-    wrapper.discard_aux_output(stereo_prep).expect("discard stereo aux");
+    wrapper
+        .discard_aux_output(stereo_prep)
+        .expect("discard stereo aux");
     assert!(!wrapper.has_aux_output(stereo_binding.token));
     assert!(wrapper.has_aux_output(mono_binding.token));
     assert_eq!(
