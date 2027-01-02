@@ -8,8 +8,9 @@ import { describeClapDetectorRoute, resolveClapDetectorRoute } from './resolveCl
 import { isValidSidechainTap, withSidechainSoloReconciliation } from './withSidechainSoloReconciliation';
 
 type RemoveSidechainRouteAction = Extract<AppAction, { type: 'removeSidechainRoute' }>;
+type ResolvedSidechainRoute = Omit<SidechainRouteSnapshot, 'tap'> & { readonly tap: 'pre-fader' | 'post-fader' };
 type RouteResolution =
-    { status: 'resolved'; route: SidechainRouteSnapshot } | { status: 'absent' } | { status: 'conflict' };
+    { status: 'resolved'; route: ResolvedSidechainRoute } | { status: 'absent' } | { status: 'conflict' };
 
 function hasSnapshotBaseFields(action: RemoveSidechainRouteAction): boolean {
     const { sourceTrackId, targetTrackId, routeId, targetDeviceId, targetParameterId, gain } = action.payload;

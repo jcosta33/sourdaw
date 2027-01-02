@@ -221,7 +221,7 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
         }
         return { ...result, commitValidation };
     },
-    describe: (action) => {
+    describe: (action, context) => {
         if (action.payload.clapDetector !== undefined) {
             return describeClapDetectorRoute(action);
         }
