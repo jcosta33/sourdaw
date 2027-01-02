@@ -179,7 +179,12 @@ describe('engineAccess', () => {
 
     it('wire/unwireSidechainRoute pass their route endpoints through', () => {
         wireSidechainRoute('src-track', 'dst-track', 'comp-1');
-        expect(engineMocks.engine.wireSidechainRoute).toHaveBeenCalledWith('src-track', 'dst-track', 'comp-1', undefined);
+        expect(engineMocks.engine.wireSidechainRoute).toHaveBeenCalledWith(
+            'src-track',
+            'dst-track',
+            'comp-1',
+            undefined
+        );
 
         wireSidechainRoute('src-track', 'dst-track', 'comp-1', 'post-fader');
         expect(engineMocks.engine.wireSidechainRoute).toHaveBeenCalledWith(
