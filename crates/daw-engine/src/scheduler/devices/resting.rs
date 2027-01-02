@@ -138,7 +138,10 @@ impl PluginCore {
                 holdover_frames: body.quiet_holdover_frames(rate),
             },
             Self::Knead(engine) => {
-                if engine.shift_semitones != 0.0 || engine.applied_shift_semitones() != 0.0 {
+                if engine.shift_semitones != 0.0
+                    || engine.applied_shift_semitones() != 0.0
+                    || engine.always_analyze
+                {
                     EffectRestPolicy::AlwaysActive
                 } else {
                     EffectRestPolicy::QuietHoldover {
