@@ -16,6 +16,7 @@
         "listen": "tsx scripts/listen.ts",
         "listen:run": "node --import tsx scripts/listenRun.ts",
         "listen:restore": "tsx scripts/listenRestore.ts",
+        "listen:loopback": "node --import tsx scripts/listenLoopback.ts",
         "guard:recover": "node scripts/resourceGuard.ts --recover",
         "dev:no-hmr": "NO_HMR=1 vite",
         "build": "vite build",
