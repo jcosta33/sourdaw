@@ -16,6 +16,8 @@ import { getAssetTransfer, SharedAssetSizeError } from '#/modules/Collaboration/
 import { executeAppActionBatch } from '#/modules/Command/useCases';
 import {
     ensureFactorySampleBuffer,
+    importedSampleLibrary,
+    isImportedSampleId,
     rememberLibraryAssetMapping,
     resolveDroppedSampleFile,
 } from '#/modules/SampleLibrary/useCases';
@@ -129,15 +131,28 @@ async function prepareCachedSample(
     authority: Authority,
     readTempo: () => number
 ): Promise<Preparation> {
-    const durationBeats = beatsForSeconds(buffer.duration, sample.timing, readTempo);
+    return stagePreparedSample(
+        sample,
+        {
+            audioBuffer: buffer,
+            audioBufferId,
+            durationBeats: beatsForSeconds(buffer.duration, sample.timing, readTempo),
+        },
+        authority
+    );
+}
+
+async function stagePreparedSample(
+    sample: LibrarySamplePayload,
+    decoded: PreparedSample,
+    authority: Authority
+): Promise<Preparation> {
     try {
-        const staged = await stageClipAudioAsset(buffer, sample.name);
+        const staged = await stageClipAudioAsset(decoded.audioBuffer, sample.name);
         return {
             status: 'ready',
             prepared: {
-                audioBuffer: buffer,
-                audioBufferId,
-                durationBeats,
+                ...decoded,
                 assetHash: staged?.hash,
                 assetLeaseId: staged?.leaseId,
                 getAssetRefusal: staged?.getRefusal,
@@ -261,6 +276,49 @@ async function prepareLibraryFileSample(
         );
         return ABANDONED;
     }
+}
+
+async function prepareImportedSample({
+    sample,
+    authority,
+    assetTransfer,
+    readTempo,
+    hold,
+}: {
+    sample: LibrarySamplePayload;
+    authority: Authority;
+    assetTransfer: AssetTransfer;
+    readTempo: () => number;
+    hold: AudioHold;
+}): Promise<Preparation> {
+    let file: File | null;
+    try {
+        file = await importedSampleLibrary().read(sample.id);
+    } catch {
+        notifyIfCurrent(authority, `Could not read "${sample.name}" from your imported library.`);
+        return ABANDONED;
+    }
+    if (!authority.isCurrent()) {
+        return ABANDONED;
+    }
+    if (!file) {
+        notifyIfCurrent(authority, `Could not find "${sample.name}" in your imported library.`);
+        return ABANDONED;
+    }
+    const decoded = await decodeLibraryFile(sample, file, authority, readTempo, hold);
+    if (!decoded) {
+        return ABANDONED;
+    }
+    if (!authority.isCurrent()) {
+        releasePrepared(decoded, assetTransfer);
+        return ABANDONED;
+    }
+    const result = await stagePreparedSample(sample, decoded, authority);
+    if (result.status === 'abandoned') {
+        releasePrepared(decoded, assetTransfer);
+        return result;
+    }
+    return result;
 }
 
 type SampleRestoration = {
@@ -464,40 +522,50 @@ export async function placeLibrarySample(input: PlaceLibrarySampleInput): Promis
         return;
     }
     const assetTransfer = getAssetTransfer();
-    let prepared: PreparedSample | null = null;
-    let committed = false;
+    let uncommittedSample: PreparedSample | null = null;
     let releaseAudio: (() => void) | undefined;
     const decodeHold = openCachedAudioBufferHold();
     try {
         const candidateBufferId = sample.audioBufferId ?? sample.id;
-        const restored = await restoreUnpinnedAudioBuffersFromIdb({
-            bufferIds: [candidateBufferId],
-            isCurrent: authority.isCurrent,
-        });
-        releaseAudio = restored.release;
-        if (!authority.isCurrent()) {
-            return;
+        let preparation: Preparation;
+        if (isImportedSampleId(sample.id)) {
+            preparation = await prepareImportedSample({
+                sample,
+                authority,
+                assetTransfer,
+                readTempo,
+                hold: decodeHold,
+            });
+        } else {
+            const restored = await restoreUnpinnedAudioBuffersFromIdb({
+                bufferIds: [candidateBufferId],
+                isCurrent: authority.isCurrent,
+            });
+            releaseAudio = restored.release;
+            if (!authority.isCurrent()) {
+                return;
+            }
+            preparation = await prepareSample(sample, authority, assetTransfer, readTempo, decodeHold, {
+                initiallyUncached: restored.initiallyUncachedIds.includes(candidateBufferId),
+                restoredBuffer: restored.restoredBuffers.get(candidateBufferId),
+            });
         }
-        const preparation = await prepareSample(sample, authority, assetTransfer, readTempo, decodeHold, {
-            initiallyUncached: restored.initiallyUncachedIds.includes(candidateBufferId),
-            restoredBuffer: restored.restoredBuffers.get(candidateBufferId),
-        });
         if (preparation.status === 'abandoned') {
             return;
         }
         const preparedSample = preparation.prepared;
-        prepared = preparedSample;
+        uncommittedSample = preparedSample;
         notifyPreparedWarning(preparedSample, authority);
         const batchResult = await commitPreparedPlacement(input, preparedSample);
         if (!retainedCreation(batchResult)) {
             releasePrepared(preparedSample, assetTransfer);
             return;
         }
-        committed = true;
+        uncommittedSample = null;
         await promoteCommittedSample(preparedSample, batchResult, authority, assetTransfer);
     } catch {
-        if (prepared && !committed) {
-            releasePrepared(prepared, assetTransfer);
+        if (uncommittedSample) {
+            releasePrepared(uncommittedSample, assetTransfer);
         }
         notifyIfCurrent(authority, LIBRARY_SAMPLE_MALFORMED_MESSAGE);
     } finally {

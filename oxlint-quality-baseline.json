@@ -9418,9 +9418,6 @@
         }
     },
     "src/modules/ContentBrowser/presentations/hooks/__tests__/usePreviewAudio.spec.tsx": {
-        "sourdaw-craft/no-silent-catch": {
-            "count": 3
-        },
         "vitest/no-conditional-expect": {
             "count": 12
         }
