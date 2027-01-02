@@ -113,6 +113,12 @@ function findActiveRecordingClip(
     return nearestClip(midiClips, compensatedOnsetBeat).id;
 }
 
+function resolveRecordingTotalLatencySeconds(deps: RecordingPlacementDependencies): number {
+    const mixLatencySec = recordedControllerTakeState.takeMixLatencySeconds ?? deps.getMixLatencySeconds();
+    const context = readAudioEngine().context;
+    return (context.baseLatency || 0) + (context.outputLatency || 0) + mixLatencySec;
+}
+
 /**
  * Resolve the clip and clip-relative beat a live instant is recorded at, or
  * `null` when the transport is not recording, the track is not armed, or the
@@ -137,9 +143,7 @@ export function resolveRecordingPlacement(
         return null;
     }
 
-    const mixLatencySec = recordedControllerTakeState.takeMixLatencySeconds ?? deps.getMixLatencySeconds();
-    const context = readAudioEngine().context;
-    const totalLatencySec = (context.baseLatency || 0) + (context.outputLatency || 0) + mixLatencySec;
+    const totalLatencySec = resolveRecordingTotalLatencySeconds(deps);
 
     const tempoChanges = tempoMapStore.value?.changes ?? [];
     const defaultTempo = transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM;
