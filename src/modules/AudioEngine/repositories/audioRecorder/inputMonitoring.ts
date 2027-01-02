@@ -47,19 +47,28 @@ export const startInputMonitoring = inject({ audioEngine: AudioEngineToken })(
             }
             const { deviceId: deviceKey, channelMode } = parseAudioInputSelection(inputId);
             const previousSelection = inputMonitoringSession.trackKeys.get(trackId);
+            const selectionChanged = previousSelection !== undefined && previousSelection !== inputId;
             try {
-                if (previousSelection !== undefined && previousSelection !== inputId) {
+                if (selectionChanged) {
                     const previousDeviceKey = parseAudioInputSelection(previousSelection).deviceId;
                     inputMonitoringSession.trackKeys.delete(trackId);
                     if (previousDeviceKey !== deviceKey) {
-                        releaseTrackMonitorEdge(trackId, previousDeviceKey);
+                        releaseTrackMonitorEdge(trackId, previousSelection);
                     }
                 }
                 inputMonitoringSession.trackKeys.set(trackId, inputId);
                 const capture = inputMonitoringSession.captures.get(deviceKey);
                 if (capture) {
-                    // Also re-ensures an existing owner's edge against HMR strip replacement.
-                    if (isCurrent?.() !== 'retain') {
+                    if (isCurrent?.() === 'retain') {
+                        if (selectionChanged) {
+                            const existingEdge = capture.monitorEdges.get(trackId);
+                            if (existingEdge) {
+                                capture.monitorEdges.delete(trackId);
+                                existingEdge.disconnect();
+                            }
+                        }
+                    } else {
+                        // Also re-ensures an existing owner's edge against HMR strip replacement.
                         connectMonitorEdge(audioEngine, trackId, capture, channelMode);
                     }
                     return true;

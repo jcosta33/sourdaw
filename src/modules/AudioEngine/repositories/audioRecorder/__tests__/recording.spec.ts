@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
 import { logger } from '#/infra/logger/appLogger';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
 import { formatAudioInputSelection } from '../../../models/AudioInputSelection';
 import { parseRecordingTempId, recordingLockName, recordingMetaFileName } from '../../../models/RecordingRecovery';
+import { storeRecordingSampleCount, storeRecordingSampleZeroContextFrame } from '../../../models/RecordingRingProtocol';
 import { startAudioRecording } from '../recording';
 import { stopAudioRecording } from '../stopAudioRecording';
 
@@ -572,5 +574,33 @@ describe('startAudioRecording', () => {
             expect.objectContaining({ type: 'init', channelCount: 1 }),
             expect.objectContaining({ type: 'init', channelCount: 1 }),
         ]);
+    });
+
+    it('reports capturedThroughContextSeconds in frames for a stereo session via onCaptureClock', async () => {
+        let readCaptureClock:
+            | (() =>
+                  | { status: 'pending' | 'retry' | 'unavailable' }
+                  | { status: 'captured'; contextSeconds: number; capturedThroughContextSeconds: number })
+            | undefined;
+        await expect(
+            startAudioRecording('track-stereo-clock', vi.fn(), 'stereo-dev', (readStart) => {
+                readCaptureClock = readStart;
+            })
+        ).resolves.toBe(true);
+
+        const init = worklet_nodes[0]?.port.postMessage.mock.calls[0]?.[0] as {
+            sab: SharedArrayBuffer;
+            channelCount?: number;
+        };
+        expect(init.channelCount).toBe(2);
+        const control = new Int32Array(init.sab, 0, RECORDING_RING_CONTROL_INTS);
+        storeRecordingSampleZeroContextFrame(control, 100);
+        storeRecordingSampleCount(control, 240);
+
+        expect(readCaptureClock?.()).toEqual({
+            status: 'captured',
+            contextSeconds: 100 / 48000,
+            capturedThroughContextSeconds: (100 + 120) / 48000,
+        });
     });
 });

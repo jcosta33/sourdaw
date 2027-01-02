@@ -1082,6 +1082,22 @@ describe('TrackContextMenu', () => {
 
         fireEvent.click(screen.getByRole('menuitemradio', { name: 'Stereo (1/2)' }));
         expect(vi.mocked(setTrackInput)).toHaveBeenCalledWith('track1', 'mic');
+
+        cleanup();
+        vi.mocked(setTrackInput).mockClear();
+
+        openMenu({ ...mockTrack, inputId: 'sourdaw-input:v1:mono-2:gone' });
+        openInputs();
+
+        await screen.findByRole('menuitemradio', { name: 'Room Microphone' });
+        expect(screen.getByRole('menuitemradio', { name: 'Unavailable device' })).toHaveAttribute(
+            'aria-checked',
+            'true'
+        );
+        expect(screen.getByRole('menuitemradio', { name: 'Mono (Ch 2)' })).toHaveAttribute('aria-checked', 'true');
+
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Mono (Ch 1)' }));
+        expect(vi.mocked(setTrackInput)).toHaveBeenCalledWith('track1', 'sourdaw-input:v1:mono-1:gone');
     });
 
     const noInputs = 'No audio inputs found';

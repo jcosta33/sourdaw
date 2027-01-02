@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-    describeAudioInputChannelMode,
-    formatAudioInputSelection,
-    parseAudioInputSelection,
-} from '../AudioInputSelection';
+import { formatAudioInputSelection, parseAudioInputSelection } from '../AudioInputSelection';
 
 describe('AudioInputSelection', () => {
     it('parses empty and nullish inputs as default stereo', () => {
@@ -54,11 +50,5 @@ describe('AudioInputSelection', () => {
             deviceId: null,
             channelMode: 'mono-2',
         });
-    });
-
-    it('describes each channel mode', () => {
-        expect(describeAudioInputChannelMode('stereo')).toBe('Stereo (1/2)');
-        expect(describeAudioInputChannelMode('mono-1')).toBe('Mono (Ch 1)');
-        expect(describeAudioInputChannelMode('mono-2')).toBe('Mono (Ch 2)');
     });
 });
