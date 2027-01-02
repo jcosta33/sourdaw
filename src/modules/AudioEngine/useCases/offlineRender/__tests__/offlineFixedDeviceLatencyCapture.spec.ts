@@ -114,7 +114,7 @@ const FIXED_ROWS: readonly FixedRow[] = [
     fixed('Web Audio built-in without lookahead', 'builtin-gain', 0),
     fixed('Web Audio dynamics lookahead', 'builtin-compressor', 6),
     fixed('Web Audio dynamics lookahead', 'builtin-limiter', 6),
-    fixed('Web Audio dynamics lookahead', 'builtin-deesser', 6),
+    fixed('Web Audio built-in without lookahead', 'builtin-deesser', 0),
     fixed('sidechain compressor, whose worklet adds no delay', SIDECHAIN, 0),
     fixed('hosted plugin', 'external-plugin', 0),
     ...CATALOG.filter((id) => !CLAIMED.has(id)).map((id) => fixed('known device with no latency entry', id, 0)),

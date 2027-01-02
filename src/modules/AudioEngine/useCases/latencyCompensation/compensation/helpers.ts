@@ -6,7 +6,7 @@
  * so it is carried here as a documented platform constant rather than a
  * measurement, and feeds the *same* `getDeviceLatencyMs` surface every other
  * device reports on. Without it PDC reads these devices as zero-latency and the
- * tracks hosting them drift ~6 ms (twice that on a limiter + de-esser chain)
+ * tracks hosting them drift ~6 ms (twice that on a compressor + limiter chain)
  * against the rest of the mix, live and offline alike.
  *
  * Revisit if the API ever exposes the real figure; a queryable value should
@@ -18,7 +18,7 @@ export const deviceLatencyMap: Record<string, number> = {
     'builtin-eq': 0,
     'builtin-compressor': DYNAMICS_COMPRESSOR_LOOKAHEAD_MS,
     'builtin-limiter': DYNAMICS_COMPRESSOR_LOOKAHEAD_MS,
-    'builtin-deesser': DYNAMICS_COMPRESSOR_LOOKAHEAD_MS,
+    'builtin-deesser': 0,
     'builtin-reverb': 0,
     'builtin-delay': 0,
     'builtin-gain': 0,
