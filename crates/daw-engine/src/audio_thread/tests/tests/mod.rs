@@ -20,6 +20,7 @@ use super::*;
 use support::*;
 
 mod callback_recovery;
+mod device_selection;
 mod errors;
 mod liveness;
 mod ownership;

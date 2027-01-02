@@ -25,7 +25,12 @@ pub(crate) mod device;
 pub mod retrospective;
 /// Why an engine has no capture side. The device seam itself stays internal;
 /// its refusal is the one part of it a host has to be able to name.
-pub use device::{BufferSizeRange, InputOpenRefusal};
+pub use device::{
+    assess_clock_drift_warning, assess_clock_drift_warning_for_platform, enumerate_audio_devices,
+    AudioDeviceDescriptor, AudioDeviceInventory, BufferSizeRange, InputOpenRefusal,
+    InputOutputClockWarning, OutputDeviceFallbackNotice, OutputFallbackReason,
+    RequestedAudioDevice, MACOS_AGGREGATE_DEVICE_HINT,
+};
 pub mod engine_events;
 mod float_mode;
 pub mod hosted_touch;
@@ -280,5 +285,10 @@ pub struct EngineHandle {
     requested_buffer_frames: Option<usize>,
     negotiated_buffer_frames: Option<usize>,
     supported_buffer_size_range: Option<BufferSizeRange>,
+    requested_output_device: Option<RequestedAudioDevice>,
+    granted_output_device_id: Option<String>,
+    granted_output_device_name: Option<String>,
+    output_fallback_notice: Option<OutputDeviceFallbackNotice>,
+    requested_input_device: Option<RequestedAudioDevice>,
     active_project_takes: Vec<Arc<AtomicBool>>,
 }

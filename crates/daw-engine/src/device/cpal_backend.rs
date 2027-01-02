@@ -5,9 +5,10 @@
 use super::InputOpenRefusal;
 #[cfg(not(windows))]
 use super::{
-    CaptureFn, DeviceOpenRequest, InputBackend, InputOpenRequest, NegotiatedInput,
-    NegotiatedOutput, OpenInput, OpenOutput, OutputBackend, OutputDeviceError, OutputTiming,
-    RenderFn, StreamErrorFn,
+    collect_supported_sample_rates, sort_device_descriptors, AudioDeviceDescriptor,
+    BufferSizeRange, CaptureFn, DeviceOpenRequest, InputBackend, InputOpenRequest, NegotiatedInput,
+    NegotiatedOutput, OpenInput, OpenOutput, OutputBackend, OutputDeviceError, OutputOpenByIdError,
+    OutputTiming, RenderFn, StreamErrorFn,
 };
 #[cfg(not(windows))]
 use crate::audio_thread::effective_buffer_size;
@@ -64,62 +65,161 @@ pub(crate) struct CpalOpenOutput {
 }
 
 #[cfg(not(windows))]
+fn cpal_device_id(device: &cpal::Device) -> Option<String> {
+    device.id().ok().map(|id| id.to_string())
+}
+
+#[cfg(not(windows))]
+fn cpal_device_name(device: &cpal::Device) -> String {
+    device
+        .description()
+        .ok()
+        .map(|description| description.name().to_string())
+        .unwrap_or_else(|| device.to_string())
+}
+
+#[cfg(not(windows))]
+fn cpal_buffer_size_range(supported: &cpal::SupportedBufferSize) -> Option<BufferSizeRange> {
+    match *supported {
+        cpal::SupportedBufferSize::Range { min, max } => {
+            BufferSizeRange::new(min as usize, max as usize, 1)
+        }
+        cpal::SupportedBufferSize::Unknown => None,
+    }
+}
+
+#[cfg(not(windows))]
+fn enumerate_cpal_devices<S>(
+    default_device: Option<cpal::Device>,
+    devices: impl IntoIterator<Item = cpal::Device>,
+    default_config_of: fn(&cpal::Device) -> Result<cpal::SupportedStreamConfig, cpal::Error>,
+    supported_configs_of: fn(&cpal::Device) -> Result<S, cpal::Error>,
+) -> Vec<AudioDeviceDescriptor>
+where
+    S: Iterator<Item = cpal::SupportedStreamConfigRange>,
+{
+    let default_id = default_device.and_then(|device| cpal_device_id(&device));
+    let mut descriptors = Vec::new();
+    for device in devices {
+        let Some(id) = cpal_device_id(&device) else {
+            continue;
+        };
+        let default_config = default_config_of(&device).ok();
+        let f32_ranges: Vec<(u32, u32)> = supported_configs_of(&device)
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter(|cfg| cfg.sample_format() == cpal::SampleFormat::F32)
+            .map(|cfg| (cfg.min_sample_rate(), cfg.max_sample_rate()))
+            .collect();
+        descriptors.push(AudioDeviceDescriptor {
+            is_default: default_id.as_deref() == Some(id.as_str()),
+            id,
+            name: cpal_device_name(&device),
+            supported_buffer_size_range: default_config
+                .as_ref()
+                .and_then(|cfg| cpal_buffer_size_range(cfg.buffer_size())),
+            supported_sample_rates: collect_supported_sample_rates(
+                &f32_ranges,
+                default_config.as_ref().map(|cfg| cfg.sample_rate()),
+            ),
+        });
+    }
+    sort_device_descriptors(&mut descriptors);
+    descriptors
+}
+
+#[cfg(not(windows))]
+fn open_cpal_output_device(
+    device: cpal::Device,
+    request: DeviceOpenRequest,
+) -> Result<CpalOpenOutput, OutputDeviceError> {
+    if request.exclusive {
+        // Exclusive endpoint access is a WASAPI-only mode. This backend
+        // opens the shared route and says so — a mode the platform does
+        // not have must degrade observably, not silently.
+        eprintln!("[Engine] Exclusive device access is a Windows-only mode; opening shared");
+    }
+
+    let config = device
+        .default_output_config()
+        .map_err(CpalOutputError::DefaultConfig)?;
+
+    let channels = config.channels() as usize;
+    let sample_rate = config.sample_rate() as f32;
+    let device_id = cpal_device_id(&device);
+    let device_name = Some(cpal_device_name(&device));
+
+    // Ask the device for a period the callback and the plugin bridge can
+    // carry, but only where the device could otherwise exceed it, or not
+    // at all on the fallback build.
+    let mut stream_config: cpal::StreamConfig = config.into();
+    stream_config.buffer_size = effective_buffer_size(
+        config.buffer_size(),
+        request.requested_buffer_frames,
+        request.force_default_period,
+    );
+    let supported_buffer_size_range = cpal_buffer_size_range(config.buffer_size());
+    let granted_buffer_frames = match stream_config.buffer_size {
+        cpal::BufferSize::Fixed(frames) => Some(frames as usize),
+        cpal::BufferSize::Default => None,
+    };
+
+    Ok(CpalOpenOutput {
+        device,
+        config,
+        stream_config,
+        negotiated: NegotiatedOutput {
+            sample_rate,
+            channels,
+            granted_buffer_frames,
+            supported_buffer_size_range,
+            device_id,
+            device_name,
+            fallback_notice: None,
+        },
+    })
+}
+
+#[cfg(not(windows))]
 impl OutputBackend for CpalOutputBackend {
     type Open = CpalOpenOutput;
 
     fn open_default_output(
         request: DeviceOpenRequest,
     ) -> Result<CpalOpenOutput, OutputDeviceError> {
-        if request.exclusive {
-            // Exclusive endpoint access is a WASAPI-only mode. This backend
-            // opens the shared route and says so — a mode the platform does
-            // not have must degrade observably, not silently.
-            eprintln!("[Engine] Exclusive device access is a Windows-only mode; opening shared");
-        }
-
         let host = cpal::default_host();
         let device = host
             .default_output_device()
             .ok_or(CpalOutputError::NoDefaultDevice)?;
+        open_cpal_output_device(device, request)
+    }
 
-        let config = device
-            .default_output_config()
-            .map_err(CpalOutputError::DefaultConfig)?;
+    fn open_output_by_id(
+        device_id: &str,
+        request: DeviceOpenRequest,
+    ) -> Result<CpalOpenOutput, OutputOpenByIdError> {
+        let parsed = device_id
+            .parse::<cpal::DeviceId>()
+            .map_err(|_| OutputOpenByIdError::Missing)?;
+        let host = cpal::default_host();
+        let device = host
+            .device_by_id(&parsed)
+            .ok_or(OutputOpenByIdError::Missing)?;
+        open_cpal_output_device(device, request).map_err(OutputOpenByIdError::Failed)
+    }
 
-        let channels = config.channels() as usize;
-        let sample_rate = config.sample_rate() as f32;
-
-        // Ask the device for a period the callback and the plugin bridge can
-        // carry, but only where the device could otherwise exceed it, or not
-        // at all on the fallback build.
-        let mut stream_config: cpal::StreamConfig = config.into();
-        stream_config.buffer_size = effective_buffer_size(
-            config.buffer_size(),
-            request.requested_buffer_frames,
-            request.force_default_period,
-        );
-        let supported_buffer_size_range = match *config.buffer_size() {
-            cpal::SupportedBufferSize::Range { min, max } => {
-                super::BufferSizeRange::new(min as usize, max as usize, 1)
-            }
-            cpal::SupportedBufferSize::Unknown => None,
+    fn enumerate_outputs() -> Vec<AudioDeviceDescriptor> {
+        let host = cpal::default_host();
+        let Ok(devices) = host.output_devices() else {
+            return Vec::new();
         };
-        let granted_buffer_frames = match stream_config.buffer_size {
-            cpal::BufferSize::Fixed(frames) => Some(frames as usize),
-            cpal::BufferSize::Default => None,
-        };
-
-        Ok(CpalOpenOutput {
-            device,
-            config,
-            stream_config,
-            negotiated: NegotiatedOutput {
-                sample_rate,
-                channels,
-                granted_buffer_frames,
-                supported_buffer_size_range,
-            },
-        })
+        enumerate_cpal_devices(
+            host.default_output_device(),
+            devices,
+            cpal::Device::default_output_config,
+            cpal::Device::supported_output_configs,
+        )
     }
 }
 
@@ -255,7 +355,7 @@ impl OpenOutput for CpalOpenOutput {
     type Stream = cpal::Stream;
 
     fn negotiated(&self) -> NegotiatedOutput {
-        self.negotiated
+        self.negotiated.clone()
     }
 
     fn start(
@@ -351,6 +451,45 @@ fn expected_period_frames(
 }
 
 #[cfg(not(windows))]
+fn open_cpal_input_device(device: cpal::Device) -> Result<CpalOpenInput, InputOpenRefusal> {
+    let config = device
+        .default_input_config()
+        .map_err(|error| InputOpenRefusal::Backend(StreamErrorKind::from(&error)))?;
+
+    // We strictly use f32 streams, on the capture side for the same
+    // reason as on the render side: a format ladder here would be a
+    // conversion the engine has decided not to make. Checked at open
+    // rather than at `start`: this is a refusal `open_default_input`
+    // can still name normally, and it leaves `start`'s own refusals as
+    // exactly the ones a stream build can produce.
+    if config.sample_format() != cpal::SampleFormat::F32 {
+        return Err(InputOpenRefusal::UnsupportedConfiguration);
+    }
+
+    let device_id = cpal_device_id(&device);
+    let device_name = Some(cpal_device_name(&device));
+
+    // Capture takes the device's own period rather than negotiating one:
+    // see `capture_buffer_size`. There is no retry lever on this path
+    // because there is nothing to retry — the engine sends no period, so
+    // no period can be the reason a build fails.
+    let mut stream_config: cpal::StreamConfig = config.into();
+    stream_config.buffer_size = capture_buffer_size();
+
+    Ok(CpalOpenInput {
+        device,
+        stream_config,
+        negotiated: NegotiatedInput {
+            sample_rate: config.sample_rate() as f32,
+            channels: config.channels() as usize,
+            period_frames: expected_period_frames(config.buffer_size())?,
+            device_id,
+            device_name,
+        },
+    })
+}
+
+#[cfg(not(windows))]
 impl InputBackend for CpalInputBackend {
     type Open = CpalOpenInput;
 
@@ -359,37 +498,34 @@ impl InputBackend for CpalInputBackend {
         let device = host
             .default_input_device()
             .ok_or(InputOpenRefusal::NoDefaultInputDevice)?;
+        open_cpal_input_device(device)
+    }
 
-        let config = device
-            .default_input_config()
-            .map_err(|error| InputOpenRefusal::Backend(StreamErrorKind::from(&error)))?;
+    fn open_input_by_id(
+        device_id: &str,
+        _request: InputOpenRequest,
+    ) -> Result<CpalOpenInput, InputOpenRefusal> {
+        let parsed = device_id
+            .parse::<cpal::DeviceId>()
+            .map_err(|_| InputOpenRefusal::RequestedDeviceNotFound)?;
+        let host = cpal::default_host();
+        let device = host
+            .device_by_id(&parsed)
+            .ok_or(InputOpenRefusal::RequestedDeviceNotFound)?;
+        open_cpal_input_device(device)
+    }
 
-        // We strictly use f32 streams, on the capture side for the same
-        // reason as on the render side: a format ladder here would be a
-        // conversion the engine has decided not to make. Checked at open
-        // rather than at `start`: this is a refusal `open_default_input`
-        // can still name normally, and it leaves `start`'s own refusals as
-        // exactly the ones a stream build can produce.
-        if config.sample_format() != cpal::SampleFormat::F32 {
-            return Err(InputOpenRefusal::UnsupportedConfiguration);
-        }
-
-        // Capture takes the device's own period rather than negotiating one:
-        // see `capture_buffer_size`. There is no retry lever on this path
-        // because there is nothing to retry — the engine sends no period, so
-        // no period can be the reason a build fails.
-        let mut stream_config: cpal::StreamConfig = config.into();
-        stream_config.buffer_size = capture_buffer_size();
-
-        Ok(CpalOpenInput {
-            device,
-            stream_config,
-            negotiated: NegotiatedInput {
-                sample_rate: config.sample_rate() as f32,
-                channels: config.channels() as usize,
-                period_frames: expected_period_frames(config.buffer_size())?,
-            },
-        })
+    fn enumerate_inputs() -> Vec<AudioDeviceDescriptor> {
+        let host = cpal::default_host();
+        let Ok(devices) = host.input_devices() else {
+            return Vec::new();
+        };
+        enumerate_cpal_devices(
+            host.default_input_device(),
+            devices,
+            cpal::Device::default_input_config,
+            cpal::Device::supported_input_configs,
+        )
     }
 }
 
@@ -398,7 +534,7 @@ impl OpenInput for CpalOpenInput {
     type Stream = cpal::Stream;
 
     fn negotiated(&self) -> NegotiatedInput {
-        self.negotiated
+        self.negotiated.clone()
     }
 
     fn start(
