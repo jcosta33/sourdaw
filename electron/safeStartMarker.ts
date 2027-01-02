@@ -237,6 +237,34 @@ const unlinkMarkerIfExists = (markerPath: string): void => {
     }
 };
 
+type ActiveMarkerDraft = {
+    projectOpen: boolean;
+    activeStartedAtMs: number | undefined;
+    lastProjectId: string | undefined;
+    lastProjectName: string | undefined;
+    loadingPlugins: Map<string, SafeStartPluginEntry>;
+};
+
+const buildActiveMarker = (state: ActiveMarkerDraft, now: () => number): SafeStartMarker => {
+    state.activeStartedAtMs ??= now();
+    return buildMarker({
+        startedAtMs: state.activeStartedAtMs,
+        projectOpen: state.projectOpen,
+        projectId: state.lastProjectId,
+        projectName: state.lastProjectName,
+        loadingPlugins: [...state.loadingPlugins.values()],
+    });
+};
+
+const clearMarkerWhenIdle = (markerPath: string, state: ActiveMarkerDraft): boolean => {
+    if (state.projectOpen || state.loadingPlugins.size > 0) {
+        return false;
+    }
+    state.activeStartedAtMs = undefined;
+    unlinkMarkerIfExists(markerPath);
+    return true;
+};
+
 export const createSafeStartMarkerStore = ({
     markerPath,
     requestedByLaunch = false,
@@ -246,25 +274,16 @@ export const createSafeStartMarkerStore = ({
     let pendingRequestedByLaunch = requestedByLaunch;
     let launchDismissed = false;
     let hasProjectOpenStarted = false;
-    let projectOpen = false;
-    let activeStartedAtMs: number | undefined;
-    let lastProjectId: string | undefined;
-    let lastProjectName: string | undefined;
-    const loadingPlugins = new Map<string, SafeStartPluginEntry>();
-
-    const snapshotActiveMarker = (): SafeStartMarker => {
-        activeStartedAtMs ??= now();
-        return buildMarker({
-            startedAtMs: activeStartedAtMs,
-            projectOpen,
-            projectId: lastProjectId,
-            projectName: lastProjectName,
-            loadingPlugins: [...loadingPlugins.values()],
-        });
+    const active: ActiveMarkerDraft = {
+        projectOpen: false,
+        activeStartedAtMs: undefined,
+        lastProjectId: undefined,
+        lastProjectName: undefined,
+        loadingPlugins: new Map<string, SafeStartPluginEntry>(),
     };
 
     const persistActiveMarker = (): void => {
-        writeFileAtomicSync(markerPath, JSON.stringify(snapshotActiveMarker()));
+        writeFileAtomicSync(markerPath, JSON.stringify(buildActiveMarker(active, now)));
     };
 
     return {
@@ -274,17 +293,16 @@ export const createSafeStartMarkerStore = ({
         }),
 
         noteLaunchSafeStartRequested: () => {
-            if (launchDismissed || hasProjectOpenStarted) {
-                return;
+            if (!launchDismissed && !hasProjectOpenStarted) {
+                pendingRequestedByLaunch = true;
             }
-            pendingRequestedByLaunch = true;
         },
 
         dismissLaunchState: () => {
             launchDismissed = true;
             pendingCrashMarker = null;
             pendingRequestedByLaunch = false;
-            if (!projectOpen && loadingPlugins.size === 0) {
+            if (!active.projectOpen && active.loadingPlugins.size === 0) {
                 unlinkMarkerIfExists(markerPath);
             }
         },
@@ -294,25 +312,21 @@ export const createSafeStartMarkerStore = ({
             launchDismissed = true;
             pendingCrashMarker = null;
             pendingRequestedByLaunch = false;
-            projectOpen = true;
-            lastProjectId = normalizeOptionalString(input?.projectId);
-            lastProjectName = normalizeOptionalString(input?.projectName);
-            activeStartedAtMs ??= now();
+            active.projectOpen = true;
+            active.lastProjectId = normalizeOptionalString(input?.projectId);
+            active.lastProjectName = normalizeOptionalString(input?.projectName);
             persistActiveMarker();
         },
 
         endProjectOpen: () => {
-            projectOpen = false;
-            if (loadingPlugins.size === 0) {
-                activeStartedAtMs = undefined;
-                unlinkMarkerIfExists(markerPath);
-                return;
+            active.projectOpen = false;
+            if (!clearMarkerWhenIdle(markerPath, active)) {
+                persistActiveMarker();
             }
-            persistActiveMarker();
         },
 
         beginPluginLoad: (entry) => {
-            loadingPlugins.set(entry.instanceId, {
+            active.loadingPlugins.set(entry.instanceId, {
                 instanceId: entry.instanceId,
                 pluginId: entry.pluginId,
                 pluginName: entry.pluginName,
@@ -321,27 +335,24 @@ export const createSafeStartMarkerStore = ({
         },
 
         endPluginLoad: (instanceId) => {
-            if (!loadingPlugins.delete(instanceId)) {
+            if (!active.loadingPlugins.delete(instanceId)) {
                 return;
             }
-            if (!projectOpen && loadingPlugins.size === 0) {
-                activeStartedAtMs = undefined;
-                unlinkMarkerIfExists(markerPath);
-                return;
+            if (!clearMarkerWhenIdle(markerPath, active)) {
+                persistActiveMarker();
             }
-            persistActiveMarker();
         },
 
         promoteActiveMarkerOnRendererCrash: () => {
-            if (!projectOpen && loadingPlugins.size === 0) {
+            if (!active.projectOpen && active.loadingPlugins.size === 0) {
                 return;
             }
-            pendingCrashMarker = snapshotActiveMarker();
-            projectOpen = false;
-            loadingPlugins.clear();
-            activeStartedAtMs = undefined;
-            lastProjectId = undefined;
-            lastProjectName = undefined;
+            pendingCrashMarker = buildActiveMarker(active, now);
+            active.projectOpen = false;
+            active.loadingPlugins.clear();
+            active.activeStartedAtMs = undefined;
+            active.lastProjectId = undefined;
+            active.lastProjectName = undefined;
             launchDismissed = false;
             hasProjectOpenStarted = false;
         },

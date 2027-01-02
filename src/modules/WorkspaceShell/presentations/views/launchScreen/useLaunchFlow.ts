@@ -10,7 +10,7 @@ import {
 
 import { getBranchesLostOnReplacement } from '#/modules/CrdtDocument/useCases';
 import { pickAndImportDawProject } from '#/modules/DawInterchange/useCases';
-import { setPluginSafeStartPolicy } from '#/modules/PluginHost/useCases';
+import { disarmPluginSafeStartForNextSwitch, setPluginSafeStartPolicy } from '#/modules/PluginHost/useCases';
 import { projectLoadFailureStore } from '#/modules/Project/stores';
 import {
     confirmBranchLoss,
@@ -147,9 +147,9 @@ async function handleLaunchFailedOpen({
     setRecentProjects,
     setView,
     onFailed,
-}: Omit<LoadLaunchProjectInput, 'onSettled'>): Promise<void> {
+}: Omit<LoadLaunchProjectInput, 'onSettled'>): Promise<boolean> {
     if (hasProjectLoadFailure()) {
-        return;
+        return false;
     }
     if (projectId) {
         const recovery = await offerBackupRecoveryForFailedOpen({
@@ -159,18 +159,19 @@ async function handleLaunchFailedOpen({
             shouldContinue: isMounted,
         });
         if (!isMounted() || hasProjectLoadFailure()) {
-            return;
+            return false;
         }
         if (recovery === 'recovered') {
             notifyUser(`Opened a backup copy of "${name}".`, 'info');
-            return;
+            return true;
         }
         if (recovery === 'cancelled') {
             resetLaunchHome({ key, setRecentProjects, setView, onFailed });
-            return;
+            return false;
         }
     }
     returnAfterFailedOpen({ key, name, setRecentProjects, setView, onFailed });
+    return false;
 }
 
 async function runLaunchProjectLoad({
@@ -183,6 +184,7 @@ async function runLaunchProjectLoad({
     onFailed,
     onSettled,
 }: LoadLaunchProjectInput): Promise<void> {
+    let committed = false;
     try {
         await new Promise<void>((resolve) => setTimeout(resolve, 80));
         await beginSafeStartProjectOpen({ projectId, projectName: name });
@@ -195,17 +197,31 @@ async function runLaunchProjectLoad({
             return;
         }
         if (outcome === 'failed') {
-            await handleLaunchFailedOpen({ key, name, projectId, isMounted, setRecentProjects, setView, onFailed });
+            committed = await handleLaunchFailedOpen({
+                key,
+                name,
+                projectId,
+                isMounted,
+                setRecentProjects,
+                setView,
+                onFailed,
+            });
             return;
         }
         if (outcome !== 'committed') {
             returnAfterFailedOpen({ key, name, setRecentProjects, setView, onFailed });
+            return;
         }
+        committed = true;
     } catch {
         if (isMounted() && !hasProjectLoadFailure()) {
             returnAfterFailedOpen({ key, name, setRecentProjects, setView, onFailed });
         }
     } finally {
+        if (!committed) {
+            setPluginSafeStartPolicy({ mode: 'normal' });
+        }
+        disarmPluginSafeStartForNextSwitch();
         void endSafeStartProjectOpen();
         onSettled();
     }
@@ -235,9 +251,18 @@ const useLaunchProjectActions = ({
         setLoadingName('New Project');
         setView('loading');
         void (async () => {
-            if (!(await newProject())) {
-                notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
-                setView('home');
+            let created = false;
+            try {
+                created = await newProject();
+                if (!created) {
+                    notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
+                    setView('home');
+                }
+            } finally {
+                if (!created) {
+                    setPluginSafeStartPolicy({ mode: 'normal' });
+                }
+                disarmPluginSafeStartForNextSwitch();
             }
         })();
     };
@@ -280,9 +305,18 @@ const useLaunchProjectActions = ({
         setView('loading');
         void (async () => {
             await new Promise<void>((resolve) => setTimeout(resolve, 80));
-            if (!(await createFromTemplate(template.id))) {
-                notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
-                setView('home');
+            let created = false;
+            try {
+                created = await createFromTemplate(template.id);
+                if (!created) {
+                    notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
+                    setView('home');
+                }
+            } finally {
+                if (!created) {
+                    setPluginSafeStartPolicy({ mode: 'normal' });
+                }
+                disarmPluginSafeStartForNextSwitch();
             }
         })();
     };
@@ -329,30 +363,39 @@ const createLaunchDropHandler = ({
         setIsDragOver(false);
         // The import says when it starts, so a drop it turns down never leaves this view.
         const showLoading = async (): Promise<void> => {
+            setPluginSafeStartPolicy(openWithoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
             setLoadingName('Importing files…');
             setView('loading');
             // Long enough for the wait to be painted before the import takes the main thread.
             await new Promise<void>((resolve) => setTimeout(resolve, 100));
         };
         const files = Array.from(event.dataTransfer.files);
-        setPluginSafeStartPolicy(openWithoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
         void (async () => {
-            const result = await importDroppedLaunchFiles({ files, onReplacementApproved: showLoading });
-            // A declined drop never showed the wait, and a superseded one belongs to what replaced it.
-            if (result.status === 'kept-open' || result.status === 'superseded') {
-                return;
-            }
-            if (result.status === 'unsupported') {
-                notifyUser(UNSUPPORTED_DROP_MESSAGE, 'warning');
-                return;
-            }
-            if (result.status === 'activation-failed') {
-                notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
-                setView('home');
-                return;
-            }
-            for (const fileName of result.failedFileNames) {
-                notifyUser(`Failed to import "${fileName}"`, 'error');
+            let committed = false;
+            try {
+                const result = await importDroppedLaunchFiles({ files, onReplacementApproved: showLoading });
+                // A declined drop never showed the wait, and a superseded one belongs to what replaced it.
+                if (result.status === 'kept-open' || result.status === 'superseded') {
+                    return;
+                }
+                if (result.status === 'unsupported') {
+                    notifyUser(UNSUPPORTED_DROP_MESSAGE, 'warning');
+                    return;
+                }
+                if (result.status === 'activation-failed') {
+                    notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
+                    setView('home');
+                    return;
+                }
+                committed = true;
+                for (const fileName of result.failedFileNames) {
+                    notifyUser(`Failed to import "${fileName}"`, 'error');
+                }
+            } finally {
+                if (!committed) {
+                    setPluginSafeStartPolicy({ mode: 'normal' });
+                }
+                disarmPluginSafeStartForNextSwitch();
             }
         })();
     };
@@ -383,8 +426,9 @@ const createLaunchDawImportHandler = ({
         setImportingDawProject(true);
         setPluginSafeStartPolicy(openWithoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
         void (async () => {
+            let ok = false;
             try {
-                const ok = await pickAndImportDawProject();
+                ok = await pickAndImportDawProject();
                 if (!ok) {
                     return;
                 }
@@ -392,6 +436,10 @@ const createLaunchDawImportHandler = ({
                 setView('loading');
                 setRecentProjects(getRecentProjects().slice(0, RECENT_PROJECTS_LIMIT));
             } finally {
+                if (!ok) {
+                    setPluginSafeStartPolicy({ mode: 'normal' });
+                }
+                disarmPluginSafeStartForNextSwitch();
                 setImportingDawProject(false);
             }
         })();

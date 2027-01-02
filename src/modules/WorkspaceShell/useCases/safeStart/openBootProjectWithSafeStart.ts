@@ -1,5 +1,5 @@
 import { type PluginSafeStartPolicy } from '#/modules/PluginHost/stores';
-import { setPluginSafeStartPolicy } from '#/modules/PluginHost/useCases';
+import { disarmPluginSafeStartForNextSwitch, setPluginSafeStartPolicy } from '#/modules/PluginHost/useCases';
 import { loadProject } from '#/modules/Project/useCases';
 import { ensureTrackStrips } from '#/modules/Transport/useCases';
 
@@ -19,11 +19,23 @@ export async function openBootProjectWithSafeStart(input: {
         projectName: input.projectName,
     });
     try {
-        await loadProject({ shouldContinue: input.shouldContinue });
+        const loaded = await loadProject({ shouldContinue: input.shouldContinue });
         if (!input.shouldContinue()) {
+            setPluginSafeStartPolicy({ mode: 'normal' });
+            disarmPluginSafeStartForNextSwitch();
             return;
         }
+        if (loaded) {
+            disarmPluginSafeStartForNextSwitch();
+        } else {
+            setPluginSafeStartPolicy({ mode: 'normal' });
+            disarmPluginSafeStartForNextSwitch();
+        }
         ensureTrackStrips();
+    } catch (error) {
+        setPluginSafeStartPolicy({ mode: 'normal' });
+        disarmPluginSafeStartForNextSwitch();
+        throw error;
     } finally {
         void endSafeStartProjectOpen();
     }

@@ -41,6 +41,7 @@ export { captureExternalPluginAttachment } from './pluginLifecycle/captureExtern
 export { readExternalPluginStateForCapture } from './pluginLifecycle/readExternalPluginStateForCapture';
 export { restorePluginState } from './pluginLifecycle/restorePluginState';
 export { activateExternalPlugin } from './pluginLifecycle/activateExternalPlugin';
+export { disarmPluginSafeStartForNextSwitch } from './pluginLifecycle/disarmPluginSafeStartForNextSwitch';
 export { enableSafeStartExternalPlugin } from './pluginLifecycle/enableSafeStartExternalPlugin';
 export { setPluginSafeStartPolicy } from './pluginLifecycle/setPluginSafeStartPolicy';
 export { reconcileExternalPluginState } from './pluginLifecycle/reconcileExternalPluginState';

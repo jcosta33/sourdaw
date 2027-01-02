@@ -50,6 +50,9 @@ export async function loadOrTakeHeldInstance(request: HeldOrFreshLoad): Promise<
         }
         return secondLoadId;
     }
-    const instance = await loadPlugin(loadPluginId, device.instanceId, identity, retryBySecondId, beforeLoad);
+    const instance = await loadPlugin(loadPluginId, device.instanceId, identity, {
+        readRetryId: retryBySecondId,
+        beforeLoad,
+    });
     return { instance, loadPluginId, portableId, foundElsewhere };
 }

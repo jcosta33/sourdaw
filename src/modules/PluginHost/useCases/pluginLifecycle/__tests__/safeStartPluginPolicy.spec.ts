@@ -9,6 +9,7 @@ import { defaultPluginSafeStartState, pluginSafeStartStore } from '../../../stor
 import { defaultPluginScanState, pluginScanStore } from '../../../stores/pluginScanStore';
 import { activateExternalPlugin } from '../activateExternalPlugin';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
+import { disarmPluginSafeStartForNextSwitch } from '../disarmPluginSafeStartForNextSwitch';
 import { enableSafeStartExternalPlugin } from '../enableSafeStartExternalPlugin';
 import { readExternalPluginStateForCapture } from '../readExternalPluginStateForCapture';
 import { setPluginSafeStartPolicy } from '../setPluginSafeStartPolicy';
@@ -243,6 +244,20 @@ describe('safe-start plugin policy and crash markers', () => {
         });
 
         settleProjectSwitchPluginTeardown('switched');
+        expect(pluginSafeStartStore.value).toEqual({
+            policy: { mode: 'skip-all' },
+            allowedInstanceIds: [],
+            armedForNextSwitch: false,
+        });
+
+        settleProjectSwitchPluginTeardown('switched');
+        expect(pluginSafeStartStore.value).toEqual(defaultPluginSafeStartState);
+    });
+
+    it('disarmPluginSafeStartForNextSwitch keeps the active policy for the booted project and resets on the next switch', () => {
+        setPluginSafeStartPolicy({ mode: 'skip-all' });
+
+        disarmPluginSafeStartForNextSwitch();
         expect(pluginSafeStartStore.value).toEqual({
             policy: { mode: 'skip-all' },
             allowedInstanceIds: [],
