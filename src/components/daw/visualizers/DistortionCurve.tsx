@@ -145,7 +145,7 @@ export const DistortionCurve = ({
         ctx.setLineDash([]);
 
         // Compute transfer curve
-        const accPeach = resolveToken('--color-accent-peach', '#f0944c');
+        const accPeach = resolveToken('--color-accent-peach', '#f0944c', canvas);
         const normalizedDrive = drive / 100; // 0–1
         const points: [number, number][] = [];
         const steps = gw;

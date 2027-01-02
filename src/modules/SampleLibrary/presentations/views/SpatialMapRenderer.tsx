@@ -51,19 +51,21 @@ export const SpatialMapRenderer = ({ width, height, onSampleClick }: SpatialMapR
 
         ctx.clearRect(0, 0, width, height);
         const accentAmber = resolveToken('--color-accent-amber', '#c4aa5f');
+        const textSecondary = resolveToken('--color-text-secondary', '#c4bfb9', canvas);
+        const textPrimary = resolveToken('--color-text-primary', '#f0ece7', canvas);
 
         for (const sample of libState.samples) {
             const p = project(sample, width, height);
             if (!p) {
                 continue;
             }
-            ctx.fillStyle = p.favorite ? accentAmber : 'rgba(255, 255, 255, 0.4)';
+            ctx.fillStyle = p.favorite ? accentAmber : textSecondary;
             ctx.beginPath();
             ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
             ctx.fill();
 
             if (p.favorite) {
-                ctx.strokeStyle = 'white';
+                ctx.strokeStyle = textPrimary;
                 ctx.lineWidth = 1;
                 ctx.stroke();
             }

@@ -364,7 +364,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                     >
                         <Row justify="between" className="w-full">
                             <Row gap={1.5}>
-                                <Settings2 className="size-3 text-accent-primary" />
+                                <Settings2 className="size-3 text-accent-cyan" />
                                 <span className="text-xs font-semibold">{fx.name}</span>
                             </Row>
                             <Row gap={0.5} className="-mr-1.5">
