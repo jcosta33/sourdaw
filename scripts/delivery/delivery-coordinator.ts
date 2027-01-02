@@ -180,10 +180,98 @@ function countLedgerMeasurementWrites(
     };
 }
 
-type LocalCleanup =
-    | { kind: 'bound'; remove: () => void }
-    | { kind: 'pending'; reason: string }
-    | { kind: 'disabled' };
+type LocalCleanup = { kind: 'bound'; remove: () => void } | { kind: 'pending'; reason: string } | { kind: 'disabled' };
+
+function prepareLocalCleanup(
+    dependencies: DeliveryCoordinatorDependencies,
+    primaryRoot: string,
+    snapshot: PullRequestSnapshot,
+    classification: ReturnType<typeof classifyDeliveryTarget>
+): LocalCleanup {
+    if (dependencies.prepareCleanup === undefined) {
+        return { kind: 'disabled' };
+    }
+    if (classification.kind !== 'open') {
+        return { kind: 'pending', reason: 'no same-attempt lane binding' };
+    }
+    try {
+        return { kind: 'bound', remove: dependencies.prepareCleanup(primaryRoot, snapshot) };
+    } catch (error) {
+        return { kind: 'pending', reason: sanitizeFailureReason(error) };
+    }
+}
+
+function trackSuccessfulMerge(port: ReturnType<typeof classifiedDeliveryPort>, number: number) {
+    const merge: { head: string | undefined; snapshot: PullRequestSnapshot | undefined } = {
+        head: undefined,
+        snapshot: undefined,
+    };
+    const trackedPort = {
+        ...port,
+        merge: (...args: Parameters<typeof port.merge>) => {
+            port.merge(...args);
+            merge.head = args[1].head;
+        },
+        pullRequest: (requestedNumber: number) => {
+            const snapshot = port.pullRequest(requestedNumber);
+            if (requestedNumber === number && merge.head !== undefined && snapshot.state === PR_STATE.MERGED) {
+                merge.snapshot = snapshot;
+            }
+            return snapshot;
+        },
+    };
+    return { merge, trackedPort };
+}
+
+function proveLocalCleanup(
+    cleanup: LocalCleanup,
+    merge: ReturnType<typeof trackSuccessfulMerge>['merge'],
+    snapshot: PullRequestSnapshot,
+    number: number,
+    verifiedHead: string
+): LocalCleanup {
+    if (
+        cleanup.kind === 'bound' &&
+        (merge.head !== verifiedHead ||
+            snapshot.number !== number ||
+            merge.snapshot?.number !== number ||
+            merge.snapshot.headRefOid !== snapshot.headRefOid ||
+            merge.snapshot.headRefOid !== verifiedHead ||
+            merge.snapshot.headRefName !== snapshot.headRefName ||
+            merge.snapshot.isCrossRepository !== false)
+    ) {
+        return { kind: 'pending', reason: 'no matching same-attempt successful merge' };
+    }
+    return cleanup;
+}
+
+function finishLocalDelivery(
+    result: LocalCleanup,
+    dependencies: DeliveryCoordinatorDependencies,
+    primaryRoot: string
+): void {
+    // Cleanup is local follow-up work. A retained lane must never turn a completed merge into failure.
+    if (result.kind === 'bound') {
+        try {
+            result.remove();
+        } catch (error) {
+            dependencies.reportCleanupFailure?.(
+                `Delivery completed; local cleanup remains pending: ${sanitizeFailureReason(error)}`
+            );
+        }
+    } else if (result.kind === 'pending') {
+        dependencies.reportCleanupFailure?.(`Delivery completed; local cleanup remains pending: ${result.reason}`);
+    }
+    // Best-effort like cleanup: a busy commit-graph lock or an I/O error must not fail a completed merge.
+    if (dependencies.refreshCommitGraph !== undefined) {
+        try {
+            dependencies.refreshCommitGraph(primaryRoot);
+        } catch (error) {
+            const firstLine = (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
+            dependencies.reportCleanupFailure?.(`Delivery completed; the commit-graph refresh failed: ${firstLine}`);
+        }
+    }
+}
 
 export async function coordinateDelivery(
     number: number,
@@ -223,45 +311,14 @@ export async function coordinateDelivery(
                     writes.markRemoteMutationAttempt
                 );
                 const ledger = countLedgerMeasurementWrites(dependencies, writes);
-                let cleanup: LocalCleanup = { kind: 'disabled' };
-                if (dependencies.prepareCleanup !== undefined) {
-                    cleanup = { kind: 'pending', reason: 'no same-attempt lane binding' };
-                }
-                if (dependencies.prepareCleanup !== undefined && classification.kind === 'open') {
-                    try {
-                        cleanup = { kind: 'bound', remove: dependencies.prepareCleanup(primaryRoot, mergeSnapshot) };
-                    } catch (error) {
-                        cleanup = { kind: 'pending', reason: sanitizeFailureReason(error) };
-                    }
-                }
-                const merge: { head: string | undefined; snapshot: PullRequestSnapshot | undefined } = {
-                    head: undefined,
-                    snapshot: undefined,
-                };
+                const cleanup = prepareLocalCleanup(dependencies, primaryRoot, mergeSnapshot, classification);
                 const deliveryPort = classifiedDeliveryPort(
                     number,
                     primaryRoot,
                     classification,
                     dependencies.deliveryPort(repository, authorAuth, primaryRoot, writes)
                 );
-                const trackedPort = {
-                    ...deliveryPort,
-                    merge: (...args: Parameters<typeof deliveryPort.merge>) => {
-                        deliveryPort.merge(...args);
-                        merge.head = args[1].head;
-                    },
-                    pullRequest: (requestedNumber: number) => {
-                        const snapshot = deliveryPort.pullRequest(requestedNumber);
-                        if (
-                            requestedNumber === number &&
-                            merge.head !== undefined &&
-                            snapshot.state === PR_STATE.MERGED
-                        ) {
-                            merge.snapshot = snapshot;
-                        }
-                        return snapshot;
-                    },
-                };
+                const { merge, trackedPort } = trackSuccessfulMerge(deliveryPort, number);
                 let verifiedHead: string;
                 try {
                     verifiedHead = dependencies.deliver(
@@ -285,19 +342,7 @@ export async function coordinateDelivery(
                     return await dispatchRequiredLedgerMeasurement(error, repository, primaryRoot, ledger);
                 }
                 sweepLedgerMeasurementRefsAfterDelivery(verifiedHead, repository, authorAuth, primaryRoot, ledger);
-                if (
-                    cleanup.kind === 'bound' &&
-                    (merge.head !== verifiedHead ||
-                        mergeSnapshot.number !== number ||
-                        merge.snapshot?.number !== number ||
-                        merge.snapshot.headRefOid !== mergeSnapshot.headRefOid ||
-                        merge.snapshot.headRefOid !== verifiedHead ||
-                        merge.snapshot.headRefName !== mergeSnapshot.headRefName ||
-                        merge.snapshot.isCrossRepository !== false)
-                ) {
-                    cleanup = { kind: 'pending', reason: 'no matching same-attempt successful merge' };
-                }
-                return cleanup;
+                return proveLocalCleanup(cleanup, merge, mergeSnapshot, number, verifiedHead);
             } finally {
                 trackerAuth?.session.dispose();
                 authorAuth.session.dispose();
@@ -306,25 +351,5 @@ export async function coordinateDelivery(
 
         return retryDeliveryClassification(deliverAttempt, boundary, number);
     });
-    // Cleanup is local follow-up work. A retained lane must never turn a completed merge into failure.
-    if (result.kind === 'bound') {
-        try {
-            result.remove();
-        } catch (error) {
-            dependencies.reportCleanupFailure?.(
-                `Delivery completed; local cleanup remains pending: ${sanitizeFailureReason(error)}`
-            );
-        }
-    } else if (result.kind === 'pending') {
-        dependencies.reportCleanupFailure?.(`Delivery completed; local cleanup remains pending: ${result.reason}`);
-    }
-    // Best-effort like cleanup: a busy commit-graph lock or an I/O error must not fail a completed merge.
-    if (dependencies.refreshCommitGraph !== undefined) {
-        try {
-            dependencies.refreshCommitGraph(primaryRoot);
-        } catch (error) {
-            const firstLine = (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
-            dependencies.reportCleanupFailure?.(`Delivery completed; the commit-graph refresh failed: ${firstLine}`);
-        }
-    }
+    finishLocalDelivery(result, dependencies, primaryRoot);
 }

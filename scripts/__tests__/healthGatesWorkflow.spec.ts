@@ -567,7 +567,6 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
             result: 'success',
             outputs: {
                 checkpoint: 'false',
-                lane_cleanup: 'false',
                 rust: 'false',
                 native_linux: 'false',
                 e2e: 'false',
@@ -1664,7 +1663,6 @@ print('fixture passed')
                         WASM: 'true',
                         BOUNDARIES: 'false',
                         CHECKPOINT: 'false',
-                        LANE_CLEANUP: 'false',
                         UNCLASSIFIED: 'false',
                         GITHUB_OUTPUT: output,
                     },
@@ -1687,7 +1685,6 @@ print('fixture passed')
                         WASM: 'true',
                         BOUNDARIES: 'false',
                         CHECKPOINT: 'false',
-                        LANE_CLEANUP: 'false',
                         UNCLASSIFIED: 'false',
                         GITHUB_OUTPUT: output,
                     },
@@ -1879,7 +1876,6 @@ print('fixture passed')
                             WASM: 'false',
                             BOUNDARIES: 'false',
                             CHECKPOINT: 'false',
-                            LANE_CLEANUP: 'false',
                             UNCLASSIFIED: 'false',
                             GITHUB_OUTPUT: output,
                             ...extraEnv,
@@ -2074,7 +2070,6 @@ print('fixture passed')
                             WASM: 'false',
                             BOUNDARIES: 'false',
                             CHECKPOINT: 'false',
-                            LANE_CLEANUP: 'false',
                             UNCLASSIFIED: 'false',
                             GITHUB_OUTPUT: output,
                             ...extraEnv,
@@ -2585,7 +2580,6 @@ print('fixture passed')
 
         const allFalseFilters: Readonly<Record<string, string>> = {
             CHECKPOINT: 'false',
-            LANE_CLEANUP: 'false',
             RUST: 'false',
             NATIVE_LINUX: 'false',
             E2E: 'false',
@@ -2598,7 +2592,6 @@ print('fixture passed')
         const allScopeOutputs: Readonly<Record<string, string>> = {
             heavy: 'false',
             checkpoint: 'false',
-            lane_cleanup: 'false',
             rust: 'false',
             native_linux: 'false',
             e2e: 'false',
@@ -2635,22 +2628,6 @@ print('fixture passed')
                 profile: 'broad',
                 filters: { ...allFalseFilters, CHECKPOINT: 'true' },
                 expectedOutputs: { ...allScopeOutputs, checkpoint: 'true', code: 'true' },
-                codeOnlyStaticSelected: true,
-                selectedJobs: ['static', 'checkpoint', 'lint', 'dependency-review', 'pr-secrets'],
-            },
-            {
-                label: 'lane cleanup pull request',
-                profile: 'broad',
-                filters: { ...allFalseFilters, LANE_CLEANUP: 'true' },
-                expectedOutputs: { ...allScopeOutputs, lane_cleanup: 'true', code: 'true' },
-                codeOnlyStaticSelected: true,
-                selectedJobs: ['static', 'checkpoint', 'lint', 'dependency-review', 'pr-secrets'],
-            },
-            {
-                label: 'checkpoint and lane cleanup pull request',
-                profile: 'broad',
-                filters: { ...allFalseFilters, CHECKPOINT: 'true', LANE_CLEANUP: 'true' },
-                expectedOutputs: { ...allScopeOutputs, checkpoint: 'true', lane_cleanup: 'true', code: 'true' },
                 codeOnlyStaticSelected: true,
                 selectedJobs: ['static', 'checkpoint', 'lint', 'dependency-review', 'pr-secrets'],
             },
@@ -2696,7 +2673,6 @@ print('fixture passed')
                 expectedOutputs: {
                     heavy: 'false',
                     checkpoint: 'false',
-                    lane_cleanup: 'false',
                     rust: 'true',
                     native_linux: 'true',
                     e2e: 'true',
@@ -2731,22 +2707,6 @@ print('fixture passed')
             }
             return step.run;
         })();
-
-        it('refuses absent or invalid lane cleanup scope verdicts', () => {
-            for (const verdict of ['', 'invalid']) {
-                const result = spawnSync('bash', ['-c', resolveScopeRun], {
-                    env: {
-                        ...runnerEnvironment,
-                        EVENT: 'pull_request',
-                        PROFILE: 'broad',
-                        ...allFalseFilters,
-                        LANE_CLEANUP: verdict,
-                    },
-                    encoding: 'utf8',
-                });
-                expect(result.status).not.toBe(0);
-            }
-        });
 
         const resolveScopeOutputs = (scenario: StaticScopeScenario): Record<string, string> => {
             const temporary = mkdtempSync(join(tmpdir(), 'sourdaw-static-scope-'));
@@ -2930,17 +2890,6 @@ print('fixture passed')
                     }
                 }
                 expectAccepted(runGate(baseResults), `${scenario.label} baseline`);
-                for (const invalid of [undefined, '', 'invalid']) {
-                    const missingVerdict = structuredClone(baseResults);
-                    const decide = toObject(missingVerdict.decide, 'decide');
-                    const verdicts = toObject(decide.outputs, 'decide outputs');
-                    if (invalid === undefined) {
-                        delete verdicts.lane_cleanup;
-                    } else {
-                        verdicts.lane_cleanup = invalid;
-                    }
-                    expectRejected(runGate(missingVerdict), `${scenario.label} invalid cleanup verdict`);
-                }
 
                 for (const jobId of VALIDATION_RESULT_JOB_IDS) {
                     if (jobId === 'decide') {

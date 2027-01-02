@@ -12,11 +12,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { hasNestedWorktree, readCustomLaneId } from '../customLanePath.ts';
 import { AUTHOR_LOCK_REASON } from '../githubAppIdentity.ts';
-import {
-    LaneSafetyRefusal,
-    runningOperation,
-    type LaneIdentity,
-} from '../laneOperationProbe.ts';
+import { LaneSafetyRefusal, runningOperation, type LaneIdentity } from '../laneOperationProbe.ts';
 import { retryOwnedRemainder, sanitizeFailureReason, type PreRemovalOwnership } from '../laneRemovalOwnership.ts';
 
 import { type LaneRemovalPort, type ShellRunner, type Worktree, fail, refuse } from './contracts.ts';
@@ -175,12 +171,7 @@ function sameDirectoryStamp(left: DirectoryStamp, right: DirectoryStamp): boolea
 }
 
 function fileStamp(entry: BigIntStats | undefined): MetadataStamp {
-    if (
-        entry === undefined ||
-        !entry.isFile() ||
-        entry.isSymbolicLink() ||
-        entry.size > 16_384n
-    ) {
+    if (entry === undefined || !entry.isFile() || entry.isSymbolicLink() || entry.size > 16_384n) {
         return refuse('worktree administration file is not canonical');
     }
     return {
@@ -227,7 +218,10 @@ function metadataFile(path: string) {
             }
             length += count;
         }
-        const text = buffer.subarray(0, length).toString('utf8').replace(/\r?\n$/, '');
+        const text = buffer
+            .subarray(0, length)
+            .toString('utf8')
+            .replace(/\r?\n$/, '');
         if (
             length > 16_384 ||
             text.includes('\0') ||
@@ -256,15 +250,13 @@ function directBranchHead(branch: string, shell: ShellRunner): string | undefine
     return row[1];
 }
 
-function readDeliveredLane(
+function registeredDeliveredLane(
+    worktrees: Worktree[],
     primaryRoot: string,
     branch: string,
     head: string,
-    shell: ShellRunner,
     locked: boolean
-): DeliveredLane {
-    const port = shellPort(shell, primaryRoot);
-    const worktrees = port.worktrees();
+) {
     const root = worktrees[0];
     const matches = worktrees.filter((lane) => lane.branch === branch);
     const [lane] = matches;
@@ -278,23 +270,14 @@ function readDeliveredLane(
         lane.detached ||
         lane.prunable ||
         lane.locked !== locked ||
-        (locked && lane.lockReason !== AUTHOR_LOCK_REASON) ||
-        directBranchHead(branch, shell) !== head
+        (locked && lane.lockReason !== AUTHOR_LOCK_REASON)
     ) {
         return refuse('delivered branch does not identify one expected author lane');
     }
-    const path = lane.path;
-    const managed = dirname(path) === join(primaryRoot, '.agents', 'worktrees');
-    const customLaneId = managed ? undefined : readCustomLaneId(primaryRoot, path);
-    if (
-        path === primaryRoot ||
-        realpathSync(path) !== path ||
-        (!managed && customLaneId === undefined) ||
-        inside(path, canonicalPath(port.currentDirectory())) ||
-        hasNestedWorktree(path, worktrees)
-    ) {
-        return refuse('delivered worktree is not a canonical managed checkout');
-    }
+    return { lane, worktrees };
+}
+
+function deliveredAdministration(primaryRoot: string, path: string, branch: string, shell: ShellRunner) {
     const directory = directoryStat(path);
     const dotGit = metadataFile(join(path, '.git'));
     if (!dotGit.text.startsWith('gitdir: ')) {
@@ -318,6 +301,43 @@ function readDeliveredLane(
     ) {
         return refuse('worktree administration does not bind the expected checkout');
     }
+    return { directory, administration, common, adminDirectory, files: [dotGit, backlink, commonLink, adminHead] };
+}
+
+function managedDeliveredPath(
+    primaryRoot: string,
+    path: string,
+    worktrees: Worktree[],
+    port: ReturnType<typeof shellPort>
+) {
+    const managed = dirname(path) === join(primaryRoot, '.agents', 'worktrees');
+    const customLaneId = managed ? undefined : readCustomLaneId(primaryRoot, path);
+    if (
+        path === primaryRoot ||
+        realpathSync(path) !== path ||
+        (!managed && customLaneId === undefined) ||
+        inside(path, canonicalPath(port.currentDirectory())) ||
+        hasNestedWorktree(path, worktrees)
+    ) {
+        return refuse('delivered worktree is not a canonical managed checkout');
+    }
+    return { path, customLaneId };
+}
+
+function readDeliveredLane(
+    primaryRoot: string,
+    branch: string,
+    head: string,
+    shell: ShellRunner,
+    locked: boolean
+): DeliveredLane {
+    const port = shellPort(shell, primaryRoot);
+    const { lane, worktrees } = registeredDeliveredLane(port.worktrees(), primaryRoot, branch, head, locked);
+    if (directBranchHead(branch, shell) !== head) {
+        return refuse('delivered branch does not identify one expected author lane');
+    }
+    const { path, customLaneId } = managedDeliveredPath(primaryRoot, lane.path, worktrees, port);
+    const facts = deliveredAdministration(primaryRoot, path, branch, shell);
     const gitAtLane = (args: string[]) => shell.capture('git', ['-C', path, ...args]);
     const identity = gitAtLane([
         'rev-parse',
@@ -335,37 +355,26 @@ function readDeliveredLane(
         gitDir === undefined ||
         commonDir === undefined ||
         realpathSync(resolve(top.trim())) !== path ||
-        realpathSync(resolve(gitDir.trim())) !== administration ||
-        realpathSync(resolve(commonDir.trim())) !== common ||
+        realpathSync(resolve(gitDir.trim())) !== facts.administration ||
+        realpathSync(resolve(commonDir.trim())) !== facts.common ||
         oid !== head ||
         gitAtLane(['symbolic-ref', '--no-recurse', 'HEAD']) !== `refs/heads/${branch}` ||
         directBranchHead(branch, shell) !== head
     ) {
         return refuse('Git does not identify the expected checkout');
     }
-    const current = port.worktrees().filter((entry) => entry.branch === branch);
-    const [registered] = current;
-    if (
-        current.length !== 1 ||
-        registered === undefined ||
-        registered.path !== path ||
-        registered.head !== head ||
-        registered.locked !== locked ||
-        (locked && registered.lockReason !== AUTHOR_LOCK_REASON) ||
-        registered.bare ||
-        registered.detached ||
-        registered.prunable
-    ) {
+    const current = registeredDeliveredLane(port.worktrees(), primaryRoot, branch, head, locked);
+    if (current.lane.path !== path) {
         return refuse('worktree registration changed during inspection');
     }
-    for (const file of [dotGit, backlink, commonLink, adminHead]) {
+    for (const file of facts.files) {
         if (!sameMetadataStamp(file.stamp, metadataStamp(file.path))) {
             return refuse('worktree administration changed during inspection');
         }
     }
     if (
-        !sameDirectoryStamp(directory, directoryStat(path)) ||
-        !sameDirectoryStamp(adminDirectory, directoryStat(administration))
+        !sameDirectoryStamp(facts.directory, directoryStat(path)) ||
+        !sameDirectoryStamp(facts.adminDirectory, directoryStat(facts.administration))
     ) {
         return refuse('worktree directory changed during inspection');
     }
@@ -374,8 +383,8 @@ function readDeliveredLane(
         branch,
         head,
         customLaneId,
-        directory,
-        administration: { path: administration, directory: adminDirectory },
+        directory: facts.directory,
+        administration: { path: facts.administration, directory: facts.adminDirectory },
     };
 }
 
@@ -413,8 +422,14 @@ function assertDeliveredLaneRemovable(
         refuse('delivered worktree identity changed');
     }
     if (
-        shell.capture('git', ['--no-optional-locks', '-C', lane.path, 'status', '--porcelain=v1', '--untracked-files=all']) !==
-            '' ||
+        shell.capture('git', [
+            '--no-optional-locks',
+            '-C',
+            lane.path,
+            'status',
+            '--porcelain=v1',
+            '--untracked-files=all',
+        ]) !== '' ||
         runningOperation(lane.path, shell, primaryRoot) !== undefined ||
         listIgnored(lane.path, shell).some((path) => !disposableIgnored(path))
     ) {
@@ -456,7 +471,7 @@ export function removeDeliveredLane(primaryRoot: string, lane: DeliveredLane, sh
         } catch (restoreError) {
             throw new Error(
                 `removal failed for ${lane.path}: ${sanitizeFailureReason(error)}; branch retained and author lock restoration unproven: ${sanitizeFailureReason(restoreError)}`,
-                { cause: error }
+                { cause: restoreError }
             );
         }
         throw new Error(`removal failed for ${lane.path}; branch retained: ${sanitizeFailureReason(error)}`, {
@@ -467,7 +482,7 @@ export function removeDeliveredLane(primaryRoot: string, lane: DeliveredLane, sh
     if (
         lstatSync(lane.path, { throwIfNoEntry: false }) !== undefined ||
         lstatSync(lane.administration.path, { throwIfNoEntry: false }) !== undefined ||
-        matchingWorktrees(lane.path, remaining).length !== 0 ||
+        matchingWorktrees(lane.path, remaining).length > 0 ||
         remaining.some((worktree) => worktree.branch === lane.branch) ||
         directBranchHead(lane.branch, shell) !== lane.head
     ) {

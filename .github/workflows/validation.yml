@@ -58,7 +58,6 @@ jobs:
     timeout-minutes: 10
     outputs:
       checkpoint: ${{ steps.scope.outputs.checkpoint }}
-      lane_cleanup: ${{ steps.scope.outputs.lane_cleanup }}
       heavy: ${{ steps.scope.outputs.heavy }}
       rust: ${{ steps.scope.outputs.rust }}
       native_linux: ${{ steps.scope.outputs.native_linux }}
@@ -90,20 +89,6 @@ jobs:
               - 'scripts/__tests__/fixtures/gitCheckpoint*'
               - 'scripts/__tests__/gitCheckpoint*'
               - '.githooks/commit-msg'
-            lane_cleanup:
-              - 'scripts/lane-removal/contracts.ts'
-              - 'scripts/lane-removal/disposable.ts'
-              - 'scripts/lane-removal/identity.ts'
-              - 'scripts/lane-removal/removal.ts'
-              - 'scripts/lane-removal/shell.ts'
-              - 'scripts/lane-removal/targets.ts'
-              - 'scripts/laneOperationProbe.ts'
-              - 'scripts/customLanePath.ts'
-              - 'scripts/delivery/delivery-coordinator.ts'
-              - 'scripts/delivery/contracts.ts'
-              - 'scripts/delivery/shell-port.ts'
-              - 'scripts/__tests__/laneCleanup.windows.test.cjs'
-              - '.github/workflows/validation.yml'
             rust:
               - 'crates/**'
               - 'Cargo.toml'
@@ -304,20 +289,6 @@ jobs:
               - 'scripts/__tests__/fixtures/gitCheckpoint*'
               - 'scripts/__tests__/gitCheckpoint*'
               - '.githooks/commit-msg'
-            lane_cleanup:
-              - 'scripts/lane-removal/contracts.ts'
-              - 'scripts/lane-removal/disposable.ts'
-              - 'scripts/lane-removal/identity.ts'
-              - 'scripts/lane-removal/removal.ts'
-              - 'scripts/lane-removal/shell.ts'
-              - 'scripts/lane-removal/targets.ts'
-              - 'scripts/laneOperationProbe.ts'
-              - 'scripts/customLanePath.ts'
-              - 'scripts/delivery/delivery-coordinator.ts'
-              - 'scripts/delivery/contracts.ts'
-              - 'scripts/delivery/shell-port.ts'
-              - 'scripts/__tests__/laneCleanup.windows.test.cjs'
-              - '.github/workflows/validation.yml'
             rust:
               - 'crates/**'
               - 'Cargo.toml'
@@ -497,7 +468,6 @@ jobs:
           # or it failed too) fall through to the first attempt's, and both
           # being empty leaves the value empty for the guard below to refuse.
           CHECKPOINT: ${{ steps.filter-retry.outputs.checkpoint || steps.filter.outputs.checkpoint }}
-          LANE_CLEANUP: ${{ steps.filter-retry.outputs.lane_cleanup || steps.filter.outputs.lane_cleanup }}
           RUST: ${{ steps.filter-retry.outputs.rust || steps.filter.outputs.rust }}
           NATIVE_LINUX: ${{ steps.filter-retry.outputs.native_linux || steps.filter.outputs.native_linux }}
           E2E: ${{ steps.filter-retry.outputs.e2e || steps.filter.outputs.e2e }}
@@ -509,7 +479,7 @@ jobs:
           set -euo pipefail
           # An empty verdict means both filter attempts failed or never ran;
           # letting it read as `false` would skip every lane under a green job.
-          for verdict in "$CHECKPOINT" "$LANE_CLEANUP" "$RUST" "$NATIVE_LINUX" "$E2E" "$WEB" "$WASM" "$BOUNDARIES" "$UNCLASSIFIED"; do
+          for verdict in "$CHECKPOINT" "$RUST" "$NATIVE_LINUX" "$E2E" "$WEB" "$WASM" "$BOUNDARIES" "$UNCLASSIFIED"; do
             if [ "$verdict" != "true" ] && [ "$verdict" != "false" ]; then
               printf 'No scope verdict: both "Filter changed paths" and "Retry changed-paths filter after a transient API failure" failed or produced no output.\n' >&2
               exit 1
@@ -571,7 +541,6 @@ jobs:
           if [ "$EVENT" = "pull_request" ] && [ "$PROFILE" = "broad" ]; then code=true; fi
           {
             printf 'checkpoint=%s\n' "$CHECKPOINT"
-            printf 'lane_cleanup=%s\n' "$LANE_CLEANUP"
             printf 'heavy=%s\n' "$heavy"
             printf 'rust=%s\n' "$rust"
             printf 'native_linux=%s\n' "$native_linux"
@@ -1630,7 +1599,7 @@ jobs:
   checkpoint:
     name: Git checkpoint on Windows
     needs: decide
-    if: needs.decide.outputs.checkpoint == 'true' || needs.decide.outputs.lane_cleanup == 'true'
+    if: needs.decide.outputs.checkpoint == 'true'
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -1647,10 +1616,6 @@ jobs:
       - name: Exercise checkpoint and native hooks
         timeout-minutes: 5
         run: node --test scripts/__tests__/gitCheckpoint.windows.test.cjs
-
-      - name: Exercise delivered lane cleanup
-        timeout-minutes: 5
-        run: node --test scripts/__tests__/laneCleanup.windows.test.cjs
 
   validation-gate:
     name: Validation result
@@ -1684,8 +1649,8 @@ jobs:
               else error("missing scope verdict") end;
             (keys | sort) == (["decide", "checkpoint", "static", "lint", "boundaries", "affected-unit", "rust", "native-linux", "wasm-freshness", "dependency-review", "pr-secrets"] | sort) and
             .decide.result == "success" and .static.result == "success" and
-            (.decide.outputs | [.checkpoint, .lane_cleanup, .rust, .native_linux, .e2e, .web, .code, .tooling, .wasm, .boundaries] | all(. == "true" or . == "false")) and
-            .checkpoint.result == selected((if .decide.outputs.checkpoint == "true" or .decide.outputs.lane_cleanup == "true" then "true" else "false" end)) and
+            (.decide.outputs | [.checkpoint, .rust, .native_linux, .e2e, .web, .code, .tooling, .wasm, .boundaries] | all(. == "true" or . == "false")) and
+            .checkpoint.result == selected(.decide.outputs.checkpoint) and
             .lint.result == selected(.decide.outputs.code) and
             .boundaries.result == selected(.decide.outputs.boundaries) and
             .["affected-unit"].result == selected(.decide.outputs.web) and

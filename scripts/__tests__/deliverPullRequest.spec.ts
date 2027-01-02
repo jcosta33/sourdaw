@@ -12063,9 +12063,12 @@ describe('delivery author authentication', () => {
                     expect(events).not.toContain('cleanup');
                 } else {
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).resolves.toBeUndefined();
-                    const unmatched = ['recovery', 'changed branch', 'unknown repository', 'foreign repository'].includes(
-                        scenario
-                    );
+                    const unmatched = [
+                        'recovery',
+                        'changed branch',
+                        'unknown repository',
+                        'foreign repository',
+                    ].includes(scenario);
                     expect(events.includes('cleanup')).toBe(!unmatched);
                     if (unmatched) {
                         expect(events.at(-1)).toBe(
@@ -12073,7 +12076,9 @@ describe('delivery author authentication', () => {
                         );
                     }
                     if (scenario === 'cleanup failure') {
-                        expect(events.at(-1)).toBe('Delivery completed; local cleanup remains pending: local removal refused');
+                        expect(events.at(-1)).toBe(
+                            'Delivery completed; local cleanup remains pending: local removal refused'
+                        );
                     }
                 }
             } finally {
