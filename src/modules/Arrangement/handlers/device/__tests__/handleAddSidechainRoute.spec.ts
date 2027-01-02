@@ -7,6 +7,7 @@ import { handleAddSidechainRoute } from '../handleAddSidechainRoute';
 const mocks = vi.hoisted(() => ({
     addSidechainRouteSnapshot: vi.fn(),
     getTrackStoreState: vi.fn(),
+    applySoloLogic: vi.fn(),
 }));
 
 vi.mock('#/modules/Routing/useCases', () => ({
@@ -16,6 +17,10 @@ vi.mock('#/modules/Routing/useCases', () => ({
 
 vi.mock('../../../useCases/getTrackStoreState', () => ({
     getTrackStoreState: mocks.getTrackStoreState,
+}));
+
+vi.mock('../../../useCases/toggleTrackState/applySoloLogic', () => ({
+    applySoloLogic: mocks.applySoloLogic,
 }));
 
 const supportedDevice = {
@@ -48,6 +53,7 @@ describe('handleAddSidechainRoute', () => {
             targetDeviceId: 'sidechain-device',
             targetParameterId: 'threshold',
             gain: 1,
+            tap: 'pre-fader',
         });
         expect(secondDescription.inverseAction).toEqual(firstDescription.inverseAction);
         expect(firstDescription.inverseAction).toEqual({
@@ -108,7 +114,7 @@ describe('handleAddSidechainRoute', () => {
         expect(mocks.addSidechainRouteSnapshot).not.toHaveBeenCalled();
     });
 
-    it('forwards explicit status and deferred runtime effects from Routing', () => {
+    it('forwards explicit status and deferred runtime effects plus solo reconciliation from Routing', async () => {
         const afterCommit = vi.fn();
         const afterAmbiguousCommit = vi.fn();
         mocks.addSidechainRouteSnapshot.mockReturnValue({
@@ -121,7 +127,7 @@ describe('handleAddSidechainRoute', () => {
             payload: { sourceTrackId: 'source', targetTrackId: 'target' },
         };
 
-        const result = handleAddSidechainRoute.execute(action);
+        const result = await handleAddSidechainRoute.execute(action);
 
         expect(mocks.addSidechainRouteSnapshot).toHaveBeenCalledWith({
             id: action.payload.routeId,
@@ -130,8 +136,19 @@ describe('handleAddSidechainRoute', () => {
             targetDeviceId: 'sidechain-device',
             targetParameterId: 'threshold',
             gain: 1,
+            tap: 'pre-fader',
         });
-        expect(result).toEqual({ status: 'written', afterCommit, afterAmbiguousCommit });
+        if (!result || result.status !== 'written') {
+            throw new Error('Expected written result');
+        }
+        expect(result.status).toBe('written');
+        await result.afterCommit?.();
+        expect(afterCommit).toHaveBeenCalledOnce();
+        expect(mocks.applySoloLogic).toHaveBeenCalledTimes(1);
+
+        await result.afterAmbiguousCommit?.();
+        expect(afterAmbiguousCommit).toHaveBeenCalledOnce();
+        expect(mocks.applySoloLogic).toHaveBeenCalledTimes(2);
     });
 
     it('declares conflict reporting', () => {
@@ -202,12 +219,25 @@ describe('handleAddSidechainRoute', () => {
             },
         };
 
+        const badTap: Extract<AppAction, { type: 'addSidechainRoute' }> = {
+            type: 'addSidechainRoute',
+            payload: {
+                sourceTrackId: 'source',
+                targetTrackId: 'target',
+                routeId: 'route-1',
+                targetDeviceId: 'sidechain-device',
+                targetParameterId: 'threshold',
+                gain: 0.5,
+                tap: 'bogus' as never,
+            },
+        };
+
         expect(handleAddSidechainRoute.canReapplyAfterDivergence?.(emptyDevice)).toBe(false);
         expect(() => handleAddSidechainRoute.materializeCommandArguments?.(emptyDevice)).toThrow(
             'Sidechain route arguments conflict with current project state'
         );
         expect(handleAddSidechainRoute.execute(emptyDevice)).toEqual({ status: 'conflict' });
-        for (const bad of [badGain, blankRouteId]) {
+        for (const bad of [badGain, blankRouteId, badTap]) {
             expect(handleAddSidechainRoute.canReapplyAfterDivergence?.(bad)).toBe(false);
             expect(handleAddSidechainRoute.validate?.(bad, { actions: [bad], actionIndex: 0 })).toBe(false);
             expect(() => handleAddSidechainRoute.materializeCommandArguments?.(bad)).toThrow(
@@ -216,6 +246,56 @@ describe('handleAddSidechainRoute', () => {
             expect(handleAddSidechainRoute.execute(bad)).toEqual({ status: 'conflict' });
         }
         expect(mocks.addSidechainRouteSnapshot).not.toHaveBeenCalled();
+    });
+
+    it('resolves omitted tap to post-fader during recorded history or redo replay without mutating on isNoop', () => {
+        mocks.addSidechainRouteSnapshot.mockReturnValue({ status: 'written' });
+        const buildLegacyAction = (): Extract<AppAction, { type: 'addSidechainRoute' }> => ({
+            type: 'addSidechainRoute',
+            payload: {
+                sourceTrackId: 'source',
+                targetTrackId: 'target',
+                routeId: 'legacy-route-1',
+                targetDeviceId: 'sidechain-device',
+                targetParameterId: 'threshold',
+                gain: 0.75,
+            },
+        });
+
+        const replayAction = buildLegacyAction();
+        expect(handleAddSidechainRoute.isNoop?.(replayAction, { replaysRecordedHistory: true })).toBe(false);
+        expect(replayAction.payload.tap).toBeUndefined();
+
+        const replayContext = { actions: [replayAction], actionIndex: 0, replaysRecordedHistory: true };
+        expect(handleAddSidechainRoute.validate?.(replayAction, replayContext)).toBe(true);
+        expect(replayAction.payload.tap).toBeUndefined();
+
+        const replayDescription = handleAddSidechainRoute.describe(replayAction, replayContext);
+        expect(replayDescription.inverseAction).toMatchObject({
+            type: 'removeSidechainRoute',
+            payload: { routeId: 'legacy-route-1', tap: 'post-fader' },
+        });
+        expect(handleAddSidechainRoute.execute(replayAction, replayContext)).toMatchObject({ status: 'written' });
+        expect(mocks.addSidechainRouteSnapshot).toHaveBeenLastCalledWith(
+            expect.objectContaining({ id: 'legacy-route-1', tap: 'post-fader' })
+        );
+
+        const redoAction = buildLegacyAction();
+        const redoContext = {
+            actions: [redoAction],
+            actionIndex: 0,
+            recordedRedo: { inverseAction: null, isCurrent: () => true },
+        };
+        expect(handleAddSidechainRoute.validate?.(redoAction, redoContext)).toBe(true);
+        expect(redoAction.payload.tap).toBeUndefined();
+        expect(handleAddSidechainRoute.describe(redoAction, redoContext).inverseAction).toMatchObject({
+            type: 'removeSidechainRoute',
+            payload: { routeId: 'legacy-route-1', tap: 'post-fader' },
+        });
+        expect(handleAddSidechainRoute.execute(redoAction, redoContext)).toMatchObject({ status: 'written' });
+        expect(mocks.addSidechainRouteSnapshot).toHaveBeenLastCalledWith(
+            expect.objectContaining({ id: 'legacy-route-1', tap: 'post-fader' })
+        );
     });
 
     it('resolves, describes, and validates VST3 detector routes while rejecting mixed or empty-port payloads', () => {

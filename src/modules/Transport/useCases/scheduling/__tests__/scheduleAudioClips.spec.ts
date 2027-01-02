@@ -10,6 +10,7 @@ import {
     getCachedAudioBuffer,
     getCurrentTime,
 } from '#/modules/AudioEngine/useCases';
+import { sidechainStore } from '#/modules/Routing/stores';
 import {
     MICRO_FADE_SECONDS,
     clampClipFadeInDurationSeconds,
@@ -264,6 +265,7 @@ describe('scheduleAudioClips', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         trackStoreState.value = { tracks: [] };
+        sidechainStore.set({ routes: [] });
         collaborationAssetState.sessionActive = false;
         tempoMapStore.value = { changes: [] };
         // Reset implementations that other tests override via mockReturnValue —
@@ -1017,6 +1019,68 @@ describe('scheduleAudioClips', () => {
 
             scheduleAudioClips(0, 16, 0, new Set(), new Set(), [], defaultTransportState);
 
+            expect(mockCreateBufferSource).toHaveBeenCalledTimes(1);
+            expect(fakeSource.start).toHaveBeenCalledTimes(1);
+        });
+
+        it('schedules a muted track feeding a pre-fader sidechain route and keeps post-fader or bypassed targets silent', () => {
+            const { fakeSource } = scheduleCueFixture();
+            const targetTrack = {
+                id: 'bass',
+                kind: 'audio',
+                muted: false,
+                disabled: false,
+                sends: [],
+                clips: [],
+                devices: [{ id: 'comp-1', type: 'builtin-sidechain-compressor', bypassed: false }],
+                freezeState: { status: 'active' },
+            };
+            const mutedSource = mutedCueSource([]);
+            trackStoreState.value = { tracks: [targetTrack, mutedSource] };
+
+            sidechainStore.set({
+                routes: [
+                    {
+                        id: 'sc-post',
+                        sourceTrackId: 'track-1',
+                        targetTrackId: 'bass',
+                        targetDeviceId: 'comp-1',
+                        targetParameterId: 'threshold',
+                        gain: 1,
+                        tap: 'post-fader',
+                    },
+                ],
+            });
+            scheduleAudioClips(0, 16, 0, new Set(), new Set(), [], defaultTransportState);
+            expect(mockCreateBufferSource).not.toHaveBeenCalled();
+
+            sidechainStore.set({
+                routes: [
+                    {
+                        id: 'sc-pre',
+                        sourceTrackId: 'track-1',
+                        targetTrackId: 'bass',
+                        targetDeviceId: 'comp-1',
+                        targetParameterId: 'threshold',
+                        gain: 1,
+                        tap: 'pre-fader',
+                    },
+                ],
+            });
+            trackStoreState.value = {
+                tracks: [
+                    {
+                        ...targetTrack,
+                        devices: [{ id: 'comp-1', type: 'builtin-sidechain-compressor', bypassed: true }],
+                    },
+                    mutedSource,
+                ],
+            };
+            scheduleAudioClips(0, 16, 0, new Set(), new Set(), [], defaultTransportState);
+            expect(mockCreateBufferSource).not.toHaveBeenCalled();
+
+            trackStoreState.value = { tracks: [targetTrack, mutedSource] };
+            scheduleAudioClips(0, 16, 0, new Set(), new Set(), [], defaultTransportState);
             expect(mockCreateBufferSource).toHaveBeenCalledTimes(1);
             expect(fakeSource.start).toHaveBeenCalledTimes(1);
         });

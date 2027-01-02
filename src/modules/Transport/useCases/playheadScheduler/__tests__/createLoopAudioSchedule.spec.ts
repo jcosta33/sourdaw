@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { sidechainStore } from '#/modules/Routing/stores';
 
 import { type SourceWithFade } from '../../../models/SourceWithFade';
 import { defaultTransportState } from '../../../models/TransportState';
@@ -12,6 +14,7 @@ const fixture = vi.hoisted(() => ({
         muted: boolean;
         disabled?: boolean;
         sends: { busId: string; preFader: boolean }[];
+        devices?: { id: string; bypassed: boolean }[];
         freezeState: { status: string; frozenBufferId?: string };
         clips: { id: string; type: string; startBeat: number; endBeat: number; audioBufferId: string }[];
     }[],
@@ -137,6 +140,7 @@ function input(loopEnd = 0.25, time = 10, position = 0) {
     };
 }
 beforeEach(() => {
+    sidechainStore.set({ routes: [] });
     fixture.time = 10;
     fixture.current = true;
     fixture.fail = false;
@@ -196,6 +200,10 @@ describe('loop buffer work and lifetime ownership', () => {
         expect(enabledCoverage.windows).toBeGreaterThan(0);
         expect(emitted.length).toBeGreaterThan(0);
     });
+    afterEach(() => {
+        sidechainStore.set({ routes: [] });
+    });
+
     it('excludes a muted audio track whose pre-fader send targets a disabled bus, while scheduling when the bus is enabled', () => {
         fixture.tracks[0]!.muted = true;
         fixture.tracks[0]!.sends = [{ busId: 'bus-1', preFader: true }];
@@ -216,6 +224,51 @@ describe('loop buffer work and lifetime ownership', () => {
         fixture.tracks[1]!.disabled = false;
         const enabledBusCoverage = make().refill(input());
         expect(enabledBusCoverage.windows).toBeGreaterThan(0);
+        expect(emitted.length).toBeGreaterThan(0);
+    });
+    it('schedules a muted track with a pre-fader sidechain route into a live compressor and excludes post-fader', () => {
+        fixture.tracks[0]!.muted = true;
+        fixture.tracks.push({
+            id: 'bass',
+            kind: 'audio',
+            muted: false,
+            disabled: false,
+            sends: [],
+            devices: [{ id: 'comp-1', bypassed: false }],
+            freezeState: { status: 'unfrozen' },
+            clips: [],
+        });
+
+        sidechainStore.set({
+            routes: [
+                {
+                    id: 'sc-post',
+                    sourceTrackId: 'track',
+                    targetTrackId: 'bass',
+                    targetDeviceId: 'comp-1',
+                    targetParameterId: 'threshold',
+                    gain: 1,
+                    tap: 'post-fader',
+                },
+            ],
+        });
+        expect(make().refill(input()).windows).toBe(0);
+        expect(emitted).toEqual([]);
+
+        sidechainStore.set({
+            routes: [
+                {
+                    id: 'sc-pre',
+                    sourceTrackId: 'track',
+                    targetTrackId: 'bass',
+                    targetDeviceId: 'comp-1',
+                    targetParameterId: 'threshold',
+                    gain: 1,
+                    tap: 'pre-fader',
+                },
+            ],
+        });
+        expect(make().refill(input()).windows).toBeGreaterThan(0);
         expect(emitted.length).toBeGreaterThan(0);
     });
     it('admits an active MIDI track carrying an audio clip to the loop programme', () => {

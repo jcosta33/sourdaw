@@ -3794,9 +3794,6 @@
         }
     },
     "src/modules/Arrangement/handlers/device/handleAddSidechainRoute.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
             "count": 1
         }
@@ -7354,11 +7351,6 @@
     },
     "src/modules/AudioEngine/useCases/offlineRender/renderWithTimeout.ts": {
         "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
-    "src/modules/AudioEngine/useCases/offlineRender/resolvePrintReachability.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },
@@ -12444,16 +12436,6 @@
     },
     "src/modules/Routing/models/SidechainRoute.ts": {
         "eslint/max-params": {
-            "count": 1
-        }
-    },
-    "src/modules/Routing/stores/sidechainStore.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/Routing/useCases/sidechain/addSidechainRoute.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },

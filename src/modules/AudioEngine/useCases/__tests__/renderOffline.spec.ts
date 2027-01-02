@@ -624,7 +624,9 @@ describe('renderOffline effective audibility (OE-4)', () => {
 
         const contributes = (trackId: string): unknown => stripCallFor(trackId)?.contributesAudio;
 
-        async function seedSidechainRoutes(routes: readonly { source: string; target: string }[]): Promise<void> {
+        async function seedSidechainRoutes(
+            routes: readonly { source: string; target: string; tap?: 'pre-fader' | 'post-fader' }[]
+        ): Promise<void> {
             const { sidechainStore } = await import('#/modules/Routing/stores');
             sidechainStore.set({
                 ...sidechainStore.value!,
@@ -635,6 +637,7 @@ describe('renderOffline effective audibility (OE-4)', () => {
                     targetDeviceId: COMPRESSOR.id,
                     targetParameterId: 'threshold',
                     gain: 1,
+                    tap: route.tap ?? 'post-fader',
                 })),
             });
         }
@@ -717,7 +720,7 @@ describe('renderOffline effective audibility (OE-4)', () => {
             expect(contributes('kick-key')).toBe(true);
         });
 
-        it('stops a muted key source with no rendered send from contributing', async () => {
+        it('keeps a muted pre-fader key source contributing even with no rendered send', async () => {
             offlineRenderMocks.resolveRenderContext.mockReturnValue(
                 renderContext([
                     audioTrack({ id: 'comp-target', devices: [COMPRESSOR] }),
@@ -725,7 +728,23 @@ describe('renderOffline effective audibility (OE-4)', () => {
                     audioTrack({ id: 'muted-bus', kind: 'bus', muted: true }),
                 ])
             );
-            await seedSidechainRoutes([{ source: 'kick-key', target: 'comp-target' }]);
+            await seedSidechainRoutes([{ source: 'kick-key', target: 'comp-target', tap: 'pre-fader' }]);
+            primeRender();
+
+            await renderOffline(4);
+
+            expect(contributes('kick-key')).toBe(true);
+        });
+
+        it('stops a muted post-fader key source with no rendered send from contributing', async () => {
+            offlineRenderMocks.resolveRenderContext.mockReturnValue(
+                renderContext([
+                    audioTrack({ id: 'comp-target', devices: [COMPRESSOR] }),
+                    audioTrack({ id: 'kick-key', muted: true, outputId: 'muted-bus' }),
+                    audioTrack({ id: 'muted-bus', kind: 'bus', muted: true }),
+                ])
+            );
+            await seedSidechainRoutes([{ source: 'kick-key', target: 'comp-target', tap: 'post-fader' }]);
             primeRender();
 
             await renderOffline(4);

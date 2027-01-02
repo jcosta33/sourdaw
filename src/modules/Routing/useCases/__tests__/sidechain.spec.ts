@@ -12,12 +12,21 @@ const mocks = vi.hoisted(() => ({
     wireSidechainRoute: vi.fn<(...args: unknown[]) => unknown>(),
     unwireSidechainRoute: vi.fn<(...args: unknown[]) => unknown>(),
     createSidechainRoute: vi.fn(
-        (sourceTrackId: string, targetTrackId: string, targetDeviceId: string, targetParameterId: string) => ({
+        (
+            sourceTrackId: string,
+            targetTrackId: string,
+            targetDeviceId: string,
+            targetParameterId: string,
+            gain = 1,
+            tap: 'pre-fader' | 'post-fader' = 'pre-fader'
+        ) => ({
             id: 'r1',
             sourceTrackId,
             targetTrackId,
             targetDeviceId,
             targetParameterId,
+            gain,
+            tap,
         })
     ),
     storeSet: vi.fn((next: unknown) => {
@@ -40,7 +49,8 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     getEngineState: vi.fn(() => ({ isReady: false })),
 }));
 
-vi.mock('../../models/SidechainRoute', () => ({
+vi.mock('../../models/SidechainRoute', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../models/SidechainRoute')>()),
     createSidechainRoute: mocks.createSidechainRoute,
 }));
 
@@ -69,9 +79,20 @@ describe('sidechain use cases', () => {
     it('addSidechainRoute creates and wires a new route', () => {
         const didWrite = addSidechainRoute('src', 'dst', 'dev1');
 
-        expect(mocks.createSidechainRoute).toHaveBeenCalledWith('src', 'dst', 'dev1', 'threshold');
+        expect(mocks.createSidechainRoute).toHaveBeenCalledWith('src', 'dst', 'dev1', 'threshold', 1, 'pre-fader');
         expect(mocks.storeSet).toHaveBeenCalled();
-        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('src', 'dst', 'dev1');
+        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('src', 'dst', 'dev1', 'pre-fader');
+        expect(didWrite).toBe(true);
+    });
+
+    it('addSidechainRoute forwards options object with explicit tap point', () => {
+        const didWrite = addSidechainRoute('src', 'dst', 'dev1', {
+            targetParameterId: 'threshold',
+            tap: 'post-fader',
+        });
+
+        expect(mocks.createSidechainRoute).toHaveBeenCalledWith('src', 'dst', 'dev1', 'threshold', 1, 'post-fader');
+        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('src', 'dst', 'dev1', 'post-fader');
         expect(didWrite).toBe(true);
     });
 
@@ -121,8 +142,8 @@ describe('sidechain use cases', () => {
         };
 
         const didWrite = addSidechainRoute('z', 'd', 'devZ');
-        expect(mocks.createSidechainRoute).toHaveBeenCalledWith('z', 'd', 'devZ', 'threshold');
-        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('z', 'd', 'devZ');
+        expect(mocks.createSidechainRoute).toHaveBeenCalledWith('z', 'd', 'devZ', 'threshold', 1, 'pre-fader');
+        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('z', 'd', 'devZ', 'pre-fader');
         expect(didWrite).toBe(true);
     });
 
@@ -229,14 +250,16 @@ describe('sidechain use cases', () => {
             targetTrackId: 'd',
             targetDeviceId: 'devB',
             targetParameterId: 'threshold',
+            gain: 1,
+            tap: 'pre-fader' as const,
         };
         mockStoreValue.value = { routes: [oldRoute] };
 
-        setSidechainRoutes([newRoute] as unknown as Parameters<typeof setSidechainRoutes>[0]);
+        setSidechainRoutes([newRoute]);
 
         expect(mocks.unwireSidechainRoute).toHaveBeenCalledWith('a', 'devA');
         expect(mocks.storeSet).toHaveBeenCalledWith({ routes: [newRoute] });
-        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('c', 'd', 'devB');
+        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('c', 'd', 'devB', 'pre-fader');
     });
 
     it('setSidechainRoutes only wires new routes when there is no prior store state to unwire', () => {
@@ -247,13 +270,15 @@ describe('sidechain use cases', () => {
             targetTrackId: 'd',
             targetDeviceId: 'devB',
             targetParameterId: 'threshold',
+            gain: 1,
+            tap: 'pre-fader' as const,
         };
 
-        setSidechainRoutes([newRoute] as unknown as Parameters<typeof setSidechainRoutes>[0]);
+        setSidechainRoutes([newRoute]);
 
         expect(mocks.unwireSidechainRoute).not.toHaveBeenCalled();
         expect(mocks.storeSet).toHaveBeenCalledWith({ routes: [newRoute] });
-        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('c', 'd', 'devB');
+        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('c', 'd', 'devB', 'pre-fader');
     });
 
     it('getSidechainRoutesForTrack and getAllSidechainRoutes read raw store', () => {

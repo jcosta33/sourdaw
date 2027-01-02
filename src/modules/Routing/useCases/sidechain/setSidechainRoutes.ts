@@ -2,7 +2,12 @@ import { getTrackEligibility, trackStore } from '#/modules/Arrangement/stores';
 import { getEngineState, unwireSidechainRoute, wireSidechainRoute } from '#/modules/AudioEngine/useCases';
 
 import { copyClapDetectorRoute, type ClapDetectorRoute } from '../../models/ClapDetectorRoute';
-import { type SidechainRoute } from '../../models/SidechainRoute';
+import {
+    isSidechainTapPoint,
+    LEGACY_SIDECHAIN_TAP,
+    type SidechainRoute,
+    type SidechainTapPoint,
+} from '../../models/SidechainRoute';
 import { copyVst3DetectorRoute, type Vst3DetectorRoute } from '../../models/Vst3DetectorRoute';
 import { sidechainStore, type SidechainStoreState } from '../../stores/sidechainStore';
 
@@ -17,8 +22,10 @@ export type SetSidechainRoutesResult = {
     wiredLive: boolean;
 };
 
+type InputSidechainRoute = Omit<SidechainRoute, 'tap'> & { tap?: SidechainTapPoint };
+
 export function setSidechainRoutes(
-    routes: SidechainRoute[],
+    routes: readonly InputSidechainRoute[],
     hostedDetectorRoute?: ClapDetectorRoute | Vst3DetectorRoute
 ): SetSidechainRoutesResult {
     const state = sidechainStore.value;
@@ -29,17 +36,22 @@ export function setSidechainRoutes(
     }
 
     const tracks = trackStore.value?.tracks;
-    const eligibleRoutes = routes.filter((route) => {
-        const sourceTrack = tracks?.find((track) => track.id === route.sourceTrackId);
-        const targetTrack = tracks?.find((track) => track.id === route.targetTrackId);
-        if (sourceTrack && !getTrackEligibility(sourceTrack.kind).acceptsRoutingEndpoint) {
-            return false;
-        }
-        if (targetTrack && !getTrackEligibility(targetTrack.kind).acceptsRoutingEndpoint) {
-            return false;
-        }
-        return true;
-    });
+    const eligibleRoutes: SidechainRoute[] = routes
+        .filter((route) => {
+            const sourceTrack = tracks?.find((track) => track.id === route.sourceTrackId);
+            const targetTrack = tracks?.find((track) => track.id === route.targetTrackId);
+            if (sourceTrack && !getTrackEligibility(sourceTrack.kind).acceptsRoutingEndpoint) {
+                return false;
+            }
+            if (targetTrack && !getTrackEligibility(targetTrack.kind).acceptsRoutingEndpoint) {
+                return false;
+            }
+            return true;
+        })
+        .map((route) => ({
+            ...route,
+            tap: isSidechainTapPoint(route.tap) ? route.tap : LEGACY_SIDECHAIN_TAP,
+        }));
 
     const next: SidechainStoreState = { routes: eligibleRoutes };
     if (hostedDetectorRoute) {
@@ -57,7 +69,7 @@ export function setSidechainRoutes(
     // live so the caller has visibility into the deferred (recoverable) state.
     const wiredLive = getEngineState().isReady;
     for (const route of eligibleRoutes) {
-        wireSidechainRoute(route.sourceTrackId, route.targetTrackId, route.targetDeviceId);
+        wireSidechainRoute(route.sourceTrackId, route.targetTrackId, route.targetDeviceId, route.tap);
     }
 
     return { wiredLive };

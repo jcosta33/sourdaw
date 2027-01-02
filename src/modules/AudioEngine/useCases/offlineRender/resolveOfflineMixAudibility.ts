@@ -1,8 +1,9 @@
-import { deriveEffectiveAudibility } from '#/modules/Arrangement/stores';
+import { type SendAuditionFeederPlan, deriveEffectiveAudibility } from '#/modules/Arrangement/stores';
 
 import { hostsPadOutputs } from '../deviceCapabilities/hostsPadOutputs';
 
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
+import { collectWiredSidechainDetectorRoutes } from './collectWiredSidechainDetectorRoutes';
 import { shouldCreateOfflineStrip } from './shouldCreateOfflineStrip';
 
 /** Keep cue-send sources audible through the same mute/solo topology as live playback. */
@@ -32,13 +33,33 @@ export function resolveOfflineMixAudibility(input: ReturnType<typeof captureOffl
             .filter((track) => track.kind === 'folder' && track.devices.some((device) => hostsPadOutputs(device.type)))
             .map((track) => track.id)
     );
-    const { audibleByTrackId, soloGatedByTrackId, withheldPadTrackIds, withheldPadHostTrackIds } =
-        deriveEffectiveAudibility({
-            tracks: projectTracks,
-            soloMode: input.soloMode,
-            stripTrackIds,
-            padHostTrackIds,
-        });
+    const wiredDetectorRoutes = collectWiredSidechainDetectorRoutes({
+        tracks: allRenderableTracks,
+        routes: input.scheduling.latency.routes,
+    });
+    const hasRenderableSidechainRoutes = wiredDetectorRoutes.length > 0;
+    const {
+        audibleByTrackId,
+        soloGatedByTrackId,
+        withheldPadTrackIds,
+        withheldPadHostTrackIds,
+        sendAudition: rawSendAudition,
+    } = deriveEffectiveAudibility({
+        tracks: projectTracks,
+        soloMode: input.soloMode,
+        stripTrackIds,
+        padHostTrackIds,
+        sidechainRoutes: hasRenderableSidechainRoutes ? wiredDetectorRoutes : undefined,
+    });
+    let sendAudition: SendAuditionFeederPlan = {
+        ungatedFeederTrackIds: new Set(),
+        feederMutedByTrackId: new Map(),
+        directOutputMutedTrackIds: new Set(),
+        allowedSendBusIdsByTrackId: new Map(),
+    };
+    if (hasRenderableSidechainRoutes) {
+        sendAudition = rawSendAudition;
+    }
     const sourceTracks = allRenderableTracks.filter((track) => audibleByTrackId.get(track.id) ?? !track.muted);
     // FX-8 — a muted track is silenced by its own `postFaderGain`, which sits
     // downstream of the pre-fader send tap. Live, that leaves its pre-fader
@@ -48,21 +69,30 @@ export function resolveOfflineMixAudibility(input: ReturnType<typeof captureOffl
     // engineer was monitoring. Those tracks are scheduled again; their strip's
     // mute node still keeps their direct output out of the mix.
     //
-    // Solo-gated tracks stay excluded because their closed pre-fader tap makes
-    // their cue sends silent; scheduling them would only render work that cannot
-    // reach the mix. A muted track with no live pre-fader send is also skipped.
-    //
-    // Bus membership is read off the track kind rather than off
-    // `busStripsById`, which does not exist yet and is filled from exactly
-    // this set of tracks.
+    // Solo-gated tracks stay excluded unless they remain ungated as send/sidechain
+    // feeders feeding a soloed destination (`sendAudition.ungatedFeederTrackIds`).
+    // Muted, non-solo-gated tracks feeding a pre-fader sidechain route into a
+    // renderable target are also scheduled so their pre-fader tap drives the key.
     const busTrackIds = new Set(allRenderableTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
     const trackTrackIds = new Set(allRenderableTracks.filter((track) => track.kind !== 'bus').map((track) => track.id));
     const sourceTrackIds = new Set(sourceTracks.map((track) => track.id));
+    const preFaderSidechainSourceIds = new Set(
+        wiredDetectorRoutes.filter((route) => route.tap === 'pre-fader').map((route) => route.sourceTrackId)
+    );
     const cueSendOnlyTracks = allRenderableTracks.filter((track) => {
-        if (sourceTrackIds.has(track.id) || (soloGatedByTrackId.get(track.id) ?? false)) {
+        if (sourceTrackIds.has(track.id)) {
             return false;
         }
-        return track.sends.some((send) => send.preFader && busTrackIds.has(send.busId));
+        if (sendAudition.ungatedFeederTrackIds.has(track.id)) {
+            return true;
+        }
+        if (soloGatedByTrackId.get(track.id) ?? false) {
+            return false;
+        }
+        return (
+            track.sends.some((send) => send.preFader && busTrackIds.has(send.busId)) ||
+            preFaderSidechainSourceIds.has(track.id)
+        );
     });
     const scheduledTracks = [...sourceTracks, ...cueSendOnlyTracks];
 
@@ -73,6 +103,7 @@ export function resolveOfflineMixAudibility(input: ReturnType<typeof captureOffl
         soloGatedByTrackId,
         withheldPadTrackIds,
         withheldPadHostTrackIds,
+        sendAudition,
         busTrackIds,
         trackTrackIds,
     };

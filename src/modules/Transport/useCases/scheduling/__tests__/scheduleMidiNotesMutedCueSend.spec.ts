@@ -6,6 +6,7 @@ import { ensureTrackStrip, getTrackStrip } from '#/modules/AudioEngine/useCases'
 import { automationStore } from '#/modules/Automation/stores';
 import { midiStore } from '#/modules/MIDI/stores';
 import { projectClipMidiEvents, projectCommittedGroove } from '#/modules/MIDI/useCases';
+import { sidechainStore } from '#/modules/Routing/stores';
 import { processYeastMidi } from '#/modules/Yeast/useCases';
 
 import { defaultTransportState } from '../../../models/TransportState';
@@ -224,6 +225,7 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
         vi.clearAllMocks();
         injectedWithheldDeviceTypes.clear();
         publish([]);
+        sidechainStore.set({ routes: [] });
         (midiStore as { value: unknown }).value = null;
         (automationStore as { value: unknown }).value = null;
         (tempoMapStore as { value: unknown }).value = { changes: [] };
@@ -315,6 +317,60 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
         await scheduleMidiNotes(0, 4, 0, new Set<string>(), [], defaultTransportState, 120);
 
         expect(scheduleNote).not.toHaveBeenCalled();
+    });
+
+    it('keeps playing a muted MIDI track feeding a pre-fader sidechain route and skips post-fader', async () => {
+        const synth: Track = midiTrack({ muted: true, clips: [midiClip()], sends: [] });
+        const target: Track = midiTrack({
+            id: 'bass',
+            kind: 'audio',
+            clips: [],
+            devices: [
+                {
+                    id: 'comp-1',
+                    name: 'Sidechain',
+                    type: 'builtin-sidechain-compressor',
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ],
+        });
+        publish([synth, target]);
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 1, duration: 0.5, velocity: 100 }] },
+        };
+
+        sidechainStore.set({
+            routes: [
+                {
+                    id: 'sc-post',
+                    sourceTrackId: synth.id,
+                    targetTrackId: target.id,
+                    targetDeviceId: 'comp-1',
+                    targetParameterId: 'threshold',
+                    gain: 1,
+                    tap: 'post-fader',
+                },
+            ],
+        });
+        await scheduleMidiNotes(0, 4, 0, new Set<string>(), [], defaultTransportState, 120);
+        expect(scheduleNote).not.toHaveBeenCalled();
+
+        sidechainStore.set({
+            routes: [
+                {
+                    id: 'sc-pre',
+                    sourceTrackId: synth.id,
+                    targetTrackId: target.id,
+                    targetDeviceId: 'comp-1',
+                    targetParameterId: 'threshold',
+                    gain: 1,
+                    tap: 'pre-fader',
+                },
+            ],
+        });
+        await scheduleMidiNotes(0, 4, 0, new Set<string>(), [], defaultTransportState, 120);
+        expect(vi.mocked(scheduleNote).mock.calls.map((call) => call[2])).toEqual([60]);
     });
 });
 

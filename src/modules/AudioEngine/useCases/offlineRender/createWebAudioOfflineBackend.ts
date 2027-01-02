@@ -52,6 +52,7 @@ import { connectOfflineRouteWithDelay } from './connectOfflineRouteWithDelay';
 import { createOfflineBusStrip } from './createOfflineBusStrip';
 import { createOfflineTrackStrip } from './createOfflineTrackStrip';
 import { createWebAudioOfflineVcaState } from './createWebAudioOfflineVcaState';
+import { describeUnsupportedOfflineCommand } from './describeUnsupportedOfflineCommand';
 import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies';
 import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
 import { type OfflineBusStrip, type OfflineTrackStrip } from './types';
@@ -100,53 +101,6 @@ export type WebAudioOfflineBackend = AudioGraphBackend & {
     getDeviceEntriesByTrack: () => ReadonlyMap<string, DeviceNodeEntry[]>;
 };
 
-/** Command kinds an offline render cannot answer, with the reason a caller needs. */
-const UNSUPPORTED_COMMAND_REASONS: Partial<Record<AudioGraphCommand['kind'], string>> = {
-    'set-track-input-monitoring': 'an offline render cannot open live input',
-    'release-track-input-carrier': 'an offline render does not carry live input',
-    'start-grand-boule-preview': 'a Grand Boule preview requires a live native graph',
-    'release-grand-boule-preview': 'a Grand Boule preview requires a live native graph',
-    'set-grinder-model': 'native prepared NAM operations cannot be executed by the web offline backend',
-    'insert-device': 'an offline render builds each device chain once, at strip creation',
-    'remove-device': 'an offline render builds each device chain once, at strip creation',
-    'connect-clap-aux-return': 'CLAP auxiliary returns require native desktop playback',
-    'disconnect-clap-aux-return': 'CLAP auxiliary returns require native desktop playback',
-    'clear-clips': 'an offline render schedules each clip once and never re-places a programme',
-    'set-transport': "an offline render's transport is fixed by the region it was created for",
-    'set-transport-maps': 'an offline render has a fixed tempo map and no live loop region',
-    'set-monitor-shadow': 'an offline render has no monitor to shadow: its output is the file, not a speaker',
-    'set-master-gain': 'an offline render applies the master level itself, from the project',
-    'set-strip-vca-multiplier': 'live VCA changes require a cancelable native queue; offline folds its captured state',
-};
-
-/**
- * Why this backend cannot apply `command`, or `null` when it can.
- *
- * Kind alone does not decide it: this backend's material *is* an `AudioBuffer`,
- * so a playback carrying only a `sourceId` names material it has no pool to
- * resolve against. Refusing says so; scheduling nothing would render a rest
- * that reads as a correct file.
- */
-function describeUnsupported(command: AudioGraphCommand): string | null {
-    if (command.kind === 'hosted-parameter-touch') {
-        return 'hosted Touch recording requires the live native callback';
-    }
-    const byKind = UNSUPPORTED_COMMAND_REASONS[command.kind];
-    if (byKind) {
-        return byKind;
-    }
-    if (command.kind === 'write-device-parameter' && command.write.shape === 'hold') {
-        return 'device Hold requires a cancelable native queue; the offline device setter has no stamped tail';
-    }
-    if (command.kind === 'schedule-clip' && command.playback.window !== undefined) {
-        return 'a clip window is a part cut from a native playback, at a loop seam or a region end; this carrier plays whole playbacks only';
-    }
-    if (command.kind === 'schedule-clip' && !command.playback.source.buffer) {
-        return `this backend resolves clip material from a decoded buffer, and source "${command.playback.source.sourceId}" carried none`;
-    }
-    return null;
-}
-
 export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): WebAudioOfflineBackend {
     const { context, masterNode, onWarning, acceptCorrelation } = deps;
     const sum = offlineDeterministicSum(context);
@@ -158,6 +112,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
     const sendEdgeNodesByTrack = new Map<string, Map<string, AudioNode>>();
     const sendParamsByTrack = new Map<string, Map<string, AudioParam>>();
     const outputDelayNodesByTrack = new Map<string, DelayNode>();
+    const directOutputMutedTrackIds = new Set<string>();
     const vcaState = createWebAudioOfflineVcaState(trackStrips);
     const offlinePanLaw: OfflinePanLawRuntimeState = {
         panLawDb: panLawState.panLawDb,
@@ -316,6 +271,11 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 if (command.state.soloGated) {
                     strip.preFaderTap.gain.value = 0;
                 }
+                if (command.state.directOutputMuted === true) {
+                    directOutputMutedTrackIds.add(strip.trackId);
+                } else {
+                    directOutputMutedTrackIds.delete(strip.trackId);
+                }
                 trackStrips.set(strip.trackId, strip);
                 offlinePanLaw.lastScheduledStereoPanByTrack.set(strip.trackId, toStereoPan(command.state.pan));
                 deviceEntriesByTrack.set(strip.trackId, strip.deviceEntries);
@@ -342,17 +302,21 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
             case 'set-track-output': {
                 const strip = trackStrips.get(command.trackId);
                 if (strip) {
-                    const delayNode = connectOfflineRouteWithDelay({
-                        context,
-                        source: strip.outputNode,
-                        destination: resolveRouteTarget(command.target),
-                        delaySeconds: deps.getOutputRouteDelaySeconds?.(command.trackId) ?? 0,
-                        sum,
-                    });
-                    if (delayNode) {
-                        outputDelayNodesByTrack.set(command.trackId, delayNode);
-                    } else {
+                    if (directOutputMutedTrackIds.has(command.trackId)) {
                         outputDelayNodesByTrack.delete(command.trackId);
+                    } else {
+                        const delayNode = connectOfflineRouteWithDelay({
+                            context,
+                            source: strip.outputNode,
+                            destination: resolveRouteTarget(command.target),
+                            delaySeconds: deps.getOutputRouteDelaySeconds?.(command.trackId) ?? 0,
+                            sum,
+                        });
+                        if (delayNode) {
+                            outputDelayNodesByTrack.set(command.trackId, delayNode);
+                        } else {
+                            outputDelayNodesByTrack.delete(command.trackId);
+                        }
                     }
                     vcaState.setTrackOutput(command.trackId, command.target);
                 }
@@ -368,16 +332,19 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                     return null;
                 }
                 const sendGain = context.createGain();
-                sendGain.gain.value = Math.max(0, Math.min(1, command.level));
+                sendGain.gain.value = command.soloGated === true ? 0 : Math.max(0, Math.min(1, command.level));
                 const tapNode = command.tap === 'pre-fader' ? strip.preFaderTap : strip.outputNode;
                 tapNode.connect(sendGain);
-                const sendDelay = connectOfflineRouteWithDelay({
-                    context,
-                    source: sendGain,
-                    destination: busStrip.gainNode,
-                    delaySeconds: deps.getSendRouteDelaySeconds?.(command.trackId, command.busId) ?? 0,
-                    sum,
-                });
+                let sendDelay: DelayNode | undefined;
+                if (command.soloGated !== true) {
+                    sendDelay = connectOfflineRouteWithDelay({
+                        context,
+                        source: sendGain,
+                        destination: busStrip.gainNode,
+                        delaySeconds: deps.getSendRouteDelaySeconds?.(command.trackId, command.busId) ?? 0,
+                        sum,
+                    });
+                }
 
                 const key = sendParameterKey(command.busId);
                 let gains = sendGainsByTrack.get(command.trackId);
@@ -541,7 +508,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
             // one not applied at all, and the caller cannot tell the two apart
             // from a result that says only "rejected".
             for (const command of batch.commands) {
-                const reason = describeUnsupported(command);
+                const reason = describeUnsupportedOfflineCommand(command);
                 if (reason) {
                     return {
                         acceptance: 'rejected',

@@ -97,8 +97,53 @@ function buildRemoveAction(route: SidechainRoute) {
             targetDeviceId: route.targetDeviceId,
             targetParameterId: route.targetParameterId,
             gain: route.gain,
+            tap: route.tap,
         },
     };
+}
+
+function isRouteTapChangeBlocked(
+    route: SidechainRoute,
+    tracks: readonly Track[],
+    targetBlockedReason: string | null
+): boolean {
+    if (targetBlockedReason !== null) {
+        return true;
+    }
+    const sourceTrack = tracks.find((track) => track.id === route.sourceTrackId);
+    return sourceTrack?.frozen === true || sourceTrack?.clips.some((clip) => clip.locked) === true;
+}
+
+function parseSidechainTap(value: string): SidechainRoute['tap'] | null {
+    return value === 'pre-fader' || value === 'post-fader' ? value : null;
+}
+
+function dispatchTapChange(route: SidechainRoute, nextTap: SidechainRoute['tap']): void {
+    if (route.tap === nextTap) {
+        return;
+    }
+    const projectIdentity = captureProjectIdentity();
+    void executeUserAppActionBatch(
+        [
+            buildRemoveAction(route),
+            {
+                type: 'addSidechainRoute' as const,
+                payload: {
+                    sourceTrackId: route.sourceTrackId,
+                    targetTrackId: route.targetTrackId,
+                    routeId: route.id,
+                    targetDeviceId: route.targetDeviceId,
+                    targetParameterId: route.targetParameterId,
+                    gain: route.gain,
+                    tap: nextTap,
+                },
+            },
+        ],
+        {
+            shouldExecute: () => captureProjectIdentity() === projectIdentity,
+            groupLabel: 'Change sidechain tap point',
+        }
+    );
 }
 
 function getTrackDisplayName(tracks: readonly Track[], trackId: string): string {
@@ -218,6 +263,16 @@ const MultiRouteKeyStatus = ({
 }: Pick<SidechainKeyStatusProps, 'statusId' | 'tracks' | 'activeRoutes' | 'targetBlockedReason'>): ReactElement => {
     const sourceNames = activeRoutes.map((route) => getTrackDisplayName(tracks, route.sourceTrackId));
     const disconnectLabels = buildDisconnectLabels(sourceNames);
+    const uniqueTaps = new Set(activeRoutes.map((route) => route.tap));
+    let routeSummary: string;
+    if (uniqueTaps.size === 1) {
+        const [singleTap] = uniqueTaps;
+        routeSummary = `${sourceNames.join(', ')} (${singleTap ?? 'pre-fader'})`;
+    } else {
+        routeSummary = activeRoutes
+            .map((route, index) => `${sourceNames[index] ?? 'Missing track'} (${route.tap})`)
+            .join(', ');
+    }
     const blockedNote =
         targetBlockedReason !== null ? ` — ${targetBlockedReason}. Disconnect or Clear all to remove routes.` : '';
 
@@ -233,29 +288,48 @@ const MultiRouteKeyStatus = ({
                     className="min-w-0"
                 >
                     <DawStatusDot tone="success" aria-hidden="true" />
-                    <span className="min-w-0 text-muted-foreground">
-                        {`Connected: ${sourceNames.join(', ')} (post-fader)${blockedNote}`}
-                    </span>
+                    <span className="min-w-0 text-muted-foreground">{`Connected: ${routeSummary}${blockedNote}`}</span>
                 </Row>
                 <Button type="button" variant="ghost" size="xs" onClick={() => dispatchClearAllRoutes(activeRoutes)}>
                     Clear all
                 </Button>
             </Row>
             <ul className="space-y-1">
-                {activeRoutes.map((route, index) => (
-                    <li key={route.id} className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="truncate text-foreground">{sourceNames[index] ?? 'Missing track'}</span>
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            aria-label={disconnectLabels[index]}
-                            onClick={() => dispatchDisconnectRoute(route)}
-                        >
-                            Disconnect
-                        </Button>
-                    </li>
-                ))}
+                {activeRoutes.map((route, index) => {
+                    const sourceName = sourceNames[index] ?? 'Missing track';
+                    const tapDisabled = isRouteTapChangeBlocked(route, tracks, targetBlockedReason);
+                    return (
+                        <li key={route.id} className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="truncate text-foreground">{sourceName}</span>
+                            <Row gap={1} align="center" className="shrink-0">
+                                <DawCompactSelect
+                                    aria-label={`Tap point for ${sourceName}`}
+                                    data-testid={`sidechain-tap-select-${route.id}`}
+                                    value={route.tap}
+                                    disabled={tapDisabled}
+                                    onChange={(event) => {
+                                        const nextTap = parseSidechainTap(event.target.value);
+                                        if (nextTap) {
+                                            dispatchTapChange(route, nextTap);
+                                        }
+                                    }}
+                                >
+                                    <option value="pre-fader">Pre-fader</option>
+                                    <option value="post-fader">Post-fader</option>
+                                </DawCompactSelect>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="xs"
+                                    aria-label={disconnectLabels[index]}
+                                    onClick={() => dispatchDisconnectRoute(route)}
+                                >
+                                    Disconnect
+                                </Button>
+                            </Row>
+                        </li>
+                    );
+                })}
             </ul>
         </Stack>
     );
@@ -270,7 +344,7 @@ const SidechainKeyStatus = ({
     hasCandidates,
 }: SidechainKeyStatusProps): ReactElement => {
     if (activeRoutes.length === 0) {
-        let guidance = 'No key connected. Choose a track to trigger gain reduction (post-fader).';
+        let guidance = 'No key connected. Choose a track to trigger gain reduction.';
         if (targetBlockedReason !== null) {
             guidance = getTargetBlockedGuidance(targetBlockedReason);
         } else if (!hasCandidates) {
@@ -302,7 +376,7 @@ const SidechainKeyStatus = ({
             >
                 <DawStatusDot tone="success" aria-hidden="true" />
                 <span className="min-w-0 text-muted-foreground">
-                    {`Connected: ${sourceName} (post-fader)${blockedNote}`}
+                    {`Connected: ${sourceName} (${soleRoute.tap})${blockedNote}`}
                 </span>
             </Row>
         );
@@ -397,8 +471,49 @@ const SidechainKeySelect = ({
     );
 };
 
+type SidechainTapSelectProps = {
+    tapSelectId: string;
+    soleRoute: SidechainRoute;
+    tracks: readonly Track[];
+    targetBlockedReason: string | null;
+};
+
+const SidechainTapSelect = ({
+    tapSelectId,
+    soleRoute,
+    tracks,
+    targetBlockedReason,
+}: SidechainTapSelectProps): ReactElement => {
+    const disabled = isRouteTapChangeBlocked(soleRoute, tracks, targetBlockedReason);
+
+    return (
+        <Row gap={2} align="center">
+            <label htmlFor={tapSelectId} className="shrink-0 text-xs text-muted-foreground">
+                Tap Point
+            </label>
+            <DawCompactSelect
+                id={tapSelectId}
+                data-testid="sidechain-tap-select"
+                className="min-w-0 flex-1"
+                value={soleRoute.tap}
+                disabled={disabled}
+                onChange={(event) => {
+                    const nextTap = parseSidechainTap(event.target.value);
+                    if (nextTap) {
+                        dispatchTapChange(soleRoute, nextTap);
+                    }
+                }}
+            >
+                <option value="pre-fader">Pre-fader</option>
+                <option value="post-fader">Post-fader</option>
+            </DawCompactSelect>
+        </Row>
+    );
+};
+
 export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionProps): ReactElement => {
     const selectId = useId();
+    const tapSelectId = useId();
     const statusId = useId();
     const tracks = useStoreSelector(trackStore, (state) => state?.tracks ?? EMPTY_TRACKS);
     const sidechainRoutes = useStoreSelector(sidechainStore, (state) => state?.routes ?? EMPTY_ROUTES);
@@ -440,6 +555,14 @@ export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionPr
                         soleRoute={soleRoute}
                         targetBlockedReason={targetBlockedReason}
                     />
+                    {soleRoute ? (
+                        <SidechainTapSelect
+                            tapSelectId={tapSelectId}
+                            soleRoute={soleRoute}
+                            tracks={tracks}
+                            targetBlockedReason={targetBlockedReason}
+                        />
+                    ) : null}
                     <SidechainKeyStatus
                         statusId={statusId}
                         tracks={tracks}

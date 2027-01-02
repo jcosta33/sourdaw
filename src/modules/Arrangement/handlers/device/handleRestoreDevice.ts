@@ -24,6 +24,8 @@ import {
     overlayDiscardedDevicePluginStates,
 } from '../track/discardedPluginStateCarry';
 
+import { withSidechainSoloReconciliation } from './withSidechainSoloReconciliation';
+
 type RestoreDeviceAction = Extract<AppAction, { type: 'restoreDevice' }>;
 type RestoredDevice = Exclude<ReturnType<typeof restoreDevice>, string>;
 type SidechainRestoreEffects =
@@ -187,12 +189,16 @@ function stageSidechainRestoreEffects(
     const afterCommit: HandlerAfterCommit[] = [];
     const afterAmbiguousCommit: HandlerAfterCommit[] = [];
     for (const route of routes) {
-        const restoration = addSidechainRouteSnapshot(route);
+        const restoration = withSidechainSoloReconciliation(
+            addSidechainRouteSnapshot({ ...route, tap: route.tap ?? 'post-fader' })
+        );
         if (restoration.status !== 'written') {
             return { status: 'conflict' };
         }
         if (restoration.afterCommit) {
             afterCommit.push(restoration.afterCommit);
+        }
+        if (restoration.afterAmbiguousCommit) {
             afterAmbiguousCommit.push(restoration.afterAmbiguousCommit);
         }
     }

@@ -14,6 +14,7 @@ import {
 
 import { type MidiWindowClock } from './createMidiWindowClock';
 import { frozenBufferIdOf } from './frozenBufferIdOf';
+import { collectPreFaderSidechainSourceIds } from './hasActivePreFaderSidechainFeed';
 import { listMutedMidiClips } from './listMutedMidiClips';
 import { releaseUnrestoredStoredControllers } from './releaseUnrestoredStoredControllers';
 import { type SchedulerTrack, type StoredControllerTarget } from './resolveMidiTrackPlayback';
@@ -33,6 +34,7 @@ export type MidiStoredControllerWindowInput = {
     fromBeat: number;
     toBeat: number;
     busTrackIds: ReadonlySet<string>;
+    preFaderSidechainSourceIds?: ReadonlySet<string>;
     opensAtRelocation: boolean;
     clock: MidiWindowClock;
     isCurrent: () => boolean;
@@ -77,6 +79,7 @@ export type MidiStoredControllerWindow = {
 };
 
 type StoredWindowState = MidiStoredControllerWindowInput & {
+    preFaderSidechainSourceIds: ReadonlySet<string>;
     restoredStoredControllerDevices: Set<string>;
     withheldPadTrackIds: ReadonlySet<string>;
 };
@@ -84,7 +87,8 @@ type StoredWindowState = MidiStoredControllerWindowInput & {
 function shouldWithholdTrackMidi(
     track: SchedulerTrack,
     busTrackIds: ReadonlySet<string>,
-    withheldPadTrackIds: ReadonlySet<string>
+    withheldPadTrackIds: ReadonlySet<string>,
+    preFaderSidechainSourceIds: ReadonlySet<string>
 ): boolean {
     if (track.disabled) {
         return true;
@@ -92,11 +96,16 @@ function shouldWithholdTrackMidi(
     if (withheldPadTrackIds.has(track.id) && !frozenBufferIdOf(track)) {
         return true;
     }
-    return track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId));
+    return (
+        track.muted &&
+        !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId)) &&
+        !preFaderSidechainSourceIds.has(track.id)
+    );
 }
 
 function withholdTrackUnit(state: StoredWindowState, track: SchedulerTrack): boolean {
-    if (!shouldWithholdTrackMidi(track, state.busTrackIds, state.withheldPadTrackIds)) {
+    const { busTrackIds, withheldPadTrackIds, preFaderSidechainSourceIds } = state;
+    if (!shouldWithholdTrackMidi(track, busTrackIds, withheldPadTrackIds, preFaderSidechainSourceIds)) {
         return false;
     }
     noteStoredControllersTrackMuteWithheld(track.id);
@@ -113,7 +122,12 @@ function withholdRoutedTrackUnit(
     source: SchedulerTrack,
     destination: SchedulerTrack
 ): boolean {
-    const destinationWithheld = shouldWithholdTrackMidi(destination, state.busTrackIds, state.withheldPadTrackIds);
+    const destinationWithheld = shouldWithholdTrackMidi(
+        destination,
+        state.busTrackIds,
+        state.withheldPadTrackIds,
+        state.preFaderSidechainSourceIds
+    );
     if (!source.disabled && !source.muted && !destinationWithheld) {
         return false;
     }
@@ -192,6 +206,7 @@ function restoreStoredControllersOnTrack(
             instrumentTrack,
             tracks: state.tracks,
             busTrackIds: state.busTrackIds,
+            preFaderSidechainSourceIds: state.preFaderSidechainSourceIds,
             ccByClipId: state.midiState.ccByClipId,
         }),
         atBeat: state.fromBeat,
@@ -300,6 +315,7 @@ function releaseUnrestoredUnit(state: StoredWindowState): void {
 export function createMidiStoredControllerWindow(input: MidiStoredControllerWindowInput): MidiStoredControllerWindow {
     const state: StoredWindowState = {
         ...input,
+        preFaderSidechainSourceIds: input.preFaderSidechainSourceIds ?? collectPreFaderSidechainSourceIds(input.tracks),
         restoredStoredControllerDevices: new Set<string>(),
         withheldPadTrackIds: readSoloWithheldPadTrackIds(hostsPadOutputs),
     };

@@ -25,8 +25,13 @@ function createFakeNode(numberOfInputs = 1): FakeNode {
 }
 
 function createStrip(deviceNodes: unknown[] = []) {
+    const preFaderTap = createFakeNode();
     const analyserNode = createFakeNode();
-    return { analyserNode, strip: { analyserNode, deviceNodes } as unknown as TrackChannelStrip };
+    return {
+        preFaderTap,
+        analyserNode,
+        strip: { preFaderTap, analyserNode, deviceNodes } as unknown as TrackChannelStrip,
+    };
 }
 
 function createFixture() {
@@ -80,7 +85,8 @@ function createFixture() {
         gains,
         delays,
         detectorInput,
-        sourceTap: source.analyserNode,
+        sourceTap: source.preFaderTap,
+        sourcePostFaderTap: source.analyserNode,
         strips,
         published,
         setFallback: (value: boolean) => {
@@ -90,7 +96,7 @@ function createFixture() {
 }
 
 describe('createSidechainRouting', () => {
-    it('wires the post-fader tap through a zeroed key alignment line into the detector input', () => {
+    it('wires the default pre-fader tap through a zeroed key alignment line into the detector input', () => {
         const { routing, gains, delays, detectorInput, sourceTap, published } = createFixture();
 
         routing.wireRoute('src', 'dst', 'sc');
@@ -134,6 +140,7 @@ describe('createSidechainRouting', () => {
             sourceTrackId: 'src',
             targetTrackId: 'later',
             targetDeviceId: 'sc2',
+            tap: 'pre-fader',
         });
 
         setFallback(false);
@@ -157,6 +164,7 @@ describe('createSidechainRouting', () => {
             sourceTrackId: 'src',
             targetTrackId: 'dst',
             targetDeviceId: 'sc',
+            tap: 'pre-fader',
         });
 
         const readyInput = createFakeNode(2);
@@ -250,7 +258,8 @@ describe('createSidechainRouting', () => {
 
         routing.reconnectTrack('src', source.strip);
 
-        expect(source.analyserNode.connect).toHaveBeenCalledExactlyOnceWith(delays[0]);
+        expect(source.preFaderTap.connect).toHaveBeenCalledExactlyOnceWith(delays[0]);
+        expect(source.analyserNode.connect).not.toHaveBeenCalled();
         expect(gains).toHaveLength(1);
         expect(routing.connectionCount()).toBe(1);
         expect(routing.pendingRoutes.size).toBe(0);
@@ -302,6 +311,7 @@ describe('createSidechainRouting', () => {
                 sourceTrackId: 'src',
                 targetTrackId: 'dst',
                 targetDeviceId: 'sc',
+                tap: 'pre-fader',
             });
 
             const attemptedEdges = failure === 'resolver' ? 0 : 1;
@@ -337,6 +347,7 @@ describe('createSidechainRouting', () => {
             sourceTrackId: 'src',
             targetTrackId: 'later',
             targetDeviceId: 'sc2',
+            tap: 'pre-fader',
         });
         expect(routing.connectionCount()).toBe(1);
 
@@ -436,7 +447,8 @@ describe('createSidechainRouting', () => {
         routing.reconnectTrack('src', rebuilt.strip);
 
         expect(sourceTap.disconnect).toHaveBeenCalledExactlyOnceWith(delays[0]);
-        expect(rebuilt.analyserNode.connect).toHaveBeenCalledExactlyOnceWith(delays[0]);
+        expect(rebuilt.preFaderTap.connect).toHaveBeenCalledExactlyOnceWith(delays[0]);
+        expect(rebuilt.analyserNode.connect).not.toHaveBeenCalled();
     });
 
     it('sweeps live and queued routes of a removed strip', () => {
@@ -488,7 +500,8 @@ describe('createSidechainRouting', () => {
         routing.reconnectTrack('src', rebuilt.strip);
 
         expect(sourceTap.disconnect).toHaveBeenCalledExactlyOnceWith(delays[0]);
-        expect(rebuilt.analyserNode.connect).toHaveBeenCalledExactlyOnceWith(delays[0]);
+        expect(rebuilt.preFaderTap.connect).toHaveBeenCalledExactlyOnceWith(delays[0]);
+        expect(other.preFaderTap.disconnect).not.toHaveBeenCalled();
         expect(other.analyserNode.disconnect).not.toHaveBeenCalled();
     });
 
@@ -509,5 +522,35 @@ describe('createSidechainRouting', () => {
         expect(gains[0]?.disconnect).toHaveBeenCalledTimes(1);
         expect(routing.connectionCount()).toBe(0);
         expect(routing.pendingRoutes.size).toBe(0);
+    });
+
+    it('wires post-fader routes from analyserNode and switches live between pre-fader and post-fader', () => {
+        const { routing, gains, delays, detectorInput, sourceTap, sourcePostFaderTap } = createFixture();
+
+        routing.wireRoute('src', 'dst', 'sc', 'post-fader');
+        expect(sourcePostFaderTap.connect).toHaveBeenCalledExactlyOnceWith(delays[0]);
+        expect(sourceTap.connect).not.toHaveBeenCalled();
+        expect(gains[0]?.connect).toHaveBeenCalledExactlyOnceWith(detectorInput, 0, 1);
+
+        routing.wireRoute('src', 'dst', 'sc', 'pre-fader');
+        expect(sourcePostFaderTap.disconnect).toHaveBeenCalledExactlyOnceWith(delays[0]);
+        expect(sourceTap.connect).toHaveBeenCalledExactlyOnceWith(delays[1]);
+        expect(routing.connectionCount()).toBe(1);
+    });
+
+    it('preserves post-fader tap when reconnecting a rebuilt target strip', () => {
+        const { routing, delays, sourceTap, sourcePostFaderTap, strips } = createFixture();
+        routing.wireRoute('src', 'dst', 'sc', 'post-fader');
+        const rebuiltInput = createFakeNode(2);
+        const rebuiltTarget = createStrip([
+            { deviceId: 'sc', type: 'builtin-sidechain-compressor', inputNode: rebuiltInput },
+        ]);
+        strips.set('dst', rebuiltTarget.strip);
+
+        routing.reconnectTrack('dst', rebuiltTarget.strip);
+
+        expect(sourcePostFaderTap.disconnect).toHaveBeenCalledExactlyOnceWith(delays[0]);
+        expect(sourcePostFaderTap.connect).toHaveBeenCalledWith(delays[1]);
+        expect(sourceTap.connect).not.toHaveBeenCalled();
     });
 });

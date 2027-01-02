@@ -117,6 +117,7 @@ describe('getRouteDelay', () => {
                     targetDeviceId: 'bass-comp',
                     targetParameterId: 'sidechain-in',
                     gain: 1,
+                    tap: 'pre-fader',
                 },
             ],
             deviceLatencyMs: new Map([

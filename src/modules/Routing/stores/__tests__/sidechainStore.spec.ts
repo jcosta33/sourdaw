@@ -15,6 +15,7 @@ describe('sanitize_sidechain_store_state', () => {
             targetDeviceId: 'device-1',
             targetParameterId: 'threshold',
             gain: 0.75,
+            tap: 'pre-fader' as const,
         };
 
         expect(
@@ -23,9 +24,39 @@ describe('sanitize_sidechain_store_state', () => {
                     valid_route,
                     { ...valid_route, id: 'bad-gain', gain: Number.NaN },
                     { ...valid_route, id: 'bad-source', sourceTrackId: null },
+                    { ...valid_route, id: 'bad-tap', tap: 'bogus' },
                 ],
             })
         ).toEqual({ routes: [valid_route] });
+    });
+
+    it('normalizes legacy routes without tap to post-fader', () => {
+        expect(
+            sanitize_sidechain_store_state({
+                routes: [
+                    {
+                        id: 'legacy-1',
+                        sourceTrackId: 'track-1',
+                        targetTrackId: 'track-2',
+                        targetDeviceId: 'device-1',
+                        targetParameterId: 'threshold',
+                        gain: 1,
+                    },
+                ],
+            })
+        ).toEqual({
+            routes: [
+                {
+                    id: 'legacy-1',
+                    sourceTrackId: 'track-1',
+                    targetTrackId: 'track-2',
+                    targetDeviceId: 'device-1',
+                    targetParameterId: 'threshold',
+                    gain: 1,
+                    tap: 'post-fader',
+                },
+            ],
+        });
     });
 
     it('should strip unknown fields from valid routes', () => {
@@ -39,6 +70,7 @@ describe('sanitize_sidechain_store_state', () => {
                         targetDeviceId: 'device-1',
                         targetParameterId: 'threshold',
                         gain: 1,
+                        tap: 'pre-fader',
                         stale: true,
                     },
                 ],
@@ -53,6 +85,7 @@ describe('sanitize_sidechain_store_state', () => {
                     targetDeviceId: 'device-1',
                     targetParameterId: 'threshold',
                     gain: 1,
+                    tap: 'pre-fader',
                 },
             ],
         });
@@ -70,6 +103,7 @@ describe('sanitize_sidechain_store_state', () => {
             targetDeviceId: 'device-a',
             targetParameterId: 'threshold',
             gain: 0.5,
+            tap: 'pre-fader' as const,
         };
         const duplicateId = {
             ...preferred,
@@ -112,6 +146,7 @@ describe('sanitize_sidechain_store_state', () => {
                     targetDeviceId: 'device-1',
                     targetParameterId: 'threshold',
                     gain: 0.5,
+                    tap: 'pre-fader' as const,
                 },
             ],
         };

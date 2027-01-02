@@ -37,8 +37,10 @@ function route(partial: Partial<SidechainRoute>): SidechainRoute {
         targetTrackId: 'dst',
         targetDeviceId: 'dev1',
         targetParameterId: 'threshold',
+        gain: 1,
+        tap: 'pre-fader',
         ...partial,
-    } as SidechainRoute;
+    };
 }
 
 describe('setSidechainRoutes', () => {
@@ -68,8 +70,8 @@ describe('setSidechainRoutes', () => {
             expect(mocks.storeSet).toHaveBeenCalledWith({ routes });
             // Wiring still requested (the engine queues these in fallback mode),
             // not skipped — so the intent is preserved for replay on recovery.
-            expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('a', 'b', 'devA');
-            expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('c', 'd', 'devB');
+            expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('a', 'b', 'devA', 'pre-fader');
+            expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('c', 'd', 'devB', 'pre-fader');
         });
 
         it('reports wiredLive=false when the engine is not ready (recoverable state surfaced)', () => {
@@ -90,7 +92,7 @@ describe('setSidechainRoutes', () => {
             ]);
 
             expect(result.wiredLive).toBe(true);
-            expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('a', 'b', 'devA');
+            expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('a', 'b', 'devA', 'pre-fader');
         });
     });
 
@@ -102,6 +104,24 @@ describe('setSidechainRoutes', () => {
         setSidechainRoutes([route({ id: 'new', sourceTrackId: 'y', targetTrackId: 'z', targetDeviceId: 'devY' })]);
 
         expect(mocks.unwireSidechainRoute).toHaveBeenCalledWith('x', 'devX');
-        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('y', 'z', 'devY');
+        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('y', 'z', 'devY', 'pre-fader');
+    });
+
+    it('normalizes legacy routes missing tap to post-fader', () => {
+        const legacy = {
+            id: 'legacy-1',
+            sourceTrackId: 'a',
+            targetTrackId: 'b',
+            targetDeviceId: 'devA',
+            targetParameterId: 'threshold',
+            gain: 1,
+        };
+
+        setSidechainRoutes([legacy]);
+
+        expect(mocks.storeSet).toHaveBeenCalledWith({
+            routes: [{ ...legacy, tap: 'post-fader' }],
+        });
+        expect(mocks.wireSidechainRoute).toHaveBeenCalledWith('a', 'b', 'devA', 'post-fader');
     });
 });

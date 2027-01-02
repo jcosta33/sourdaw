@@ -1,4 +1,5 @@
 import { hostsPadOutputs } from '#/modules/AudioEngine/useCases';
+import { sidechainStore } from '#/modules/Routing/stores';
 
 import { type Track } from '../models/Track';
 import { deriveEffectiveAudibility, type EffectiveAudibility } from '../stores/effectiveAudibility';
@@ -12,7 +13,8 @@ import { shouldCreateLiveTrackStrip } from '../stores/trackEligibility';
 export function readLiveAudibility(
     tracks: Track[],
     soloMode: SoloModeState['soloMode'] = soloModeStore.value?.soloMode ?? 'sip',
-    canAutomationOpenSend?: (track: Track, busId: string) => boolean
+    canAutomationOpenSend?: (track: Track, busId: string) => boolean,
+    sidechainRoutes = sidechainStore.value?.routes
 ): EffectiveAudibility {
     const stripTrackIds = new Set(
         tracks
@@ -24,5 +26,11 @@ export function readLiveAudibility(
             )
             .map((track) => track.id)
     );
-    return deriveEffectiveAudibility({ tracks, soloMode, stripTrackIds, canAutomationOpenSend });
+    return deriveEffectiveAudibility({
+        tracks,
+        soloMode,
+        stripTrackIds,
+        sidechainRoutes,
+        canAutomationOpenSend,
+    });
 }

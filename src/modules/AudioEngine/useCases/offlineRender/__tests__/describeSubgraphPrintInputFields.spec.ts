@@ -94,6 +94,7 @@ function select(scene: Scene) {
                 targetDeviceId: COMPRESSOR_ID,
                 targetParameterId: 'threshold',
                 gain: 1,
+                tap: 'post-fader',
             },
         ],
         takeLanes: { lanes: [] },

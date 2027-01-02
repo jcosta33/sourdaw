@@ -1390,6 +1390,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
                 targetDeviceId: 'compressor-1',
                 targetParameterId: 'sc-comp-threshold',
                 gain: 0.6,
+                tap: 'post-fader',
             },
         ];
         mocks.resolveRenderContext.mockReturnValue(
@@ -1466,6 +1467,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
                 targetDeviceId: 'compressor-1',
                 targetParameterId: 'sc-comp-threshold',
                 gain: 1,
+                tap: 'pre-fader',
             },
         ];
         mocks.resolveRenderContext.mockReturnValue(
@@ -1523,6 +1525,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
                 targetDeviceId: 'compressor-1',
                 targetParameterId: 'sc-comp-threshold',
                 gain: 1,
+                tap: 'pre-fader',
             },
         ];
         mocks.resolveRenderContext.mockReturnValue(
@@ -1697,5 +1700,134 @@ describe('renderOffline — graph construction and lifecycle', () => {
 
         mocks.renderWithTimeout.mockResolvedValue(renderedBuffer);
         await expect(renderOffline(4)).resolves.toBe(renderedBuffer);
+    });
+
+    it('keeps a soloed destination sidechain key wired pre-fader while muting source direct output and gating unrelated sends', async () => {
+        const kick = TrackDummy.create({
+            id: 'kick',
+            sends: [{ busId: 'reverb', level: 0.5, preFader: false }],
+        });
+        const bass = TrackDummy.create({
+            id: 'bass',
+            soloed: true,
+            devices: [{ id: 'compressor-1', type: 'builtin-sidechain-compressor', bypassed: false } as never],
+        });
+        const reverb = TrackDummy.create({ id: 'reverb', kind: 'bus', soloSafe: true });
+        const sidechainInput = { numberOfInputs: 2 } as AudioNode;
+        mocks.sidechainStore.value.routes = [
+            {
+                id: 'route-1',
+                sourceTrackId: kick.id,
+                targetTrackId: bass.id,
+                targetDeviceId: 'compressor-1',
+                targetParameterId: 'sc-comp-threshold',
+                gain: 1,
+                tap: 'pre-fader',
+            },
+        ];
+        mocks.resolveRenderContext.mockReturnValue(
+            makeContext({ tracks: { tracks: [kick, bass, reverb] } as unknown as TrackStoreState })
+        );
+        const stripsByTrack = new Map<string, OfflineTrackStrip>();
+        mocks.createOfflineTrackStrip.mockImplementation((_ctx: OfflineAudioContext, track: Track) => {
+            const strip = makeStrip(track.id);
+            if (track.id === bass.id) {
+                const node: DeviceNodeEntry['node'] = {
+                    inputNode: sidechainInput,
+                    outputNode: sidechainInput,
+                    nodes: [sidechainInput],
+                };
+                strip.deviceEntries = [
+                    {
+                        deviceId: 'compressor-1',
+                        deviceType: 'builtin-sidechain-compressor',
+                        contributesAudio: true,
+                        node,
+                        strategy: {
+                            node,
+                            acceptsNotes: false,
+                            setParam: vi.fn<(name: string, value: number) => void>(),
+                            resolveOfflineAutomation: () => null,
+                        },
+                    },
+                ];
+            }
+            stripsByTrack.set(track.id, strip);
+            return Promise.resolve(strip);
+        });
+
+        await renderOffline(4);
+
+        expect(mocks.scheduleTrackClips.mock.calls.map(([input]) => input.track.id)).toContain('kick');
+        const kickStrip = stripsByTrack.get('kick')!;
+        expect(connectsThroughGains(kickStrip.outputNode, createdContexts[0]!.destination)).toBe(false);
+        expect(kickStrip.preFaderTap.connect).toHaveBeenCalledWith(createdContexts[0]!.delays[0]);
+        const keyEdge = createdContexts[0]!.gains.find((gain) =>
+            gain.connect.mock.calls.some((call) => call[0] === sidechainInput && call[1] === 0 && call[2] === 1)
+        );
+        expect(keyEdge).toBeDefined();
+        const reverbStrip = stripsByTrack.get('reverb')!;
+        expect(connectsThroughGains(kickStrip.outputNode, reverbStrip.inputNode)).toBe(false);
+    });
+
+    it('schedules a muted frozen pre-fader sidechain source so its preFaderTap feeds the compressor key', async () => {
+        const kick = TrackDummy.create({
+            id: 'kick-frozen',
+            muted: true,
+            frozen: true,
+            frozenBufferId: 'frozen-kick-buf',
+        });
+        const bass = TrackDummy.create({
+            id: 'bass',
+            devices: [{ id: 'compressor-1', type: 'builtin-sidechain-compressor', bypassed: false } as never],
+        });
+        const sidechainInput = { numberOfInputs: 2 } as AudioNode;
+        mocks.sidechainStore.value.routes = [
+            {
+                id: 'route-frozen-key',
+                sourceTrackId: kick.id,
+                targetTrackId: bass.id,
+                targetDeviceId: 'compressor-1',
+                targetParameterId: 'sc-comp-threshold',
+                gain: 1,
+                tap: 'pre-fader',
+            },
+        ];
+        mocks.resolveRenderContext.mockReturnValue(
+            makeContext({ tracks: { tracks: [kick, bass] } as unknown as TrackStoreState })
+        );
+        const stripsByTrack = new Map<string, OfflineTrackStrip>();
+        mocks.createOfflineTrackStrip.mockImplementation((_ctx: OfflineAudioContext, track: Track) => {
+            const strip = makeStrip(track.id);
+            if (track.id === bass.id) {
+                const node: DeviceNodeEntry['node'] = {
+                    inputNode: sidechainInput,
+                    outputNode: sidechainInput,
+                    nodes: [sidechainInput],
+                };
+                strip.deviceEntries = [
+                    {
+                        deviceId: 'compressor-1',
+                        deviceType: 'builtin-sidechain-compressor',
+                        contributesAudio: true,
+                        node,
+                        strategy: {
+                            node,
+                            acceptsNotes: false,
+                            setParam: vi.fn<(name: string, value: number) => void>(),
+                            resolveOfflineAutomation: () => null,
+                        },
+                    },
+                ];
+            }
+            stripsByTrack.set(track.id, strip);
+            return Promise.resolve(strip);
+        });
+
+        await renderOffline(4);
+
+        expect(mocks.scheduleTrackClips.mock.calls.map(([input]) => input.track.id)).toEqual(['bass', 'kick-frozen']);
+        const kickStrip = stripsByTrack.get('kick-frozen')!;
+        expect(kickStrip.preFaderTap.connect).toHaveBeenCalledWith(createdContexts[0]!.delays[0]);
     });
 });

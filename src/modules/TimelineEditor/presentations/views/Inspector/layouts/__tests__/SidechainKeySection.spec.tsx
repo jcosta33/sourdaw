@@ -148,6 +148,7 @@ function makeRoute(id: string, sourceTrackId: string, overrides: Partial<Sidecha
         targetDeviceId: 'sc-1',
         targetParameterId: 'threshold',
         gain: 0.75,
+        tap: 'pre-fader',
         ...overrides,
     };
 }
@@ -162,6 +163,7 @@ function removePayload(route: SidechainRoute) {
             targetDeviceId: route.targetDeviceId,
             targetParameterId: route.targetParameterId,
             gain: route.gain,
+            tap: route.tap,
         },
     };
 }
@@ -211,7 +213,7 @@ describe('SidechainKeySection', () => {
             { value: 'synth', text: 'Synth', disabled: false },
             { value: 'bus-1', text: 'Drum Bus', disabled: false },
         ]);
-        expect(status).toHaveTextContent('No key connected. Choose a track to trigger gain reduction (post-fader).');
+        expect(status).toHaveTextContent('No key connected. Choose a track to trigger gain reduction.');
     });
 
     it('annotates disabled candidate tracks without disabling selection', () => {
@@ -277,7 +279,7 @@ describe('SidechainKeySection', () => {
         expect(drumsOption?.disabled).toBe(false);
         expect(synthOption?.disabled).toBe(true);
         expect(synthOption?.textContent).toBe('Synth (Target track is frozen)');
-        expect(status).toHaveTextContent('Connected: Drums (post-fader)');
+        expect(status).toHaveTextContent('Connected: Drums (pre-fader)');
         expect(status).toHaveTextContent('Target track is frozen');
     });
 
@@ -351,7 +353,7 @@ describe('SidechainKeySection', () => {
         const select = screen.getByTestId('sidechain-key-select');
         expect(select).toHaveValue('deleted-track');
         expect(screen.getByRole('option', { name: 'Missing track' })).toHaveAttribute('value', 'deleted-track');
-        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Missing track (post-fader)');
+        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Missing track (pre-fader)');
     });
 
     it('dispatches exact add, remove, switch, and no-op actions with project identity guard', () => {
@@ -417,7 +419,7 @@ describe('SidechainKeySection', () => {
         expect(select).toHaveValue('');
         expect(select).toHaveAttribute('aria-describedby', status.getAttribute('id'));
         expect(screen.getByRole('option', { name: 'Multiple sources (select one to replace)' })).toBeInTheDocument();
-        expect(status).toHaveTextContent('Connected: Drums, Synth (post-fader)');
+        expect(status).toHaveTextContent('Connected: Drums, Synth (pre-fader)');
 
         // Disconnect single route
         fireEvent.click(screen.getByRole('button', { name: 'Disconnect Synth sidechain key' }));
@@ -513,9 +515,100 @@ describe('SidechainKeySection', () => {
         render(<SidechainKeySection trackId="bass" deviceId="sc-1" />);
 
         expect(screen.getByRole('status')).toHaveTextContent(
-            'Connected: Drums, Synth (post-fader) — Target track is frozen. Disconnect or Clear all to remove routes.'
+            'Connected: Drums, Synth (pre-fader) — Target track is frozen. Disconnect or Clear all to remove routes.'
         );
         expect(screen.getByRole('button', { name: 'Clear all' })).not.toBeDisabled();
         expect(screen.getByRole('button', { name: 'Disconnect Drums sidechain key' })).not.toBeDisabled();
+    });
+
+    it('renders Tap Point selector for sole route and dispatches atomic tap switch', () => {
+        const route = makeRoute('r-1', 'drums', { tap: 'pre-fader' });
+        mocks.routes = [route];
+
+        render(<SidechainKeySection trackId="bass" deviceId="sc-1" />);
+
+        const tapSelect = screen.getByTestId('sidechain-tap-select');
+        expect(screen.getByLabelText('Tap Point')).toBe(tapSelect);
+        expect(tapSelect).toHaveValue('pre-fader');
+        expect(tapSelect).not.toBeDisabled();
+
+        // No-op when selecting current tap
+        fireEvent.change(tapSelect, { target: { value: 'pre-fader' } });
+        expect(mocks.executeUserAppActionBatch).not.toHaveBeenCalled();
+
+        // Switch pre-fader -> post-fader
+        fireEvent.change(tapSelect, { target: { value: 'post-fader' } });
+        expect(mocks.executeUserAppActionBatch).toHaveBeenCalledTimes(1);
+        const [actions, options] = mocks.executeUserAppActionBatch.mock.calls[0]!;
+        expect(actions).toEqual([
+            removePayload(route),
+            {
+                type: 'addSidechainRoute',
+                payload: {
+                    sourceTrackId: route.sourceTrackId,
+                    targetTrackId: route.targetTrackId,
+                    routeId: route.id,
+                    targetDeviceId: route.targetDeviceId,
+                    targetParameterId: route.targetParameterId,
+                    gain: route.gain,
+                    tap: 'post-fader',
+                },
+            },
+        ]);
+        expect(options?.groupLabel).toBe('Change sidechain tap point');
+        expect(options?.shouldExecute?.()).toBe(true);
+        mocks.projectIdentity = 'project-2';
+        expect(options?.shouldExecute?.()).toBe(false);
+    });
+
+    it('disables tap point selector when target or source track is frozen or has locked clips', () => {
+        mocks.routes = [makeRoute('r-1', 'drums')];
+        mocks.tracks[1] = makeTrack('drums', 'Drums', { frozen: true });
+
+        const { rerender } = render(<SidechainKeySection trackId="bass" deviceId="sc-1" />);
+        expect(screen.getByTestId('sidechain-tap-select')).toBeDisabled();
+
+        mocks.tracks[1] = makeTrack('drums', 'Drums', { clips: [makeLockedClip('lock-src', 'drums')] });
+        rerender(<SidechainKeySection trackId="bass" deviceId="sc-1" />);
+        expect(screen.getByTestId('sidechain-tap-select')).toBeDisabled();
+
+        mocks.tracks[1] = makeTrack('drums', 'Drums');
+        mocks.tracks[0] = makeTrack('bass', 'Bass', { frozen: true });
+        rerender(<SidechainKeySection trackId="bass" deviceId="sc-1" />);
+        expect(screen.getByTestId('sidechain-tap-select')).toBeDisabled();
+    });
+
+    it('renders per-route tap point selectors in multi-route mode', () => {
+        const routeA = makeRoute('r-a', 'drums', { tap: 'pre-fader' });
+        const routeB = makeRoute('r-b', 'synth', { tap: 'post-fader' });
+        mocks.routes = [routeA, routeB];
+
+        render(<SidechainKeySection trackId="bass" deviceId="sc-1" />);
+
+        expect(screen.getByRole('status')).toHaveTextContent('Connected: Drums (pre-fader), Synth (post-fader)');
+        const selectA = screen.getByTestId('sidechain-tap-select-r-a');
+        const selectB = screen.getByTestId('sidechain-tap-select-r-b');
+        expect(selectA).toHaveValue('pre-fader');
+        expect(selectB).toHaveValue('post-fader');
+
+        fireEvent.change(selectB, { target: { value: 'pre-fader' } });
+        expect(mocks.executeUserAppActionBatch).toHaveBeenCalledTimes(1);
+        const [actions, options] = mocks.executeUserAppActionBatch.mock.calls[0]!;
+        expect(actions).toEqual([
+            removePayload(routeB),
+            {
+                type: 'addSidechainRoute',
+                payload: {
+                    sourceTrackId: routeB.sourceTrackId,
+                    targetTrackId: routeB.targetTrackId,
+                    routeId: routeB.id,
+                    targetDeviceId: routeB.targetDeviceId,
+                    targetParameterId: routeB.targetParameterId,
+                    gain: routeB.gain,
+                    tap: 'pre-fader',
+                },
+            },
+        ]);
+        expect(options?.groupLabel).toBe('Change sidechain tap point');
     });
 });
