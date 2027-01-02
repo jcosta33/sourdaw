@@ -26,6 +26,7 @@ import {
 import {
     type AudioGraphAddSendCommand,
     type AudioGraphClapAuxReturnCommand,
+    type AudioGraphVst3AuxReturnCommand,
     type AudioGraphCreateBusStripCommand,
     type AudioGraphCreateTrackStripCommand,
     type AudioGraphCreateVcaTrackCommand,
@@ -59,6 +60,7 @@ export type AudioGraphCommand =
     | AudioGraphCreateBusStripCommand
     | AudioGraphSetTrackOutputCommand
     | AudioGraphClapAuxReturnCommand
+    | AudioGraphVst3AuxReturnCommand
     | AudioGraphSavedDetectorCommand
     | AudioGraphSetTrackInputMonitoringCommand
     | AudioGraphReleaseTrackInputCarrierCommand

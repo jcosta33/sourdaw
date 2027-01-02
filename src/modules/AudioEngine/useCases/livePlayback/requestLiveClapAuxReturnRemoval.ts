@@ -131,11 +131,12 @@ async function submitLiveRemoval(bound: BoundReturn, checkAdmission: () => strin
         admission,
         backend,
     } = bound;
+    const kind = 'portName' in bound.route ? 'disconnect-vst3-aux-return' : 'disconnect-clap-aux-return';
     const batch = {
         schemaVersion: 1,
         commands: [
             {
-                kind: 'disconnect-clap-aux-return',
+                kind,
                 busId,
                 engineIncarnation: admission.engineIncarnation,
                 connectedBatch: admission.connectedBatch,

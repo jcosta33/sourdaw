@@ -35,13 +35,19 @@ function stillOwnsReturn(route: ClapAuxReturn, witness: ReturnType<typeof readCl
     );
 }
 
-async function detachStagedReturn(backend: AudioGraphBackend, busId: string, engineIncarnation: string): Promise<void> {
+async function detachStagedReturn(
+    backend: AudioGraphBackend,
+    route: ClapAuxReturn,
+    engineIncarnation: string
+): Promise<void> {
+    const kind = 'portName' in route ? 'disconnect-vst3-aux-return' : 'disconnect-clap-aux-return';
+    const format = 'portName' in route ? 'VST3' : 'CLAP';
     const result = await backend.apply({
         schemaVersion: 1,
-        commands: [{ kind: 'disconnect-clap-aux-return', busId, engineIncarnation }],
+        commands: [{ kind, busId: route.busId, engineIncarnation }],
     });
     if (result.application !== 'applied') {
-        throw new Error(`The staged CLAP return could not be released. ${result.reason}`);
+        throw new Error(`The staged ${format} return could not be released. ${result.reason}`);
     }
 }
 
@@ -59,28 +65,44 @@ async function admitReturn(backend: AudioGraphBackend, topology: AudioGraphApply
     }
 
     if (!witness) {
-        refuse('Select the auxiliary output on the currently loaded CLAP instrument.');
+        refuse(
+            'portName' in route
+                ? 'Select the auxiliary output on the currently loaded VST3 instrument.'
+                : 'Select the auxiliary output on the currently loaded CLAP instrument.'
+        );
         return;
     }
     if (!(await waitForNativeMonitorFence(topology, ownsSelection, (position) => !position.playing))) {
         refuse('The native graph did not settle while stopped.');
         return;
     }
+    const connectCommand =
+        'portName' in route
+            ? ({
+                  kind: 'connect-vst3-aux-return',
+                  sourceTrackId: route.sourceTrackId,
+                  busId: route.busId,
+                  source: {
+                      deviceId: route.deviceId,
+                      instanceId: witness.instanceId,
+                      layoutWitness: witness.layoutWitness,
+                      portName: route.portName,
+                  },
+              } as const)
+            : ({
+                  kind: 'connect-clap-aux-return',
+                  sourceTrackId: route.sourceTrackId,
+                  busId: route.busId,
+                  source: {
+                      deviceId: route.deviceId,
+                      instanceId: witness.instanceId,
+                      layoutWitness: witness.layoutWitness,
+                      portId: route.portId,
+                  },
+              } as const);
     const result = await backend.apply({
         schemaVersion: 1,
-        commands: [
-            {
-                kind: 'connect-clap-aux-return',
-                sourceTrackId: route.sourceTrackId,
-                busId: route.busId,
-                source: {
-                    deviceId: route.deviceId,
-                    instanceId: witness.instanceId,
-                    layoutWitness: witness.layoutWitness,
-                    portId: route.portId,
-                },
-            },
-        ],
+        commands: [connectCommand],
     });
     if (result.application !== 'applied') {
         refuse(result.reason);
@@ -105,7 +127,7 @@ async function admitReturn(backend: AudioGraphBackend, topology: AudioGraphApply
     // Start owns the session queue through this cleanup. A newer project
     // selection can suppress status publication but cannot take this edge.
     if (result.engineIncarnation) {
-        await detachStagedReturn(backend, busId, result.engineIncarnation);
+        await detachStagedReturn(backend, route, result.engineIncarnation);
     }
     refuse(refusalForReadiness(readiness));
 }
@@ -145,6 +167,6 @@ export async function admitNativeClapAuxReturn(
             return;
         }
         setNativeClapAuxReturnStatus(stale.route.busId, undefined);
-        await detachStagedReturn(backend, stale.route.busId, stale.admission.engineIncarnation);
+        await detachStagedReturn(backend, stale.route, stale.admission.engineIncarnation);
     }
 }

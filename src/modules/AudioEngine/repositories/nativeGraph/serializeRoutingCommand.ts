@@ -9,6 +9,8 @@ import { type NativeDetectorWireCommand, serializeSavedDetectorCommand } from '.
 export const ROUTE_COMMAND_KINDS = [
     'connect-clap-aux-return',
     'disconnect-clap-aux-return',
+    'connect-vst3-aux-return',
+    'disconnect-vst3-aux-return',
     'connect-clap-detector',
     'connect-vst3-detector',
     'set-track-output',
@@ -22,10 +24,17 @@ export const ROUTE_COMMAND_SET: ReadonlySet<AudioGraphCommand['kind']> = new Set
 export type NativeRoutingWireCommand =
     | Extract<
           AudioGraphCommand,
-          { kind: 'connect-clap-aux-return' | 'disconnect-clap-aux-return'; connectedBatch?: never }
+          {
+              kind:
+                  | 'connect-clap-aux-return'
+                  | 'disconnect-clap-aux-return'
+                  | 'connect-vst3-aux-return'
+                  | 'disconnect-vst3-aux-return';
+              connectedBatch?: never;
+          }
       >
     | Readonly<{
-          kind: 'disconnect-live-clap-aux-return';
+          kind: 'disconnect-live-clap-aux-return' | 'disconnect-live-vst3-aux-return';
           busId: string;
           engineIncarnation: string;
           connectedBatch: number;
@@ -56,6 +65,20 @@ export function serializeRoutingCommand(command: AudioGraphRoutingCommand): Nati
         case 'disconnect-clap-aux-return':
             if (command.connectedBatch !== undefined) {
                 return { ...command, kind: 'disconnect-live-clap-aux-return' };
+            }
+            return command;
+        case 'connect-vst3-aux-return': {
+            const { deviceId, instanceId, layoutWitness, portName } = command.source;
+            return {
+                kind: 'connect-vst3-aux-return',
+                sourceTrackId: command.sourceTrackId,
+                busId: command.busId,
+                source: { deviceId, instanceId, layoutWitness, portName },
+            };
+        }
+        case 'disconnect-vst3-aux-return':
+            if (command.connectedBatch !== undefined) {
+                return { ...command, kind: 'disconnect-live-vst3-aux-return' };
             }
             return command;
         case 'connect-clap-detector':

@@ -16,6 +16,7 @@
 //! takes owned arguments and is never reachable from the render callback.
 
 mod gpu;
+mod project_take;
 mod windows;
 
 use std::sync::{Arc, Mutex, RwLock};
@@ -35,7 +36,13 @@ use crate::host::runtime_scope::{RuntimeScope, RuntimeScopeRefusal};
 use crate::NativeSingletons;
 
 pub use gpu::gpu_memory_budget;
+pub use project_take::{
+    GroupedProjectTakeWireResult, GroupedProjectTakeWireTrack, ProjectTakeWireResult,
+};
 
+use project_take::{
+    GroupedProjectTakeWireRequest, GroupedProjectTakeWireSelection, ProjectTakeWireRequest,
+};
 use windows::{JsWindowCallbacks, JsWindowHost, PluginWindowHostCallbacks};
 
 use daw_core::{PluginId, PluginInstanceId};
@@ -66,65 +73,6 @@ pub struct DenoiseAudioResult {
     pub samples: Buffer,
     pub noise_floor_db: f64,
     pub processing_time_ms: i64,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ProjectTakeWireRequest {
-    first_frame: u64,
-    frame_count: u32,
-    endpoints: Vec<ProjectTakeWireEndpoint>,
-    wav_path: Option<String>,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ProjectTakeWireEndpoint {
-    endpoint: String,
-    left: u32,
-    right: u32,
-}
-
-/// Ordered left/right pairs, each channel encoded as f32 little-endian bytes.
-#[napi(object)]
-pub struct ProjectTakeWireResult {
-    pub first_frame: f64,
-    pub channels: Vec<Buffer>,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct GroupedProjectTakeWireRequest {
-    first_frame: u64,
-    frame_count: u32,
-    routes: Vec<GroupedProjectTakeWireRoute>,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct GroupedProjectTakeWireRoute {
-    track_id: String,
-    endpoint: String,
-    selection: GroupedProjectTakeWireSelection,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum GroupedProjectTakeWireSelection {
-    Mono { channel: u32 },
-    Stereo { left: u32, right: u32 },
-}
-
-#[napi(object)]
-pub struct GroupedProjectTakeWireTrack {
-    pub track_id: String,
-    pub channels: Vec<Buffer>,
-}
-
-#[napi(object)]
-pub struct GroupedProjectTakeWireResult {
-    pub first_frame: f64,
-    pub tracks: Vec<GroupedProjectTakeWireTrack>,
 }
 
 fn json<Payload: Serialize>(payload: Payload) -> Result<Value> {
@@ -1054,6 +1002,14 @@ impl SourdawNative {
     #[napi]
     pub async fn read_clap_aux_outputs(&self, instance_id: String) -> Result<Value> {
         json(reason(commands::plugins::read_clap_aux_outputs(
+            &instance_id,
+            &self.singletons.app_state,
+        ))?)
+    }
+
+    #[napi]
+    pub async fn read_vst3_aux_outputs(&self, instance_id: String) -> Result<Value> {
+        json(reason(commands::plugins::read_vst3_aux_outputs(
             &instance_id,
             &self.singletons.app_state,
         ))?)

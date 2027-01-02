@@ -510,6 +510,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     return {
         captureExternalPluginAttachment: () => null,
         listClapAuxOutputs: vi.fn().mockResolvedValue({ outputs: [], reason: 'The plug-in is not loaded.' }),
+        listVst3AuxOutputs: vi.fn().mockResolvedValue({ outputs: [], reason: 'The plug-in is not loaded.' }),
         refreshExternalPluginTails: vi.fn(async () => {}),
         isFaustModule: actual.isFaustModule,
         findScannedPluginForDevice: actual.findScannedPluginForDevice,

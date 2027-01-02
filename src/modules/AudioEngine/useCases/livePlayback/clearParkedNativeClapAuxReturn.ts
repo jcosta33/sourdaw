@@ -23,11 +23,10 @@ export function clearParkedNativeClapAuxReturn(previous: ClapAuxReturn): Promise
         ) {
             return;
         }
+        const kind = 'portName' in previous ? 'disconnect-vst3-aux-return' : 'disconnect-clap-aux-return';
         const result = await backend.apply({
             schemaVersion: 1,
-            commands: [
-                { kind: 'disconnect-clap-aux-return', busId, engineIncarnation: status.admission.engineIncarnation },
-            ],
+            commands: [{ kind, busId, engineIncarnation: status.admission.engineIncarnation }],
         });
         if (result.application === 'applied' && readNativeClapAuxReturnStatus(busId) === status) {
             setNativeClapAuxReturnStatus(busId, undefined);

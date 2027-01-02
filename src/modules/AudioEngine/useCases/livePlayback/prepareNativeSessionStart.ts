@@ -150,7 +150,9 @@ function createSessionBackend(
 function captureNativeAdmission(batch: AudioGraphCommandBatch): (() => void) | undefined {
     if (
         batch.commands.some(
-            (command) => command.kind === 'disconnect-clap-aux-return' && command.connectedBatch !== undefined
+            (command) =>
+                (command.kind === 'disconnect-clap-aux-return' || command.kind === 'disconnect-vst3-aux-return') &&
+                command.connectedBatch !== undefined
         )
     ) {
         return readLiveClapAuxReturnRemovalAdmission(batch);

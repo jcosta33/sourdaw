@@ -37,7 +37,7 @@ export function refuseUnsupportedClapAuxReturn(
             )
         ) {
             throw createExportError(
-                `Audio export cannot include the CLAP auxiliary return on ${bus.name}. Disconnect it in that Bus input before exporting.`
+                `Audio export cannot include the ${'portName' in route ? 'VST3' : 'CLAP'} auxiliary return on ${bus.name}. Disconnect it in that Bus input before exporting.`
             );
         }
     }

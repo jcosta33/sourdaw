@@ -115,6 +115,7 @@ export type {
     AudioGraphSetTrackOutputCommand,
     AudioGraphSetTrackInputMonitoringCommand,
     AudioGraphClapAuxReturnCommand,
+    AudioGraphVst3AuxReturnCommand,
     AudioGraphConnectClapDetectorCommand,
     AudioGraphConnectVst3DetectorCommand,
     AudioGraphSavedDetectorCommand,

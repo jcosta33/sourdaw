@@ -11,6 +11,8 @@ const UNSUPPORTED_COMMAND_REASONS: Partial<Record<AudioGraphCommand['kind'], str
     'remove-device': 'an offline render builds each device chain once, at strip creation',
     'connect-clap-aux-return': 'CLAP auxiliary returns require native desktop playback',
     'disconnect-clap-aux-return': 'CLAP auxiliary returns require native desktop playback',
+    'connect-vst3-aux-return': 'VST3 auxiliary returns require native desktop playback',
+    'disconnect-vst3-aux-return': 'VST3 auxiliary returns require native desktop playback',
     'connect-clap-detector': 'Hosted plugin detector routes require native desktop offline rendering',
     'connect-vst3-detector': 'Hosted plugin detector routes require native desktop offline rendering',
     'clear-clips': 'an offline render schedules each clip once and never re-places a programme',

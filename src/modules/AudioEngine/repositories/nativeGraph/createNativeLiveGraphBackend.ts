@@ -133,7 +133,13 @@ async function submitGraphCommands(
     try {
         return await transport.applyGraphCommands({ batch });
     } catch (error) {
-        if (batch.commands.some((command) => command.kind === 'disconnect-live-clap-aux-return')) {
+        if (
+            batch.commands.some(
+                (command) =>
+                    command.kind === 'disconnect-live-clap-aux-return' ||
+                    command.kind === 'disconnect-live-vst3-aux-return'
+            )
+        ) {
             // The callback could have detached the return before the IPC response failed.
             throw new UnconfirmedLiveDisconnect(error);
         }
@@ -143,7 +149,9 @@ async function submitGraphCommands(
 
 function canRejectAfterMaterialClosed(batch: AudioGraphCommandBatch): boolean {
     return !batch.commands.some(
-        (command) => command.kind === 'disconnect-clap-aux-return' && command.connectedBatch !== undefined
+        (command) =>
+            (command.kind === 'disconnect-clap-aux-return' || command.kind === 'disconnect-vst3-aux-return') &&
+            command.connectedBatch !== undefined
     );
 }
 

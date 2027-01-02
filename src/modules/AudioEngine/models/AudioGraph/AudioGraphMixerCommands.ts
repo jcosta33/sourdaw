@@ -99,6 +99,32 @@ export type AudioGraphClapAuxReturnCommand =
           connectedBatch: number;
       }>;
 
+export type AudioGraphVst3AuxReturnCommand =
+    | Readonly<{
+          kind: 'connect-vst3-aux-return';
+          sourceTrackId: string;
+          busId: string;
+          source: Readonly<{ deviceId: string; instanceId: string; portName: string; layoutWitness: string }>;
+      }>
+    | Readonly<{
+          kind: 'disconnect-vst3-aux-return';
+          busId?: never;
+          engineIncarnation?: never;
+          connectedBatch?: never;
+      }>
+    | Readonly<{
+          kind: 'disconnect-vst3-aux-return';
+          busId: string;
+          engineIncarnation: string;
+          connectedBatch?: never;
+      }>
+    | Readonly<{
+          kind: 'disconnect-vst3-aux-return';
+          busId: string;
+          engineIncarnation: string;
+          connectedBatch: number;
+      }>;
+
 export type AudioGraphConnectClapDetectorCommand = Readonly<{
     kind: 'connect-clap-detector';
     sourceStripId: AudioGraphStripId;

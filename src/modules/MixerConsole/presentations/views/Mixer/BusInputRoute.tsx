@@ -72,7 +72,12 @@ function readSelectedReturnStatus(
     if (native?.reason && clapAuxReturnKey(native.route) === clapAuxReturnKey(selected) && native.witness === witness) {
         return native.reason;
     }
-    return witness ? null : 'Select an output on the currently loaded CLAP instrument.';
+    if (witness) {
+        return null;
+    }
+    return 'portName' in selected
+        ? 'Select an output on the currently loaded VST3 instrument.'
+        : 'Select an output on the currently loaded CLAP instrument.';
 }
 
 type NativeReturn = ReturnType<typeof readNativeClapAuxReturnStatus>;
@@ -124,6 +129,7 @@ function readBusInputStatus(
 function BusInputMenu({
     busName,
     inputLabel,
+    disconnectLabel,
     hasReturn,
     canDisconnectWhilePlaying,
     stopped,
@@ -134,6 +140,7 @@ function BusInputMenu({
 }: {
     busName: string;
     inputLabel: string;
+    disconnectLabel: string;
     hasReturn: boolean;
     canDisconnectWhilePlaying: boolean;
     stopped: boolean;
@@ -166,14 +173,14 @@ function BusInputMenu({
                             // Unavailable here, "Default" is the input the bus is on.
                             className={hasReturn ? undefined : READABLE_WHEN_UNAVAILABLE_CLASS_NAME}
                         >
-                            {hasReturn ? 'Disconnect CLAP return' : 'Default'}
+                            {hasReturn ? disconnectLabel : 'Default'}
                         </DropdownMenuItem>
                         {outputMenuItems(choices, onSelect)}
                     </>
                 ) : (
                     <>
                         {canDisconnectWhilePlaying && (
-                            <DropdownMenuItem onSelect={() => onSelect(null)}>Disconnect CLAP return</DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => onSelect(null)}>{disconnectLabel}</DropdownMenuItem>
                         )}
                         <DropdownMenuItem disabled className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>
                             {canDisconnectWhilePlaying
@@ -256,7 +263,11 @@ export function BusInputRoute({
         });
     }
 
-    const inputLabel = displayed ? (witness?.name ?? 'CLAP return') : 'Default';
+    const inputLabel = displayed
+        ? (witness?.name ?? ('portName' in displayed ? displayed.portName : 'CLAP return'))
+        : 'Default';
+    const disconnectLabel =
+        selected && 'portName' in selected ? 'Disconnect VST3 return' : 'Disconnect CLAP return';
     return (
         <>
             <MixerMicroReadout
@@ -265,6 +276,7 @@ export function BusInputRoute({
                     <BusInputMenu
                         busName={busName}
                         inputLabel={inputLabel}
+                        disconnectLabel={disconnectLabel}
                         hasReturn={selected !== null}
                         canDisconnectWhilePlaying={liveSelection !== undefined}
                         stopped={stopped}

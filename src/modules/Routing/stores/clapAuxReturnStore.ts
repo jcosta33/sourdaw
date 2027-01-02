@@ -33,33 +33,65 @@ function isDeclaredPortId(value: unknown): boolean {
     return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 0xffffffff;
 }
 
-const STABLE_ROUTE_FIELDS = Object.entries({
+type ClapReturnRoute = Extract<ClapAuxReturn, { portId: number }>;
+type Vst3ReturnRoute = Extract<ClapAuxReturn, { portName: string }>;
+
+const STABLE_CLAP_ROUTE_FIELDS = Object.entries({
     sourceTrackId: isNonEmptyId,
     deviceId: isNonEmptyId,
     pluginId: isNonEmptyId,
     direction: (value) => value === 'output',
     portId: isDeclaredPortId,
     busId: isNonEmptyId,
-} satisfies Record<keyof ClapAuxReturn, (value: unknown) => boolean>);
+} satisfies Record<keyof ClapReturnRoute, (value: unknown) => boolean>);
+
+const STABLE_VST3_ROUTE_FIELDS = Object.entries({
+    sourceTrackId: isNonEmptyId,
+    deviceId: isNonEmptyId,
+    pluginId: isNonEmptyId,
+    direction: (value) => value === 'output',
+    portName: isNonEmptyId,
+    busId: isNonEmptyId,
+} satisfies Record<keyof Vst3ReturnRoute, (value: unknown) => boolean>);
+
+function matchesRouteFields(
+    value: Record<string, unknown>,
+    fields: readonly (readonly [string, (value: unknown) => boolean])[]
+): boolean {
+    return (
+        Reflect.ownKeys(value).length === fields.length &&
+        fields.every(([key, isValid]) => Object.hasOwn(value, key) && isValid(value[key]))
+    );
+}
 
 export function isClapAuxReturn(value: unknown): value is ClapAuxReturn {
     return (
         isRecord(value) &&
-        Reflect.ownKeys(value).length === STABLE_ROUTE_FIELDS.length &&
-        STABLE_ROUTE_FIELDS.every(([key, isValid]) => Object.hasOwn(value, key) && isValid(value[key]))
+        (matchesRouteFields(value, STABLE_CLAP_ROUTE_FIELDS) || matchesRouteFields(value, STABLE_VST3_ROUTE_FIELDS))
     );
 }
 
 function sameInstrument(left: ClapAuxReturn, right: ClapAuxReturn): boolean {
     return (
+        'portName' in left === 'portName' in right &&
         left.sourceTrackId === right.sourceTrackId &&
         left.deviceId === right.deviceId &&
         left.pluginId === right.pluginId
     );
 }
 
+function samePort(left: ClapAuxReturn, right: ClapAuxReturn): boolean {
+    if ('portName' in left && 'portName' in right) {
+        return left.portName === right.portName;
+    }
+    if (!('portName' in left) && !('portName' in right)) {
+        return left.portId === right.portId;
+    }
+    return false;
+}
+
 function isClapAuxReturnPair(first: ClapAuxReturn, second: ClapAuxReturn): boolean {
-    return first.busId !== second.busId && first.portId !== second.portId && sameInstrument(first, second);
+    return first.busId !== second.busId && !samePort(first, second) && sameInstrument(first, second);
 }
 
 export function isPersistedClapAuxReturn(value: unknown): value is PersistedClapAuxReturn {
@@ -113,14 +145,15 @@ export function readClapAuxReturn(
 
 export function describeClapAuxReturnPairRefusal(route: ClapAuxReturn, routes = getClapAuxReturns()): string | null {
     const siblings = routes.filter((other) => other.busId !== route.busId);
+    const format = 'portName' in route ? 'VST3' : 'CLAP';
     if (siblings.length >= 2) {
         return 'Only two auxiliary returns can be selected.';
     }
     if (siblings.some((other) => !sameInstrument(other, route))) {
-        return 'Select two auxiliary returns on the same CLAP instrument.';
+        return `Select two auxiliary returns on the same ${format} instrument.`;
     }
-    if (siblings.some((other) => other.portId === route.portId)) {
-        return 'This CLAP output is already assigned to another Bus.';
+    if (siblings.some((other) => samePort(other, route))) {
+        return `This ${format} output is already assigned to another Bus.`;
     }
     return null;
 }
@@ -257,7 +290,8 @@ function readOwnedRoute(
     }
     const id = owner[1];
     const { backend, heads } = storage;
-    return STABLE_ROUTE_FIELDS.every(([field]) => backend.getAll(id, field, heads).length === 1) ? id : null;
+    const fields = 'portName' in expected ? STABLE_VST3_ROUTE_FIELDS : STABLE_CLAP_ROUTE_FIELDS;
+    return fields.every(([field]) => backend.getAll(id, field, heads).length === 1) ? id : null;
 }
 
 function readSlotBusOwners(

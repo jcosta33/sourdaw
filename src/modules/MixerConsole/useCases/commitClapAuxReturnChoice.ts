@@ -1,6 +1,6 @@
 import { readNativeClapAuxReturnStatus } from '#/modules/AudioEngine/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
-import { listClapAuxOutputs } from '#/modules/PluginHost/useCases';
+import { listClapAuxOutputs, listVst3AuxOutputs } from '#/modules/PluginHost/useCases';
 import { clapAuxReturnKey, readClapAuxReturnInstance } from '#/modules/Routing/stores';
 import {
     describeClapAuxReturnEndpointRefusal,
@@ -16,12 +16,26 @@ type Choice = Awaited<ReturnType<typeof listClapAuxReturnChoices>>[number];
 
 export const stoppedClapAuxReturnReason = 'Stop playback to change the Bus input.';
 
-function isSelectionCurrent(
+function isVst3SelectionCurrent(
+    selection: NonNullable<Choice['selection']>,
+    outputs: Awaited<ReturnType<typeof listVst3AuxOutputs>>['outputs']
+): boolean {
+    const { route, instanceId, layoutWitness, isCurrentProject } = selection;
+    return (
+        'portName' in route &&
+        isCurrentProject() &&
+        readClapAuxReturnInstance(route) === instanceId &&
+        outputs.some((output) => output.portName === route.portName && output.layoutWitness === layoutWitness)
+    );
+}
+
+function isClapSelectionCurrent(
     selection: NonNullable<Choice['selection']>,
     outputs: Awaited<ReturnType<typeof listClapAuxOutputs>>['outputs']
 ): boolean {
     const { route, instanceId, layoutWitness, isCurrentProject } = selection;
     return (
+        !('portName' in route) &&
         isCurrentProject() &&
         readClapAuxReturnInstance(route) === instanceId &&
         outputs.some((output) => output.portId === route.portId && output.layoutWitness === layoutWitness)
@@ -85,12 +99,22 @@ async function commitStoppedClapAuxReturnChoice(choice: Choice | null, busId: st
         return choice.reason ?? 'The selected CLAP output is unavailable.';
     }
     const { route, instanceId, layoutWitness, name } = selection;
-    const { outputs, reason } = await listClapAuxOutputs(instanceId);
-    if (!isTransportIdle()) {
-        return stoppedClapAuxReturnReason;
-    }
-    if (!isSelectionCurrent(selection, outputs)) {
-        return reason ?? 'The selected CLAP output changed. Open the Bus input and select it again.';
+    if ('portName' in route) {
+        const { outputs, reason } = await listVst3AuxOutputs(instanceId);
+        if (!isTransportIdle()) {
+            return stoppedClapAuxReturnReason;
+        }
+        if (!isVst3SelectionCurrent(selection, outputs)) {
+            return reason ?? 'The selected VST3 output changed. Open the Bus input and select it again.';
+        }
+    } else {
+        const { outputs, reason } = await listClapAuxOutputs(instanceId);
+        if (!isTransportIdle()) {
+            return stoppedClapAuxReturnReason;
+        }
+        if (!isClapSelectionCurrent(selection, outputs)) {
+            return reason ?? 'The selected CLAP output changed. Open the Bus input and select it again.';
+        }
     }
     if (clapAuxReturnKey(getClapAuxReturn(busId, options)) !== clapAuxReturnKey(expectedRoute)) {
         return 'The selected CLAP auxiliary return changed. Open the Bus input again.';
