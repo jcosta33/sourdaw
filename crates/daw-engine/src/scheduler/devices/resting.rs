@@ -150,7 +150,7 @@ impl PluginCore {
                 if body.has_modulation() {
                     EffectRestPolicy::AlwaysActive
                 } else {
-                    let min_holdover_secs = if body.is_reverse() { 3.1 } else { 0.6 };
+                    let min_holdover_secs = if body.is_reverse() { 6.1 } else { 0.6 };
                     EffectRestPolicy::QuietHoldover {
                         holdover_frames: body.latency_samples() as usize
                             + (rate * min_holdover_secs).ceil() as usize,
@@ -158,7 +158,7 @@ impl PluginCore {
                 }
             }
             Self::Scoring(_) => EffectRestPolicy::QuietHoldover {
-                holdover_frames: (rate * 1.2).ceil() as usize,
+                holdover_frames: (rate * 1.5).ceil() as usize,
             },
             Self::Bacteria(_) | Self::Levain(_) | Self::Native(_) => EffectRestPolicy::AlwaysActive,
             Self::Fermenter(_)

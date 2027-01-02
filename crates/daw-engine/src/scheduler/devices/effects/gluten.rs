@@ -55,7 +55,9 @@ pub(in crate::scheduler::devices) const GLUTEN_MACRO_KEYS: &[&str] =
 /// handed the callback's own pair has nothing to do with any of them.
 pub struct GlutenBody {
     engine: GlutenEngine,
-    release_ms: f32,
+    vca_release_ms: f32,
+    fet_release_ms: f32,
+    diode_release_ms: f32,
     topology: u8,
     blend_topology: u8,
     blend_amount: f32,
@@ -68,17 +70,33 @@ impl GlutenBody {
     pub(in crate::scheduler::devices) fn new(sample_rate: f32) -> Self {
         Self {
             engine: GlutenEngine::new(sample_rate),
-            release_ms: 800.0,
+            vca_release_ms: 800.0,
+            fet_release_ms: 250.0,
+            diode_release_ms: 800.0,
             topology: 0,
             blend_topology: 1,
             blend_amount: 0.0,
         }
     }
 
+    #[inline]
+    fn topology_release(&self, topology: u8) -> (f32, bool) {
+        match topology {
+            1 => (0.0, true),
+            2 => (self.fet_release_ms, false),
+            3 => (self.diode_release_ms, false),
+            _ => (self.vca_release_ms.max(800.0), false),
+        }
+    }
+
     pub(in crate::scheduler::devices) fn quiet_holdover_frames(&self, sample_rate: f32) -> usize {
-        let opto_active =
-            self.topology == 1 || (self.blend_amount > 0.001 && self.blend_topology == 1);
-        let mut seconds = (self.release_ms.max(800.0) * 0.001 * 5.5 + 0.5).max(2.5);
+        let (mut active_release_ms, mut opto_active) = self.topology_release(self.topology);
+        if self.blend_amount > 0.001 {
+            let (blend_release_ms, blend_opto) = self.topology_release(self.blend_topology);
+            active_release_ms = active_release_ms.max(blend_release_ms);
+            opto_active |= blend_opto;
+        }
+        let mut seconds = (active_release_ms.max(800.0) * 0.001 * 5.5 + 0.5).max(2.5);
         if opto_active {
             seconds = seconds.max(11.5);
         }
@@ -127,7 +145,20 @@ impl GlutenBody {
     pub(in crate::scheduler::devices) fn set_param(&mut self, name: &str, value: f32) {
         if value.is_finite() {
             match name {
-                "release" | "release_ms" => self.release_ms = value.clamp(25.0, 5000.0),
+                "release" | "release_ms" => {
+                    let clamped = value.clamp(25.0, 5000.0);
+                    self.vca_release_ms = clamped;
+                    self.fet_release_ms = clamped;
+                }
+                "recovery" => {
+                    self.diode_release_ms = match value.round().clamp(1.0, 5.0) as u8 {
+                        1 => 50.0,
+                        2 => 100.0,
+                        3 => 400.0,
+                        4 => 800.0,
+                        _ => 1500.0,
+                    };
+                }
                 "topology" => {
                     self.topology = match value as u8 {
                         1 => 1,
@@ -148,12 +179,12 @@ impl GlutenBody {
                 "style" => match value as u8 {
                     1 => {
                         self.topology = 2;
-                        self.release_ms = 250.0;
+                        self.fet_release_ms = 250.0;
                     }
                     2 => self.topology = 1,
                     3 => {
                         self.topology = 0;
-                        self.release_ms = 800.0;
+                        self.vca_release_ms = 800.0;
                     }
                     _ => self.topology = 0,
                 },

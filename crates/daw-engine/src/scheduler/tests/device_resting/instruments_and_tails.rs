@@ -212,7 +212,7 @@ fn effects_finish_full_tails_before_resting() {
     assert!(oven.rest_gate.is_resting());
     assert!(oven.rest_gate.rested_blocks > 0);
 
-    // Gluten: loud burst -> silent input -> stays awake during release window -> rests after 2.5s holdover.
+    // Gluten: loud burst -> silent input -> stays awake during release window -> rests after 4.9s holdover.
     let mut harness = Harness::new(32);
     let burst: Vec<f32> = (0..512)
         .map(|i| 0.8 * (std::f32::consts::TAU * 220.0 * i as f32 / RATE).sin())

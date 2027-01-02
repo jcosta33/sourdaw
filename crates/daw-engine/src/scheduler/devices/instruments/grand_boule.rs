@@ -62,7 +62,7 @@ pub struct GrandBouleBody {
     /// does.
     sostenuto_engaged: bool,
     sample_rate: f32,
-    settle_runs_remaining: u16,
+    settle_frames_remaining: usize,
     #[cfg(test)]
     pub(in crate::scheduler) rested_runs: u64,
 }
@@ -79,15 +79,15 @@ impl GrandBouleBody {
             damper_position: 0.0,
             sostenuto_engaged: false,
             sample_rate,
-            settle_runs_remaining: 0,
+            settle_frames_remaining: 0,
             #[cfg(test)]
             rested_runs: 0,
         }
     }
 
     #[inline]
-    fn settle_runs_for_rate(sample_rate: f32) -> u16 {
-        ((sample_rate.max(1.0) * 0.35) / GRAND_BOULE_RUN_FRAMES as f32).ceil() as u16
+    fn settle_frames_for_rate(sample_rate: f32) -> usize {
+        (sample_rate.max(1.0) * 0.5).ceil() as usize
     }
 
     pub(in crate::scheduler::devices) fn enqueue_preview(
@@ -220,7 +220,7 @@ impl GrandBouleBody {
             }
             if resting_enabled
                 && self.pending_preview_count == 0
-                && self.settle_runs_remaining == 0
+                && self.settle_frames_remaining == 0
                 && self.instance.lifecycle_state() == ProcessLifecycle::SLEEP_CODE
             {
                 #[cfg(test)]
@@ -228,7 +228,8 @@ impl GrandBouleBody {
                     self.rested_runs += 1;
                 }
             } else {
-                self.settle_runs_remaining = self.settle_runs_remaining.saturating_sub(1);
+                self.settle_frames_remaining =
+                    self.settle_frames_remaining.saturating_sub(run_end - rendered);
                 self.render_run(&mut left[rendered..run_end], &mut right[rendered..run_end]);
             }
             rendered = run_end;
@@ -275,7 +276,7 @@ impl GrandBouleBody {
                 }
             }
             MidiChannelMessage::ControlChange { controller, value } => {
-                self.settle_runs_remaining = Self::settle_runs_for_rate(self.sample_rate);
+                self.settle_frames_remaining = Self::settle_frames_for_rate(self.sample_rate);
                 match controller {
                 CC_SUSTAIN_PEDAL => {
                     let position = f32::from(value) / MIDI_CONTROLLER_FULL_SCALE;
@@ -349,7 +350,7 @@ impl GrandBouleBody {
     /// asking for. Reset All Controllers lifts the pedals, which is the state
     /// that made the kill necessary.
     pub(in crate::scheduler::devices) fn control_change(&mut self, event: MidiControlEvent) {
-        self.settle_runs_remaining = Self::settle_runs_for_rate(self.sample_rate);
+        self.settle_frames_remaining = Self::settle_frames_for_rate(self.sample_rate);
         match event.controller {
             CC_SUSTAIN_PEDAL => {
                 self.set_sustain(f32::from(event.value) / MIDI_CONTROLLER_FULL_SCALE)
@@ -481,7 +482,7 @@ impl GrandBouleBody {
     /// ([`BuiltinParamName`]) and the instrument resolves it by comparison,
     /// allocating nothing.
     pub(in crate::scheduler::devices) fn set_param(&mut self, name: &str, value: f32) {
-        self.settle_runs_remaining = Self::settle_runs_for_rate(self.sample_rate);
+        self.settle_frames_remaining = Self::settle_frames_for_rate(self.sample_rate);
         self.instance.set_param(name, value);
     }
 

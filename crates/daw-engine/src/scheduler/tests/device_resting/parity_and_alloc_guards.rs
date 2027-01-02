@@ -74,8 +74,8 @@ fn offline_render_export_parity_between_resting_and_forced_active() {
                 &[
                     (24_000, 60, true),
                     (32_000, 60, false),
-                    (336_000, 64, true),
-                    (344_000, 64, false),
+                    (432_000, 64, true),
+                    (440_000, 64, false),
                 ],
             ))
             .unwrap();
@@ -87,7 +87,7 @@ fn offline_render_export_parity_between_resting_and_forced_active() {
         renderer
             .push(GraphCommand::AddDetachedEffect(
                 201,
-                PluginCore::toaster_with_patch(RATE, &[]),
+                PluginCore::toaster_with_patch(RATE, &patch(&[("pad0_decay", 0.05)])),
                 Some(MidiNoteStore::new()),
             ))
             .unwrap();
@@ -127,8 +127,8 @@ fn offline_render_export_parity_between_resting_and_forced_active() {
                 &[
                     (24_000, 36, true),
                     (30_000, 36, false),
-                    (336_000, 38, true),
-                    (342_000, 38, false),
+                    (432_000, 38, true),
+                    (438_000, 38, false),
                 ],
             ))
             .unwrap();
@@ -166,8 +166,8 @@ fn offline_render_export_parity_between_resting_and_forced_active() {
                 &[
                     (24_000, 84, true),
                     (32_000, 84, false),
-                    (336_000, 86, true),
-                    (344_000, 86, false),
+                    (432_000, 86, true),
+                    (440_000, 86, false),
                 ],
             ))
             .unwrap();
@@ -209,7 +209,7 @@ fn offline_render_export_parity_between_resting_and_forced_active() {
                         42,
                         vec![0.25; 4_000].into(),
                         [].into(),
-                        placement(336_000, 0, 4_000),
+                        placement(432_000, 0, 4_000),
                         ClipPlayback::at_gain(1.0),
                     ),
                 ))
@@ -223,8 +223,8 @@ fn offline_render_export_parity_between_resting_and_forced_active() {
             }))
             .unwrap();
 
-        // 0..0.5s silence, 0.5s..1s notes, 1s..7s silence, 7s..7.5s second burst.
-        let output = renderer.render(360_000);
+        // 0..0.5s silence, 0.5s..1s notes, 1s..9s silence, 9s..9.5s second burst.
+        let output = renderer.render(456_000);
         (output, renderer)
     };
 
@@ -233,7 +233,7 @@ fn offline_render_export_parity_between_resting_and_forced_active() {
     let ((act_l, act_r), _) = build_graph(false, false);
     assert_eq!(rest_l, act_l);
     assert_eq!(rest_r, act_r);
-    assert!(rest_l[336_000..].iter().any(|s| *s != 0.0));
+    assert!(rest_l[432_000..].iter().any(|s| *s != 0.0));
 
     let effects = &rest_renderer.scheduler().effects;
     assert!(matches!(
@@ -355,7 +355,7 @@ fn resting_and_waking_perform_zero_rt_allocations() {
     harness.send(schedule_phrase(30, &[(0, 36, true), (256, 36, false)]));
     harness.send(schedule_phrase(31, &[(0, 84, true), (256, 84, false)]));
 
-    const REST_BLOCKS: usize = 560;
+    const REST_BLOCKS: usize = 960;
     let wake_frame = (REST_BLOCKS * BLOCK) as u64 + 29;
     harness.send(schedule_phrase(
         10,
@@ -380,7 +380,7 @@ fn resting_and_waking_perform_zero_rt_allocations() {
     });
     assert!(left.iter().chain(&right).any(|s| *s != 0.0));
 
-    // Render ~6s of silence through tail decay into full rest.
+    // Render ~10.2s of silence through tail decay into full rest.
     for _ in 0..(REST_BLOCKS - 1) {
         left.fill(0.0);
         right.fill(0.0);
@@ -414,7 +414,7 @@ fn resting_and_waking_perform_zero_rt_allocations() {
         _ => unreachable!(),
     };
     let mut both_resting = false;
-    for _ in 0..800 {
+    for _ in 0..1050 {
         left.fill(0.0);
         right.fill(0.0);
         assert_no_alloc(|| {
@@ -433,6 +433,11 @@ fn resting_and_waking_perform_zero_rt_allocations() {
         }
     }
     assert!(both_resting, "Gluten and GrandBoule must re-enter rest before SetParam wake");
+
+    let boule_before_param_wake = match &effect_by_id(&harness.scheduler.effects, 31).instance {
+        PluginCore::GrandBoule(b) => b.rested_runs,
+        _ => unreachable!(),
+    };
 
     // Parameter write wake on confirmed-resting devices under assert_no_alloc.
     assert!(harness
@@ -460,4 +465,9 @@ fn resting_and_waking_perform_zero_rt_allocations() {
     assert!(!effect_by_id(&harness.scheduler.effects, 18)
         .rest_gate
         .is_resting());
+    let boule_after_param_wake = match &effect_by_id(&harness.scheduler.effects, 31).instance {
+        PluginCore::GrandBoule(b) => b.rested_runs,
+        _ => unreachable!(),
+    };
+    assert_eq!(boule_after_param_wake, boule_before_param_wake);
 }
