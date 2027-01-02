@@ -68,11 +68,15 @@ fn upload_chunked_sample(
         assert!(window > 0, "write window must advance before seal");
         let count = window.min(data.len() - written);
         // SAFETY: `ptr` points to at least `window` spare floats reserved by
-        // `begin_sample`, and `count <= window`.
+        // `begin_sample`, `data[written..]` has at least `count` floats, and
+        // `count <= window`, so the write stays within the unaliased spare region.
         unsafe {
             std::ptr::copy_nonoverlapping(data[written..].as_ptr(), ptr, count);
-            assert!(engine.commit_sample_frames(sample_id, count));
         }
+        // SAFETY: the copy above initialized `count` floats at `ptr`, and
+        // `count <= window` with nothing touching the staged bank in between.
+        let committed = unsafe { engine.commit_sample_frames(sample_id, count) };
+        assert!(committed);
         written += count;
     }
     assert!(engine.seal_sample(sample_id), "chunked sample should seal");

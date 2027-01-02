@@ -396,3 +396,61 @@ fn mono_playback_returns_identical_stereo_pair() {
     }
     assert!(peak > 0.7);
 }
+
+#[test]
+fn stereo_transposed_playback_interpolates_channels_independently() {
+    const RATE: f32 = 48_000.0;
+    const FRAMES: u32 = 9_600;
+
+    let mut data = Vec::with_capacity(FRAMES as usize * 2);
+    for frame in 0..FRAMES {
+        let t = frame as f32 / RATE;
+        data.push((std::f32::consts::TAU * 220.0 * t).sin());
+        data.push((std::f32::consts::TAU * 660.0 * t).sin());
+    }
+
+    let mut pool = SamplePool::new();
+    let sample_id = pool
+        .add(data, FRAMES, 2, RATE)
+        .expect("stereo test sample should fit the pool");
+    let mut playback = SamplePlayback::new();
+    // +7 semitones (midi_note 67 vs root_key 60) drives fractional playback
+    // positions so cubic_hermite runs on non-integer frames for both channels.
+    playback.configure_with_pool(&stereo_sample_ref(sample_id, FRAMES), 67, 1.0, &pool, RATE);
+    assert!((playback.speed - 2.0_f64.powf(7.0 / 12.0)).abs() < 1e-9);
+
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    while playback.active && left.len() < FRAMES as usize {
+        let (l, r) = playback.read_sample(&pool);
+        left.push(l);
+        right.push(r);
+    }
+
+    let expected_l_hz = 220.0 * 2.0_f32.powf(7.0 / 12.0);
+    let expected_r_hz = 660.0 * 2.0_f32.powf(7.0 / 12.0);
+    let measured_l_hz = rendered_hz(&left, RATE);
+    let measured_r_hz = rendered_hz(&right, RATE);
+
+    assert!(
+        (measured_l_hz - expected_l_hz).abs() < 5.0,
+        "expected left ~{expected_l_hz:.1} Hz, got {measured_l_hz:.1} Hz"
+    );
+    assert!(
+        (measured_r_hz - expected_r_hz).abs() < 10.0,
+        "expected right ~{expected_r_hz:.1} Hz, got {measured_r_hz:.1} Hz"
+    );
+
+    let l_target = tone_correlation(&left, expected_l_hz, RATE);
+    let l_bleed = tone_correlation(&left, expected_r_hz, RATE);
+    let r_target = tone_correlation(&right, expected_r_hz, RATE);
+    let r_bleed = tone_correlation(&right, expected_l_hz, RATE);
+    assert!(
+        l_target > 0.9 && l_bleed < 0.02,
+        "left lost separation: target={l_target}, bleed={l_bleed}"
+    );
+    assert!(
+        r_target > 0.9 && r_bleed < 0.02,
+        "right lost separation: target={r_target}, bleed={r_bleed}"
+    );
+}

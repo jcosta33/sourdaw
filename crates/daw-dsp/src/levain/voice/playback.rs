@@ -260,8 +260,8 @@ impl SamplePlayback {
                 }
             }
             LoopMode::Forward => {
-                if self.position >= self.loop_end as f64 {
-                    let loop_len = (self.loop_end - self.loop_start) as f64;
+                if self.loop_end > self.loop_start && self.position >= self.loop_end as f64 {
+                    let loop_len = f64::from(self.loop_end.saturating_sub(self.loop_start));
                     if loop_len > 0.0 {
                         self.position = self.loop_start as f64
                             + (self.position - self.loop_end as f64) % loop_len;
@@ -269,7 +269,7 @@ impl SamplePlayback {
                 }
             }
             LoopMode::PingPong => {
-                let loop_len = (self.loop_end - self.loop_start) as f64;
+                let loop_len = f64::from(self.loop_end.saturating_sub(self.loop_start));
                 if loop_len > 0.0 && self.position >= self.loop_end as f64 {
                     // Reflect: reverse direction conceptually.
                     self.position = self.loop_end as f64 - (self.position - self.loop_end as f64);
@@ -337,8 +337,8 @@ impl SamplePlayback {
                 get(pos_floor - 1)
             };
             let y1 = get(pos_floor);
-            let y2 = get(pos_floor + 1);
-            let y3 = get(pos_floor + 2);
+            let y2 = pos_floor.checked_add(1).map_or(0.0, get);
+            let y3 = pos_floor.checked_add(2).map_or(0.0, get);
 
             let mut sample = cubic_hermite(y0, y1, y2, y3, frac);
             if let Some((progress, shadow_frame)) = crossfade {
@@ -357,11 +357,18 @@ impl SamplePlayback {
         }
 
         let get_pair = |frame: usize| -> (f32, f32) {
-            let idx = frame.saturating_mul(channels);
-            if frame < frame_count && idx + 1 < data.len() {
-                (data[idx], data[idx + 1])
-            } else {
-                (0.0, 0.0)
+            if frame >= frame_count {
+                return (0.0, 0.0);
+            }
+            let Some(idx) = frame.checked_mul(channels) else {
+                return (0.0, 0.0);
+            };
+            let Some(end) = idx.checked_add(2) else {
+                return (0.0, 0.0);
+            };
+            match data.get(idx..end) {
+                Some([l, r]) => (*l, *r),
+                _ => (0.0, 0.0),
             }
         };
 
@@ -371,8 +378,8 @@ impl SamplePlayback {
             get_pair(pos_floor - 1)
         };
         let (y1_l, y1_r) = get_pair(pos_floor);
-        let (y2_l, y2_r) = get_pair(pos_floor + 1);
-        let (y3_l, y3_r) = get_pair(pos_floor + 2);
+        let (y2_l, y2_r) = pos_floor.checked_add(1).map_or((0.0, 0.0), get_pair);
+        let (y3_l, y3_r) = pos_floor.checked_add(2).map_or((0.0, 0.0), get_pair);
 
         let mut sample_l = cubic_hermite(y0_l, y1_l, y2_l, y3_l, frac);
         let mut sample_r = cubic_hermite(y0_r, y1_r, y2_r, y3_r, frac);
