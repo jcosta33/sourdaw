@@ -26,13 +26,16 @@ export async function beginSafeStartProjectOpen(input?: {
     }
     const projectId = normalizeField(input?.projectId);
     const projectName = normalizeField(input?.projectName);
-    const payload =
-        projectId !== undefined || projectName !== undefined
-            ? {
-                  ...(projectId !== undefined ? { projectId } : {}),
-                  ...(projectName !== undefined ? { projectName } : {}),
-              }
-            : undefined;
+    let payload: { projectId?: string; projectName?: string } | undefined;
+    if (projectId !== undefined || projectName !== undefined) {
+        payload = {};
+        if (projectId !== undefined) {
+            payload.projectId = projectId;
+        }
+        if (projectName !== undefined) {
+            payload.projectName = projectName;
+        }
+    }
     try {
         await desktop.beginProjectOpen(payload);
     } catch (error) {

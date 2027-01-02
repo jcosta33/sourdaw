@@ -43,12 +43,22 @@ export type SafeStartMarkerStore = {
     readonly endProjectOpen: () => void;
     readonly beginPluginLoad: (entry: SafeStartPluginEntry) => void;
     readonly endPluginLoad: (instanceId: string) => void;
+    readonly promoteActiveMarkerOnRendererCrash: () => void;
 };
 
 export type CreateSafeStartMarkerStoreInput = {
     readonly markerPath: string;
     readonly requestedByLaunch?: boolean;
     readonly now?: () => number;
+};
+
+type MutableSafeStartMarker = {
+    version: 1;
+    startedAtMs: number;
+    projectOpen: boolean;
+    projectId?: string;
+    projectName?: string;
+    loadingPlugins: readonly SafeStartPluginEntry[];
 };
 
 let nextTempId = 0;
@@ -87,6 +97,28 @@ const fallbackCrashMarker = (now: () => number): SafeStartMarker => ({
     loadingPlugins: [],
 });
 
+const buildMarker = (input: {
+    startedAtMs: number;
+    projectOpen: boolean;
+    projectId: string | undefined;
+    projectName: string | undefined;
+    loadingPlugins: readonly SafeStartPluginEntry[];
+}): SafeStartMarker => {
+    const marker: MutableSafeStartMarker = {
+        version: 1,
+        startedAtMs: input.startedAtMs,
+        projectOpen: input.projectOpen,
+        loadingPlugins: input.loadingPlugins,
+    };
+    if (input.projectId !== undefined) {
+        marker.projectId = input.projectId;
+    }
+    if (input.projectName !== undefined) {
+        marker.projectName = input.projectName;
+    }
+    return marker;
+};
+
 const normalizeMarker = (parsed: unknown, now: () => number): SafeStartMarker => {
     if (!isPlainRecord(parsed) || Reflect.get(parsed, 'version') !== 1) {
         return fallbackCrashMarker(now);
@@ -108,14 +140,13 @@ const normalizeMarker = (parsed: unknown, now: () => number): SafeStartMarker =>
           })
         : [];
 
-    return {
-        version: 1,
+    return buildMarker({
         startedAtMs,
         projectOpen,
-        ...(projectId !== undefined ? { projectId } : {}),
-        ...(projectName !== undefined ? { projectName } : {}),
+        projectId,
+        projectName,
         loadingPlugins,
-    };
+    });
 };
 
 const readExistingMarker = (markerPath: string, now: () => number): SafeStartMarker | null => {
@@ -144,6 +175,9 @@ const writeBufferAll = (fd: number, data: Buffer): void => {
 };
 
 const fsyncDirectoryBestEffort = (dir: string): void => {
+    if (process.platform === 'win32') {
+        return;
+    }
     let dirFd: number | undefined;
     try {
         dirFd = openSync(dir, 'r');
@@ -151,7 +185,7 @@ const fsyncDirectoryBestEffort = (dir: string): void => {
     } catch (error) {
         const code = errorCode(error);
         // Platforms and filesystems differ on whether directory descriptors may be opened or fsynced.
-        if (code !== 'EINVAL' && code !== 'EPERM' && code !== 'EISDIR' && code !== 'EBADF') {
+        if (code !== 'EINVAL' && code !== 'EPERM' && code !== 'EISDIR' && code !== 'EBADF' && code !== 'EACCES') {
             throw error;
         }
     } finally {
@@ -218,17 +252,19 @@ export const createSafeStartMarkerStore = ({
     let lastProjectName: string | undefined;
     const loadingPlugins = new Map<string, SafeStartPluginEntry>();
 
-    const persistActiveMarker = (): void => {
+    const snapshotActiveMarker = (): SafeStartMarker => {
         activeStartedAtMs ??= now();
-        const marker: SafeStartMarker = {
-            version: 1,
+        return buildMarker({
             startedAtMs: activeStartedAtMs,
             projectOpen,
-            ...(lastProjectId !== undefined ? { projectId: lastProjectId } : {}),
-            ...(lastProjectName !== undefined ? { projectName: lastProjectName } : {}),
+            projectId: lastProjectId,
+            projectName: lastProjectName,
             loadingPlugins: [...loadingPlugins.values()],
-        };
-        writeFileAtomicSync(markerPath, JSON.stringify(marker));
+        });
+    };
+
+    const persistActiveMarker = (): void => {
+        writeFileAtomicSync(markerPath, JSON.stringify(snapshotActiveMarker()));
     };
 
     return {
@@ -294,6 +330,20 @@ export const createSafeStartMarkerStore = ({
                 return;
             }
             persistActiveMarker();
+        },
+
+        promoteActiveMarkerOnRendererCrash: () => {
+            if (!projectOpen && loadingPlugins.size === 0) {
+                return;
+            }
+            pendingCrashMarker = snapshotActiveMarker();
+            projectOpen = false;
+            loadingPlugins.clear();
+            activeStartedAtMs = undefined;
+            lastProjectId = undefined;
+            lastProjectName = undefined;
+            launchDismissed = false;
+            hasProjectOpenStarted = false;
         },
     };
 };

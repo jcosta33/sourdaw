@@ -23,13 +23,18 @@ export function beginSafeStartPluginLoad(entry: DesktopSafeStartPluginEntry): Pr
     if (instanceId.length === 0 || pluginId.length === 0) {
         return undefined;
     }
-    return desktopSafeStart()
-        .beginPluginLoad({
-            instanceId,
-            pluginId,
-            pluginName: normalizeBoundedString(entry.pluginName, pluginId),
-        })
-        .catch((error: unknown) => {
-            logger.warn(`Failed to write safe-start plugin load marker for ${instanceId}:`, error);
-        });
+    try {
+        return desktopSafeStart()
+            .beginPluginLoad({
+                instanceId,
+                pluginId,
+                pluginName: normalizeBoundedString(entry.pluginName, pluginId),
+            })
+            .catch((error: unknown) => {
+                logger.warn(`Failed to write safe-start plugin load marker for ${instanceId}:`, error);
+            });
+    } catch (error) {
+        logger.warn(`Failed to write safe-start plugin load marker for ${instanceId}:`, error);
+        return undefined;
+    }
 }

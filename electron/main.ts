@@ -70,6 +70,7 @@ let pluginWindowHost: PluginWindowHost | undefined;
 let destroyMainWindowAfterEditorsDetach: ((force?: boolean) => Promise<boolean>) | undefined;
 let closeSessionQuiescedWindow: BrowserWindow | undefined;
 let rendererStartupComplete = false;
+let promoteSafeStartOnRendererCrash: (() => void) | undefined;
 const rendererSessionLifecycle = createRendererSessionLifecycle();
 const hostedPluginDocument = createHostedPluginDocument((windowId, documentId) => {
     const host = nativeHost;
@@ -297,6 +298,9 @@ if (isPrimaryApplicationInstance) {
         registerWindowControlChannels,
         registerNativeMenuChannels,
         registerSafeStartChannels,
+        onSafeStartCrashPromoterReady: (promote) => {
+            promoteSafeStartOnRendererCrash = promote;
+        },
     });
     void startup.catch((error: unknown) => {
         if (runtimeScope === undefined) {
@@ -360,6 +364,8 @@ app.on('render-process-gone', (_event, contents, details) => {
     if (crashedWindow !== mainWindow) {
         return;
     }
+
+    promoteSafeStartOnRendererCrash?.();
 
     // Captured before the replacement window rebinds teardown to itself:
     // destroying the new window after a crash would leave the dead parent —

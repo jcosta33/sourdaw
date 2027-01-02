@@ -23,8 +23,16 @@ export type RegisterSafeStartChannelsInput = {
     readonly store: SafeStartMarkerStore;
 };
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
+const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+    if (typeof value !== 'object' || value === null) {
+        return false;
+    }
+    const prototype: unknown = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
+};
+
+const readOwnField = (record: Record<string, unknown>, key: string): unknown =>
+    Object.hasOwn(record, key) ? record[key] : undefined;
 
 const requireBoundedNonEmptyString = (value: unknown, label: string): string => {
     if (
@@ -52,16 +60,20 @@ const parseProjectOpenInput = (value: unknown): SafeStartProjectOpenInput | unde
         throw new TypeError('safeStart.beginProjectOpen input must be an object');
     }
     for (const key of Object.keys(value)) {
-        if (key !== 'projectId' && key !== 'projectName') {
+        if (!Object.hasOwn(value, key) || (key !== 'projectId' && key !== 'projectName')) {
             throw new TypeError(`safeStart.beginProjectOpen received unexpected field ${key}`);
         }
     }
-    const projectId = optionalBoundedNonEmptyString(Reflect.get(value, 'projectId'), 'projectId');
-    const projectName = optionalBoundedNonEmptyString(Reflect.get(value, 'projectName'), 'projectName');
-    return {
-        ...(projectId !== undefined ? { projectId } : {}),
-        ...(projectName !== undefined ? { projectName } : {}),
-    };
+    const projectId = optionalBoundedNonEmptyString(readOwnField(value, 'projectId'), 'projectId');
+    const projectName = optionalBoundedNonEmptyString(readOwnField(value, 'projectName'), 'projectName');
+    const parsed: { projectId?: string; projectName?: string } = {};
+    if (projectId !== undefined) {
+        parsed.projectId = projectId;
+    }
+    if (projectName !== undefined) {
+        parsed.projectName = projectName;
+    }
+    return parsed;
 };
 
 const parsePluginLoadInput = (value: unknown): SafeStartPluginEntry => {
@@ -69,14 +81,17 @@ const parsePluginLoadInput = (value: unknown): SafeStartPluginEntry => {
         throw new TypeError('safeStart.beginPluginLoad input must be an object');
     }
     for (const key of Object.keys(value)) {
-        if (key !== 'instanceId' && key !== 'pluginId' && key !== 'pluginName') {
+        if (
+            !Object.hasOwn(value, key) ||
+            (key !== 'instanceId' && key !== 'pluginId' && key !== 'pluginName')
+        ) {
             throw new TypeError(`safeStart.beginPluginLoad received unexpected field ${key}`);
         }
     }
     return {
-        instanceId: requireBoundedNonEmptyString(Reflect.get(value, 'instanceId'), 'instanceId'),
-        pluginId: requireBoundedNonEmptyString(Reflect.get(value, 'pluginId'), 'pluginId'),
-        pluginName: requireBoundedNonEmptyString(Reflect.get(value, 'pluginName'), 'pluginName'),
+        instanceId: requireBoundedNonEmptyString(readOwnField(value, 'instanceId'), 'instanceId'),
+        pluginId: requireBoundedNonEmptyString(readOwnField(value, 'pluginId'), 'pluginId'),
+        pluginName: requireBoundedNonEmptyString(readOwnField(value, 'pluginName'), 'pluginName'),
     };
 };
 

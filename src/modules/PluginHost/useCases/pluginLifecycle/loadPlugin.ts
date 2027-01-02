@@ -37,20 +37,28 @@ export function loadPlugin(
     pluginId: string,
     instanceId: string,
     scope?: LoadScope,
-    readRetryId?: (error: unknown) => string | undefined
+    readRetryId?: (error: unknown) => string | undefined,
+    beforeLoad?: () => Promise<void> | void
 ): ReturnType<typeof loadPluginRepo> {
     externalPluginStateCaptureAuthority.invalidate(instanceId);
     return serializePluginLifecycle(instanceId, () => {
         const load = admitLoad(instanceId, scope);
-        if (!readRetryId) {
-            return load(pluginId);
-        }
-        return load(pluginId).catch((error: unknown) => {
-            const retryId = readRetryId(error);
-            if (retryId === undefined) {
-                throw error;
+        const invokeLoad = (): ReturnType<typeof loadPluginRepo> => {
+            if (!readRetryId) {
+                return load(pluginId);
             }
-            return load(retryId);
-        });
+            return load(pluginId).catch((error: unknown) => {
+                const retryId = readRetryId(error);
+                if (retryId === undefined) {
+                    throw error;
+                }
+                return load(retryId);
+            });
+        };
+        const pendingBeforeLoad = beforeLoad?.();
+        if (pendingBeforeLoad !== undefined) {
+            return pendingBeforeLoad.then(invokeLoad);
+        }
+        return invokeLoad();
     });
 }

@@ -1,7 +1,7 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { defaultPluginSafeStartState, pluginSafeStartStore } from '#/modules/PluginHost/stores';
+import { setPluginSafeStartPolicy } from '#/modules/PluginHost/useCases';
 import { getRecentProjects, loadProject } from '#/modules/Project/useCases';
 
 import { safeStartPromptStore } from '../../../stores/safeStartStore';
@@ -14,10 +14,16 @@ const mocks = vi.hoisted(() => ({
     endProjectOpen: vi.fn().mockResolvedValue(undefined),
     beginPluginLoad: vi.fn().mockResolvedValue(undefined),
     endPluginLoad: vi.fn().mockResolvedValue(undefined),
+    setPluginSafeStartPolicy: vi.fn(),
 }));
 
 vi.mock('../../../repositories/safeStartDesktop', () => ({
     safeStartDesktop: () => mocks,
+}));
+
+vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/PluginHost/useCases')>()),
+    setPluginSafeStartPolicy: mocks.setPluginSafeStartPolicy,
 }));
 
 vi.mock('#/infra/logger/appLogger', () => ({
@@ -91,7 +97,6 @@ describe('useAppInitialization — safe-start gate and project-open markers', ()
     beforeEach(() => {
         vi.clearAllMocks();
         safeStartPromptStore.set(null);
-        pluginSafeStartStore.set(defaultPluginSafeStartState);
         vi.mocked(getRecentProjects).mockReturnValue([]);
         vi.mocked(loadProject).mockResolvedValue(undefined);
         mocks.beginProjectOpen.mockResolvedValue(undefined);
@@ -160,7 +165,7 @@ describe('useAppInitialization — safe-start gate and project-open markers', ()
         });
 
         expect(safeStartPromptStore.value).toBeNull();
-        expect(pluginSafeStartStore.value?.policy).toEqual({ mode: 'normal' });
+        expect(setPluginSafeStartPolicy).toHaveBeenCalledWith({ mode: 'normal' });
         expect(mocks.beginProjectOpen).toHaveBeenCalledWith({
             projectId: 'proj-studio',
             projectName: 'Studio Mix',

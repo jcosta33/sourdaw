@@ -12,9 +12,14 @@ export function endSafeStartPluginLoad(instanceId: string): Promise<void> | unde
     if (normalizedId.length === 0) {
         return undefined;
     }
-    return desktopSafeStart()
-        .endPluginLoad(normalizedId)
-        .catch((error: unknown) => {
-            logger.warn(`Failed to clear safe-start plugin load marker for ${normalizedId}:`, error);
-        });
+    try {
+        return desktopSafeStart()
+            .endPluginLoad(normalizedId)
+            .catch((error: unknown) => {
+                logger.warn(`Failed to clear safe-start plugin load marker for ${normalizedId}:`, error);
+            });
+    } catch (error) {
+        logger.warn(`Failed to clear safe-start plugin load marker for ${normalizedId}:`, error);
+        return undefined;
+    }
 }

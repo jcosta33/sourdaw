@@ -434,7 +434,8 @@ function settleInitialSavedRestoreFailure(
 async function runActivation(
     input: ActivateExternalPluginInput,
     previous: OvertakenActivation,
-    attempt: ActivationAttempt
+    attempt: ActivationAttempt,
+    beforeLoad?: () => Promise<void> | undefined
 ): Promise<ExternalPluginActivationResult> {
     const { pluginId, instanceId, stateChunk, reloadIdentity, onLatencyMs } = input;
     let attachment: ExternalPluginActivationResult;
@@ -450,6 +451,7 @@ async function runActivation(
                 heldLoad,
                 identity,
                 isCurrentActivation: attempt.isCurrentActivation,
+                beforeLoad,
             });
         } catch (error) {
             return settleRefusedDeviceLoad(input, attempt, resolved, error);
@@ -528,8 +530,7 @@ function startActivation(
         holdsInstance,
         leftOnInstance: { left: 'published' },
     };
-    const activationTask = runWithSafeStartPluginLoadMarker(input, () => runActivation(input, previous, attempt)).then(
-        (outcome) => {
+    const activationTask = runWithSafeStartPluginLoadMarker(input, (beforeLoad) => runActivation(input, previous, attempt, beforeLoad)).then((outcome) => {
         settleActivationTask(instanceId, epoch, outcome, activationTask);
         rememberOvertakenTask(instanceId, outcome, activationTask, attempt.leftOnInstance);
         if (attempt.restoredCarry !== undefined) {
@@ -568,14 +569,14 @@ export function activateExternalPlugin({
     if (reloadIdentity && !reloadIdentity.isCurrent()) {
         return Promise.resolve(SUPERSEDED_LOAD);
     }
-    const skipped = trySkipExternalPluginForSafeStart({ instanceId, pluginId });
-    if (skipped) {
-        return Promise.resolve(skipped);
-    }
     const input = { pluginId, portableId, pluginName, instanceId, stateChunk, reloadIdentity, onLatencyMs };
     const rebuildCompletion = pluginLifecycleScheduler.currentRebuildCompletion();
     if (rebuildCompletion) {
         return rebuildCompletion.then(() => activateExternalPlugin(input));
+    }
+    const skipped = trySkipExternalPluginForSafeStart({ instanceId, pluginId });
+    if (skipped) {
+        return Promise.resolve(skipped);
     }
     const pendingUnload = pendingKeyedUnloads.get(instanceId);
     if (pendingUnload) {

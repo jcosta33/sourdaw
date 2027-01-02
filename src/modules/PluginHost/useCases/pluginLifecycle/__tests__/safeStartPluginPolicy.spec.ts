@@ -5,13 +5,15 @@ import {
     defaultExternalPluginActivationState,
     externalPluginActivationStore,
 } from '../../../stores/externalPluginActivationStore';
-import { defaultPluginScanState, pluginScanStore } from '../../../stores/pluginScanStore';
 import { defaultPluginSafeStartState, pluginSafeStartStore } from '../../../stores/pluginSafeStartStore';
+import { defaultPluginScanState, pluginScanStore } from '../../../stores/pluginScanStore';
 import { activateExternalPlugin } from '../activateExternalPlugin';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
 import { enableSafeStartExternalPlugin } from '../enableSafeStartExternalPlugin';
 import { readExternalPluginStateForCapture } from '../readExternalPluginStateForCapture';
 import { setPluginSafeStartPolicy } from '../setPluginSafeStartPolicy';
+import { settleProjectSwitchPluginTeardown } from '../settleProjectSwitchPluginTeardown';
+import { unloadPlugin } from '../unloadPlugin';
 
 const mocks = vi.hoisted(() => ({
     beginSafeStartPluginLoad: vi.fn<
@@ -102,6 +104,7 @@ describe('safe-start plugin policy and crash markers', () => {
 
         expect(mocks.loadPluginRepo).not.toHaveBeenCalled();
         expect(mocks.beginSafeStartPluginLoad).not.toHaveBeenCalled();
+        expect(mocks.endSafeStartPluginLoad).not.toHaveBeenCalled();
         expect(outcome).toEqual({
             status: 'disabled',
             message: 'Switched off for safe start — settings and automation are preserved.',
@@ -165,7 +168,7 @@ describe('safe-start plugin policy and crash markers', () => {
         expect(mocks.loadPluginRepo).toHaveBeenCalledWith(PLUGIN_A.id, 'inst-a', undefined);
     });
 
-    it('awaits beginSafeStartPluginLoad before loadPlugin and clears the marker in finally on success and failure', async () => {
+    it('awaits beginSafeStartPluginLoad inside serializePluginLifecycle before loadPlugin and serializes unload behind it', async () => {
         const markerDeferred = Promise.withResolvers<void>();
         mocks.beginSafeStartPluginLoad.mockReturnValueOnce(markerDeferred.promise);
 
@@ -185,14 +188,22 @@ describe('safe-start plugin policy and crash markers', () => {
         });
         expect(mocks.loadPluginRepo).not.toHaveBeenCalled();
 
+        const pendingUnload = unloadPlugin('inst-a');
+        await Promise.resolve();
+        expect(mocks.unloadPluginRepo).not.toHaveBeenCalled();
+
         markerDeferred.resolve();
         await pendingActivation;
+        await pendingUnload;
 
         expect(mocks.loadPluginRepo).toHaveBeenCalledTimes(1);
         expect(mocks.setPluginStateRepo).toHaveBeenCalledTimes(1);
         expect(mocks.endSafeStartPluginLoad).toHaveBeenCalledWith('inst-a');
         expect(mocks.beginSafeStartPluginLoad.mock.invocationCallOrder[0]).toBeLessThan(
             mocks.loadPluginRepo.mock.invocationCallOrder[0]!
+        );
+        expect(mocks.loadPluginRepo.mock.invocationCallOrder[0]).toBeLessThan(
+            mocks.unloadPluginRepo.mock.invocationCallOrder[0]!
         );
         expect(mocks.setPluginStateRepo.mock.invocationCallOrder[0]).toBeLessThan(
             mocks.endSafeStartPluginLoad.mock.invocationCallOrder[0]!
@@ -216,17 +227,29 @@ describe('safe-start plugin policy and crash markers', () => {
         expect(mocks.endSafeStartPluginLoad).toHaveBeenCalledWith('inst-b');
     });
 
-    it('starts loadPlugin synchronously without an extra microtask when beginSafeStartPluginLoad returns undefined', async () => {
-        mocks.beginSafeStartPluginLoad.mockReturnValueOnce(undefined);
-
-        const pendingActivation = activateExternalPlugin({
-            pluginId: PLUGIN_A.id,
-            pluginName: PLUGIN_A.name,
-            instanceId: 'inst-sync',
+    it('keeps an armed safe-start policy across its own project switch and resets on the next un-armed switch', () => {
+        setPluginSafeStartPolicy({ mode: 'skip-all' });
+        expect(pluginSafeStartStore.value).toEqual({
+            policy: { mode: 'skip-all' },
+            allowedInstanceIds: [],
+            armedForNextSwitch: true,
         });
 
-        expect(mocks.loadPluginRepo).toHaveBeenCalledTimes(1);
-        await pendingActivation;
-        expect(mocks.endSafeStartPluginLoad).toHaveBeenCalledWith('inst-sync');
+        settleProjectSwitchPluginTeardown('refused');
+        expect(pluginSafeStartStore.value).toEqual({
+            policy: { mode: 'skip-all' },
+            allowedInstanceIds: [],
+            armedForNextSwitch: true,
+        });
+
+        settleProjectSwitchPluginTeardown('switched');
+        expect(pluginSafeStartStore.value).toEqual({
+            policy: { mode: 'skip-all' },
+            allowedInstanceIds: [],
+            armedForNextSwitch: false,
+        });
+
+        settleProjectSwitchPluginTeardown('switched');
+        expect(pluginSafeStartStore.value).toEqual(defaultPluginSafeStartState);
     });
 });

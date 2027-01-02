@@ -33,8 +33,10 @@ function reportSafeStartLoadFailure(message: string, prompt: SafeStartPromptStat
     const failure: ProjectLoadFailureState = {
         message,
         projectName: prompt?.projectName ?? project?.name ?? 'Untitled Project',
-        ...(projectId ? { projectId } : {}),
     };
+    if (projectId) {
+        failure.projectId = projectId;
+    }
     reportProjectLoadFailure(failure);
 }
 

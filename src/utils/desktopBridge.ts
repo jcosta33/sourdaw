@@ -429,12 +429,7 @@ export function desktopNativeMenu(): SourdawDesktopBridge['nativeMenu'] {
     return sourdawBridge().nativeMenu;
 }
 
-export type DesktopSafeStartLaunchState = Awaited<ReturnType<SourdawDesktopBridge['safeStart']['getLaunchState']>>;
-export type DesktopSafeStartMarker = NonNullable<DesktopSafeStartLaunchState['crashMarker']>;
 export type DesktopSafeStartPluginEntry = Parameters<SourdawDesktopBridge['safeStart']['beginPluginLoad']>[0];
-export type DesktopSafeStartProjectOpenInput = NonNullable<
-    Parameters<SourdawDesktopBridge['safeStart']['beginProjectOpen']>[0]
->;
 
 /** Crash-marker and safe-start lifecycle bridge in the Electron main process. */
 export function desktopSafeStart(): SourdawDesktopBridge['safeStart'] {

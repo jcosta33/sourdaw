@@ -15,12 +15,22 @@ export async function readSafeStartLaunchState(): Promise<SafeStartPromptState |
     try {
         const state = await desktop.getLaunchState();
         if (state.crashMarker !== null) {
-            return {
+            const prompt: {
+                reason: 'crash';
+                projectId?: string;
+                projectName?: string;
+                loadingPlugins: SafeStartPromptState['loadingPlugins'];
+            } = {
                 reason: 'crash',
-                ...(state.crashMarker.projectId !== undefined ? { projectId: state.crashMarker.projectId } : {}),
-                ...(state.crashMarker.projectName !== undefined ? { projectName: state.crashMarker.projectName } : {}),
                 loadingPlugins: state.crashMarker.loadingPlugins,
             };
+            if (state.crashMarker.projectId !== undefined) {
+                prompt.projectId = state.crashMarker.projectId;
+            }
+            if (state.crashMarker.projectName !== undefined) {
+                prompt.projectName = state.crashMarker.projectName;
+            }
+            return prompt;
         }
         if (state.requestedByLaunch || shiftHeld) {
             return { reason: 'user-requested', loadingPlugins: [] };

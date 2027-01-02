@@ -8,7 +8,9 @@ export type HostedEffectActivations = Readonly<{
     /** Host completion is joined only after the native roll is admitted. */
     hostedEffectActivations?: readonly {
         instanceId: string;
-        activation: Promise<{ status: 'active'; attachment?: 'pending' } | { status: 'failed'; reason: string }>;
+        activation: Promise<
+            { status: 'active'; attachment?: 'pending' } | { status: 'disabled'; message: string } | { status: 'failed'; reason: string }
+        >;
     }[];
 }>;
 

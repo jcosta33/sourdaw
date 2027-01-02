@@ -55,6 +55,7 @@ const createStoreSpy = (): SafeStartMarkerStore => ({
     endProjectOpen: vi.fn(),
     beginPluginLoad: vi.fn(),
     endPluginLoad: vi.fn(),
+    promoteActiveMarkerOnRendererCrash: vi.fn(),
 });
 
 const tempDirs: string[] = [];
@@ -141,9 +142,15 @@ describe('safeStartChannels', () => {
         expect(() => beginProjectOpen?.(APP_FRAME, { projectId: '   ' })).toThrow(TypeError);
         expect(() => beginProjectOpen?.(APP_FRAME, { projectName: oversized })).toThrow(TypeError);
         expect(() => beginProjectOpen?.(APP_FRAME, { extra: 'bad' })).toThrow(TypeError);
+        expect(() => beginProjectOpen?.(APP_FRAME, JSON.parse('{"__proto__":{"projectId":"x"}}'))).toThrow(TypeError);
+        expect(() => beginProjectOpen?.(APP_FRAME, new Date())).toThrow(TypeError);
 
         const beginPluginLoad = handlers.get(SAFE_START_BEGIN_PLUGIN_LOAD_CHANNEL);
         expect(() => beginPluginLoad?.(APP_FRAME, undefined)).toThrow(TypeError);
+        expect(() =>
+            beginPluginLoad?.(APP_FRAME, JSON.parse('{"__proto__":{"instanceId":"i"}}'))
+        ).toThrow(TypeError);
+        expect(() => beginPluginLoad?.(APP_FRAME, new Date())).toThrow(TypeError);
         expect(() =>
             beginPluginLoad?.(APP_FRAME, { instanceId: 'i', pluginId: 'p', pluginName: '' })
         ).toThrow(TypeError);

@@ -311,12 +311,14 @@ const useLaunchProjectActions = ({
 };
 
 type LaunchDropInput = {
+    openWithoutPlugins: boolean;
     setView: Dispatch<SetStateAction<LaunchView>>;
     setLoadingName: Dispatch<SetStateAction<string>>;
     setIsDragOver: Dispatch<SetStateAction<boolean>>;
 };
 
 const createLaunchDropHandler = ({
+    openWithoutPlugins,
     setView,
     setLoadingName,
     setIsDragOver,
@@ -333,6 +335,7 @@ const createLaunchDropHandler = ({
             await new Promise<void>((resolve) => setTimeout(resolve, 100));
         };
         const files = Array.from(event.dataTransfer.files);
+        setPluginSafeStartPolicy(openWithoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
         void (async () => {
             const result = await importDroppedLaunchFiles({ files, onReplacementApproved: showLoading });
             // A declined drop never showed the wait, and a superseded one belongs to what replaced it.
@@ -356,6 +359,7 @@ const createLaunchDropHandler = ({
 };
 
 type LaunchDawImportInput = {
+    openWithoutPlugins: boolean;
     importingDawProject: boolean;
     setImportingDawProject: Dispatch<SetStateAction<boolean>>;
     setView: Dispatch<SetStateAction<LaunchView>>;
@@ -364,6 +368,7 @@ type LaunchDawImportInput = {
 };
 
 const createLaunchDawImportHandler = ({
+    openWithoutPlugins,
     importingDawProject,
     setImportingDawProject,
     setView,
@@ -376,6 +381,7 @@ const createLaunchDawImportHandler = ({
         }
         // The picker may stay open without resolving, so the feedback stays scoped to the button.
         setImportingDawProject(true);
+        setPluginSafeStartPolicy(openWithoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
         void (async () => {
             try {
                 const ok = await pickAndImportDawProject();
@@ -513,8 +519,9 @@ export const useLaunchFlow = (): LaunchFlow => {
         setLoadingName,
         setRecentProjects,
     });
-    const handleDrop = createLaunchDropHandler({ setView, setLoadingName, setIsDragOver });
+    const handleDrop = createLaunchDropHandler({ openWithoutPlugins, setView, setLoadingName, setIsDragOver });
     const handleImportDawProject = createLaunchDawImportHandler({
+        openWithoutPlugins,
         importingDawProject,
         setImportingDawProject,
         setView,

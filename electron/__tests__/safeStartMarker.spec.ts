@@ -197,4 +197,38 @@ describe('safeStartMarker', () => {
         storeBeforeProject.noteLaunchSafeStartRequested();
         expect(storeBeforeProject.getLaunchState().requestedByLaunch).toBe(false);
     });
+
+    it('promoteActiveMarkerOnRendererCrash promotes active project and loading plugins and clears live tracking', () => {
+        const markerPath = makeMarkerPath();
+        const store = createSafeStartMarkerStore({ markerPath, now });
+
+        store.promoteActiveMarkerOnRendererCrash();
+        expect(store.getLaunchState().crashMarker).toBeNull();
+
+        store.beginProjectOpen({ projectId: 'proj-rc', projectName: 'Renderer Crash' });
+        store.beginPluginLoad({
+            instanceId: 'inst-rc',
+            pluginId: 'vst3:crasher',
+            pluginName: 'Crasher',
+        });
+
+        store.promoteActiveMarkerOnRendererCrash();
+
+        expect(existsSync(markerPath)).toBe(true);
+        expect(store.getLaunchState()).toEqual({
+            crashMarker: {
+                version: 1,
+                startedAtMs: 1_700_000_000_100,
+                projectOpen: true,
+                projectId: 'proj-rc',
+                projectName: 'Renderer Crash',
+                loadingPlugins: [{ instanceId: 'inst-rc', pluginId: 'vst3:crasher', pluginName: 'Crasher' }],
+            },
+            requestedByLaunch: false,
+        });
+
+        store.dismissLaunchState();
+        expect(existsSync(markerPath)).toBe(false);
+        expect(store.getLaunchState().crashMarker).toBeNull();
+    });
 });

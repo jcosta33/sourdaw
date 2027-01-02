@@ -44,6 +44,7 @@ export type StartShellReadyInput = {
     readonly registerWindowControlChannels: typeof registerWindowControlChannels;
     readonly registerNativeMenuChannels: typeof registerNativeMenuChannels;
     readonly registerSafeStartChannels: typeof registerSafeStartChannels;
+    readonly onSafeStartCrashPromoterReady?: (promote: () => void) => void;
 };
 
 const windowOfSender = (sender: unknown): BrowserWindow | null => {
@@ -171,6 +172,7 @@ export const startShellReady = (input: StartShellReadyInput): Promise<void> => {
             markerPath: join(app.getPath('userData'), 'safe-start-marker.json'),
             requestedByLaunch: app.commandLine.hasSwitch('safe-start'),
         });
+        input.onSafeStartCrashPromoterReady?.(() => safeStartStore.promoteActiveMarkerOnRendererCrash());
 
         registerShellIpcChannels(input, safeStartStore);
         startNativeSurface();

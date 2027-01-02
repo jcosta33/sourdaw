@@ -12,11 +12,13 @@ export type PluginSafeStartPolicy =
 export type PluginSafeStartState = {
     readonly policy: PluginSafeStartPolicy;
     readonly allowedInstanceIds: readonly string[];
+    readonly armedForNextSwitch: boolean;
 };
 
 export const defaultPluginSafeStartState: PluginSafeStartState = {
     policy: { mode: 'normal' },
     allowedInstanceIds: [],
+    armedForNextSwitch: false,
 };
 
 export const pluginSafeStartStore = createStore<PluginSafeStartState>({
