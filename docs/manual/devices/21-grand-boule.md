@@ -59,10 +59,10 @@ Use the **Strings** / **Spectrum** toggle at the top of the center screen to swi
 - **Spectrum:** Plots a scrolling pitch-aligned spectrogram of the track output from A0 to C8 over
   the last 17 seconds (`Now` to `15 s ago`, `−100` to `−30 dB`) alongside the vertical 88-key
   keyboard with its felt damper strip. When **Spectrum** is visible, it taps a dedicated
-  high-resolution 16,384-bin analyser; if no track analyser is attached, it displays
+  high-resolution 16,384-point FFT analyser; if no track analyser is attached, it displays
   `No track analyser is available`.
-- **Keyboard preview:** Click or drag along the vertical 88-key keyboard in either view to audition
-  notes, or focus the keyboard slider and use Up/Down/Home/End with Space or Enter.
+- **Keyboard preview:** Click and hold a key on the vertical 88-key keyboard in either view to
+  audition it, or focus the keyboard slider and use Up/Down/Home/End with Space or Enter.
 
 ### Voicing
 
