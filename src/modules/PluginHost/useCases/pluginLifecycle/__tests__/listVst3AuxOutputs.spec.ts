@@ -49,9 +49,7 @@ describe('listVst3AuxOutputs', () => {
         expect(readVst3AuxOutputs).not.toHaveBeenCalled();
     });
 
-    it(
-        'returns the declared output port names, layout witnesses, and channel counts of the active instrument',
-        async () => {
+    it('returns the declared output port names and witnesses of an active instrument', async () => {
         await activateInstrument();
         const outputs = [{ portName: 'Return B', layoutWitness: '57', channelCount: 2 as const }, MONO_RETURN];
         vi.mocked(readVst3AuxOutputs).mockResolvedValueOnce(outputs);

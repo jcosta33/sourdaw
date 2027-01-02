@@ -222,9 +222,7 @@ describe('VST3 auxiliary return history and persistence', () => {
         expect(isPersistedClapAuxReturn([vst3Route, secondVst3Route])).toBe(true);
     });
 
-    it(
-        'persists paired VST3 returns, validates project import, and restores exact portName without a live plugin',
-        async () => {
+    it('round-trips VST3 returns through snapshot, hydration, and reopen', async () => {
         await executeAppAction({ type: 'setClapAuxReturn', payload: { route: vst3Route, expectedRoute: null } });
         await executeAppAction({ type: 'setClapAuxReturn', payload: { route: secondVst3Route, expectedRoute: null } });
 
@@ -284,9 +282,7 @@ describe('VST3 auxiliary return history and persistence', () => {
         expect(readClapAuxReturnWitness(secondVst3Route)).toBeUndefined();
     });
 
-    it(
-        'prepares and commits rolling live removal on a VST3 return while keeping sibling ownership intact',
-        async () => {
+    it('prepares and commits rolling live removal for a VST3 return', async () => {
         await executeAppAction({ type: 'setClapAuxReturn', payload: { route: vst3Route, expectedRoute: null } });
         await executeAppAction({ type: 'setClapAuxReturn', payload: { route: secondVst3Route, expectedRoute: null } });
         const siblingOwners = readClapAuxReturnRowIds(currentRouteDocument(), secondVst3Route);
