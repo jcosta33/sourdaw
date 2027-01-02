@@ -236,10 +236,7 @@ impl SamplePlayback {
         let preroll = self.loop_start.saturating_sub(self.start);
         let span = self.loop_crossfade.min(loop_length).min(preroll);
         let crossfade_start = self.loop_end - span;
-        if span > 0
-            && pos_floor >= crossfade_start as usize
-            && pos_floor < self.loop_end as usize
-        {
+        if span > 0 && pos_floor >= crossfade_start as usize && pos_floor < self.loop_end as usize {
             let progress =
                 ((pos_floor as u32 - crossfade_start) as f32 / span as f32).clamp(0.0, 1.0);
             let shadow_frame = pos_floor - loop_length as usize;

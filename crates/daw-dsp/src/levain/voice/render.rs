@@ -360,7 +360,10 @@ impl LevainVoice {
                 self.tilt_lp[mic].1 += self.tilt_coeff * (s.1 - self.tilt_lp[mic].1);
                 let high_l = s.0 - self.tilt_lp[mic].0;
                 let high_r = s.1 - self.tilt_lp[mic].1;
-                (s.0 + self.expr_slide * high_l, s.1 + self.expr_slide * high_r)
+                (
+                    s.0 + self.expr_slide * high_l,
+                    s.1 + self.expr_slide * high_r,
+                )
             } else {
                 sample[mic]
             };

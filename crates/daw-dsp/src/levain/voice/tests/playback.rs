@@ -280,8 +280,14 @@ fn stereo_playback_preserves_distinct_left_and_right_waveforms() {
     let r_220 = tone_correlation(&right, 220.0, RATE);
     let r_660 = tone_correlation(&right, 660.0, RATE);
 
-    assert!(l_220 > 0.9 && l_660 < 0.01, "left: 220={l_220}, 660={l_660}");
-    assert!(r_660 > 0.9 && r_220 < 0.01, "right: 220={r_220}, 660={r_660}");
+    assert!(
+        l_220 > 0.9 && l_660 < 0.01,
+        "left: 220={l_220}, 660={l_660}"
+    );
+    assert!(
+        r_660 > 0.9 && r_220 < 0.01,
+        "right: 220={r_220}, 660={r_660}"
+    );
     assert!((rendered_hz(&left, RATE) - 220.0).abs() < 220.0 * 0.05);
     assert!((rendered_hz(&right, RATE) - 660.0).abs() < 660.0 * 0.05);
 }
@@ -335,7 +341,10 @@ fn stereo_playback_keeps_single_channel_and_anticorrelated_content_isolated() {
     for _ in 0..FRAMES {
         let (l, r) = anti_play.read_sample(&pool);
         anti_peak = anti_peak.max(l.abs());
-        assert!((l + r).abs() < 1e-6, "anti-correlated pair drifted: l={l}, r={r}");
+        assert!(
+            (l + r).abs() < 1e-6,
+            "anti-correlated pair drifted: l={l}, r={r}"
+        );
     }
     assert!(anti_peak > 0.9);
 }
