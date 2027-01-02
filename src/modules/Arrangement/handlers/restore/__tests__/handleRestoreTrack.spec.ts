@@ -1141,6 +1141,7 @@ describe('handleRestoreTrack', () => {
     });
 
     it('conflicts instead of overwriting a concurrent survivor MIDI output route edit', () => {
+        const removed = dummyTrack({ id: 'track-1', name: 'MIDI Destination', kind: 'midi' });
         const survivor = dummyTrack({
             id: 'survivor',
             kind: 'midi',
@@ -1152,6 +1153,9 @@ describe('handleRestoreTrack', () => {
             ghostClips: [],
         });
         const action = createRestoreTrackAction({
+            trackSnapshot: removed,
+            trackName: removed.name,
+            trackKind: removed.kind,
             routingPatches: [
                 {
                     trackId: survivor.id,
