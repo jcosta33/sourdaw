@@ -1,8 +1,8 @@
 use super::backend::{ComCause, WasapiOutputError};
 use super::policy::{self, SharedEnginePeriods};
 use crate::device::{
-    collect_supported_sample_rates, sort_device_descriptors, AudioDeviceDescriptor, BufferSizeRange,
-    RequestedAudioDevice,
+    collect_supported_sample_rates, sort_device_descriptors, AudioDeviceDescriptor,
+    BufferSizeRange, RequestedAudioDevice,
 };
 use windows::core::{Interface, GUID, PCWSTR};
 use windows::Win32::Foundation::{PROPERTYKEY, RPC_E_CHANGED_MODE};
@@ -144,7 +144,8 @@ fn query_device_audio_caps(
                         )
                     };
                     if status.is_ok() {
-                        buffer_range = policy::supported_buffer_size_range_from_periods(Some(periods));
+                        buffer_range =
+                            policy::supported_buffer_size_range_from_periods(Some(periods));
                     }
                 }
             }
@@ -161,18 +162,19 @@ pub(crate) fn enumerate_wasapi_devices(flow: EDataFlow) -> Vec<AudioDeviceDescri
         return Vec::new();
     };
     // SAFETY: COM is initialized on this thread.
-    let Ok(enumerator): windows::core::Result<IMMDeviceEnumerator> =
-        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
-    else {
-        return Vec::new();
-    };
+    let enumerator: IMMDeviceEnumerator =
+        match unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) } {
+            Ok(enumerator) => enumerator,
+            Err(_) => return Vec::new(),
+        };
     // SAFETY: `enumerator` is live; `flow` and `eConsole` are valid enum values.
     let default_id = unsafe { enumerator.GetDefaultAudioEndpoint(flow, eConsole) }
         .ok()
         .and_then(|device| read_device_id(&device));
     // SAFETY: `enumerator` is live; `DEVICE_STATE_ACTIVE` filters active endpoints.
-    let Ok(collection) = unsafe { enumerator.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) } else {
-        return Vec::new();
+    let collection = match unsafe { enumerator.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) } {
+        Ok(collection) => collection,
+        Err(_) => return Vec::new(),
     };
     // SAFETY: `collection` is a live `IMMDeviceCollection`.
     let count = unsafe { collection.GetCount() }.unwrap_or(0);
@@ -180,8 +182,9 @@ pub(crate) fn enumerate_wasapi_devices(flow: EDataFlow) -> Vec<AudioDeviceDescri
     let mut descriptors = Vec::new();
     for index in 0..count {
         // SAFETY: `index < count` on a live collection.
-        let Ok(device) = unsafe { collection.Item(index) } else {
-            continue;
+        let device = match unsafe { collection.Item(index) } {
+            Ok(device) => device,
+            Err(_) => continue,
         };
         let Some(id) = read_device_id(&device) else {
             continue;

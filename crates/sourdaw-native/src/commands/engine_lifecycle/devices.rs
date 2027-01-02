@@ -1,7 +1,7 @@
 use daw_engine::{
     assess_clock_drift_warning_for_platform, enumerate_audio_devices, AudioDeviceDescriptor,
-    AudioDeviceInventory, InputOutputClockWarning, OutputDeviceFallbackNotice, OutputFallbackReason,
-    RequestedAudioDevice,
+    AudioDeviceInventory, InputOutputClockWarning, OutputDeviceFallbackNotice,
+    OutputFallbackReason, RequestedAudioDevice,
 };
 use serde::{Deserialize, Serialize};
 
@@ -300,21 +300,30 @@ pub async fn set_preferred_output_device(
     let preferred_input = locked_or_poisoned(&state.preferred_input_device).clone();
     let (live_out_id, live_out_name) = observed_engine_output.unwrap_or((None, None));
     let keep_live_default = matches!(drain, ReconfigureDrain::Unchanged);
-    let effective_out_id = next_device
-        .as_ref()
-        .map(|d| d.id.as_str())
-        .or_else(|| keep_live_default.then_some(live_out_id.as_deref()).flatten());
+    let effective_out_id = next_device.as_ref().map(|d| d.id.as_str()).or_else(|| {
+        keep_live_default
+            .then_some(live_out_id.as_deref())
+            .flatten()
+    });
     let effective_out_name = next_device
         .as_ref()
         .and_then(|d| d.name.as_deref())
-        .or_else(|| keep_live_default.then_some(live_out_name.as_deref()).flatten());
+        .or_else(|| {
+            keep_live_default
+                .then_some(live_out_name.as_deref())
+                .flatten()
+        });
 
     finish_device_reconfigure(
         drain,
         state,
         crumbs,
         windows_host,
-        clock_warning_for_devices(effective_out_id, effective_out_name, preferred_input.as_ref()),
+        clock_warning_for_devices(
+            effective_out_id,
+            effective_out_name,
+            preferred_input.as_ref(),
+        ),
     )
 }
 

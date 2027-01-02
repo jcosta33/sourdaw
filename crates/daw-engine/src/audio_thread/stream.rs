@@ -428,11 +428,18 @@ pub(super) fn open_negotiated_output<B: OutputBackend>(
                 requested,
                 OutputFallbackReason::DeviceMissing,
             )?,
-            Err(OutputOpenByIdError::Failed(_)) => open_default_with_fallback::<B>(
-                request,
-                requested,
-                OutputFallbackReason::OpenFailed,
-            )?,
+            Err(OutputOpenByIdError::Failed(error)) => {
+                eprintln!(
+                    "[Engine] Requested output device '{}' failed to open ({error}); \
+                     falling back to default",
+                    requested.id
+                );
+                open_default_with_fallback::<B>(
+                    request,
+                    requested,
+                    OutputFallbackReason::OpenFailed,
+                )?
+            }
         },
         None => {
             let open = B::open_default_output(request)?;
