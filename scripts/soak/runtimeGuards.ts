@@ -34,6 +34,10 @@ export type TempSoakWorkspace = {
     cleanup: () => void;
 };
 
+function isEsrchError(error: unknown): boolean {
+    return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ESRCH';
+}
+
 export function startSleepInhibitor(options: StartSleepInhibitorOptions = {}): SleepInhibitorHandle {
     if (options.enabled === false) {
         return { active: false, warning: null, stop: () => undefined };
@@ -73,8 +77,7 @@ export function startSleepInhibitor(options: StartSleepInhibitorOptions = {}): S
                 try {
                     child.kill();
                 } catch (error) {
-                    const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
-                    if (code !== 'ESRCH') {
+                    if (!isEsrchError(error)) {
                         throw error;
                     }
                 }
