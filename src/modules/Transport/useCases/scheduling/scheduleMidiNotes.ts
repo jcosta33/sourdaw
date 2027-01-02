@@ -13,8 +13,8 @@ import { createMidiNoteExpressionWindow, type MidiTrackPlaybackReceiverFacts } f
 import { createMidiStoredControllerWindow } from './createMidiStoredControllerWindow';
 import { createMidiWindowClock } from './createMidiWindowClock';
 import { createSynthAutomationWindow } from './createSynthAutomationWindow';
-import { collectPreFaderSidechainSourceIds } from './hasActivePreFaderSidechainFeed';
 import { detachSoundingNoteExpression } from './detachSoundingNoteExpression';
+import { collectPreFaderSidechainSourceIds } from './hasActivePreFaderSidechainFeed';
 import { createMidiTrackPlayback, type SchedulerTrack } from './resolveMidiTrackPlayback';
 import { resolveScheduledMidiInstrument } from './resolveScheduledMidiInstrument';
 import { scheduleMidiTrackWindow, type MidiTrackWindowContext } from './scheduleMidiTrackWindow';

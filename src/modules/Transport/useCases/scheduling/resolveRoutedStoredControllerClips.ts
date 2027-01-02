@@ -9,6 +9,46 @@ import type { MidiStoreState } from '#/modules/MIDI/stores';
 
 type SchedulerTrack = NonNullable<(typeof trackStore)['value']>['tracks'][number];
 
+function isTrackWithheld(
+    track: SchedulerTrack,
+    busTrackIds: ReadonlySet<string>,
+    preFaderSidechainSourceIds?: ReadonlySet<string>
+): boolean {
+    if (track.disabled) {
+        return true;
+    }
+    if (preFaderSidechainSourceIds?.has(track.id)) {
+        return false;
+    }
+    return shouldWithholdTrackMidi(track, busTrackIds);
+}
+
+function isRoutableSourceCandidate({
+    candidate,
+    instrumentTrackId,
+    tracks,
+    busTrackIds,
+    preFaderSidechainSourceIds,
+}: {
+    candidate: SchedulerTrack;
+    instrumentTrackId: string;
+    tracks: readonly SchedulerTrack[];
+    busTrackIds: ReadonlySet<string>;
+    preFaderSidechainSourceIds?: ReadonlySet<string>;
+}): boolean {
+    if (candidate.kind !== 'midi' || candidate.disabled) {
+        return false;
+    }
+    let candidateWithheld = candidate.muted;
+    if (candidate.id === instrumentTrackId) {
+        candidateWithheld = isTrackWithheld(candidate, busTrackIds, preFaderSidechainSourceIds);
+    }
+    if (candidateWithheld || candidate.devices.some((device) => isMidiTransformDevice(device.type))) {
+        return false;
+    }
+    return resolveMidiOutputDestinationTrack(tracks, candidate)?.id === instrumentTrackId;
+}
+
 /**
  * What a relocation's restore sends for one destination device, from every active
  * source routed to it: a destination inside a clip and one across a gap run the
@@ -22,29 +62,20 @@ export function resolveRoutedStoredControllerClips(input: {
     ccByClipId: MidiStoreState['ccByClipId'];
 }) {
     const { instrumentTrack, tracks, busTrackIds, preFaderSidechainSourceIds, ccByClipId } = input;
-    const instrumentHasSidechainFeed = preFaderSidechainSourceIds?.has(instrumentTrack.id) ?? false;
-    if (
-        instrumentTrack.disabled ||
-        (!instrumentHasSidechainFeed && shouldWithholdTrackMidi(instrumentTrack, busTrackIds)) ||
-        frozenBufferIdOf(instrumentTrack)
-    ) {
+    if (isTrackWithheld(instrumentTrack, busTrackIds, preFaderSidechainSourceIds) || frozenBufferIdOf(instrumentTrack)) {
         return [];
     }
     const clips = [];
     for (const candidate of tracks) {
-        let candidateWithheld = candidate.muted;
-        if (candidate.id === instrumentTrack.id) {
-            candidateWithheld = !instrumentHasSidechainFeed && shouldWithholdTrackMidi(candidate, busTrackIds);
-        }
         if (
-            candidate.kind !== 'midi' ||
-            candidate.disabled ||
-            candidateWithheld ||
-            candidate.devices.some((device) => isMidiTransformDevice(device.type))
+            !isRoutableSourceCandidate({
+                candidate,
+                instrumentTrackId: instrumentTrack.id,
+                tracks,
+                busTrackIds,
+                preFaderSidechainSourceIds,
+            })
         ) {
-            continue;
-        }
-        if (resolveMidiOutputDestinationTrack(tracks, candidate)?.id !== instrumentTrack.id) {
             continue;
         }
         clips.push(

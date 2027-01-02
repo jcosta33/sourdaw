@@ -30,8 +30,7 @@ function hasAudiblePreFaderFeed(
     preFaderSidechainSourceIds: ReadonlySet<string>
 ): boolean {
     return (
-        track.sends.some((send) => send.preFader && busIds.has(send.busId)) ||
-        preFaderSidechainSourceIds.has(track.id)
+        track.sends.some((send) => send.preFader && busIds.has(send.busId)) || preFaderSidechainSourceIds.has(track.id)
     );
 }
 

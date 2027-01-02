@@ -104,14 +104,7 @@ function shouldWithholdTrackMidi(
 }
 
 function withholdTrackUnit(state: StoredWindowState, track: SchedulerTrack): boolean {
-    if (
-        !shouldWithholdTrackMidi(
-            track,
-            state.busTrackIds,
-            state.withheldPadTrackIds,
-            state.preFaderSidechainSourceIds
-        )
-    ) {
+    if (!shouldWithholdTrackMidi(track, state.busTrackIds, state.withheldPadTrackIds, state.preFaderSidechainSourceIds)) {
         return false;
     }
     noteStoredControllersTrackMuteWithheld(track.id);
@@ -321,8 +314,7 @@ function releaseUnrestoredUnit(state: StoredWindowState): void {
 export function createMidiStoredControllerWindow(input: MidiStoredControllerWindowInput): MidiStoredControllerWindow {
     const state: StoredWindowState = {
         ...input,
-        preFaderSidechainSourceIds:
-            input.preFaderSidechainSourceIds ?? collectPreFaderSidechainSourceIds(input.tracks),
+        preFaderSidechainSourceIds: input.preFaderSidechainSourceIds ?? collectPreFaderSidechainSourceIds(input.tracks),
         restoredStoredControllerDevices: new Set<string>(),
         withheldPadTrackIds: readSoloWithheldPadTrackIds(hostsPadOutputs),
     };
