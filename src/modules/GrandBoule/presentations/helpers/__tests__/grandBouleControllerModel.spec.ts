@@ -81,7 +81,7 @@ describe('grandBouleControllerModel', () => {
     it('buckets 16 velocity bins, keeps consecutive identical notes, caps at 128, and clears', () => {
         const ring = new VelocitySampleRing();
         expect(ring.snapshot()).toEqual({
-            bins: new Array(VELOCITY_HISTOGRAM_BINS).fill(0),
+            bins: Array.from({ length: VELOCITY_HISTOGRAM_BINS }, () => 0),
             count: 0,
         });
 
@@ -122,7 +122,7 @@ describe('grandBouleControllerModel', () => {
         };
         const empty = buildVelocityCurveGeometry({
             calibration,
-            bins: new Array(VELOCITY_HISTOGRAM_BINS).fill(0),
+            bins: Array.from({ length: VELOCITY_HISTOGRAM_BINS }, () => 0),
             lastVelocity: null,
         });
         expect(empty.bars).toHaveLength(0);
@@ -131,7 +131,7 @@ describe('grandBouleControllerModel', () => {
         expect(empty.yTicks.map((tick) => tick.label)).toEqual(['0', '64', '127']);
         expect(empty.xTicks.map((tick) => tick.label)).toEqual(['0', 'Played', '127']);
 
-        const bins = new Array(VELOCITY_HISTOGRAM_BINS).fill(0);
+        const bins = Array.from({ length: VELOCITY_HISTOGRAM_BINS }, () => 0);
         bins[10] = 6;
         bins[4] = 3;
         const active = buildVelocityCurveGeometry({ calibration, bins, lastVelocity: 84 });

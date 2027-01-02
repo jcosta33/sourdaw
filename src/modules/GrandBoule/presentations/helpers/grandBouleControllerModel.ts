@@ -133,7 +133,7 @@ export class VelocitySampleRing {
     }
 
     snapshot(): VelocityHistogramSnapshot {
-        const bins = new Array<number>(VELOCITY_HISTOGRAM_BINS).fill(0);
+        const bins = Array.from({ length: VELOCITY_HISTOGRAM_BINS }, () => 0);
         for (let index = 0; index < this.count; index += 1) {
             const sample = this.buffer[(this.start + index) % VELOCITY_HISTOGRAM_MAX_SAMPLES] ?? 0;
             const binIndex = velocityToBinIndex(sample);

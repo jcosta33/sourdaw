@@ -22,7 +22,7 @@ type HistogramState = {
 function createEmptyHistogram(deviceId: string): HistogramState {
     return {
         deviceId,
-        bins: new Array<number>(VELOCITY_HISTOGRAM_BINS).fill(0),
+        bins: Array.from({ length: VELOCITY_HISTOGRAM_BINS }, () => 0),
         count: 0,
     };
 }
