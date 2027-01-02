@@ -181,6 +181,21 @@ describe('the Electron command surface', () => {
         expect(SOURDAW_COMMAND_ARGUMENTS.get('cancel_graph_offline')).toEqual(['render_id']);
     });
 
+    it.each<[string, readonly string[]]>([
+        ['get_audio_buffer_status', []],
+        ['get_audio_device_status', []],
+        ['list_audio_devices', []],
+        ['set_preferred_buffer_frames', ['requested_buffer_frames']],
+        ['set_preferred_input_device', ['device']],
+        ['set_preferred_output_device', ['device']],
+        ['set_preferred_sample_rate', ['requested_sample_rate']],
+    ])('exposes %s with matching positional argument mapping', (command, expectedArgs) => {
+        expect(EXPOSED_COMMANDS).toContain(command);
+        expect(DENIED_COMMANDS).not.toContain(command);
+        expect(isExposedCommand(command)).toBe(true);
+        expect(SOURDAW_COMMAND_ARGUMENTS.get(command)).toEqual(expectedArgs);
+    });
+
     it('keeps grant_plugin_folder denied while its list and revoke commands stay exposed', () => {
         // Granting widens the roots a scan loads plugin code from, so only the
         // main-process picker may call it, with the path its own dialog
@@ -401,6 +416,8 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['engine_transport_position', []],
     ['engine_transport_set_maps', ['maps']],
     ['format_plugin_parameter_value', ['instance_id', 'param_id', 'value']],
+    ['get_audio_buffer_status', []],
+    ['get_audio_device_status', []],
     ['get_crumbs_dropped_sample_writes', ['instance_id']],
     ['get_crumbs_position', ['instance_id']],
     ['get_crumbs_recording_state', ['instance_id']],
@@ -410,6 +427,7 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['get_plugin_state_bytes', ['instance_id']],
     ['get_waveform_peaks', ['instance_id', 'sample_id', 'level', 'channel']],
     ['is_scan_path_authorized', ['path']],
+    ['list_audio_devices', []],
     ['list_directory', ['path']],
     ['list_midi_inputs', []],
     ['load_cached_whisper_model', []],
@@ -442,6 +460,10 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['set_plugin_bypass', ['instance_id', 'bypassed']],
     ['set_plugin_parameter', ['instance_id', 'param_id', 'value']],
     ['set_plugin_state_bytes', ['instance_id', 'plugin_state']],
+    ['set_preferred_buffer_frames', ['requested_buffer_frames']],
+    ['set_preferred_input_device', ['device']],
+    ['set_preferred_output_device', ['device']],
+    ['set_preferred_sample_rate', ['requested_sample_rate']],
     ['stop_recording', ['instance_id', 'take_id']],
     ['store_verified_whisper_model', ['bytes']],
     ['unload_plugin', ['instance_id']],

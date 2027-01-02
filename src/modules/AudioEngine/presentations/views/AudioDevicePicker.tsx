@@ -6,25 +6,36 @@ import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawSettingGroup, DawSettingRow } from '#/components/daw/DawSettingRow';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
+import { isDesktopRuntime } from '#/utils/desktopRuntime';
 
 import { audioDeviceStore } from '../../stores/audioDeviceStore';
 import { getAudioDevices, type AudioDeviceInfo } from '../../useCases/audioDeviceSelection/getAudioDevices';
 import { setInputDevice } from '../../useCases/audioDeviceSelection/setInputDevice';
 import { setOutputDevice } from '../../useCases/audioDeviceSelection/setOutputDevice';
+import { NativeAudioDeviceSettingsPanel } from '../components/NativeAudioDeviceSettingsPanel';
+import { useNativeAudioDeviceSettings } from '../hooks/useNativeAudioDeviceSettings';
 
 const defaultAudioDeviceState = {
     selectedOutputId: null,
     selectedInputId: null,
 };
 
-const OUTPUT_FACT =
-    'While the native audio engine is playing, sound goes to the system default output and this cannot be changed.';
+const WEB_OUTPUT_FACT =
+    'On the web, output selection uses browser AudioContext.setSinkId where supported. Buffer size and sample rate are controlled by the browser.';
+
+const UNSUPPORTED_WEB_OUTPUT_CAPTION =
+    'This browser does not support output device selection (AudioContext.setSinkId). Audio plays through the system default output.';
+
+function supportsWebOutputSinkSelection(): boolean {
+    return typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype;
+}
 
 type DeviceSelectProps = {
     label: string;
     value: string;
     devices: AudioDeviceInfo[];
     loading: boolean;
+    disabled?: boolean;
     onChange: (deviceId: string) => void;
     describedBy?: string;
 };
@@ -46,7 +57,15 @@ const DeviceOptions = ({ value, devices, loading }: Pick<DeviceSelectProps, 'val
     );
 };
 
-const DeviceSelect = ({ label, value, devices, loading, onChange, describedBy }: DeviceSelectProps): ReactElement => (
+const DeviceSelect = ({
+    label,
+    value,
+    devices,
+    loading,
+    disabled = false,
+    onChange,
+    describedBy,
+}: DeviceSelectProps): ReactElement => (
     <DawCompactSelect
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -55,18 +74,35 @@ const DeviceSelect = ({ label, value, devices, loading, onChange, describedBy }:
         className="min-w-0 flex-1"
         aria-label={label}
         aria-describedby={describedBy}
-        disabled={loading}
+        disabled={loading || disabled}
     >
         <DeviceOptions value={value} devices={devices} loading={loading} />
     </DawCompactSelect>
 );
 
-export const AudioDevicePicker = (): ReactElement => {
+const NativeAudioDevicePicker = (): ReactElement => {
+    const { state, refresh, selectOutputDevice, selectInputDevice, selectBufferFrames, selectSampleRate } =
+        useNativeAudioDeviceSettings();
+
+    return (
+        <NativeAudioDeviceSettingsPanel
+            state={state}
+            onRefresh={refresh}
+            onSelectOutputDevice={selectOutputDevice}
+            onSelectInputDevice={selectInputDevice}
+            onSelectBufferFrames={selectBufferFrames}
+            onSelectSampleRate={selectSampleRate}
+        />
+    );
+};
+
+const WebAudioDevicePicker = (): ReactElement => {
     const state = useStore(audioDeviceStore, defaultAudioDeviceState);
     const outputFactId = useId();
 
     const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
     const [loading, setLoading] = useState(true);
+    const outputSinkSupported = supportsWebOutputSinkSelection();
 
     const refresh = () => {
         setLoading(true);
@@ -83,12 +119,17 @@ export const AudioDevicePicker = (): ReactElement => {
 
     return (
         <DawSettingGroup>
-            <DawSettingRow label="Output" info={{ id: outputFactId, text: OUTPUT_FACT }}>
+            <DawSettingRow
+                label="Output"
+                info={{ id: outputFactId, text: WEB_OUTPUT_FACT }}
+                caption={outputSinkSupported ? null : UNSUPPORTED_WEB_OUTPUT_CAPTION}
+            >
                 <DeviceSelect
                     label="Audio output device"
                     value={state?.selectedOutputId ?? ''}
                     devices={devices.filter((device) => device.kind === 'audiooutput')}
                     loading={loading}
+                    disabled={!outputSinkSupported}
                     onChange={(deviceId) => {
                         void setOutputDevice(deviceId);
                     }}
@@ -115,4 +156,11 @@ export const AudioDevicePicker = (): ReactElement => {
             </DawSettingRow>
         </DawSettingGroup>
     );
+};
+
+export const AudioDevicePicker = (): ReactElement => {
+    if (isDesktopRuntime()) {
+        return <NativeAudioDevicePicker />;
+    }
+    return <WebAudioDevicePicker />;
 };

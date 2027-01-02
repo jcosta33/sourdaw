@@ -48,6 +48,7 @@ import {
     getAudioContext,
     getMixLatencySeconds,
     getPanLawValue,
+    initNativeAudioSettings,
     recordNativeChainReleases,
     setPanLawValue,
     startMainThreadLongTaskObservation,
@@ -565,4 +566,7 @@ export function bootstrapApplication(): void {
     startDeviceStateSubscribers();
     startProjectObservers();
     startBrowserAiProbes();
+    initNativeAudioSettings().catch((error: unknown) => {
+        logger.warn(`Native audio settings initialization failed (non-fatal): ${String(error)}`);
+    });
 }
