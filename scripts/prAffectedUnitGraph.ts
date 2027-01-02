@@ -19,6 +19,12 @@ import type { TestSpecification, VCSProvider } from 'vitest/node';
 /** The only source root v1 selects unit specs from. */
 export const V1_UNIT_SPEC_ROOT = 'src/';
 
+const STYLESHEET_READER = 'src/styles/testing/readStylesheet.ts';
+
+function isStylesheetInput(path: string): boolean {
+    return path.startsWith('src/styles/') && path.endsWith('.css');
+}
+
 /**
  * Unit specs the existing static job already runs on every applicable PR. Keeping them out of
  * the denominator stops the affected job from double-running them or claiming them as skipped.
@@ -220,7 +226,12 @@ export async function openAffectedUnitGraph(root: string): Promise<AffectedUnitG
             const matchedSpecifications = await vitest.globTestSpecifications(filterPaths);
             assertSpecFilterPopulation(root, canonicalRoot, matchedSpecifications, unitSpecs);
 
-            queryState.changedPaths = paths.map((path) => relatedAbsolute(canonicalRoot, path));
+            const changedStylesheets = paths.filter(isStylesheetInput);
+            const relatedPaths = new Set(paths);
+            if (changedStylesheets.length > 0) {
+                relatedPaths.add(STYLESHEET_READER);
+            }
+            queryState.changedPaths = [...relatedPaths].map((path) => relatedAbsolute(canonicalRoot, path));
             queryState.dependencyFiles = undefined;
             queryState.providerRan = false;
             queryState.dependenciesCaptured = false;
@@ -236,9 +247,15 @@ export async function openAffectedUnitGraph(root: string): Promise<AffectedUnitG
             if (dependencyFiles === undefined) {
                 throw new Error('Vitest ran the affected-unit VCS provider without dependency files');
             }
+            const dependencyIndex = new Set(repoRelativePaths(root, canonicalRoot, dependencyFiles));
+            if (dependencyIndex.has(STYLESHEET_READER)) {
+                for (const path of changedStylesheets) {
+                    dependencyIndex.add(path);
+                }
+            }
             return {
                 selectedSpecs: v1SpecsFrom(root, canonicalRoot, specifications),
-                dependencyIndex: repoRelativePaths(root, canonicalRoot, dependencyFiles),
+                dependencyIndex: [...dependencyIndex].sort(),
             };
         };
         return {

@@ -88,7 +88,7 @@ export const AFFECTED_UNIT_SCOPE_EXCLUSIONS: readonly { path: string; reason: st
     }));
 
 export const AFFECTED_UNIT_V1_LIMITATIONS: readonly string[] = [
-    'Wide-input handling is deferred: v1 adds only runtime module-graph dependents, not specs that read changed inputs through filesystem, subprocess or non-literal dynamic imports.',
+    'Wide-input handling is deferred except for src/styles/**/*.css: these paths select runtime dependents of the stylesheet reader. Other filesystem, subprocess and non-literal dynamic imports are not covered.',
     'Type-only import edges are erased by Vite and are covered by test typechecking, not by this selection.',
     'v1 selects only unit specs under src/**; scripts/**, electron/** and tests/e2e/** are outside this plan.',
     'Per-source completeness follows the resolved runtime dependency graph; trigger files Vitest evaluates separately (for example snapshots and Vite `.env` files) are not in that index and are reported as coverage gaps rather than claimed covered.',

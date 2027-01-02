@@ -1,9 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { MAX_SELECTED_UNIT_SPECS } from '../prAffectedUnitContract';
 import {
     EXISTING_RUNNER_EXCLUDED_UNIT_SPECS,
     openAffectedUnitGraph,
@@ -22,6 +24,14 @@ const BASELINE_SPEC = 'src/specs/unmockedBaseline.spec.ts';
 const PUBLIC_ASSET_SPEC = 'src/specs/publicAsset.spec.ts';
 const EXCLUDED_SPEC = 'src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts';
 const PUBLIC_ASSET = 'public/wasm/daw-dsp/daw_dsp.js';
+const STYLESHEET_SPEC = 'src/specs/stylesheet.spec.ts';
+const DEVICE_CARD_SPEC = 'src/modules/ContentBrowser/presentations/components/Sidebar/__tests__/deviceCardContrast.spec.ts';
+const STYLESHEET_INPUTS = ['src/styles/tokens.css', 'src/styles/tokens/theme.css'];
+const ACTUAL_STYLESHEET_FILES = [
+    'src/styles/testing/readStylesheet.ts',
+    'src/styles/testing/themeTokens.ts',
+    DEVICE_CARD_SPEC,
+];
 const ELIGIBLE_SPECS = [
     ALIAS_SPEC,
     BARREL_SPEC,
@@ -31,6 +41,8 @@ const ELIGIBLE_SPECS = [
     TYPE_ONLY_SPEC,
     BASELINE_SPEC,
     PUBLIC_ASSET_SPEC,
+    STYLESHEET_SPEC,
+    DEVICE_CARD_SPEC,
 ].sort();
 
 const FIXTURE_FILES: Record<string, string> = {
@@ -65,6 +77,17 @@ const FIXTURE_FILES: Record<string, string> = {
     'src/mockedConsumer.ts': "import { mockedValue } from './mocked';\nexport const usedValue = mockedValue;\n",
     'src/other.ts': 'export const otherValue = 6;\n',
     'src/unreferenced.ts': 'export const unreferenced = 7;\n',
+    'src/styles/tokens.css': "@import './tokens/theme.css';\n",
+    'src/styles/tokens/theme.css': '@theme { --color-example: #ffffff; }\n:root.light { --color-example: #000000; }\n',
+    'src/components/daw/rowState.ts': "export const FOCUS_ROW_CLASS_NAME = '';\n",
+    'src/modules/ContentBrowser/presentations/components/Sidebar/InstrumentCard.ts':
+        "export const CARD_FOCUS_BAND_CLASS_NAME = '';\n",
+    'src/modules/ContentBrowser/presentations/components/Sidebar/deviceArt.ts': 'export type DeviceArtId = string;\n',
+    [STYLESHEET_SPEC]: [
+        "import { readStylesheet } from '../styles/testing/readStylesheet';",
+        "it('reads a stylesheet', () => { expect(readStylesheet('src/styles/tokens.css')).toContain('--color-example'); });",
+        '',
+    ].join('\n'),
     [ALIAS_SPEC]: [
         "import { aliasValue } from '#/aliasTarget';",
         "it('resolves the configured alias', () => { expect(aliasValue).toBe(1); });",
@@ -138,6 +161,11 @@ const folders: string[] = [];
 
 function writeFixture(root: string): void {
     for (const [path, source] of Object.entries(FIXTURE_FILES)) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), source);
+    }
+    for (const path of ACTUAL_STYLESHEET_FILES) {
+        const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../..', path), 'utf8');
         mkdirSync(dirname(join(root, path)), { recursive: true });
         writeFileSync(join(root, path), source);
     }
@@ -321,6 +349,69 @@ describe('affected unit graph adapter', () => {
         expect(plan.affectedCount).toBe(1);
         expect(plan.reasons).toContainEqual({ code: 'graph-affected', path: PUBLIC_ASSET });
     }, 30_000);
+
+    it('selects direct and transitive stylesheet readers for entries and partials', async () => {
+        const current = activeGraph();
+        for (const path of STYLESHEET_INPUTS) {
+            const selection = await current.selectAffected([path]);
+            expect(selection.selectedSpecs).toEqual([DEVICE_CARD_SPEC, STYLESHEET_SPEC].sort());
+            expect(selection.dependencyIndex).toEqual(
+                expect.arrayContaining([path, 'src/styles/testing/readStylesheet.ts', 'src/styles/testing/themeTokens.ts'])
+            );
+            expect(selection.selectedSpecs).not.toContain(BASELINE_SPEC);
+            const plan = await buildAffectedUnitPlan(
+                {
+                    base: 'a'.repeat(40),
+                    head: 'b'.repeat(40),
+                    checkout: 'b'.repeat(40),
+                    changes: [{ path, status: 'M' }],
+                    diffSummary: [],
+                },
+                current
+            );
+            expect(plan.outcome).toBe('affected');
+            expect(plan.selectedSpecs).toEqual([DEVICE_CARD_SPEC, STYLESHEET_SPEC].sort());
+            expect(plan.reasons).toContainEqual({ code: 'graph-affected', path });
+        }
+        const combined = await current.selectAffected([...STYLESHEET_INPUTS, 'src/styles/testing/readStylesheet.ts']);
+        expect(combined.selectedSpecs).toEqual([DEVICE_CARD_SPEC, STYLESHEET_SPEC].sort());
+        expect(combined.dependencyIndex).toEqual([...new Set(combined.dependencyIndex)].sort());
+        const unrelated = await current.selectAffected(['src/other.ts']);
+        expect(unrelated.selectedSpecs).toEqual([BASELINE_SPEC]);
+    }, 60_000);
+
+    it('reports a partial plan when mixed stylesheet changes exceed the selection budget', async () => {
+        const current = activeGraph();
+        const extraSpecs = Array.from(
+            { length: MAX_SELECTED_UNIT_SPECS + 1 },
+            (_, index) => `src/specs/extra-${index}.spec.ts`
+        );
+        const broadGraph: AffectedUnitGraph = {
+            ...current,
+            selectAffected: async (paths) => {
+                const selection = await current.selectAffected(paths);
+                return { ...selection, selectedSpecs: [...selection.selectedSpecs, ...extraSpecs] };
+            },
+        };
+        const plan = await buildAffectedUnitPlan(
+            {
+                base: 'a'.repeat(40),
+                head: 'b'.repeat(40),
+                checkout: 'b'.repeat(40),
+                changes: [
+                    { path: 'src/styles/tokens.css', status: 'M' },
+                    { path: 'src/other.ts', status: 'M' },
+                ],
+                diffSummary: [],
+            },
+            broadGraph
+        );
+        expect(plan.outcome).toBe('partial');
+        expect(plan.affectedCount).toBe(extraSpecs.length + 3);
+        expect(plan.selectedCount).toBeLessThan(extraSpecs.length + 3);
+        expect(plan.reasons).toContainEqual(expect.objectContaining({ code: 'budget-spec-count' }));
+        expect(plan.reasons).toContainEqual({ code: 'graph-affected', path: 'src/styles/tokens.css' });
+    }, 60_000);
 
     it('returns an empty set for an unreferenced source and a filtered-out excluded spec', async () => {
         const current = activeGraph();
