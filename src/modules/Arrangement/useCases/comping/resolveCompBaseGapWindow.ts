@@ -1,5 +1,6 @@
 import { audioSourceSnapshotAtBeat, captureAudioSourceSnapshot } from '#/utils/audioSourceTime';
 import { resolveLoopAnchoredStartBeat } from '#/utils/clipLoopOrigin';
+import { applyCompFragmentFades } from '#/utils/sliceClipFades';
 import { boundStretchRatio } from '#/utils/stretchRatioBound';
 
 import { type ResolvedClip } from '../../models/ResolvedClip';
@@ -44,7 +45,7 @@ export function resolveCompBaseGapWindow(
             timeline.secondsAtBeat
         );
     }
-    return {
+    const fragment: ResolvedClip = {
         ...withMediaOffsetBeats(clip, clipMediaOffsetAt(clip, window.startBeat, timeline)),
         ...source,
         startBeat: window.startBeat,
@@ -57,4 +58,10 @@ export function resolveCompBaseGapWindow(
             loopEnabled: clip.loopEnabled ?? false,
         }),
     };
+    return applyCompFragmentFades(fragment, {
+        source: clip,
+        span: { startBeat: window.startBeat, endBeat: window.endBeat },
+        cut: { start: window.startBeat > clip.startBeat, end: window.endBeat < clip.endBeat },
+        timeline,
+    });
 }

@@ -7,6 +7,7 @@ import {
 } from '#/utils/audioSourceTime';
 import { resolveLoopAnchoredStartBeat } from '#/utils/clipLoopOrigin';
 import { compBaseGapWindows } from '#/utils/compBaseGapWindows';
+import { applyCompFragmentFades } from '#/utils/sliceClipFades';
 import { boundStretchRatio } from '#/utils/stretchRatioBound';
 
 import { type ResolvedClip } from '../../models/ResolvedClip';
@@ -60,6 +61,22 @@ function takeOccurrenceOriginBeat(
         return media.sourceStartBeat;
     }
     return frozenMidiTakeOccurrenceOriginBeat(take.midiSource);
+}
+
+function selectedTakeCutEdges(
+    sourceClip: Pick<Clip, 'startBeat' | 'endBeat'>,
+    take: TakeLaneStoreState['lanes'][number]['takes'][number],
+    overlapStart: number,
+    overlapEnd: number
+): { start: boolean; end: boolean } {
+    const shifted =
+        take.sourceOffsetBeats !== undefined ||
+        take.sourceOffsetSeconds !== undefined ||
+        take.passAnchorSeconds !== undefined;
+    return {
+        start: overlapStart > sourceClip.startBeat || shifted,
+        end: overlapEnd < sourceClip.endBeat || shifted,
+    };
 }
 
 function resolveSelectedTakeRegion(
@@ -129,7 +146,12 @@ function resolveSelectedTakeRegion(
         fragment.midiTakeSource = take.midiSource;
         fragment.midiTakeId = take.id;
     }
-    return fragment;
+    return applyCompFragmentFades(fragment, {
+        source: sourceClip,
+        span: { startBeat: overlapStart, endBeat: overlapEnd },
+        cut: selectedTakeCutEdges(sourceClip, take, overlapStart, overlapEnd),
+        timeline,
+    });
 }
 
 type CompingWindow = { fromBeat: number; toBeat: number };
