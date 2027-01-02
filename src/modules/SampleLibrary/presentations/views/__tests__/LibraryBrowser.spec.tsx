@@ -575,6 +575,53 @@ describe('LibraryBrowser', () => {
             name: 'Texture',
             path: 'Loops/Texture.wav',
             libraryRootId: 'root1',
+            timing: { mode: 'raw' },
+        });
+    });
+
+    it('honors Sync timing and refuses missing source BPM when adding a row to track', () => {
+        const state = createLibraryState({
+            provider: 'browser',
+            ext: 'wav',
+            rootRef: 'browser-root',
+            relativePath: 'First.wav',
+            displayName: 'First',
+        });
+        const first = state.samples[0]!;
+        state.samples.push({ ...first, id: 'sample2', relativePath: 'Second.wav', displayName: 'Second' });
+        mocks.libraryState = state;
+        const onAddSample = vi.fn();
+
+        render(<LibraryBrowser preview={mocks.preview} onAddSample={onAddSample} />);
+        toggleSync();
+        enterSourceBpm('120');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Add First to track' }));
+        expect(onAddSample).toHaveBeenCalledTimes(1);
+        expect(onAddSample).toHaveBeenLastCalledWith({
+            id: 'sample1',
+            name: 'First',
+            path: 'First.wav',
+            libraryRootId: 'root1',
+            timing: { mode: 'sync', sourceBpm: 120 },
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Add Second to track' }));
+        expect(onAddSample).toHaveBeenCalledTimes(1);
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Enter a source BPM from 20 to 400, or turn off Sync to place the original audio.',
+            'warning'
+        );
+
+        toggleSync();
+        fireEvent.click(screen.getByRole('button', { name: 'Add Second to track' }));
+        expect(onAddSample).toHaveBeenCalledTimes(2);
+        expect(onAddSample).toHaveBeenLastCalledWith({
+            id: 'sample2',
+            name: 'Second',
+            path: 'Second.wav',
+            libraryRootId: 'root1',
+            timing: { mode: 'raw' },
         });
     });
 

@@ -1,7 +1,22 @@
 import { SAMPLE_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { type SampleDragTiming } from '#/utils/sampleDragTiming';
 
 import { type Bpm, type SampleRecord } from '../../models/LibraryTypes';
+
+const MISSING_SYNC_PLACEMENT_BPM_MESSAGE =
+    'Enter a source BPM from 20 to 400, or turn off Sync to place the original audio.';
+
+export function admitSamplePlacementTiming(sync: boolean, sourceBpm: Bpm | undefined): SampleDragTiming | null {
+    if (!sync) {
+        return { mode: 'raw' };
+    }
+    if (sourceBpm === undefined) {
+        notifyUser(MISSING_SYNC_PLACEMENT_BPM_MESSAGE, 'warning');
+        return null;
+    }
+    return { mode: 'sync', sourceBpm };
+}
 
 export function startSampleDrag(
     event: React.DragEvent,
@@ -9,10 +24,9 @@ export function startSampleDrag(
     sync: boolean,
     sourceBpm: Bpm | undefined
 ): void {
-    const timing = sync ? { mode: 'sync', sourceBpm } : { mode: 'raw' };
-    if (timing.mode === 'sync' && timing.sourceBpm === undefined) {
+    const timing = admitSamplePlacementTiming(sync, sourceBpm);
+    if (timing === null) {
         event.preventDefault();
-        notifyUser('Enter a source BPM from 20 to 400, or turn off Sync to place the original audio.', 'warning');
         return;
     }
     event.dataTransfer.setData(
