@@ -5,7 +5,6 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 
 import * as barrelApi from '#/modules/AudioEngine/useCases';
 
-import { usePreviewAudio } from '../usePreviewAudio';
 import {
     engineApi,
     previewBuffer,
@@ -13,6 +12,7 @@ import {
     resetPreviewAudioFixture,
     teardownPreviewAudioFixture,
 } from '../../../__tests__/previewAudioFixtures';
+import { usePreviewAudio } from '../usePreviewAudio';
 
 describe('synced preview scheduling', () => {
     let mockContext: ReturnType<typeof resetPreviewAudioFixture>;

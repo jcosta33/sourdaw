@@ -1,9 +1,12 @@
-import { preset, webAudio } from './previewAudioMocks';
-
 import { act, cleanup } from '@testing-library/react';
 import { expect, vi } from 'vitest';
+
 import * as barrelApi from '#/modules/AudioEngine/useCases';
 import { auditionOutputStore } from '#/modules/ControlRoom/stores';
+
+import { preset, webAudio } from './previewAudioMocks';
+
+export { preset, webAudio };
 
 export function previewBuffer(): AudioBuffer {
     return webAudio.buffer();

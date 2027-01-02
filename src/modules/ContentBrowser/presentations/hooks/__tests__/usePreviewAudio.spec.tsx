@@ -1,4 +1,4 @@
-import { preset } from '../../../__tests__/previewAudioMocks';
+import '../../../__tests__/previewAudioMocks';
 
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,16 +6,17 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { logger } from '#/infra/logger/appLogger';
 import * as barrelApi from '#/modules/AudioEngine/useCases';
 
-import { usePreviewAudio } from '../usePreviewAudio';
 import {
     engineApi,
     fixture,
+    preset,
     previewBuffer,
     cleanupPreviewAudioFixture,
     resetPreviewAudioFixture,
     teardownPreviewAudioFixture,
     type Engine,
 } from '../../../__tests__/previewAudioFixtures';
+import { usePreviewAudio } from '../usePreviewAudio';
 
 describe('prepared preview ownership and errors', () => {
     let mockContext: ReturnType<typeof resetPreviewAudioFixture>;
