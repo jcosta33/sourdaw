@@ -179,12 +179,19 @@ export function analyzePostResetMemory(
             heapSlopeBytesPerHour: null,
             violations: [],
             warning:
-                'Fewer than 2 post-new-project checkpoints; post-reset memory leak check had insufficient baseline data',
+                'Fewer than 2 post-new-project checkpoints; ' +
+                'post-reset memory leak check had insufficient baseline data',
         };
     }
 
     const violations: SoakMemoryViolation[] = [];
-    const rssResult = findPostResetGrowthViolation(postReset, 'rssBytes', 'postResetMemoryRss', 'RSS', maxGrowthBytes);
+    const rssResult = findPostResetGrowthViolation(
+        postReset,
+        'rssBytes',
+        'postResetMemoryRss',
+        'RSS',
+        maxGrowthBytes
+    );
     if (rssResult.violation !== null) {
         violations.push(rssResult.violation);
     }

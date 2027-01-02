@@ -233,7 +233,9 @@ function analyzeDurationLimit(
             breachHour,
             observed: maxMs,
             limit: limitMs,
-        message: `${label} peaked at ${maxMs.toFixed(1)} ms (limit ${String(limitMs)} ms) in Hour ${String(breachHour)}`,
+            message:
+                `${label} peaked at ${maxMs.toFixed(1)} ms ` +
+                `(limit ${String(limitMs)} ms) in Hour ${String(breachHour)}`,
         });
     }
     return maxMs;

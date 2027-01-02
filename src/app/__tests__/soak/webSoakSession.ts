@@ -244,7 +244,9 @@ export async function createWebSoakSession(options: WebSoakSessionOptions): Prom
             sleepMs
         );
 
-        const editableTrack = trackStore.value?.tracks.find((track) => track.kind === 'audio' && track.clips.length > 0);
+        const editableTrack = trackStore.value?.tracks.find(
+            (track) => track.kind === 'audio' && track.clips.length > 0
+        );
         const editableClip = editableTrack?.clips[0];
         let undoDurationMs = 0;
         if (editableTrack && editableClip) {

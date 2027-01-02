@@ -193,7 +193,12 @@ describe('sleep inhibitor and CLI argument parser', () => {
         const mockChild: SpawnedSleepProcess = { kill, unref, on };
         const spawnMock = vi.fn<SleepInhibitorSpawn>(() => mockChild);
 
-        const darwinHandle = startSleepInhibitor({ enabled: true, platform: 'darwin', pid: 4242, spawnProcess: spawnMock });
+        const darwinHandle = startSleepInhibitor({
+            enabled: true,
+            platform: 'darwin',
+            pid: 4242,
+            spawnProcess: spawnMock,
+        });
 
         expect(darwinHandle.active).toBe(true);
         expect(darwinHandle.warning).toBeNull();
