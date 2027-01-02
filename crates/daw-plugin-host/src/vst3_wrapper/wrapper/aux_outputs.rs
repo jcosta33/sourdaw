@@ -163,11 +163,10 @@ impl super::Vst3Wrapper {
                 deactivated_stale[index] = Some(stale.row);
             }
         }
-        let mut activated_target = false;
+        let mut attempted_target = false;
         if ok && existing.is_none() {
-            if self.set_output_bus_active(row, true) {
-                activated_target = true;
-            } else {
+            attempted_target = true;
+            if !self.set_output_bus_active(row, true) {
                 ok = false;
             }
         }
@@ -177,7 +176,7 @@ impl super::Vst3Wrapper {
         if !ok {
             self.restore_aux_output_change(
                 &processor,
-                activated_target.then_some(row),
+                attempted_target.then_some(row),
                 &deactivated_stale,
                 expected_latency,
             )?;
@@ -365,7 +364,7 @@ impl super::Vst3Wrapper {
     fn restore_aux_output_change(
         &mut self,
         processor: &ComPtr<IAudioProcessor>,
-        activated_target: Option<usize>,
+        attempted_target: Option<usize>,
         deactivated_stale: &[Option<usize>; MAX_VST3_AUX_OUTPUTS],
         expected_latency: u32,
     ) -> Result<(), Vst3Error> {
@@ -375,7 +374,7 @@ impl super::Vst3Wrapper {
         }
         let mut ok = self.detector_readback_matches(processor);
         if ok {
-            if let Some(row) = activated_target {
+            if let Some(row) = attempted_target {
                 ok &= self.set_output_bus_active(row, false);
             }
         }
