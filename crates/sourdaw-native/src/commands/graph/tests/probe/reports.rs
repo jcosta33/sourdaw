@@ -333,3 +333,34 @@ fn map_graph_batch_advertises_on_warm_material_runtime() {
         before_sessions
     );
 }
+
+#[test]
+fn map_graph_batch_capability_probe_echoes_engine_incarnation_when_present() {
+    let state = AppState::default();
+    let expected_incarnation = state
+        .graph
+        .lock()
+        .unwrap()
+        .engine_incarnation()
+        .expect("default graph registry witnesses initial incarnation");
+    let correlation = json!({ "appRevision": 0, "projectRevision": "probe-incarnation" });
+    let probe = json!({ "schemaVersion": 1, "correlation": correlation, "commands": [] });
+
+    let with_incarnation = block_on_test(map_graph_batch(
+        json!([]),
+        probe.clone(),
+        48_000.0,
+        None,
+        &state,
+    ))
+    .expect("probe resolves");
+    assert_eq!(with_incarnation["acceptance"], "accepted");
+    assert_eq!(with_incarnation["engineIncarnation"], expected_incarnation);
+
+    state.graph.lock().unwrap().engine_epoch = u64::MAX;
+    let without_incarnation =
+        block_on_test(map_graph_batch(json!([]), probe, 48_000.0, None, &state))
+            .expect("probe resolves");
+    assert_eq!(without_incarnation["acceptance"], "accepted");
+    assert!(without_incarnation.get("engineIncarnation").is_none());
+}

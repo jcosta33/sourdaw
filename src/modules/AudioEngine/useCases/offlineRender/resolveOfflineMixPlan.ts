@@ -16,6 +16,7 @@ import { resolveDynamicsWarmupFrameCount } from './resolveDynamicsWarmupFrameCou
 import { resolveOfflineMixAudibility } from './resolveOfflineMixAudibility';
 import { resolveOutputTarget } from './resolveOutputTarget';
 import { resolvePrintReachability } from './resolvePrintReachability';
+import { resolveSavedOfflineDetectorRoute } from './resolveSavedOfflineDetectorRoute';
 import { type OfflineRenderOptions } from './types';
 import { webCompensationHeadFrames } from './webCompensationHeadFrames';
 
@@ -115,6 +116,19 @@ function resolveMixContributingTrackIds({
         tracks: allRenderableTracks,
         routes: input.scheduling.latency.routes,
     });
+    const resolvedSavedDetector = resolveSavedOfflineDetectorRoute({
+        savedDetectorRoute: input.scheduling.savedDetectorRoute,
+        tracks: allRenderableTracks,
+    });
+    const detectorRoutes = [...wiredDetectorRoutes];
+    if (resolvedSavedDetector !== null) {
+        detectorRoutes.push({
+            sourceTrackId: resolvedSavedDetector.route.sourceTrackId,
+            targetTrackId: resolvedSavedDetector.route.targetTrackId,
+            targetDevice: resolvedSavedDetector.targetDevice,
+            tap: 'post-fader',
+        });
+    }
     // Which strips this render's print can actually carry (#4376), resolved
     // before the strips are built because each strip has to be told: an
     // unrenderable device on a strip whose output cannot reach the print
@@ -126,7 +140,7 @@ function resolveMixContributingTrackIds({
         tracks: [...allRenderableTracks, ...disabledSinks],
         honorMuted: () => true,
         sendsRendered: (trackId) => !disabledSinkIds.has(trackId),
-        detectorRoutes: wiredDetectorRoutes,
+        detectorRoutes,
         isSoloGated: (trackId) =>
             ((soloGatedByTrackId.get(trackId) ?? false) && !sendAudition.ungatedFeederTrackIds.has(trackId)) ||
             disabledSinkIds.has(trackId),

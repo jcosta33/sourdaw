@@ -296,11 +296,28 @@ impl HostedInstances {
                 if device.strip_id() != project.track_id.as_str() {
                     return Err(GraphRefusal::DetectorStale);
                 }
-                self.project_detector_effect
-                    .as_ref()
-                    .filter(|effect| effect.format == "clap")
-                    .ok_or(GraphRefusal::DetectorStale)?
-                    .engine_plugin_id
+                match self.law {
+                    HostedBindingLaw::Engine => {
+                        self.project_detector_effect
+                            .as_ref()
+                            .filter(|effect| effect.format == "clap")
+                            .ok_or(GraphRefusal::DetectorStale)?
+                            .engine_plugin_id
+                    }
+                    HostedBindingLaw::Offline => {
+                        let instance = self
+                            .instances
+                            .get(&target.instance_id)
+                            .ok_or(GraphRefusal::DetectorEndpoint)?;
+                        if instance.format != "clap"
+                            || project.descriptor_id.is_empty()
+                            || instance.descriptor_id != project.descriptor_id
+                        {
+                            return Err(GraphRefusal::DetectorStale);
+                        }
+                        instance.device.engine_plugin_id
+                    }
+                }
             }
             _ => return Err(GraphRefusal::DetectorStale),
         };
@@ -381,7 +398,11 @@ impl HostedInstances {
         &self,
         target: &DetectorTarget,
     ) -> Result<Arc<SharedHostedPlugin>, GraphRefusal> {
-        if self.engine_incarnation.as_deref() != Some(target.engine_incarnation.as_str()) {
+        let incarnation_matches = match self.engine_incarnation.as_deref() {
+            Some(expected) => target.engine_incarnation == expected,
+            None => self.law == HostedBindingLaw::Offline && target.engine_incarnation.is_empty(),
+        };
+        if !incarnation_matches {
             return Err(GraphRefusal::DetectorStale);
         }
         let instance = self
@@ -406,24 +427,39 @@ impl HostedInstances {
     ) -> Result<DetectorPort, GraphRefusal> {
         let runtime = self.detector_runtime(target)?;
         match &target.port {
-            DetectorEndpointPort::Clap(port_id) => runtime
-                .try_with_control(Duration::from_millis(20), |plugin| {
-                    if self.project_detector_effect.as_ref().is_some_and(|effect| {
-                        effect.format != "clap"
-                            || plugin.clap_descriptor_id() != Some(effect.descriptor_id.as_str())
-                    }) {
-                        return Err(GraphRefusal::DetectorStale);
-                    }
-                    let binding = plugin
-                        .resolve_clap_detector_input(*port_id)
-                        .ok_or(GraphRefusal::DetectorPort)?;
-                    Ok(DetectorPort::Clap {
-                        port_id: *port_id,
-                        layout: binding.layout,
-                        channel: binding.channel,
+            DetectorEndpointPort::Clap(port_id) => {
+                let offline_descriptor_id = (self.law == HostedBindingLaw::Offline)
+                    .then(|| {
+                        self.instances
+                            .get(&target.instance_id)
+                            .map(|instance| instance.descriptor_id.as_str())
+                            .ok_or(GraphRefusal::DetectorEndpoint)
                     })
-                })
-                .map_err(detector_control_refusal),
+                    .transpose()?;
+                runtime
+                    .try_with_control(Duration::from_millis(20), |plugin| {
+                        if let Some(descriptor_id) = offline_descriptor_id {
+                            if plugin.clap_descriptor_id() != Some(descriptor_id) {
+                                return Err(GraphRefusal::DetectorStale);
+                            }
+                        } else if self.project_detector_effect.as_ref().is_some_and(|effect| {
+                            effect.format != "clap"
+                                || plugin.clap_descriptor_id()
+                                    != Some(effect.descriptor_id.as_str())
+                        }) {
+                            return Err(GraphRefusal::DetectorStale);
+                        }
+                        let binding = plugin
+                            .resolve_clap_detector_input(*port_id)
+                            .ok_or(GraphRefusal::DetectorPort)?;
+                        Ok(DetectorPort::Clap {
+                            port_id: *port_id,
+                            layout: binding.layout,
+                            channel: binding.channel,
+                        })
+                    })
+                    .map_err(detector_control_refusal)
+            }
             // Mapping remains read-only. The live admission replaces this
             // token with the activated identity after its stopped UI visit.
             DetectorEndpointPort::Vst3(identity) => Ok(DetectorPort::Vst3 {

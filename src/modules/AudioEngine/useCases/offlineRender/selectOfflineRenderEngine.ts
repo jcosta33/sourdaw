@@ -586,7 +586,7 @@ export async function selectOfflineRenderEngine(
     if (gate !== null) {
         return { engine: 'web-audio/offline', reason: gate, degraded: true };
     }
-    if (availability.graphCapabilities?.fractionalClipFadeIntervals) {
+    if (availability.graphCapabilities?.fractionalClipFadeIntervals || availability.engineIncarnation !== undefined) {
         return { engine: 'native/offline', receipt: availability };
     }
     return { engine: 'native/offline', transport: availability.transport };

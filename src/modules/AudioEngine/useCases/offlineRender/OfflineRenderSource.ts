@@ -59,6 +59,8 @@ export type OfflineRenderProjectSource = {
     takeLanes: TakeLaneStoreState | null;
     gainEnvelopes: GainEnvelopeStoreState['envelopes'];
     sidechainRoutes: NonNullable<typeof sidechainStore.value>['routes'];
+    clapDetectorRoute?: NonNullable<typeof sidechainStore.value>['clapDetectorRoute'];
+    vst3DetectorRoute?: NonNullable<typeof sidechainStore.value>['vst3DetectorRoute'];
     clapAuxReturn?: ReturnType<typeof readPersistedClapAuxReturn> | null;
     grooveTemplates: GrooveTemplateState | null;
     chordTrack: ChordTrackState | null;

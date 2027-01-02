@@ -134,7 +134,13 @@ pub(in crate::commands::graph) fn map_probe_batch(
         && !batch.replace_topology
         && session_key.is_none()
     {
-        let mut result = GraphApplyResultPayload::mapped(batch.correlation, Vec::new());
+        let engine_incarnation = state
+            .graph
+            .lock()
+            .map_err(|error| GraphRefusal::lock_poisoned("graph registry", &error))?
+            .engine_incarnation();
+        let mut result = GraphApplyResultPayload::mapped(batch.correlation, Vec::new())
+            .reporting_engine_incarnation(engine_incarnation);
         result.graph_capabilities = Some(GraphCapabilitiesPayload {
             fractional_clip_fade_intervals: true,
         });
