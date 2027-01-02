@@ -1044,10 +1044,12 @@ describe('startup library persistence', () => {
         >('#/modules/SampleLibrary/useCases');
         const openDb = (version?: number) =>
             new Promise<IDBDatabase>((resolve, reject) => {
-                const request =
-                    version === undefined
-                        ? indexedDB.open('sourdaw-library')
-                        : indexedDB.open('sourdaw-library', version);
+                let request: IDBOpenDBRequest;
+                if (version === undefined) {
+                    request = indexedDB.open('sourdaw-library');
+                } else {
+                    request = indexedDB.open('sourdaw-library', version);
+                }
                 request.onupgradeneeded = () => {
                     for (const name of ['roots', 'handles', 'samples']) {
                         if (!request.result.objectStoreNames.contains(name)) {
