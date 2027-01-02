@@ -8,10 +8,12 @@ use super::transport::{host_midi_event, host_transport_from};
 use daw_engine::midi::channel_message_shedding::push_keeping_held_events;
 use daw_engine::midi_fx::MidiEventBuffer;
 use daw_engine::plugin_slot::{
-    DetectorBinding, MidiNoteEvent, NativePlugin, PluginAudioPorts, TransportState,
+    AuxOutputBinding, DetectorBinding, MidiNoteEvent, NativePlugin, PluginAudioPorts,
+    TransportState,
 };
 use daw_plugin_host::traits::{
-    ClapAuxOutput as HostedClapAuxOutput, ClapAuxOutputBinding, ClapDetectorBinding,
+    ClapAuxOutputBinding, ClapDetectorBinding, HostedAuxOutput, HostedAuxOutputBinding,
+    Vst3AuxOutputBinding,
 };
 use daw_plugin_host::{HostMidiEvent, HostParameterOrigin, HostedPluginRuntime, HostedRuntime};
 use std::sync::Arc;
@@ -243,10 +245,20 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
                 let parameters = &self.pending_parameter_scratch[..parameter_count];
                 if ports.auxiliary.iter().any(Option::is_some) {
                     let auxiliary = ports.auxiliary.map(|destination| {
-                        destination.map(|output| HostedClapAuxOutput {
-                            binding: ClapAuxOutputBinding {
-                                layout: output.layout,
-                                channels: output.channels,
+                        destination.map(|output| HostedAuxOutput {
+                            binding: match output.binding {
+                                AuxOutputBinding::Clap { layout, channels } => {
+                                    HostedAuxOutputBinding::Clap(ClapAuxOutputBinding {
+                                        layout,
+                                        channels,
+                                    })
+                                }
+                                AuxOutputBinding::Vst3 { token, channels } => {
+                                    HostedAuxOutputBinding::Vst3(Vst3AuxOutputBinding {
+                                        token,
+                                        channels,
+                                    })
+                                }
                             },
                             mix_enabled: output.mix_enabled,
                             activation_invalidated: output.activation_invalidated,
@@ -254,7 +266,7 @@ impl<Runtime: HostedPluginRuntime + 'static> NativePlugin for HostedPluginSlot<R
                             right: output.right,
                         })
                     });
-                    wrapper.process_with_clap_aux_outputs(
+                    wrapper.process_with_aux_outputs(
                         &inputs,
                         &mut outputs,
                         n,

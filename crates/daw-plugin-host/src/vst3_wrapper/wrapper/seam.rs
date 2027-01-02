@@ -5,7 +5,7 @@ use super::*;
 impl AudioPlugin for Vst3Wrapper {
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], num_samples: usize) {
         self.stage_midi(&[]);
-        self.process_block(inputs, outputs, num_samples, &[], None);
+        self.process_block(inputs, outputs, num_samples, &[], None, [None, None]);
     }
 
     /// Write a parameter the way VST3 requires a host to: the controller is told
@@ -358,7 +358,14 @@ impl HostedPluginRuntime for Vst3Wrapper {
         parameter_updates: &[HostParameterUpdate],
     ) {
         self.stage_midi(&[]);
-        self.process_block(inputs, outputs, num_samples, parameter_updates, None);
+        self.process_block(
+            inputs,
+            outputs,
+            num_samples,
+            parameter_updates,
+            None,
+            [None, None],
+        );
         self.parameter_update_origin_count = 0;
     }
 
@@ -371,7 +378,14 @@ impl HostedPluginRuntime for Vst3Wrapper {
         parameter_updates: &[HostParameterUpdate],
     ) {
         self.stage_midi(midi_events);
-        self.process_block(inputs, outputs, num_samples, parameter_updates, None);
+        self.process_block(
+            inputs,
+            outputs,
+            num_samples,
+            parameter_updates,
+            None,
+            [None, None],
+        );
         self.parameter_update_origin_count = 0;
     }
 
@@ -385,7 +399,50 @@ impl HostedPluginRuntime for Vst3Wrapper {
         detector: Option<(HostedDetectorBinding, &[f32])>,
     ) {
         self.stage_midi(midi_events);
-        self.process_block(inputs, outputs, num_samples, parameter_updates, detector);
+        self.process_block(
+            inputs,
+            outputs,
+            num_samples,
+            parameter_updates,
+            detector,
+            [None, None],
+        );
+        self.parameter_update_origin_count = 0;
+    }
+
+    fn process_with_aux_outputs(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        num_samples: usize,
+        midi_events: &[HostMidiEvent],
+        parameter_updates: &[HostParameterUpdate],
+        auxiliary: HostedAuxOutputs<'_>,
+    ) {
+        let vst3_aux = auxiliary.map(|destination| {
+            destination.and_then(|output| match output.binding {
+                HostedAuxOutputBinding::Vst3(binding) => Some(Vst3AuxOutput {
+                    binding,
+                    mix_enabled: output.mix_enabled,
+                    activation_invalidated: output.activation_invalidated,
+                    left: output.left,
+                    right: output.right,
+                }),
+                HostedAuxOutputBinding::Clap(_) => {
+                    *output.activation_invalidated = true;
+                    None
+                }
+            })
+        });
+        self.stage_midi(midi_events);
+        self.process_block(
+            inputs,
+            outputs,
+            num_samples,
+            parameter_updates,
+            None,
+            vst3_aux,
+        );
         self.parameter_update_origin_count = 0;
     }
 

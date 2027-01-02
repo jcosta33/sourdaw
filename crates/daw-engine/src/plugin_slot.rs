@@ -196,12 +196,18 @@ pub struct DetectorInput<'a> {
     pub samples: &'a [f32],
 }
 
-/// An activated CLAP output addressed by the control side. Only a process
+/// A format-owned address into one activated auxiliary output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AuxOutputBinding {
+    Clap { layout: u64, channels: [usize; 2] },
+    Vst3 { token: u64, channels: usize },
+}
+
+/// An activated auxiliary output addressed by the control side. Only a process
 /// claim on its exact runtime can report a stale activation, even if geometry
 /// has silenced mixing into the Bus.
 pub struct ClapAuxOutput<'a> {
-    pub layout: u64,
-    pub channels: [usize; 2],
+    pub binding: AuxOutputBinding,
     pub mix_enabled: bool,
     pub activation_invalidated: &'a mut bool,
     pub left: &'a mut [f32],

@@ -151,6 +151,36 @@ pub(in crate::commands::graph) fn map_command(
             connected_batch,
             extra,
         ),
+        GraphCommandPayload::ConnectVst3AuxReturn {
+            source_track_id,
+            bus_id,
+            source,
+        } => routing::connect_vst3_aux_return_command(
+            registry,
+            hosted,
+            ops,
+            source_track_id,
+            bus_id,
+            source,
+        ),
+        GraphCommandPayload::DisconnectVst3AuxReturn {
+            bus_id,
+            engine_incarnation,
+        } => routing::disconnect_clap_aux_return(registry, hosted, ops, bus_id, engine_incarnation),
+        GraphCommandPayload::DisconnectLiveVst3AuxReturn {
+            bus_id,
+            engine_incarnation,
+            connected_batch,
+            extra,
+        } => routing::disconnect_live_clap_aux_return(
+            registry,
+            hosted,
+            ops,
+            bus_id,
+            engine_incarnation,
+            connected_batch,
+            extra,
+        ),
         GraphCommandPayload::ConnectClapDetector {
             source_strip_id,
             source_channel,

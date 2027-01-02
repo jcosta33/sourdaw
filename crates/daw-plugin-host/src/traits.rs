@@ -27,8 +27,9 @@ pub use audio_plugin::AudioPlugin;
 pub use audio_ports::{
     AudioPort, AudioPortConnection, AudioPortDirection, AudioPortIdentity,
     AudioPortLayoutUnavailable, AudioPortRole, AudioPortUnavailable, ClapAuxOutput,
-    ClapAuxOutputBinding, ClapAuxOutputs, ClapDetectorBinding, HostedDetectorBinding,
-    LegacyProgramme, Vst3LiveAudioPortId,
+    ClapAuxOutputBinding, ClapAuxOutputs, ClapDetectorBinding, HostedAuxOutput,
+    HostedAuxOutputBinding, HostedAuxOutputs, HostedDetectorBinding, LegacyProgramme,
+    Vst3AuxOutput, Vst3AuxOutputBinding, Vst3AuxOutputOption, Vst3AuxOutputs, Vst3LiveAudioPortId,
 };
 pub use editor_window::{
     EditorClosed, EditorVisibility, EditorWindowAsks, EditorWindowHost, EditorWindowResizer,

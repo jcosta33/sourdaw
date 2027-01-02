@@ -23,10 +23,11 @@ use crate::traits::{
     signal_pending_process_refusal, signal_pending_service_change, AudioPlugin, AudioPort,
     AudioPortConnection, AudioPortDirection, AudioPortIdentity, AudioPortLayoutUnavailable,
     AudioPortRole, EditorWindowResizer, HostMidiEvent, HostMidiMessage, HostParameterOrigin,
-    HostParameterUpdate, HostTransport, HostedDetectorBinding, HostedPluginRuntime,
-    LatencyChangeNotifier, PluginError, PluginHostRequestNotifier, ProcessMode, ProcessingGate,
-    ProgrammeBinding, ServiceChange, Vst3LiveAudioPortId, DEFAULT_EDITOR_CONTENT_SCALE,
-    MAX_MIDI_EVENTS_PER_BLOCK,
+    HostParameterUpdate, HostTransport, HostedAuxOutputBinding, HostedAuxOutputs,
+    HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
+    PluginHostRequestNotifier, ProcessMode, ProcessingGate, ProgrammeBinding, ServiceChange,
+    Vst3AuxOutput, Vst3AuxOutputBinding, Vst3AuxOutputOption, Vst3AuxOutputs,
+    Vst3LiveAudioPortId, DEFAULT_EDITOR_CONTENT_SCALE, MAX_MIDI_EVENTS_PER_BLOCK,
 };
 use crate::vst3_bus_layout::{
     activate_audio_buses, negotiate_bus_layout, readback_matches, silent_channel_flags,
@@ -127,7 +128,7 @@ mod wrapper;
 pub use error::Vst3Error;
 pub use factory::{class_is_instrument, class_name, factory_declares_class};
 pub use host_stream::HostStream;
-pub use instance::{PreparedVst3Detector, Vst3Instance};
+pub use instance::{PreparedVst3AuxOutput, PreparedVst3Detector, Vst3Instance};
 pub use parameters::{read_parameter_text, read_parameters};
 pub use state::{decode_state, encode_state};
 pub use wrapper::Vst3Wrapper;
@@ -138,7 +139,7 @@ use factory::{bundle_name, non_empty};
 use host_events::*;
 use host_parameter_changes::*;
 use host_stream::{read_chunk, write_chunk};
-use instance::DetectorConfiguration;
+use instance::{AuxOutputRollback, DetectorConfiguration};
 use parameters::read_only_parameter_ids;
 use processing::*;
 

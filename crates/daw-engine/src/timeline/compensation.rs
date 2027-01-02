@@ -2,6 +2,7 @@ use super::graph::{ChainEntry, DeviceKind, MixNode, RouteTarget, TimelineGraph};
 use super::render::sum_into;
 use super::strips::{TimelineBus, TimelineTrack};
 use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
+use crate::plugin_slot::AuxOutputBinding;
 
 /// One auxiliary edge, pre-resolved against the exact activated source layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,7 +12,7 @@ pub struct ClapAuxReturnRoute {
     pub bus_id: usize,
     pub port_id: u32,
     pub layout: u64,
-    pub channels: [usize; 2],
+    pub binding: AuxOutputBinding,
 }
 
 impl ClapAuxReturnRoute {

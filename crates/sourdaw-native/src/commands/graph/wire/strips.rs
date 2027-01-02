@@ -105,6 +105,15 @@ pub struct ClapAuxSourcePayload {
     pub(in crate::commands::graph) layout_witness: String,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Vst3AuxSourcePayload {
+    pub(in crate::commands::graph) device_id: String,
+    pub(in crate::commands::graph) instance_id: String,
+    pub(in crate::commands::graph) port_name: String,
+    pub(in crate::commands::graph) layout_witness: String,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ClapDetectorTargetPayload {

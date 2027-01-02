@@ -338,6 +338,35 @@ pub(super) struct DetectorConfiguration {
     pub(super) latency: u32,
 }
 
+/// An activated VST3 auxiliary output choice, with rollback metadata held
+/// until graph publication accepts it.
+pub struct PreparedVst3AuxOutput {
+    pub(super) binding: Vst3AuxOutputBinding,
+    pub(super) layout_generation: u64,
+    pub(super) row: usize,
+    pub(super) rollback: Option<AuxOutputRollback>,
+}
+
+impl PreparedVst3AuxOutput {
+    pub fn binding(&self) -> Vst3AuxOutputBinding {
+        self.binding
+    }
+
+    pub fn layout_generation(&self) -> u64 {
+        self.layout_generation
+    }
+
+    pub fn row(&self) -> usize {
+        self.row
+    }
+}
+
+pub(super) struct AuxOutputRollback {
+    pub(super) row: usize,
+    pub(super) slot: usize,
+    pub(super) latency: u32,
+}
+
 fn create_component(
     factory: &ComPtr<IPluginFactory>,
     class_id: &TUID,

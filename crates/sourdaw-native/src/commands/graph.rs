@@ -203,7 +203,8 @@ pub use probe::map_graph_batch;
 pub use probe::sessions::GraphMappingSessions;
 pub use registry::state::GraphRegistry;
 pub use samples::register_timeline_sample;
-pub use wire::batch::{GraphBatchPayload, GraphCommandPayload, LoopContinuityPayload};
+pub use wire::batch::GraphCommandPayload;
+pub use wire::envelope::{GraphBatchPayload, LoopContinuityPayload};
 pub use wire::clips::{
     ClipFadePayload, ClipPassScopePayload, ClipPlaybackPayload, ClipSourcePayload,
     ClipWindowPayload, FadeInPayload, FadeOutPayload,
@@ -223,7 +224,7 @@ pub use wire::result::{
 pub use wire::strips::{
     ClapAuxSourcePayload, ClapDetectorTargetPayload, DetectorChannelPayload, DevicePayload,
     GrinderModelPayload, LiveHoldPayload, ModAssignmentPayload, ReleaseLiveHoldsPayload,
-    StripStatePayload, Vst3DetectorTargetPayload,
+    StripStatePayload, Vst3AuxSourcePayload, Vst3DetectorTargetPayload,
 };
 
 pub(crate) use offline::OFFLINE_RENDER_SAMPLE_RATES;
@@ -242,7 +243,7 @@ pub(super) use device::params::{
 pub(super) use live::apply::apply_live_batch;
 pub(super) use offline::{MAX_OFFLINE_RENDER_FRAMES, OFFLINE_RENDER_HEAD_PAST_CEILING};
 pub(super) use probe::{GRAND_BOULE_PREVIEW_LIVE_ONLY, TRANSPORT_MAPS_LIVE_ONLY};
-pub(super) use wire::batch::MAX_BATCH_COMMANDS;
+pub(super) use wire::envelope::MAX_BATCH_COMMANDS;
 pub(super) use wire::midi::{MAX_MIDI_CONTROLLER, MAX_MIDI_CONTROLLER_VALUE, MAX_MIDI_VELOCITY};
 pub(super) use wire::parameters::{
     MAX_IMMEDIATE_DEVICE_PARAMETERS, MAX_IMMEDIATE_DEVICE_PARAMETERS_PER_BATCH,

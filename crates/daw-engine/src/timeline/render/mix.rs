@@ -140,8 +140,7 @@ pub(super) fn clap_aux_destinations<'a>(
                     ),
                 };
                 outputs[index] = Some(ClapAuxOutput {
-                    layout: state.route.layout,
-                    channels: state.route.channels,
+                    binding: state.route.binding,
                     mix_enabled: state.latency_supported,
                     activation_invalidated: &mut state.activation_invalidated,
                     left,

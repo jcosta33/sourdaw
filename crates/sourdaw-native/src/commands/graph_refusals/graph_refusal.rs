@@ -86,6 +86,7 @@ pub(crate) enum GraphRefusal {
     ClapAuxRequiresPlaying,
     ClapAuxStandalone,
     ClapAuxOffline,
+    Vst3AuxSetup(String),
 
     DetectorEndpoint,
     DetectorStale,

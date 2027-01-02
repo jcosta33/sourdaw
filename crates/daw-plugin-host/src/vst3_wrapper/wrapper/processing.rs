@@ -77,7 +77,16 @@ impl super::Vst3Wrapper {
         num_samples: usize,
         parameter_updates: &[HostParameterUpdate],
         detector: Option<(HostedDetectorBinding, &[f32])>,
+        mut auxiliary: Vst3AuxOutputs<'_>,
     ) {
+        let invalid_aux_state = !self.activated
+            || self.layout_refusal.is_some()
+            || self.instance.host.state.component_restart_pending();
+        if invalid_aux_state {
+            for dest in auxiliary.iter_mut().flatten() {
+                *dest.activation_invalidated = true;
+            }
+        }
         if self.layout_refusal.is_some() || !self.activated {
             self.hold_block_parameter_writes(parameter_updates);
             if self.layout_refusal.is_some() {
@@ -118,9 +127,32 @@ impl super::Vst3Wrapper {
         // the check and the `process` call below share one borrow, leaving no
         // second lookup that could panic on the audio thread.
         let Some(processor) = self.processor.as_ref() else {
+            for dest in auxiliary.iter_mut().flatten() {
+                *dest.activation_invalidated = true;
+            }
             Self::pass_through(inputs, outputs, num_samples);
             return;
         };
+
+        let mut matched_slots: [Option<usize>; MAX_VST3_AUX_OUTPUTS] = [None; MAX_VST3_AUX_OUTPUTS];
+        if !invalid_aux_state {
+            for (dest_index, maybe_dest) in auxiliary.iter_mut().enumerate() {
+                let Some(dest) = maybe_dest.as_mut() else {
+                    continue;
+                };
+                let matched = self.aux_outputs.iter().position(|slot| {
+                    slot.is_some_and(|active| {
+                        active.identity.token() == dest.binding.token
+                            && active.channels == dest.binding.channels
+                    })
+                });
+                if let Some(slot_index) = matched {
+                    matched_slots[dest_index] = Some(slot_index);
+                } else {
+                    *dest.activation_invalidated = true;
+                }
+            }
+        }
 
         let samples = num_samples.min(MAX_BUFFER);
         let fed_channels = self.input_programme.map_or(0, |binding| binding.channels);
@@ -179,6 +211,21 @@ impl super::Vst3Wrapper {
                 out_ptrs.as_mut_ptr(),
             )
         };
+        let mut aux_out_ptrs: [[*mut f32; CHANNELS]; MAX_VST3_AUX_OUTPUTS] =
+            [[ptr::null_mut(); CHANNELS]; MAX_VST3_AUX_OUTPUTS];
+        for (slot_index, active) in self.aux_outputs.iter().enumerate() {
+            let Some(active) = active else {
+                continue;
+            };
+            for ch in 0..active.channels {
+                self.aux_output_scratch[slot_index][ch][..samples].fill(0.0);
+                aux_out_ptrs[slot_index][ch] = self.aux_output_scratch[slot_index][ch].as_mut_ptr();
+            }
+            let buffer = &mut self.output_bus_buffers.descriptors[active.row];
+            buffer.numChannels = active.channels as int32;
+            buffer.silenceFlags = 0;
+            buffer.__field0.channelBuffers32 = aux_out_ptrs[slot_index].as_mut_ptr();
+        }
 
         self.output_parameter_changes.reset();
         self.output_events.begin(samples);
@@ -234,6 +281,30 @@ impl super::Vst3Wrapper {
         self.output_events.commit(&mut self.output_note_producer);
         self.discard_failed_writes_reported_over();
         self.forward_processor_output();
+
+        for (dest_index, maybe_dest) in auxiliary.into_iter().enumerate() {
+            let (Some(slot_index), Some(dest)) = (matched_slots[dest_index], maybe_dest) else {
+                continue;
+            };
+            if !dest.mix_enabled {
+                continue;
+            }
+            let right_ch = usize::from(dest.binding.channels == 2);
+            for (dst, src) in dest
+                .left
+                .iter_mut()
+                .zip(&self.aux_output_scratch[slot_index][0][..samples])
+            {
+                *dst += *src;
+            }
+            for (dst, src) in dest
+                .right
+                .iter_mut()
+                .zip(&self.aux_output_scratch[slot_index][right_ch][..samples])
+            {
+                *dst += *src;
+            }
+        }
 
         if taken_channels == 0 {
             // No audio output bus at all — an analyzer taps the signal and

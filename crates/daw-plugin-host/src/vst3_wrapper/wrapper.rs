@@ -89,6 +89,9 @@ pub struct Vst3Wrapper {
     detector: Option<(usize, Vst3LiveAudioPortId)>,
     detector_scratch: Box<[f32; MAX_BUFFER]>,
     output_programme: Option<ProgrammeBinding>,
+    aux_output_generation: u64,
+    aux_outputs: [Option<ActiveVst3AuxOutput>; MAX_VST3_AUX_OUTPUTS],
+    aux_output_scratch: Box<[[[f32; MAX_BUFFER]; CHANNELS]; MAX_VST3_AUX_OUTPUTS]>,
     audio_ports: Result<Vec<AudioPort>, AudioPortLayoutUnavailable>,
     /// Bitmasks of audio buses previously activated by this host (`1u64 << index`),
     /// preserved across `setActive(0)` restarts and mid-pass errors because VST3
@@ -161,6 +164,7 @@ unsafe impl Send for Vst3Wrapper {}
 // access seam serialises every reference, shared or exclusive, to one holder.
 unsafe impl Sync for Vst3Wrapper {}
 
+mod aux_outputs;
 mod editor;
 mod lifecycle;
 mod processing;
@@ -168,3 +172,12 @@ mod refusal;
 mod restart;
 mod seam;
 mod staging;
+
+pub(in crate::vst3_wrapper) const MAX_VST3_AUX_OUTPUTS: usize = 2;
+
+#[derive(Clone, Copy)]
+pub(in crate::vst3_wrapper) struct ActiveVst3AuxOutput {
+    pub(super) row: usize,
+    pub(super) identity: Vst3LiveAudioPortId,
+    pub(super) channels: usize,
+}

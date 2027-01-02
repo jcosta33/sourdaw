@@ -5,11 +5,15 @@ use super::super::registry::{
 };
 use super::super::wire::{
     ClapAuxSourcePayload, GraphCommandPayload, RouteTargetPayload, SendTapPayload,
+    Vst3AuxSourcePayload,
 };
 use super::units::send_level;
 use crate::commands::graph_refusals::GraphRefusal;
+use crate::host::native_bridge::SharedHostedPlugin;
+use daw_engine::plugin_slot::AuxOutputBinding;
 use daw_engine::scheduler::GraphCommand;
 use daw_engine::timeline::{ClapAuxReturnRoute, DeviceKind, RouteTarget, MAX_TRACK_SENDS};
+use daw_plugin_host::HostedRuntime;
 use serde_json::Value;
 use std::time::Duration;
 
@@ -19,6 +23,9 @@ pub(in crate::commands::graph) fn is_clap_aux_return_edit(command: &GraphCommand
         GraphCommandPayload::ConnectClapAuxReturn { .. }
             | GraphCommandPayload::DisconnectClapAuxReturn { .. }
             | GraphCommandPayload::DisconnectLiveClapAuxReturn { .. }
+            | GraphCommandPayload::ConnectVst3AuxReturn { .. }
+            | GraphCommandPayload::DisconnectVst3AuxReturn { .. }
+            | GraphCommandPayload::DisconnectLiveVst3AuxReturn { .. }
     )
 }
 
@@ -52,12 +59,15 @@ pub(in crate::commands::graph) const fn route_target_for(output: StripOutput) ->
     }
 }
 
-pub(in crate::commands::graph) fn connect_clap_aux_return(
+fn admit_aux_return_route(
+    command: &'static str,
     source_track_id: &str,
     bus_id: &str,
-    source: &ClapAuxSourcePayload,
+    device_id: &str,
+    instance_id: &str,
     registry: &GraphRegistry,
     hosted: &HostedInstances,
+    resolve: impl FnOnce(&HostedRuntime) -> Result<(u32, u64, AuxOutputBinding), GraphRefusal>,
 ) -> Result<AdmittedClapAuxReturns, GraphRefusal> {
     let track = registry
         .strip(source_track_id)
@@ -68,14 +78,14 @@ pub(in crate::commands::graph) fn connect_clap_aux_return(
         .filter(|bus| bus.kind() == StripKind::Bus)
         .ok_or(GraphRefusal::ClapAuxEndpoint)?;
     let device = registry
-        .device(&source.device_id)
+        .device(device_id)
         .filter(|device| {
             device.strip_id() == source_track_id && device.origin() == DeviceOrigin::Hosted
         })
         .ok_or(GraphRefusal::ClapAuxEndpoint)?;
     let instance = hosted
         .instances
-        .get(&source.instance_id)
+        .get(instance_id)
         .filter(|instance| {
             instance.device.engine_plugin_id == device.native_effect_id()
                 && instance.device.chain_kind == DeviceKind::Generator
@@ -85,22 +95,15 @@ pub(in crate::commands::graph) fn connect_clap_aux_return(
         .live_runtime
         .upgrade()
         .ok_or(GraphRefusal::ClapAuxUnavailable)?;
-    let binding = runtime
-        .try_with_control(Duration::from_millis(20), |plugin| {
-            plugin
-                .resolve_clap_aux_output(source.port_id)
-                .filter(|binding| binding.layout.to_string() == source.layout_witness)
-                .ok_or(GraphRefusal::ClapAuxUnavailable)
-        })
-        .map_err(|_| GraphRefusal::ClapAuxUnavailable)?;
+    let (port_id, layout, binding) = resolve_aux_with_control(&runtime, resolve)?;
 
     let candidate = ClapAuxReturnRoute {
         source_track_id: track.native_id(),
         source_effect_id: device.native_effect_id(),
         bus_id: bus.native_id(),
-        port_id: source.port_id,
-        layout: binding.layout,
-        channels: binding.channels,
+        port_id,
+        layout,
+        binding,
     };
     let mut routes = registry.clap_aux_returns();
     let destination = routes
@@ -123,7 +126,7 @@ pub(in crate::commands::graph) fn connect_clap_aux_return(
     }
     if registry.would_cycle(track, bus.route_target()) {
         return Err(GraphRefusal::ClosesCycle {
-            command: "connect-clap-aux-return",
+            command,
             strip_id: source_track_id.to_owned(),
         });
     }
@@ -132,6 +135,81 @@ pub(in crate::commands::graph) fn connect_clap_aux_return(
         registry.batches_sent() + 1,
     ));
     Ok(routes)
+}
+
+fn resolve_aux_with_control(
+    runtime: &SharedHostedPlugin,
+    resolve: impl FnOnce(&HostedRuntime) -> Result<(u32, u64, AuxOutputBinding), GraphRefusal>,
+) -> Result<(u32, u64, AuxOutputBinding), GraphRefusal> {
+    runtime
+        .try_with_control(Duration::from_millis(20), |plugin| resolve(plugin))
+        .map_err(|_| GraphRefusal::ClapAuxUnavailable)
+}
+
+pub(in crate::commands::graph) fn connect_clap_aux_return(
+    source_track_id: &str,
+    bus_id: &str,
+    source: &ClapAuxSourcePayload,
+    registry: &GraphRegistry,
+    hosted: &HostedInstances,
+) -> Result<AdmittedClapAuxReturns, GraphRefusal> {
+    admit_aux_return_route(
+        "connect-clap-aux-return",
+        source_track_id,
+        bus_id,
+        &source.device_id,
+        &source.instance_id,
+        registry,
+        hosted,
+        |plugin| {
+            let binding = plugin
+                .resolve_clap_aux_output(source.port_id)
+                .filter(|binding| binding.layout.to_string() == source.layout_witness)
+                .ok_or(GraphRefusal::ClapAuxUnavailable)?;
+            Ok((
+                source.port_id,
+                binding.layout,
+                AuxOutputBinding::Clap {
+                    layout: binding.layout,
+                    channels: binding.channels,
+                },
+            ))
+        },
+    )
+}
+
+pub(in crate::commands::graph) fn connect_vst3_aux_return(
+    source_track_id: &str,
+    bus_id: &str,
+    source: &Vst3AuxSourcePayload,
+    registry: &GraphRegistry,
+    hosted: &HostedInstances,
+) -> Result<AdmittedClapAuxReturns, GraphRefusal> {
+    admit_aux_return_route(
+        "connect-vst3-aux-return",
+        source_track_id,
+        bus_id,
+        &source.device_id,
+        &source.instance_id,
+        registry,
+        hosted,
+        |plugin| {
+            let (row, channels, layout_generation) = plugin
+                .resolve_vst3_aux_output_by_name(&source.port_name)
+                .filter(|(_, _, layout_generation)| {
+                    layout_generation.to_string() == source.layout_witness
+                })
+                .ok_or(GraphRefusal::ClapAuxUnavailable)?;
+            Ok((
+                row as u32,
+                layout_generation,
+                AuxOutputBinding::Vst3 {
+                    token: 0,
+                    channels,
+                },
+            ))
+        },
+    )
 }
 
 pub(in crate::commands::graph) fn set_clap_aux_returns(
@@ -181,6 +259,22 @@ pub(in crate::commands::graph) fn connect_clap_aux_return_command(
         return Err(GraphRefusal::ClapAuxOffline);
     }
     let routes = connect_clap_aux_return(source_track_id, bus_id, source, registry, hosted)?;
+    set_clap_aux_returns(registry, ops, routes);
+    Ok(())
+}
+
+pub(in crate::commands::graph) fn connect_vst3_aux_return_command(
+    registry: &mut GraphRegistry,
+    hosted: &mut HostedInstances,
+    ops: &mut Vec<GraphCommand>,
+    source_track_id: &str,
+    bus_id: &str,
+    source: &Vst3AuxSourcePayload,
+) -> Result<(), GraphRefusal> {
+    if hosted.law == HostedBindingLaw::Offline {
+        return Err(GraphRefusal::ClapAuxOffline);
+    }
+    let routes = connect_vst3_aux_return(source_track_id, bus_id, source, registry, hosted)?;
     set_clap_aux_returns(registry, ops, routes);
     Ok(())
 }
