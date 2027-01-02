@@ -150,7 +150,7 @@ pub(in crate::commands::graph) fn connect_vst3_detector(
     source_channel: &DetectorChannelPayload,
     target: &Vst3DetectorTargetPayload,
 ) -> Result<(), GraphRefusal> {
-    if hosted.law == HostedBindingLaw::Offline {
+    if hosted.law == HostedBindingLaw::Offline && target.project_endpoint.is_none() {
         return Err(GraphRefusal::DetectorOfflineVst3);
     }
     connect_detector(
@@ -183,7 +183,7 @@ pub(in crate::commands::graph) fn disconnect_vst3_detector(
     ops: &mut Vec<GraphCommand>,
     target: &Vst3DetectorTargetPayload,
 ) -> Result<(), GraphRefusal> {
-    if hosted.law == HostedBindingLaw::Offline {
+    if hosted.law == HostedBindingLaw::Offline && target.project_endpoint.is_none() {
         return Err(GraphRefusal::DetectorOfflineVst3);
     }
     let saved_route = target.project_endpoint.is_some();

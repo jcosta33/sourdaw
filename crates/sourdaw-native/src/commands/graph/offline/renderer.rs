@@ -1,3 +1,4 @@
+use super::super::device::OfflineVst3DetectorRequest;
 use super::{scheduled_note_events, OfflineRenderHead, MAX_OFFLINE_RENDER_FRAMES};
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::offline_plugins::{
@@ -26,9 +27,10 @@ pub(in crate::commands::graph) fn render_offline_ops(
     head: OfflineRenderHead,
     sample_rate: f32,
     plugins: Option<&OfflinePluginInstances>,
+    vst3_detector: Option<&OfflineVst3DetectorRequest>,
     render: &InFlightRender,
 ) -> Result<(Vec<f32>, Vec<f32>), GraphRefusal> {
-    let mut renderer = build_offline_renderer(ops, sample_rate, plugins)?;
+    let mut renderer = build_offline_renderer(ops, sample_rate, plugins, vst3_detector)?;
     let head_frames = settle_offline_head(&mut renderer, head);
     let rendered_frames = frames + head_frames;
     if rendered_frames > MAX_OFFLINE_RENDER_FRAMES {
@@ -62,6 +64,7 @@ pub(in crate::commands::graph) fn build_offline_renderer(
     ops: Vec<GraphCommand>,
     sample_rate: f32,
     plugins: Option<&OfflinePluginInstances>,
+    vst3_detector: Option<&OfflineVst3DetectorRequest>,
 ) -> Result<OfflineRenderer, GraphRefusal> {
     let plugin_commands = plugins.map_or(0, OfflinePluginInstances::command_count);
     // A render is playback by construction: the transport rolls from frame 0
@@ -81,21 +84,41 @@ pub(in crate::commands::graph) fn build_offline_renderer(
             .register(&mut renderer, &scheduled_note_events(&ops))
             .map_err(GraphRefusal::OfflineRender)?;
     }
+    let mut pending_vst3_detector = vst3_detector;
     for mut op in ops {
         if let GraphCommand::SetDetectorRoute(Some(route)) = &mut op {
-            let DetectorPort::Clap {
-                port_id,
-                layout,
-                channel,
-            } = &mut route.port
-            else {
-                return Err(GraphRefusal::DetectorOfflineVst3);
-            };
-            let binding = plugins
-                .and_then(|plugins| plugins.resolve_clap_detector(route.effect_id, *port_id))
-                .ok_or(GraphRefusal::DetectorOfflinePort)?;
-            *layout = binding.layout;
-            *channel = binding.channel;
+            match &mut route.port {
+                DetectorPort::Clap {
+                    port_id,
+                    layout,
+                    channel,
+                } => {
+                    let binding = plugins
+                        .and_then(|plugins| {
+                            plugins.resolve_clap_detector(route.effect_id, *port_id)
+                        })
+                        .ok_or(GraphRefusal::DetectorOfflinePort)?;
+                    *layout = binding.layout;
+                    *channel = binding.channel;
+                }
+                DetectorPort::Vst3 { token } => {
+                    let request = pending_vst3_detector
+                        .take()
+                        .filter(|request| request.effect_id == route.effect_id)
+                        .ok_or(GraphRefusal::DetectorOfflineVst3)?;
+                    let DetectorPort::Vst3 { token: prepared } = plugins
+                        .ok_or(GraphRefusal::DetectorOfflinePort)?
+                        .prepare_vst3_detector(
+                            request.effect_id,
+                            &request.descriptor_id,
+                            &request.port_name,
+                        )?
+                    else {
+                        return Err(GraphRefusal::DetectorOfflineVst3);
+                    };
+                    *token = prepared;
+                }
+            }
         }
         renderer.push(op).map_err(GraphRefusal::OfflineCommand)?;
     }
