@@ -147,13 +147,12 @@ impl PluginCore {
                 holdover_frames: body.quiet_holdover_frames(rate),
             },
             Self::DutchOven(body) => {
-                if body.has_modulation() {
+                if body.has_modulation() || body.is_reverse() {
                     EffectRestPolicy::AlwaysActive
                 } else {
-                    let min_holdover_secs = if body.is_reverse() { 6.1 } else { 0.6 };
                     EffectRestPolicy::QuietHoldover {
                         holdover_frames: body.latency_samples() as usize
-                            + (rate * min_holdover_secs).ceil() as usize,
+                            + (rate * 0.6).ceil() as usize,
                     }
                 }
             }

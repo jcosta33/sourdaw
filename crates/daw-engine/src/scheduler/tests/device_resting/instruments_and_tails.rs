@@ -57,7 +57,7 @@ fn instruments_rest_when_silent_wake_on_exact_sample_finish_tails_and_decay_tele
     assert!(left[..37].iter().all(|s| *s == 0.0));
     assert!(left[37..128].iter().any(|s| *s != 0.0));
 
-    for _ in 0..300 {
+    for _ in 0..450 {
         harness.render(BLOCK);
     }
     let reading = telemetry.snapshot();
