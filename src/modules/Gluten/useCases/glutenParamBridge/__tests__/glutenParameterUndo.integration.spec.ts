@@ -678,10 +678,9 @@ describe('Gluten parameter changes are undoable', () => {
                 execute: async (action, context) => {
                     const transactionScope = captureAutomergeStorageTransactionScope();
                     if (action.payload.paramId === 'amount' && action.payload.value === 90) {
-                        const result = transactionScope(() => realHandler.execute(action, context));
                         firstStarted.resolve();
                         await firstRelease.promise;
-                        return result;
+                        return transactionScope(() => realHandler.execute(action, context));
                     }
                     return transactionScope(() => realHandler.execute(action, context));
                 },
@@ -694,6 +693,9 @@ describe('Gluten parameter changes are undoable', () => {
         setGlutenParamWithAudio(DEVICE_ID, 'amount', 80);
         await vi.waitFor(() => {
             expect(storedParam('amount')).toBe(80);
+            expect(lastEngineWrite('amount')).toBe(80);
+            expect(lastEngineWrite('threshold')).toBe(-12);
+            expect(lastEngineWrite('ratio')).toBe(3);
         });
 
         firstRelease.resolve();
@@ -729,10 +731,9 @@ describe('Gluten parameter changes are undoable', () => {
                 execute: async (action, context) => {
                     const transactionScope = captureAutomergeStorageTransactionScope();
                     if (action.payload.paramId === 'amount' && action.payload.value === 90) {
-                        const result = transactionScope(() => realHandler.execute(action, context));
                         firstStarted.resolve();
                         await firstRelease.promise;
-                        return result;
+                        return transactionScope(() => realHandler.execute(action, context));
                     }
                     return transactionScope(() => realHandler.execute(action, context));
                 },
@@ -921,6 +922,7 @@ describe('Gluten parameter changes are undoable', () => {
         await sourceStarted.promise;
         setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9, true);
         await flushRafBatch();
+        sourceGate.resolve();
         setGlutenParamWithAudio(DEVICE_ID, 'amount', 80);
         await restingStarted.promise;
 
@@ -931,7 +933,6 @@ describe('Gluten parameter changes are undoable', () => {
             ratio: { value: null, expectedValue: null },
         });
 
-        sourceGate.resolve();
         await vi.waitFor(() => {
             expect(storedParam('amount')).toBe(90);
         });
@@ -1571,7 +1572,17 @@ describe('Gluten parameter changes are undoable', () => {
         if (!track) {
             throw new Error('Expected the Gluten track');
         }
-        trackStore.set({ ...trackStore.value!, tracks: [{ ...track, kind: 'vca' }] });
+        const duplicate = {
+            ...track,
+            id: 'track-t0',
+            devices: [
+                {
+                    ...track.devices[0]!,
+                    parameterValues: { ...track.devices[0]!.parameterValues, threshold: -40, ratio: 6 },
+                },
+            ],
+        };
+        trackStore.set({ ...trackStore.value!, tracks: [duplicate, track] });
 
         commitRelease.resolve();
         await settleActions();
@@ -1594,7 +1605,17 @@ describe('Gluten parameter changes are undoable', () => {
         if (!track) {
             throw new Error('Expected the Gluten track');
         }
-        trackStore.set({ ...trackStore.value!, tracks: [{ ...track, kind: 'vca' }] });
+        const duplicate = {
+            ...track,
+            id: 'track-t0',
+            devices: [
+                {
+                    ...track.devices[0]!,
+                    parameterValues: { ...track.devices[0]!.parameterValues, threshold: -40, ratio: 6 },
+                },
+            ],
+        };
+        trackStore.set({ ...trackStore.value!, tracks: [duplicate, track] });
 
         await flushRafBatch();
         expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
