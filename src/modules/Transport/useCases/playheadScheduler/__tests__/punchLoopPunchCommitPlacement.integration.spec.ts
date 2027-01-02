@@ -145,11 +145,11 @@ describe('punch audio capture loop placement', () => {
         const clip = recordedClips()[0]!;
         expect(clip.startBeat).toBeCloseTo(scenario.expectedStartBeat, 10);
         expect(clip.endBeat).toBeCloseTo(scenario.expectedEndBeat, 10);
-        if (scenario.expectedOffsetBeats === undefined) {
-            expect(clip.audioOffsetBeats).toBeUndefined();
-        } else {
-            expect(clip.audioOffsetBeats).toBeCloseTo(scenario.expectedOffsetBeats, 10);
+        let expectedOffset: ReturnType<typeof expect.closeTo> | undefined;
+        if (scenario.expectedOffsetBeats !== undefined) {
+            expectedOffset = expect.closeTo(scenario.expectedOffsetBeats, 10);
         }
+        expect(clip.audioOffsetBeats).toEqual(expectedOffset);
         expect(transportStore.value?.punchInBeat).toBe(10);
         expect(transportStore.value?.punchOutBeat).toBe(14);
 

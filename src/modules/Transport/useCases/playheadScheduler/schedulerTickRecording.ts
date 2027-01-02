@@ -272,10 +272,7 @@ function createAudioPunchAdmission(
         captureClock.bind(recClip.id);
     }
     const captureAnchor = audioCaptureAnchorFor({ runtime, tick, recClip, nativeEntry, mixLatencySeconds });
-    const alreadyNotifiedPrearmFailure = punchAudioPrearm.wasAlreadyNotifiedFailure(
-        track.id,
-        track.inputId ?? null
-    );
+    const alreadyNotifiedPrearmFailure = punchAudioPrearm.wasAlreadyNotifiedFailure(track.id, track.inputId ?? null);
     return {
         trackId: track.id,
         inputId: track.inputId,
