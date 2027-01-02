@@ -154,7 +154,7 @@ function sliceSpan(span: RampSpan | null, piece: PieceBounds): RampSpan | null {
     const startBeat = startSec === piece.startSec ? piece.startBeat : span.startBeat;
     const endBeat = endSec === piece.endSec ? piece.endBeat : span.endBeat;
     const startGain = startSec === span.startSec ? span.startGain : interpolateGain(span, startSec);
-    const endGain = endSec === piece.endSec ? span.endGain : interpolateGain(span, endSec);
+    const endGain = endSec === span.endSec ? span.endGain : interpolateGain(span, endSec);
     return { startSec, endSec, startBeat, endBeat, startGain, endGain };
 }
 
