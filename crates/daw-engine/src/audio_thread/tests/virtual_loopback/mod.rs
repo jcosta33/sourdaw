@@ -147,10 +147,9 @@ impl VirtualCable {
 
     fn process_interleaved(&mut self, interleaved_out: &[f32], interleaved_in: &mut [f32]) {
         let cap = self.ring.len();
-        for (out_f, in_f) in interleaved_out
-            .chunks_exact(OUTPUT_CHANNELS)
-            .zip(interleaved_in.chunks_exact_mut(OUTPUT_CHANNELS))
-        {
+        let (out_frames, _) = interleaved_out.as_chunks::<OUTPUT_CHANNELS>();
+        let (in_frames, _) = interleaved_in.as_chunks_mut::<OUTPUT_CHANNELS>();
+        for (out_f, in_f) in out_frames.iter().zip(in_frames.iter_mut()) {
             self.ring[self.write_idx] = (out_f[0], out_f[1]);
             self.write_idx = (self.write_idx + 1) % cap;
             let (left, right) = self.ring[self.read_idx];
@@ -180,7 +179,8 @@ impl StereoFifo {
 
     fn push_interleaved(&mut self, interleaved: &[f32]) {
         let cap = self.ring.len();
-        for frame in interleaved.chunks_exact(OUTPUT_CHANNELS) {
+        let (frames, _) = interleaved.as_chunks::<OUTPUT_CHANNELS>();
+        for frame in frames {
             assert!(self.len < cap, "virtual loopback FIFO overflow");
             self.ring[self.write_idx] = (frame[0], frame[1]);
             self.write_idx = (self.write_idx + 1) % cap;
@@ -190,7 +190,8 @@ impl StereoFifo {
 
     fn pop_interleaved(&mut self, out: &mut [f32]) {
         let cap = self.ring.len();
-        for frame in out.chunks_exact_mut(OUTPUT_CHANNELS) {
+        let (frames, _) = out.as_chunks_mut::<OUTPUT_CHANNELS>();
+        for frame in frames {
             assert!(self.len > 0, "virtual loopback FIFO underflow");
             let (left, right) = self.ring[self.read_idx];
             self.read_idx = (self.read_idx + 1) % cap;
