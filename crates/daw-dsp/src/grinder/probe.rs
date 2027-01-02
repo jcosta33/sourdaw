@@ -186,8 +186,8 @@ fn extract_stage_tap(
     let span = 2.0 * per;
     let mut waveform = Vec::with_capacity(PROBE_WAVEFORM_POINTS);
     for j in 0..PROBE_WAVEFORM_POINTS {
-        let p = (z as f32 - 0.5 + j as f32 * span / PROBE_WAVEFORM_POINTS as f32)
-            .clamp(0.0, max_index);
+        let p =
+            (z as f32 - 0.5 + j as f32 * span / PROBE_WAVEFORM_POINTS as f32).clamp(0.0, max_index);
         let a = p as usize;
         let fr = p - a as f32;
         let interp = window[a] * (1.0 - fr) + window[a + 1] * fr;
@@ -272,7 +272,13 @@ pub(super) fn run_stage_probe(engine: &mut GrinderEngine) -> GrinderStageProbeRe
     let should_run_circuit_rig = !(engine_mode == "capture" && neural_placement == "rig");
 
     let mut stages = Vec::with_capacity(11);
-    stages.push(extract_stage_tap("guitar", true, !bypassed, &guitar_win, sr));
+    stages.push(extract_stage_tap(
+        "guitar",
+        true,
+        !bypassed,
+        &guitar_win,
+        sr,
+    ));
 
     for (slot_idx, (slot_id, slot_enabled)) in pre_slots.into_iter().enumerate() {
         stages.push(extract_stage_tap(
@@ -305,7 +311,13 @@ pub(super) fn run_stage_probe(engine: &mut GrinderEngine) -> GrinderStageProbeRe
         &neural_capture_win,
         sr,
     ));
-    stages.push(extract_stage_tap("ampBlend", true, !bypassed, &amp_blend_win, sr));
+    stages.push(extract_stage_tap(
+        "ampBlend",
+        true,
+        !bypassed,
+        &amp_blend_win,
+        sr,
+    ));
     stages.push(extract_stage_tap(
         "powerAmp",
         should_run_circuit_rig,
@@ -512,7 +524,10 @@ mod tests {
                 "cab-disabled",
                 &[("cabEnabled", 0.0), ("channel", 1.0), ("gain", 6.0)],
             ),
-            ("bypassed", &[("bypass", 1.0), ("channel", 2.0), ("gain", 8.0)]),
+            (
+                "bypassed",
+                &[("bypass", 1.0), ("channel", 2.0), ("gain", 8.0)],
+            ),
         ];
 
         let note = synthesize_probe_note(48_000.0);
@@ -577,8 +592,16 @@ mod tests {
                 "stage {} had wrong waveform length",
                 stage.id
             );
-            assert!(stage.peak_db.is_finite(), "stage {} peak_db not finite", stage.id);
-            assert!(stage.rms_db.is_finite(), "stage {} rms_db not finite", stage.id);
+            assert!(
+                stage.peak_db.is_finite(),
+                "stage {} peak_db not finite",
+                stage.id
+            );
+            assert!(
+                stage.rms_db.is_finite(),
+                "stage {} rms_db not finite",
+                stage.id
+            );
             assert!(
                 stage.waveform.iter().all(|s| s.is_finite()),
                 "stage {} contained non-finite waveform samples",
