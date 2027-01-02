@@ -1,8 +1,12 @@
 import { type resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { type sendNativeLiveMidiControl, type writeNativeBuiltinParameters } from '#/modules/AudioEngine/useCases';
 
+import { readSavedLevainMacros } from '../../models/LevainMacros';
+import { type LevainPatch } from '../../models/LevainPatch';
+import { clearObservedSavedMacros, recordObservedSavedMacros } from '../../stores/levainObservedSavedMacros';
 import { defaultLevainState, levainStore, type setLoadedMicPositions } from '../../stores/levainStore';
 import { type autoLoadLevainSamples } from '../autoLoadSamples';
+import { findProjectLevainDevice } from '../findProjectLevainDevice';
 import { hydrateLevainStateFromProject } from '../hydrateLevainStateFromProject';
 import { type levainParameterPersistencePort } from '../levainParameterPersistencePort';
 import { projectLevainPatchToEngineParameters } from '../projectLevainPatchToEngineParameters';
@@ -57,6 +61,11 @@ export type RegistrationProgressObserver = {
 
 type LevainRegistrationOperations = {
     setRuntimeParam: (target: LevainWriteTarget, rustKey: string, value: number) => void;
+    applySavedMacrosToEngine: (
+        target: LevainWriteTarget,
+        patch: LevainPatch,
+        savedParameters: Readonly<Record<string, number>>
+    ) => void;
     startSampleLoad: (deviceId: string, instrumentId: string) => Promise<LevainSampleLoadOutcome>;
     cancelPendingParameters: (deviceId: string) => void;
     clearSampleLoad: (deviceId: string) => void;
@@ -93,6 +102,48 @@ type RegisterLevainDeviceRequest = {
     onProgress?: (epoch: number, progress: number | { type: 'activity' }) => void;
 };
 
+type InitializeRegisteredPortInput = {
+    deviceId: string;
+    port: MessagePort;
+    target: LevainWriteTarget;
+    observer: RegistrationProgressObserver | undefined;
+    bridgeOperations: LevainRegistrationOperations;
+};
+
+function initializeRegisteredLevainPort(
+    state: LevainRegistrationState,
+    { deviceId, port, target, observer, bridgeOperations }: InitializeRegisteredPortInput
+): Promise<LevainSampleLoadOutcome> {
+    state.activePorts.set(deviceId, port);
+    if (observer) {
+        state.registrationProgress.set(deviceId, observer);
+    } else {
+        state.registrationProgress.delete(deviceId);
+    }
+    // Seed a store entry on first registration so newly-added devices get
+    // their instrument's samples loaded — without this the worklet has no
+    // zones and produces silence until the user opens the panel and changes
+    // presets.
+    //
+    // Project truth first, module default only for a device that has never
+    // been pointed at an instrument. A reload wipes this store, so reading
+    // the default here unconditionally is what made every saved Levain track
+    // come back as violin-1.
+    const instances = levainStore.value ?? {};
+    const storeState = instances[deviceId] ?? hydrateLevainStateFromProject(deviceId) ?? defaultLevainState;
+    if (!instances[deviceId]) {
+        levainStore.set({ ...instances, [deviceId]: storeState });
+    }
+
+    for (const parameter of projectLevainPatchToEngineParameters(storeState.patch)) {
+        bridgeOperations.setRuntimeParam(target, parameter.name, parameter.value);
+    }
+    const savedParameters = findProjectLevainDevice(deviceId)?.parameterValues ?? {};
+    recordObservedSavedMacros(deviceId, readSavedLevainMacros(savedParameters));
+    bridgeOperations.applySavedMacrosToEngine(target, storeState.patch, savedParameters);
+    return bridgeOperations.startSampleLoad(deviceId, storeState.patch.instrumentId);
+}
+
 function registerLevainDevice(
     state: LevainRegistrationState,
     { deviceId, device, port, onProgress }: RegisterLevainDeviceRequest
@@ -104,34 +155,16 @@ function registerLevainDevice(
 
     const bridgeOperations = requireOperations(state);
     state.activeDevices.set(deviceId, device);
-    let contentSettlement: Promise<LevainSampleLoadOutcome> = Promise.resolve('failed');
     const observer = onProgress && port ? { port, report: onProgress } : undefined;
+    let contentSettlement: Promise<LevainSampleLoadOutcome> = Promise.resolve('failed');
     if (port) {
-        state.activePorts.set(deviceId, port);
-        if (observer) {
-            state.registrationProgress.set(deviceId, observer);
-        } else {
-            state.registrationProgress.delete(deviceId);
-        }
-        // Seed a store entry on first registration so newly-added devices get
-        // their instrument's samples loaded — without this the worklet has no
-        // zones and produces silence until the user opens the panel and changes
-        // presets.
-        //
-        // Project truth first, module default only for a device that has never
-        // been pointed at an instrument. A reload wipes this store, so reading
-        // the default here unconditionally is what made every saved Levain track
-        // come back as violin-1.
-        const instances = levainStore.value ?? {};
-        const storeState = instances[deviceId] ?? hydrateLevainStateFromProject(deviceId) ?? defaultLevainState;
-        if (!instances[deviceId]) {
-            levainStore.set({ ...instances, [deviceId]: storeState });
-        }
-
-        for (const parameter of projectLevainPatchToEngineParameters(storeState.patch)) {
-            bridgeOperations.setRuntimeParam(target, parameter.name, parameter.value);
-        }
-        contentSettlement = bridgeOperations.startSampleLoad(deviceId, storeState.patch.instrumentId);
+        contentSettlement = initializeRegisteredLevainPort(state, {
+            deviceId,
+            port,
+            target,
+            observer,
+            bridgeOperations,
+        });
     }
     return contentSettlement.finally(() => {
         if (state.registrationProgress.get(deviceId) === observer) {
@@ -159,6 +192,7 @@ function unregisterLevainDevice(state: LevainRegistrationState, deviceId: string
     // before teardown would otherwise persist a stale param to project truth
     // for a device that no longer exists.
     bridgeOperations.cancelPendingParameters(deviceId);
+    clearObservedSavedMacros(deviceId);
 
     const storeState = levainStore.value;
     if (storeState && storeState[deviceId]) {

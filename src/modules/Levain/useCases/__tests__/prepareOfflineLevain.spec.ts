@@ -31,7 +31,7 @@ vi.mock('../../repositories/sampleLoader/resolveSampleBasePath', () => ({
     resolveSampleBasePath: vi.fn((instrumentId: string) => Promise.resolve(`/samples/levain/${instrumentId}`)),
 }));
 
-type PostedMessage = { type: string; instrumentId?: string; name?: string; value?: number };
+type PostedMessage = { type: string; instrumentId?: string; name?: string; value?: number; cc?: number };
 
 function fakePort(): { port: MessagePort; posted: PostedMessage[] } {
     const posted: PostedMessage[] = [];
@@ -394,6 +394,80 @@ describe('prepareOfflineLevain', () => {
             );
 
             expect(levainStore.value?.['device-a']?.loadedMicPositions).toEqual(['close']);
+        });
+    });
+
+    describe('performance knob macro replay', () => {
+        it('replays saved macros and applies Space after the offline sample bank commits', async () => {
+            const { port, posted } = fakePort();
+            const postedBeforeBankLoad: PostedMessage[] = [];
+            mocks.autoLoadLevainSamples.mockImplementationOnce(() => {
+                postedBeforeBankLoad.push(...posted);
+                return Promise.resolve(['decca-tree', 'room', 'close']);
+            });
+            const device = {
+                parameterValues: {
+                    humanize: 0.25,
+                    macroDynamics: 0.2,
+                    macroExpression: 0.4,
+                    macroVibrato: 0.7,
+                    macroTightness: 0.9,
+                    macroSpace: 0.8,
+                    macroTone: 0.85,
+                    macroAttack: 0.65,
+                    macroRelease: 0.15,
+                },
+                deviceState: toLevainDeviceState({ ...defaultLevainState.patch, instrumentId: 'cello' }),
+            };
+            const captured = captureOfflineLevain({ deviceId: 'device-a', device, state: null });
+
+            await prepareOfflineLevain({ deviceId: 'device-a', port, captured });
+
+            expect(postedBeforeBankLoad).toContainEqual({ type: 'cc', cc: 1, value: 25 });
+            expect(postedBeforeBankLoad).toContainEqual({ type: 'cc', cc: 11, value: 51 });
+            expect(postedBeforeBankLoad).toContainEqual({ type: 'cc', cc: 2, value: 89 });
+            expect(postedBeforeBankLoad).toContainEqual({ type: 'param', name: 'tone', value: 0.85 });
+            expect(postedBeforeBankLoad).toContainEqual({ type: 'param', name: 'attack', value: 0.65 });
+            expect(postedBeforeBankLoad).toContainEqual({ type: 'param', name: 'release', value: 0.15 });
+            expect(postedBeforeBankLoad.findLast((m) => m.name === 'humanize_amount')?.value).toBe(0.25);
+            expect(postedBeforeBankLoad.findLast((m) => m.name === 'humanize')?.value).toBeCloseTo(0.1);
+            expect(postedBeforeBankLoad.some((m) => m.name === 'mic_1_volume' && m.value === 0.8)).toBe(false);
+
+            expect(posted.findLast((m) => m.name === 'mic_2_volume')?.value).toBeCloseTo(0.6);
+            expect(posted.findLast((m) => m.name === 'mic_1_volume')?.value).toBe(0.8);
+        });
+
+        it('skips Space when the loaded offline bank has no room mic', async () => {
+            const { port, posted } = fakePort();
+            mocks.autoLoadLevainSamples.mockResolvedValueOnce(['close', 'decca-tree']);
+            const device = {
+                parameterValues: { macroSpace: 0.8 },
+                deviceState: toLevainDeviceState(defaultLevainState.patch),
+            };
+            const captured = captureOfflineLevain({ deviceId: 'device-a', device, state: null });
+
+            await prepareOfflineLevain({ deviceId: 'device-a', port, captured });
+
+            expect(posted.findLast((m) => m.name === 'mic_0_volume')?.value).toBe(0.8);
+            expect(posted.filter((m) => m.name === 'mic_2_volume')).toHaveLength(1);
+        });
+
+        it('sends no macro messages when an older project has no saved macro keys', async () => {
+            const { port, posted } = fakePort();
+            mocks.autoLoadLevainSamples.mockResolvedValueOnce(['close', 'decca-tree', 'room']);
+            const device = {
+                parameterValues: { humanize: 0.35, mic0Volume: 0.66, mic2Volume: 0.22 },
+                deviceState: toLevainDeviceState(defaultLevainState.patch),
+            };
+            const captured = captureOfflineLevain({ deviceId: 'device-a', device, state: null });
+
+            await prepareOfflineLevain({ deviceId: 'device-a', port, captured });
+
+            expect(posted.some((m) => m.type === 'cc')).toBe(false);
+            const macroNames = new Set(['humanize', 'tone', 'attack', 'release']);
+            expect(posted.some((m) => m.name !== undefined && macroNames.has(m.name))).toBe(false);
+            expect(posted.findLast((m) => m.name === 'mic_0_volume')?.value).toBe(0.66);
+            expect(posted.findLast((m) => m.name === 'mic_2_volume')?.value).toBe(0.22);
         });
     });
 });

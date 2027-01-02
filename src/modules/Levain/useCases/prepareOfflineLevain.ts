@@ -1,3 +1,5 @@
+import { LEVAIN_MACRO_PARAM_IDS, type LevainMacroParamId } from '../models/LevainMacros';
+
 import { autoLoadLevainSamples } from './autoLoadSamples';
 import { captureOfflineLevain } from './captureOfflineLevain';
 import { projectLevainPatchToEngineParameters } from './projectLevainPatchToEngineParameters';
@@ -11,6 +13,40 @@ export type PrepareOfflineLevainInput = {
     signal?: AbortSignal;
     captured?: ReturnType<typeof captureOfflineLevain>;
 };
+
+const OFFLINE_MACRO_CC: Partial<Record<LevainMacroParamId, number>> = {
+    macroDynamics: 1,
+    macroExpression: 11,
+    macroVibrato: 2,
+};
+
+const OFFLINE_MACRO_PARAM: Partial<Record<LevainMacroParamId, string>> = {
+    macroTone: 'tone',
+    macroAttack: 'attack',
+    macroRelease: 'release',
+};
+
+function postSavedMacros(port: MessagePort, savedMacros: Partial<Record<LevainMacroParamId, number>>): void {
+    for (const key of LEVAIN_MACRO_PARAM_IDS) {
+        const value = savedMacros[key];
+        if (value === undefined || key === 'macroSpace') {
+            continue;
+        }
+        const cc = OFFLINE_MACRO_CC[key];
+        if (cc !== undefined) {
+            port.postMessage({ type: 'cc', cc, value: Math.round(value * 127) });
+            continue;
+        }
+        if (key === 'macroTightness') {
+            port.postMessage({ type: 'param', name: 'humanize', value: 1.0 - value });
+            continue;
+        }
+        const paramName = OFFLINE_MACRO_PARAM[key];
+        if (paramName !== undefined) {
+            port.postMessage({ type: 'param', name: paramName, value });
+        }
+    }
+}
 
 /**
  * Give an offline Levain instance its context-local copy of the decoded bank
@@ -54,5 +90,20 @@ export async function prepareOfflineLevain({
     for (const parameter of projectLevainPatchToEngineParameters(state.patch)) {
         port.postMessage({ type: 'param', ...parameter });
     }
-    await autoLoadLevainSamples(deviceId, port, instrumentId, signal, undefined, 'none');
+    postSavedMacros(port, state.savedMacros);
+
+    const loadedMicPositions = await autoLoadLevainSamples(deviceId, port, instrumentId, signal, undefined, 'none');
+    const savedSpace = state.savedMacros.macroSpace;
+    if (savedSpace === undefined || !loadedMicPositions) {
+        return;
+    }
+    const roomIndex = loadedMicPositions.indexOf('room');
+    if (roomIndex === -1) {
+        return;
+    }
+    const closeIndex = loadedMicPositions.indexOf('close');
+    if (closeIndex !== -1) {
+        port.postMessage({ type: 'param', name: `mic_${closeIndex}_volume`, value: 1.0 - savedSpace * 0.5 });
+    }
+    port.postMessage({ type: 'param', name: `mic_${roomIndex}_volume`, value: savedSpace });
 }

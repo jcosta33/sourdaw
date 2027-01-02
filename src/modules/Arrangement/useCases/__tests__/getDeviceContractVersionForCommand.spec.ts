@@ -73,6 +73,8 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     'faust-rhodes': 'descriptor-v1:0a8866b4',
     // The gain utility declares its Invert Phase switch (#10213).
     'faust-gain-utility': 'descriptor-v1:b5810593',
+    // Levain declares absent-field defaults for its 8 performance knobs for undo.
+    levain: 'descriptor-v1:81b95368',
 };
 
 const BASELINE_DESCRIPTOR_VERSION_PINS: Readonly<Record<string, string>> = {
