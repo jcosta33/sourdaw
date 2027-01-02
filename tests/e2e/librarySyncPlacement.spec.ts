@@ -157,7 +157,7 @@ test('keeps each Source BPM draft across Browser tabs until the Browser closes',
     const rootRow = panel.getByRole('button', { name: /^Library folder Sync placement samples,/ });
     await rootRow.hover();
     await panel.getByRole('button', { name: 'Options for Sync placement samples', exact: true }).click();
-    await panel.getByRole('menuitem', { name: 'Rescan', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Rescan', exact: true }).click();
     await rootRow.click();
     await row.focus();
     await expect(bpm).toHaveAccessibleName('Source BPM unknown, type to change');
