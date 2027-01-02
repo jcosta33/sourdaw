@@ -206,55 +206,61 @@ test('saves, cold-reopens and replays two stopped stereo loops from the project 
     const capture = await chromium.launchPersistentContext(profile, options);
     const { before, manifest, committed, trackId } = await (async () => {
         try {
-            const page = capture.pages()[0] ?? (await capture.newPage());
-            const trackId = await openLoopStationWithStereoInput(page);
-            await page.getByRole('button', { name: 'Untitled Project', exact: true }).click();
-            await page.locator('input:focus').fill(PROJECT_NAME);
-            await page.locator('input:focus').press('Enter');
+            return await test.step('capture and save two stopped stereo loops to the project folder', async () => {
+                const page = capture.pages()[0] ?? (await capture.newPage());
+                const trackId = await openLoopStationWithStereoInput(page);
+                await page.getByRole('button', { name: 'Project menu: Untitled Project', exact: true }).click();
+                await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
+                await page.locator('input:focus').fill(PROJECT_NAME);
+                await page.locator('input:focus').press('Enter');
+                await expect(page.getByTestId('project-name')).toHaveText(PROJECT_NAME);
 
-            await recordStoppedSlot(page, 1, 12_288);
-            await recordStoppedSlot(page, 2, 30_720);
-            await importArrangementControl(page, trackId);
-            await expect.poll(async () => (await readProject(page, trackId)).control?.pcm).toBeTruthy();
+                await recordStoppedSlot(page, 1, 12_288);
+                await recordStoppedSlot(page, 2, 30_720);
+                await importArrangementControl(page, trackId);
+                await expect.poll(async () => (await readProject(page, trackId)).control?.pcm).toBeTruthy();
 
-            const before = await readProject(page, trackId);
-            expect(before.slots).toHaveLength(2);
-            expect(before.slots.map(({ row, column, state, layers }) => [row, column, state, layers.length])).toEqual([
-                [0, 0, 'stopped', 1],
-                [1, 1, 'stopped', 1],
-            ]);
-            expect(new Set(before.slots.map(({ bufferId }) => bufferId)).size).toBe(2);
-            const digests = before.slots.flatMap(({ pcm }) => {
-                expect(pcm?.sampleRate).toBe(48_000);
-                expect(pcm?.frames).toBeGreaterThan(8_192);
-                expect(pcm?.channels).toHaveLength(2);
-                for (const channel of pcm?.channels ?? []) {
-                    expect(channel.peak).toBeGreaterThan(0.05);
-                }
-                return pcm?.channels.map((channel) => channel.sha256) ?? [];
+                const before = await readProject(page, trackId);
+                expect(before.slots).toHaveLength(2);
+                expect(
+                    before.slots.map(({ row, column, state, layers }) => [row, column, state, layers.length])
+                ).toEqual([
+                    [0, 0, 'stopped', 1],
+                    [1, 1, 'stopped', 1],
+                ]);
+                expect(new Set(before.slots.map(({ bufferId }) => bufferId)).size).toBe(2);
+                const digests = before.slots.flatMap(({ pcm }) => {
+                    expect(pcm?.sampleRate).toBe(48_000);
+                    expect(pcm?.frames).toBeGreaterThan(8_192);
+                    expect(pcm?.channels).toHaveLength(2);
+                    for (const channel of pcm?.channels ?? []) {
+                        expect(channel.peak).toBeGreaterThan(0.05);
+                    }
+                    return pcm?.channels.map((channel) => channel.sha256) ?? [];
+                });
+                expect(new Set(digests).size).toBe(4);
+
+                await grantProjectFolder(page, folder);
+                await page.getByRole('button', { name: `Project menu: ${PROJECT_NAME}`, exact: true }).click();
+                await page.getByRole('menuitem', { name: /^Save(?: |$)/ }).click();
+                const committed = join(folder, 'projects', before.projectId);
+                const manifestPath = join(committed, 'manifest.json');
+                await expect
+                    .poll(() => readFile(manifestPath, 'utf8').catch(() => ''), { timeout: 30_000 })
+                    .toContain(before.projectId);
+                await expect(page.getByTitle('Unsaved changes')).toHaveCount(0);
+                const manifest: Manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+                expect(manifest.format).toBe('sourdaw-project-directory-v1');
+                expect(manifest.projectId).toBe(before.projectId);
+                expect(manifest.pcm.map(({ bufferId }) => bufferId)).toContain(before.control?.bufferId);
+                await testInfo.attach('stopped-loops-before-reopen', {
+                    body: JSON.stringify({ before, diskPcm: manifest.pcm }, null, 2),
+                    contentType: 'application/json',
+                });
+                await page.close();
+                await removeLocalProjectData(await capture.newPage());
+                return { before, manifest, committed, trackId };
             });
-            expect(new Set(digests).size).toBe(4);
-
-            await grantProjectFolder(page, folder);
-            await page.getByRole('button', { name: 'Project menu', exact: true }).click();
-            await page.getByRole('menuitem', { name: /^Save(?: |$)/ }).click();
-            const committed = join(folder, 'projects', before.projectId);
-            const manifestPath = join(committed, 'manifest.json');
-            await expect
-                .poll(() => readFile(manifestPath, 'utf8').catch(() => ''), { timeout: 30_000 })
-                .toContain(before.projectId);
-            await expect(page.getByTitle('Unsaved changes')).toHaveCount(0);
-            const manifest: Manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-            expect(manifest.format).toBe('sourdaw-project-directory-v1');
-            expect(manifest.projectId).toBe(before.projectId);
-            expect(manifest.pcm.map(({ bufferId }) => bufferId)).toContain(before.control?.bufferId);
-            await testInfo.attach('stopped-loops-before-reopen', {
-                body: JSON.stringify({ before, diskPcm: manifest.pcm }, null, 2),
-                contentType: 'application/json',
-            });
-            await page.close();
-            await removeLocalProjectData(await capture.newPage());
-            return { before, manifest, committed, trackId };
         } finally {
             await capture.close();
         }
@@ -263,142 +269,153 @@ test('saves, cold-reopens and replays two stopped stereo loops from the project 
     const reopen = await chromium.launchPersistentContext(profile, options);
     try {
         const page = reopen.pages()[0] ?? (await reopen.newPage());
-        await setupWorkspace(page, { clearLocalStorage: false });
-        await wait_for_launch_first_paint(page);
-        await observeFolderLoopStarts(page);
-        await page.getByRole('button', { name: `Open recent project ${PROJECT_NAME}`, exact: true }).click();
-        await wait_for_workspace_ready(page);
-        await expect(page.getByTestId('project-name')).toHaveText(PROJECT_NAME);
-        const after = await readProject(page, trackId);
-        await testInfo.attach('stopped-loop-folder-reopen', {
-            body: JSON.stringify({ before, after, diskPcm: manifest.pcm }, null, 2),
-            contentType: 'application/json',
-        });
-        expect(after.projectId).toBe(before.projectId);
-        expect(after.control).toEqual(before.control);
-        expect(after.slots, 'Open Recent must restore both committed stopped slots').toEqual(before.slots);
-        expect(await countFolderLoopStarts(page), 'cold open must not launch a loop voice').toBe(0);
-        const census = await page.evaluate(async () => {
-            const { collectDurableOwnedAudioBufferIds }: typeof import('../../src/modules/Project/useCases') =
-                await import('/src/modules/Project/useCases/index.ts');
-            const live = await collectDurableOwnedAudioBufferIds();
-            return { ids: live.ids, current: live.isCurrent() };
-        });
-        expect(census.current).toBe(true);
-        expect(census.ids).toEqual(expect.arrayContaining(before.slots.map((slot) => slot.bufferId)));
-
-        const dock = page.getByTestId('toggle-bottom-dock');
-        if ((await dock.getAttribute('aria-pressed')) === 'false') {
-            await dock.click();
-        }
-        await select_dock_tab(page, 'Loop Station');
-        const region = page.getByRole('region', { name: 'Loop station' });
-        await expect(region.getByText('Stopped', { exact: true })).toHaveCount(2);
-        await expect(region.getByRole('button', { name: 'Arm keys' })).toBeVisible();
-        await observeFolderLoopMonitor(page);
-        const replayed = [];
-        for (const [index, slot] of before.slots.entries()) {
-            if (!slot.bufferId || !slot.pcm) {
-                throw new Error(`Missing live PCM for slot ${slot.id}`);
-            }
-            await region
-                .getByRole('button', { name: `Play slot ${slot.row + 1} on ${LOOP_TRACK_NAME}`, exact: true })
-                .click();
-            await expect(region.getByText('Playing', { exact: true })).toHaveCount(1);
-            const replay = await readFolderLoopReplay(page, index, slot.bufferId);
-            replayed.push({ slotId: slot.id, bufferId: slot.bufferId, ...replay });
-            expect(replay).toMatchObject({
-                frames: slot.pcm.frames,
-                sampleRate: slot.pcm.sampleRate,
-                numberOfChannels: 2,
-                matchesCachedOwner: true,
-                offset: 0,
+        const census = await test.step('cold-reopen the saved project folder and verify restored state', async () => {
+            await setupWorkspace(page, { clearLocalStorage: false });
+            await wait_for_launch_first_paint(page);
+            await observeFolderLoopStarts(page);
+            await page.getByRole('button', { name: `Open recent project ${PROJECT_NAME}`, exact: true }).click();
+            await wait_for_workspace_ready(page);
+            await expect(page.getByTestId('project-name')).toHaveText(PROJECT_NAME);
+            const after = await readProject(page, trackId);
+            await testInfo.attach('stopped-loop-folder-reopen', {
+                body: JSON.stringify({ before, after, diskPcm: manifest.pcm }, null, 2),
+                contentType: 'application/json',
             });
-            for (const pass of replay.passes) {
-                expect(pass).toHaveLength(2);
-                for (const channel of pass) {
-                    expect(channel.frames).toBe(slot.pcm.frames);
-                    expect(channel.peak).toBeGreaterThan(0.05);
-                    expect(channel.gain).toBeGreaterThan(0.1);
-                    expect(channel.relativeError).toBeLessThan(1e-6);
+            expect(after.projectId).toBe(before.projectId);
+            expect(after.control).toEqual(before.control);
+            expect(after.slots, 'Open Recent must restore both committed stopped slots').toEqual(before.slots);
+            expect(await countFolderLoopStarts(page), 'cold open must not launch a loop voice').toBe(0);
+            const census = await page.evaluate(async () => {
+                const { collectDurableOwnedAudioBufferIds }: typeof import('../../src/modules/Project/useCases') =
+                    await import('/src/modules/Project/useCases/index.ts');
+                const live = await collectDurableOwnedAudioBufferIds();
+                return { ids: live.ids, current: live.isCurrent() };
+            });
+            expect(census.current).toBe(true);
+            expect(census.ids).toEqual(expect.arrayContaining(before.slots.map((slot) => slot.bufferId)));
+            return census;
+        });
+
+        await test.step('replay both stopped stereo loops and verify stereo monitor PCM', async () => {
+            const dock = page.getByTestId('toggle-bottom-dock');
+            if ((await dock.getAttribute('aria-pressed')) === 'false') {
+                await dock.click();
+            }
+            await select_dock_tab(page, 'Loop Station');
+            const region = page.getByRole('region', { name: 'Loop station' });
+            await expect(region.getByText('Stopped', { exact: true })).toHaveCount(2);
+            await expect(region.getByRole('button', { name: 'Arm keys' })).toBeVisible();
+            await observeFolderLoopMonitor(page);
+            const replayed = [];
+            for (const [index, slot] of before.slots.entries()) {
+                if (!slot.bufferId || !slot.pcm) {
+                    throw new Error(`Missing live PCM for slot ${slot.id}`);
+                }
+                await region
+                    .getByRole('button', { name: `Play slot ${slot.row + 1} on ${LOOP_TRACK_NAME}`, exact: true })
+                    .click();
+                await expect(region.getByText('Playing', { exact: true })).toHaveCount(1);
+                const replay = await readFolderLoopReplay(page, index, slot.bufferId);
+                replayed.push({ slotId: slot.id, bufferId: slot.bufferId, ...replay });
+                expect(replay).toMatchObject({
+                    frames: slot.pcm.frames,
+                    sampleRate: slot.pcm.sampleRate,
+                    numberOfChannels: 2,
+                    matchesCachedOwner: true,
+                    offset: 0,
+                });
+                for (const pass of replay.passes) {
+                    expect(pass).toHaveLength(2);
+                    for (const channel of pass) {
+                        expect(channel.frames).toBe(slot.pcm.frames);
+                        expect(channel.peak).toBeGreaterThan(0.05);
+                        expect(channel.gain).toBeGreaterThan(0.1);
+                        expect(channel.relativeError).toBeLessThan(1e-6);
+                    }
+                }
+                await region
+                    .getByRole('button', { name: `Stop slot ${slot.row + 1} on ${LOOP_TRACK_NAME}`, exact: true })
+                    .click();
+                await expect(region.getByText('Stopped', { exact: true })).toHaveCount(2);
+            }
+            expect(await countFolderLoopStarts(page)).toBe(2);
+            await testInfo.attach('stopped-loop-monitor-replay', {
+                body: JSON.stringify({ replayed, census }, null, 2),
+                contentType: 'application/json',
+            });
+        });
+
+        await test.step('verify loop clear, empty pad, track delete undo, and saved disk PCM', async () => {
+            const region = page.getByRole('region', { name: 'Loop station' });
+            const expectedBindings = before.slots
+                .map(({ id, bufferId }) => ({ id, bufferId }))
+                .sort((a, b) => a.id.localeCompare(b.id));
+            const undo = page.getByTestId('transport-undo');
+            await region
+                .getByRole('button', { name: `More actions for slot 1 on ${LOOP_TRACK_NAME}`, exact: true })
+                .click();
+            await page.getByRole('button', { name: `Clear loop, slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
+            await expect(
+                region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true })
+            ).toBeDisabled();
+            await expect
+                .poll(() => readDocumentLoops(page, trackId))
+                .toEqual(expectedBindings.filter((binding) => binding.id !== before.slots[0]?.id));
+            await undo.click();
+            await expect(
+                region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true })
+            ).toBeEnabled();
+            await expect.poll(() => readDocumentLoops(page, trackId)).toEqual(expectedBindings);
+
+            await region
+                .getByRole('button', { name: `New slot, row 3 on ${LOOP_TRACK_NAME}`, exact: true })
+                .first()
+                .click();
+            await expect(
+                region.getByRole('button', { name: `Play slot 3 on ${LOOP_TRACK_NAME}`, exact: true })
+            ).toBeDisabled();
+            const emptyPad = (await readProject(page, trackId)).slots.find(({ row }) => row === 2);
+            expect(emptyPad).toMatchObject({ state: 'empty', trackId, layers: [], pcm: null });
+            expect(await readDocumentLoops(page, trackId)).toEqual(expectedBindings);
+
+            const arrangementTrack = page
+                .getByRole('grid', { name: /Track list/i })
+                .first()
+                .locator(`[role="row"][data-track-id="${trackId}"]`);
+            await arrangementTrack.click({ button: 'right' });
+            await page.getByRole('menuitem', { name: 'Delete Track', exact: true }).click();
+            await page
+                .getByRole('dialog', { name: /Delete/i })
+                .getByRole('button', { name: 'Delete track', exact: true })
+                .click();
+            await expect(arrangementTrack).toHaveCount(0);
+            await expect.poll(() => readDocumentLoops(page, trackId)).toEqual([]);
+            await undo.click();
+            await expect(arrangementTrack).toHaveCount(1);
+            await expect.poll(() => readDocumentLoops(page, trackId)).toEqual(expectedBindings);
+            await expect(
+                region.getByRole('button', { name: `Play slot 3 on ${LOOP_TRACK_NAME}`, exact: true })
+            ).toBeDisabled();
+            await expect
+                .poll(async () => (await readProject(page, trackId)).slots)
+                .toEqual([...before.slots, emptyPad]);
+
+            for (const slot of before.slots) {
+                const saved = manifest.pcm.find(({ bufferId }) => bufferId === slot.bufferId);
+                if (!saved || !slot.pcm) {
+                    throw new Error(`The saved folder is missing PCM for slot ${slot.id}`);
+                }
+                expect(saved.sampleRate).toBe(slot.pcm.sampleRate);
+                expect(saved.channels).toHaveLength(2);
+                for (const [index, channel] of saved.channels.entries()) {
+                    const bytes = await readFile(join(committed, channel.path));
+                    const sha256 = createHash('sha256').update(bytes).digest('hex');
+                    expect(bytes.length).toBe(slot.pcm.frames * 4);
+                    expect(sha256).toBe(slot.pcm.channels[index]?.sha256);
+                    expect(channel.sha256).toBe(`sha256:${sha256}`);
                 }
             }
-            await region
-                .getByRole('button', { name: `Stop slot ${slot.row + 1} on ${LOOP_TRACK_NAME}`, exact: true })
-                .click();
-            await expect(region.getByText('Stopped', { exact: true })).toHaveCount(2);
-        }
-        expect(await countFolderLoopStarts(page)).toBe(2);
-        await testInfo.attach('stopped-loop-monitor-replay', {
-            body: JSON.stringify({ replayed, census }, null, 2),
-            contentType: 'application/json',
         });
-        const expectedBindings = before.slots
-            .map(({ id, bufferId }) => ({ id, bufferId }))
-            .sort((a, b) => a.id.localeCompare(b.id));
-        const undo = page.getByTestId('transport-undo');
-        await region
-            .getByRole('button', { name: `More actions for slot 1 on ${LOOP_TRACK_NAME}`, exact: true })
-            .click();
-        await page.getByRole('button', { name: `Clear loop, slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
-        await expect(
-            region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true })
-        ).toBeDisabled();
-        await expect
-            .poll(() => readDocumentLoops(page, trackId))
-            .toEqual(expectedBindings.filter((binding) => binding.id !== before.slots[0]?.id));
-        await undo.click();
-        await expect(
-            region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true })
-        ).toBeEnabled();
-        await expect.poll(() => readDocumentLoops(page, trackId)).toEqual(expectedBindings);
-
-        await region
-            .getByRole('button', { name: `New slot, row 3 on ${LOOP_TRACK_NAME}`, exact: true })
-            .first()
-            .click();
-        await expect(
-            region.getByRole('button', { name: `Play slot 3 on ${LOOP_TRACK_NAME}`, exact: true })
-        ).toBeDisabled();
-        const emptyPad = (await readProject(page, trackId)).slots.find(({ row }) => row === 2);
-        expect(emptyPad).toMatchObject({ state: 'empty', trackId, layers: [], pcm: null });
-        expect(await readDocumentLoops(page, trackId)).toEqual(expectedBindings);
-
-        const arrangementTrack = page
-            .getByRole('grid', { name: /Track list/i })
-            .first()
-            .locator(`[role="row"][data-track-id="${trackId}"]`);
-        await arrangementTrack.click({ button: 'right' });
-        await page.getByRole('menuitem', { name: 'Delete Track', exact: true }).click();
-        await page
-            .getByRole('dialog', { name: /Delete/i })
-            .getByRole('button', { name: 'Delete track', exact: true })
-            .click();
-        await expect(arrangementTrack).toHaveCount(0);
-        await expect.poll(() => readDocumentLoops(page, trackId)).toEqual([]);
-        await undo.click();
-        await expect(arrangementTrack).toHaveCount(1);
-        await expect.poll(() => readDocumentLoops(page, trackId)).toEqual(expectedBindings);
-        await expect(
-            region.getByRole('button', { name: `Play slot 3 on ${LOOP_TRACK_NAME}`, exact: true })
-        ).toBeDisabled();
-        await expect.poll(async () => (await readProject(page, trackId)).slots).toEqual([...before.slots, emptyPad]);
-
-        for (const slot of before.slots) {
-            const saved = manifest.pcm.find(({ bufferId }) => bufferId === slot.bufferId);
-            if (!saved || !slot.pcm) {
-                throw new Error(`The saved folder is missing PCM for slot ${slot.id}`);
-            }
-            expect(saved.sampleRate).toBe(slot.pcm.sampleRate);
-            expect(saved.channels).toHaveLength(2);
-            for (const [index, channel] of saved.channels.entries()) {
-                const bytes = await readFile(join(committed, channel.path));
-                const sha256 = createHash('sha256').update(bytes).digest('hex');
-                expect(bytes.length).toBe(slot.pcm.frames * 4);
-                expect(sha256).toBe(slot.pcm.channels[index]?.sha256);
-                expect(channel.sha256).toBe(`sha256:${sha256}`);
-            }
-        }
     } finally {
         await reopen.close();
     }
