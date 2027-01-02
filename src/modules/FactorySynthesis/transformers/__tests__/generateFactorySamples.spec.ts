@@ -102,7 +102,7 @@ describe('generateFactorySamples', () => {
             const sample = byId.get(id);
             expect(sample, `missing sample ${id}`).toBeDefined();
             if (!sample) {
-                continue;
+                throw new Error(`missing sample ${id}`);
             }
             let lastAbove01 = -1;
             for (const ch of sample.channels) {
@@ -118,7 +118,7 @@ describe('generateFactorySamples', () => {
         }
     });
 
-    it('ends factory-fx-riser-swept-noise smoothly without an abrupt click and keeps all 68 samples finite without clipping', () => {
+    it('fades factory-fx-riser-swept-noise out smoothly and keeps all 68 samples finite without clipping', () => {
         const samples = generateFactorySamples();
         expect(samples).toHaveLength(68);
 
@@ -144,14 +144,20 @@ describe('generateFactorySamples', () => {
 
         const riser = samples.find((s) => s.id === 'factory-fx-riser-swept-noise');
         expect(riser).toBeDefined();
-        if (riser) {
-            for (const ch of riser.channels) {
-                const lastSample = ch.at(-1);
-                expect(lastSample).toBeDefined();
-                if (lastSample !== undefined) {
-                    expect(Math.abs(lastSample)).toBeLessThan(0.005);
-                }
+        if (!riser) {
+            throw new Error('missing sample factory-fx-riser-swept-noise');
+        }
+        expect(riser.channels).toHaveLength(2);
+        for (const ch of riser.channels) {
+            const prevSample = ch.at(-2);
+            const lastSample = ch.at(-1);
+            expect(prevSample).toBeDefined();
+            expect(lastSample).toBeDefined();
+            if (prevSample === undefined || lastSample === undefined) {
+                throw new Error('riser channel has fewer than 2 samples');
             }
+            expect(Math.abs(prevSample)).toBeLessThan(0.005);
+            expect(Math.abs(lastSample)).toBeLessThan(0.005);
         }
     });
 });
