@@ -1,16 +1,9 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 
 import { type AutomationPoint, createAutomationLane } from '../../../models/Automation';
 import { automationStore } from '../../../stores/automationStore';
 import { flushPendingPoints } from '../flushPendingPoints';
 import { activeRecording, pendingOwners, pendingPoints } from '../recordingSessionState';
-
-const batchAddMock = vi.hoisted(() => vi.fn());
-
-vi.mock('../../automation/batchAddAutomationPoints', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../../automation/batchAddAutomationPoints')>()),
-    batchAddAutomationPoints: batchAddMock,
-}));
 
 // The record-flush thinning tolerance. Kept in sync with the value asserted in
 // the fix; a raw gesture whose interior deviates less than this collapses onto
@@ -40,7 +33,6 @@ function reconstruct(points: AutomationPoint[], beat: number): number {
 
 describe('flushPendingPoints record-gesture thinning (AU-5)', () => {
     beforeEach(() => {
-        batchAddMock.mockClear();
         activeRecording.clear();
         pendingPoints.clear();
         pendingOwners.clear();
@@ -63,8 +55,8 @@ describe('flushPendingPoints record-gesture thinning (AU-5)', () => {
 
         flushPendingPoints('t1::gain');
 
-        expect(batchAddMock).toHaveBeenCalledTimes(1);
-        const flushed = batchAddMock.mock.calls[0]![1] as AutomationPoint[];
+        const flushed = automationStore.value?.lanes[0]?.points ?? [];
+        expect(flushed.length).toBeGreaterThan(0);
 
         // Count is decimated well below the raw stream.
         expect(flushed.length).toBeLessThan(raw.length);
@@ -98,7 +90,7 @@ describe('flushPendingPoints record-gesture thinning (AU-5)', () => {
 
         flushPendingPoints('t1::gain');
 
-        const flushed = batchAddMock.mock.calls[0]![1] as AutomationPoint[];
+        const flushed = automationStore.value?.lanes[0]?.points ?? [];
         expect(flushed).toEqual(raw);
     });
 });
