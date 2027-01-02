@@ -2310,8 +2310,7 @@ describe('startPlayheadScheduler', () => {
         ctxTime.now = 0.1;
         const worker = schedulerSession.worker as unknown as SchedulerWorkerHarness;
         emitSchedulerTick(worker);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await vi.waitFor(() => expect(arrangementMocks.updateClip).toHaveBeenCalled());
 
         const [, updater] = arrangementMocks.updateClip.mock.calls.at(-1) as unknown as [
             string,

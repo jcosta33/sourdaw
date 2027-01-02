@@ -187,21 +187,17 @@ function startPunchCapture(phase: RecordingPhase): PunchSession | null {
     return { ...setup, clips };
 }
 
-function admitMidiPunchTrack(
-    tick: SchedulerTickContext,
-    ctx: SchedulerRuntime['ctx'],
-    track: MidiRecordingTrack,
-    clips: ReturnType<typeof startRecording>,
-    mixLatencySeconds: number
-): void {
-    const recClip = clips.find((context) => context.trackId === track.id);
+function admitMidiPunchTrack(phase: RecordingPhase, punchSession: PunchSession, track: MidiRecordingTrack): void {
+    const { tick, runtime } = phase;
+    const { ctx } = runtime;
+    const recClip = punchSession.clips.find((context) => context.trackId === track.id);
     if (!recClip) {
         return;
     }
     captureRecordingCommitRetirement(recClip.id);
     // Input-latency compensation shifts a recorded note earlier by the
     // round-trip time; the media lead-in keeps that compensation representable.
-    const totalLatencySec = (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + mixLatencySeconds;
+    const totalLatencySec = (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + punchSession.mixLatencySeconds;
     const leadInBeats = (totalLatencySec * tick.currentTempo) / 60;
     if (leadInBeats > 0) {
         updateClip(recClip.id, (clip) => ({ ...clip, midiOffsetBeats: leadInBeats }));
@@ -226,13 +222,19 @@ function ownsAudioCapture(
     return captureClocks.isOwnerCurrent() && captureClock.nativeHistory.isOwnerCurrent();
 }
 
-function audioCaptureAnchorFor(
-    runtime: SchedulerRuntime,
-    tick: SchedulerTickContext,
-    recClip: RecordingClip | undefined,
-    nativeEntry: ReturnType<typeof nativeRecordingEntry> | null,
-    mixLatencySeconds: number
-): AudioCaptureAnchor | null {
+function audioCaptureAnchorFor({
+    runtime,
+    tick,
+    recClip,
+    nativeEntry,
+    mixLatencySeconds,
+}: {
+    runtime: SchedulerRuntime;
+    tick: SchedulerTickContext;
+    recClip: RecordingClip | undefined;
+    nativeEntry: ReturnType<typeof nativeRecordingEntry> | null;
+    mixLatencySeconds: number;
+}): AudioCaptureAnchor | null {
     if (!recClip) {
         return null;
     }
@@ -268,7 +270,7 @@ function createAudioPunchAdmission(
     if (recClip) {
         captureClock.bind(recClip.id);
     }
-    const captureAnchor = audioCaptureAnchorFor(runtime, tick, recClip, nativeEntry, mixLatencySeconds);
+    const captureAnchor = audioCaptureAnchorFor({ runtime, tick, recClip, nativeEntry, mixLatencySeconds });
     return {
         trackId: track.id,
         inputId: track.inputId,
@@ -367,7 +369,7 @@ function admitPunchTrackInputs(phase: RecordingPhase, punchSession: PunchSession
     const armedTracks = trackStore.value?.tracks.filter(isTakeTargetTrack) ?? [];
     for (const track of armedTracks) {
         if (track.kind === 'midi') {
-            admitMidiPunchTrack(phase.tick, phase.runtime.ctx, track, punchSession.clips, punchSession.mixLatencySeconds);
+            admitMidiPunchTrack(phase, punchSession, track);
         }
         if (track.kind === 'audio') {
             admitAudioPunchTrack(phase, punchSession, track);

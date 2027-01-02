@@ -42,7 +42,7 @@ function makeTrack(overrides: {
         devices: (overrides.devices ?? []).map((device) => ({
             id: device.id,
             name: device.id,
-            type: device.type ?? 'external-plugin',
+            type: device.type ?? 'knead',
             bypassed: device.bypassed ?? false,
             parameterValues: {},
         })),
