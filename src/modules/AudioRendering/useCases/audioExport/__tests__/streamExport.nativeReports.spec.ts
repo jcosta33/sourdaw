@@ -210,15 +210,15 @@ describe('reported WAV stems on the native adapter', () => {
                 exportMode: 'stems',
                 checkCancelled: () => {},
             });
-            const stemSet = output.holdStems((source, stem) =>
-                output.writeAudio({
+            const stemSet = output.holdStems(async (source, stem) => {
+                await output.writeAudio({
                     source,
                     name: stem.name,
                     stemId: stem.stemId,
                     onProgress: () => {},
                     onLimited: () => {},
-                })
-            );
+                });
+            });
             await stemSet.plan({ stemCount: 2, frameCount: frames, channelCount: 2 });
             await stemSet.add(quiet, { name: 'Quiet', stemId: 'quiet', index: 0, total: 2 });
             await stemSet.add(loud, { name: 'Loud', stemId: 'loud', index: 1, total: 2 });

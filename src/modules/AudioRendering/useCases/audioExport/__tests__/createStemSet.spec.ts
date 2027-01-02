@@ -274,14 +274,14 @@ describe('createStemSet', () => {
     it('derives one gain per loudness-normalised target from the summed mix', async () => {
         const frames = 48_000;
         const rate = 48_000;
-        const makeSine = (hz: number, amplitude: number): ExportAudioSource => {
+        const makeSine = (hz: number, amplitude: number) => {
             const pcm = [0, 1].map((channel) =>
                 Float32Array.from(
                     { length: frames },
                     (_, frame) => amplitude * Math.sin((2 * Math.PI * hz * frame) / rate + channel * 0.37)
                 )
             );
-            return { length: frames, numberOfChannels: 2, sampleRate: rate, getChannelData: (c) => pcm[c]! };
+            return { length: frames, numberOfChannels: 2, sampleRate: rate, getChannelData: (c: number) => pcm[c]! };
         };
         const quietStem = makeSine(431, 0.02);
         const loudStem = makeSine(733, 0.1);
