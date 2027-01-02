@@ -247,6 +247,25 @@ function durableDocumentMatchesLiveWithinRootProjection(witness: string, project
     });
 }
 
+function rootHeadsMatchLiveWithinRootProjection(
+    expectedHeads: readonly string[],
+    project: RootProjection
+): boolean {
+    if (expectedHeads.length === 0) {
+        return false;
+    }
+    const root = automergeRepository.getDoc(DOC_PREFIX_ROOT);
+    if (root === undefined) {
+        return false;
+    }
+    const liveHeads = automergeRepository.getHeads(DOC_PREFIX_ROOT) ?? [];
+    if (headsEqual(expectedHeads, liveHeads)) {
+        return true;
+    }
+    const heads = [...expectedHeads];
+    return retainsActiveFrontier(root, heads) && rootAdvancedOnlyOutsideProjection(heads, project);
+}
+
 /**
  * True when live project truth still matches `expectedRevision` except for the
  * command-batch checkpoint slot journaled onto root after the musician-visible
@@ -264,5 +283,6 @@ export function projectRevisionMatchesLiveIgnoringCommandCheckpoint(expectedRevi
 export const rootRevisionMatching = {
     matchesLiveWithin: projectRevisionMatchesLiveWithinRootProjection,
     matchesDurableWithin: durableDocumentMatchesLiveWithinRootProjection,
+    matchesRootHeadsWithin: rootHeadsMatchLiveWithinRootProjection,
     withoutCommandCheckpoint: projectDocumentWithoutCommandCheckpoint,
 } as const;

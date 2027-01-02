@@ -13,6 +13,7 @@ export { capturePendingProjectWriteWitness } from './capturePendingProjectWriteW
 export { durableDocumentMatchesLiveIgnoringSaveWrites } from './durableDocumentMatchesLiveIgnoringSaveWrites';
 export { projectRevisionMatchesLiveIgnoringCommandCheckpoint } from './projectRevisionMatchesLiveIgnoringCommandCheckpoint';
 export { projectRevisionMatchesLiveIgnoringSaveWrites } from './projectRevisionMatchesLiveIgnoringSaveWrites';
+export { rootHeadsMatchLiveIgnoringSaveWrites } from './rootHeadsMatchLiveIgnoringSaveWrites';
 export { settlePendingProjectWritesAndCaptureRevision } from './settlePendingProjectWritesAndCaptureRevision';
 export { settledProjectRevisionMatchesLiveIgnoringSaveWrites } from './settledProjectRevisionMatchesLiveIgnoringSaveWrites';
 export { captureProjectMutationAuthorization } from './captureProjectMutationAuthorization';

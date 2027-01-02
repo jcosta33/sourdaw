@@ -1,9 +1,8 @@
 import { mixerSnapshotProjectRevisionStore, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import {
-    captureProjectRevision,
     captureRootDocumentHeads,
     DOC_PREFIX_ROOT,
-    projectRevisionMatchesLiveIgnoringSaveWrites,
+    rootHeadsMatchLiveIgnoringSaveWrites,
     subscribeToCrdtChanges,
 } from '#/modules/CrdtDocument/useCases';
 import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
@@ -37,17 +36,13 @@ export function initProjectDirtyTracking(
     subscribeSetlistEdits?: (onCommit: () => void) => () => void
 ): () => void {
     let lastRootHeads = captureRootDocumentHeads();
-    let lastProjectRevision = captureProjectRevision();
     const unsubscribeCrdt = subscribeToCrdtChanges((docId, hint) => {
         if (docId !== undefined && docId !== DOC_PREFIX_ROOT) {
-            lastProjectRevision = captureProjectRevision();
             return;
         }
         const previousHeads = lastRootHeads;
         const currentHeads = captureRootDocumentHeads();
         lastRootHeads = currentHeads;
-        const previousRevision = lastProjectRevision;
-        lastProjectRevision = captureProjectRevision();
         if (previousHeads.length > 0 && currentHeads.length > 0 && headsEqual(previousHeads, currentHeads)) {
             return;
         }
@@ -57,7 +52,7 @@ export function initProjectDirtyTracking(
             }
             if (
                 hint.localSlots.every((slot) => SAVE_SYNC_ROOT_SLOTS.has(slot)) &&
-                projectRevisionMatchesLiveIgnoringSaveWrites(previousRevision)
+                rootHeadsMatchLiveIgnoringSaveWrites(previousHeads)
             ) {
                 return;
             }
