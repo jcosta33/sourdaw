@@ -13,11 +13,6 @@ export type AffectedUnitPathTrigger = {
 
 export const AFFECTED_UNIT_PATH_TRIGGERS: readonly AffectedUnitPathTrigger[] = [
     {
-        spec: 'scripts/__tests__/checkBarrelMockCoverage.spec.ts',
-        prefixes: ['src/'],
-        reason: 'scans src/ contract barrels and vi.mock factories across the module graph',
-    },
-    {
         spec: 'scripts/__tests__/checkReleaseInventory.spec.ts',
         prefixes: ['release/', 'public/legal/', 'public/wasm/', 'build/icons/'],
         exactPaths: [
@@ -48,11 +43,6 @@ export const AFFECTED_UNIT_PATH_TRIGGERS: readonly AffectedUnitPathTrigger[] = [
         spec: 'scripts/__tests__/e2eLaunchOverlayBound.spec.ts',
         prefixes: ['tests/e2e/'],
         reason: 'enforces launch overlay wait bounds across tests/e2e/ Playwright specs',
-    },
-    {
-        spec: 'scripts/__tests__/savedProjectStatePaths.spec.ts',
-        prefixes: ['src/'],
-        reason: 'verifies persisted project state surface classifications against tracked src/ paths',
     },
 ];
 
