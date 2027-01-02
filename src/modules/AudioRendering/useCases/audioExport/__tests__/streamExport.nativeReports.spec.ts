@@ -1,6 +1,13 @@
 // @vitest-environment node
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { measureIntegratedLoudness } from '#/utils/audioMetering/measureIntegratedLoudness';
+
+import { installStemSpoolStorage } from '../../../__tests__/installStemSpoolStorage';
 import { streamExportToNative } from '../../../repositories/audioExport/streamExportToNative';
 import { joinBytes } from '../../../testing/oggCodecTestWorker';
 import { streamExport } from '../streamExport';
@@ -168,5 +175,91 @@ describe('reported WAV stems on the native adapter', () => {
         expect(onCommitBegin).not.toHaveBeenCalled();
         expect(record.pairs).toEqual([]);
         expect(output.reportedFiles()).toBe(0);
+    });
+
+    it('applies one mix-derived gain to all stems in native directory export', async () => {
+        const storage = installStemSpoolStorage();
+        try {
+            const { batch, record } = recordingNativeBatch();
+            const frames = 48_000;
+            const makeStem = (hz: number, amplitude: number) => {
+                const pcm = [0, 1].map((channel) =>
+                    Float32Array.from(
+                        { length: frames },
+                        (_, frame) => amplitude * Math.sin((2 * Math.PI * hz * frame) / 48_000 + channel * 0.37)
+                    )
+                );
+                return { length: frames, numberOfChannels: 2, sampleRate: 48_000, pcm, getChannelData: (c: number) => pcm[c]! };
+            };
+            const quiet = makeStem(431, 0.02);
+            const loud = makeStem(733, 0.1);
+            const output = await streamExport({
+                targets: wavReportTargets({
+                    normalization: 'r128',
+                    targetLufs: -14,
+                    ceilingDbTp: -1,
+                    dither: { mode: 'none' },
+                }),
+                destination: { kind: 'native', directoryPath: '/picked' },
+                exportMode: 'stems',
+                checkCancelled: () => {},
+            });
+            const stemSet = output.holdStems((source, stem) =>
+                output.writeAudio({
+                    source,
+                    name: stem.name,
+                    stemId: stem.stemId,
+                    onProgress: () => {},
+                    onLimited: () => {},
+                })
+            );
+            await stemSet.plan({ stemCount: 2, frameCount: frames, channelCount: 2 });
+            await stemSet.add(quiet, { name: 'Quiet', stemId: 'quiet', index: 0, total: 2 });
+            await stemSet.add(loud, { name: 'Loud', stemId: 'loud', index: 1, total: 2 });
+            await stemSet.writeHeld();
+            await output.commit(() => {});
+            await stemSet.dispose();
+
+            expect(openNative).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ directoryPath: '/picked' })
+            );
+            expect(batch.commit).toHaveBeenCalledOnce();
+
+            const url = pathToFileURL(resolve('public/wasm/daw-wasm-decoder/daw_wasm_decoder.js'));
+            const decoder: {
+                initSync: (input: { module: Uint8Array }) => unknown;
+                decode_audio_bytes: (bytes: Uint8Array) => { take_samples: () => Float32Array };
+            } = await import(/* @vite-ignore */ url.href);
+            decoder.initSync({ module: await readFile(new URL('daw_wasm_decoder_bg.wasm', url)) });
+
+            const quietDecoded = decoder.decode_audio_bytes(record.bytesOf('Quiet.wav')).take_samples();
+            const loudDecoded = decoder.decode_audio_bytes(record.bytesOf('Loud.wav')).take_samples();
+            const gainBetween = (written: Float32Array, pcm: readonly Float32Array[]) => {
+                let dot = 0;
+                let energy = 0;
+                for (let frame = 0; frame < frames; frame++) {
+                    for (let ch = 0; ch < 2; ch++) {
+                        const s = pcm[ch]![frame]!;
+                        dot += written[frame * 2 + ch]! * s;
+                        energy += s * s;
+                    }
+                }
+                return dot / energy;
+            };
+            expect(gainBetween(quietDecoded, quiet.pcm)).toBeCloseTo(gainBetween(loudDecoded, loud.pcm), 4);
+            const summed = [0, 1].map((channel) =>
+                Float32Array.from(
+                    { length: frames },
+                    (_, frame) => quietDecoded[frame * 2 + channel]! + loudDecoded[frame * 2 + channel]!
+                )
+            );
+            expect(measureIntegratedLoudness({ channels: summed, length: frames, sampleRate: 48_000 })).toBeCloseTo(
+                -14,
+                1
+            );
+            expect(storage.files()).toEqual([]);
+        } finally {
+            storage.restore();
+        }
     });
 });

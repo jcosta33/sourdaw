@@ -24,7 +24,7 @@ import { renderToClip } from '../../useCases/renderToClip';
 import { deriveStemFileBaseNames } from './deriveStemFileBaseNames';
 import { type TailDetectionSnapshot, resolveEffectiveTailSeconds, resolveExportRange } from './exportDialogDraft';
 import { requiresExportArchive } from './exportDialogTargets';
-import { describeLoudnessReports, padDecimal, resolveExportMime, withMinusSign } from './exportDialogText';
+import { describeLoudnessReports, formatExportLimitedWarning, resolveExportMime } from './exportDialogText';
 
 import type {
     ActiveExport,
@@ -291,7 +291,14 @@ const reportRenderWarnings = (warnings: ReadonlySet<string>, label: 'Export' | '
 
 const serializeExportAudio = async (
     run: ExportRunContext,
-    input: { buffer: ExportAudioSource; name: string; index: number; total: number; stemId?: string }
+    input: {
+        buffer: ExportAudioSource;
+        name: string;
+        index: number;
+        total: number;
+        stemId?: string;
+        limitedTargets?: Set<string>;
+    }
 ): Promise<void> => {
     const output = run.output;
     if (!output) {
@@ -313,12 +320,22 @@ const serializeExportAudio = async (
             const encoded = (input.index + (pass + fraction) / passes.length) / input.total;
             reportProgress(run, { encoded });
         }),
-        onLimited: (target) => {
-            const ceiling = `${withMinusSign(padDecimal(target.ceilingDbTp))} dBTP`;
-            const loudness = `${withMinusSign(target.targetLufs)} LUFS`;
+        onLimited: (target, reason) => {
+            if (run.exportMode === 'stems') {
+                if (input.limitedTargets?.has(target.id)) {
+                    return;
+                }
+                input.limitedTargets?.add(target.id);
+            }
             notifyUser(
-                `${input.name} — ${target.name} needed more gain than the ${ceiling} ceiling allows, ` +
-                    `so it was normalized to the ceiling rather than to ${loudness}.`,
+                formatExportLimitedWarning({
+                    exportMode: run.exportMode,
+                    itemName: input.name,
+                    targetName: target.name,
+                    targetLufs: target.targetLufs,
+                    ceilingDbTp: target.ceilingDbTp,
+                    reason,
+                }),
                 'warning'
             );
         },
@@ -388,6 +405,7 @@ const runStemsExport = async (run: ExportRunContext): Promise<void> => {
     setters.setStatusText('Rendering stems…');
     // Accumulate warnings and emit a single summary toast to avoid notification spam
     const stemWarnings = new Set<string>();
+    const limitedTargets = new Set<string>();
     let stemBaseNames = new Map<string, string>();
     const stemSet = run.output?.holdStems((source, stem) =>
         serializeExportAudio(run, {
@@ -396,6 +414,7 @@ const runStemsExport = async (run: ExportRunContext): Promise<void> => {
             index: stem.index,
             total: stem.total,
             stemId: stem.stemId,
+            limitedTargets,
         })
     );
     if (!stemSet) {

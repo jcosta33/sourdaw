@@ -7,6 +7,7 @@ import { unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { measureIntegratedLoudness } from '#/utils/audioMetering/measureIntegratedLoudness';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { installStemSpoolStorage } from '../../../__tests__/installStemSpoolStorage';
@@ -291,14 +292,156 @@ describe('one gain across a stem export', () => {
         expect(storage.files()).toEqual([]);
     });
 
-    it('does not spool loudness-normalised stems', async () => {
+    it.each([24, 32])(
+        'turns loudness-normalised %i-bit WAV stems by one mix-derived gain so they sum to -14 LUFS',
+        async (bitDepth) => {
+            const stems = [stem('quiet', 431, 0.03, 44_100), stem('loud', 733, 0.12, 44_100)];
+            const entries = await exported(stems, {
+                bitDepth,
+                normalization: 'r128',
+                targetLufs: -14,
+                dither: 'none',
+            });
+
+            const quietDecoded = await decode(entries['quiet.wav']!);
+            const loudDecoded = await decode(entries['loud.wav']!);
+            expect(gainOf(quietDecoded, interleave(stems[0]!))).toBeCloseTo(
+                gainOf(loudDecoded, interleave(stems[1]!)),
+                4
+            );
+            expect(await sumResidual(entries, stems, 'wav')).toBeLessThan(1e-5);
+
+            const summed = [0, 1].map((channel) =>
+                Float32Array.from(
+                    { length: 44_100 },
+                    (_, frame) => quietDecoded[frame * 2 + channel]! + loudDecoded[frame * 2 + channel]!
+                )
+            );
+            const lufs = measureIntegratedLoudness({ channels: summed, length: 44_100, sampleRate: 44_100 });
+            expect(lufs).not.toBeNull();
+            expect(Math.abs(lufs! - -14)).toBeLessThan(0.2);
+            expect(storage.files()).toEqual([]);
+            expect(notifyUser).not.toHaveBeenCalledWith(expect.any(String), 'warning');
+        }
+    );
+
+    it('gives each loudness-normalised target its own mix-derived gain while keeping stem balance', async () => {
+        const stems = [stem('quiet', 431, 0.03, 48_000, 48_000), stem('loud', 733, 0.12, 48_000, 48_000)];
         const output = browserOutput();
-        start([quiet(), loud()], { normalization: 'r128', targetLufs: -23 });
+        start(stems, { sampleRate: 48_000, dither: 'none' });
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Export YouTube audio master for video' }));
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Export Apple Music stereo master' }));
         exportNow();
         await finished(output);
+        const entries = output.entries();
 
-        expect(storage.created).toEqual([]);
-        expect(screen.queryByText(/balance is unchanged/)).not.toBeInTheDocument();
+        const ytQuiet = await decode(entries['quiet__youtube-audio-master.wav']!);
+        const ytLoud = await decode(entries['loud__youtube-audio-master.wav']!);
+        const amQuiet = await decode(entries['quiet__apple-music-stereo-master.wav']!);
+        const amLoud = await decode(entries['loud__apple-music-stereo-master.wav']!);
+
+        const ytGain = gainOf(ytQuiet, interleave(stems[0]!));
+        const amGain = gainOf(amQuiet, interleave(stems[0]!));
+        expect(ytGain).toBeCloseTo(gainOf(ytLoud, interleave(stems[1]!)), 4);
+        expect(amGain).toBeCloseTo(gainOf(amLoud, interleave(stems[1]!)), 4);
+        expect(20 * Math.log10(ytGain / amGain)).toBeCloseTo(2, 1);
+
+        const sumChannelPair = (a: Float32Array, b: Float32Array) =>
+            [0, 1].map((channel) =>
+                Float32Array.from({ length: 48_000 }, (_, frame) => a[frame * 2 + channel]! + b[frame * 2 + channel]!)
+            );
+        expect(
+            measureIntegratedLoudness({ channels: sumChannelPair(ytQuiet, ytLoud), length: 48_000, sampleRate: 48_000 })
+        ).toBeCloseTo(-14, 1);
+        expect(
+            measureIntegratedLoudness({ channels: sumChannelPair(amQuiet, amLoud), length: 48_000, sampleRate: 48_000 })
+        ).toBeCloseTo(-16, 1);
+    });
+
+    it('warns once per ceiling-limited target and preserves stem balance without clipping', async () => {
+        const quietBed = stem('quiet', 431, 0.02, 44_100);
+        const loudBurst = stem('loud', 733, 0.05, 44_100);
+        loudBurst.pcm[0]![10_000] = 0.25;
+        loudBurst.pcm[1]![10_000] = 0.25;
+        const stems = [quietBed, loudBurst];
+        const entries = await exported(stems, {
+            normalization: 'r128',
+            targetLufs: -14,
+            ceilingDbTp: -10,
+            dither: 'none',
+        });
+
+        const quietDecoded = await decode(entries['quiet.wav']!);
+        const loudDecoded = await decode(entries['loud.wav']!);
+        expect(gainOf(quietDecoded, interleave(quietBed))).toBeCloseTo(gainOf(loudDecoded, interleave(loudBurst)), 4);
+        expect(await sumResidual(entries, stems, 'wav')).toBeLessThan(1e-5);
+
+        const warnings = vi
+            .mocked(notifyUser)
+            .mock.calls.filter(([, level]) => level === 'warning')
+            .map(([message]) => message);
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toBe(
+            'Custom — the stem set needed more gain than the −10.0 dBTP ceiling allows, so all stems were normalized together below −14 LUFS to keep their balance without clipping.'
+        );
+    });
+
+    it('warns once per stem-peak-limited target and scales cancelling stems together without clipping', async () => {
+        const frames = 44_100;
+        const rate = 44_100;
+        const makeCustomStem = (id: string, fn: (frame: number, channel: number) => number): Stem => {
+            const pcm = [0, 1].map((channel) => Float32Array.from({ length: frames }, (_, frame) => fn(frame, channel)));
+            return {
+                id,
+                length: frames,
+                sampleRate: rate,
+                numberOfChannels: 2,
+                duration: frames / rate,
+                pcm,
+                getChannelData: (channel) => pcm[channel]!,
+            };
+        };
+        const stemA = makeCustomStem(
+            'stem-a',
+            (frame, channel) =>
+                0.8 * Math.sin((2 * Math.PI * 500 * frame) / rate + channel * 0.2) +
+                0.05 * Math.sin((2 * Math.PI * 733 * frame) / rate + channel * 0.2)
+        );
+        const stemB = makeCustomStem(
+            'stem-b',
+            (frame, channel) => -0.8 * Math.sin((2 * Math.PI * 500 * frame) / rate + channel * 0.2)
+        );
+        const entries = await exported([stemA, stemB], {
+            normalization: 'r128',
+            targetLufs: -14,
+            ceilingDbTp: -1,
+            dither: 'none',
+        });
+
+        const decodedA = await decode(entries['stem-a.wav']!);
+        const decodedB = await decode(entries['stem-b.wav']!);
+        const peakOf = (pcm: Float32Array) => pcm.reduce((top, sample) => Math.max(top, Math.abs(sample)), 0);
+        expect(peakOf(decodedA)).toBeLessThanOrEqual(1);
+        expect(peakOf(decodedB)).toBeLessThanOrEqual(1);
+        expect(gainOf(decodedA, interleave(stemA))).toBeCloseTo(gainOf(decodedB, interleave(stemB)), 4);
+        expect(await sumResidual(entries, [stemA, stemB], 'wav')).toBeLessThan(1e-5);
+
+        const warnings = vi
+            .mocked(notifyUser)
+            .mock.calls.filter(([, level]) => level === 'warning')
+            .map(([message]) => message);
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toBe(
+            'Custom — a stem peaked above full scale at −14 LUFS, so all stems were turned down together below −14 LUFS to keep their balance without clipping.'
+        );
+    });
+
+    it('describes mix-based loudness and stem-balance limits when exporting stems', () => {
+        start([quiet(), loud()], { normalization: 'r128', targetLufs: -14 });
+        const help = document.getElementById('export-loudness-help');
+        expect(help).toHaveTextContent(
+            "Measures the mix's programme loudness and inter-sample peaks, then applies one gain to all stems to reach −14 LUFS without exceeding −1.0 dBTP. If the ceiling or a stem's peak limits that gain, the whole set ends up quieter than −14 LUFS so their balance stays unchanged."
+        );
     });
 
     it('does not spool stems whose only files are 32-bit float WAV', async () => {
