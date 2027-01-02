@@ -1,5 +1,7 @@
+use super::super::fallback::MAX_FALLBACK_VOICES;
 use super::super::legato::LegatoResult;
 use super::super::mic::MAX_MIC_POSITIONS;
+use super::super::release::DeferredRelease;
 use super::super::types::*;
 use super::super::voice::{NoteOnEvent, NoteZones};
 use super::dynamic_layers::cc1_to_dynamic;
@@ -112,7 +114,9 @@ impl LevainEngine {
 
         let Some(zones) = zones else {
             // No samples loaded — use fallback sine tone so the instrument isn't silent.
-            self.fallback.note_on(note, gain);
+            let generation = self.allocate_note_generation();
+            self.fallback
+                .note_on_with_identity(note, channel, generation, gain);
             if self.render_quantum.prepared && self.fallback.active_count() > 0 {
                 self.render_quantum.fallback_active = true;
             }
@@ -169,6 +173,8 @@ impl LevainEngine {
         let vibrato_phase = humanize.vibrato_phase;
         let vibrato_rate_scale = humanize.vibrato_rate_scale;
 
+        let generation = self.allocate_note_generation();
+        let release_start_sample = self.release_tracker.current_sample();
         let fresh_attack = matches!(&legato_result, LegatoResult::Normal);
         match legato_result {
             LegatoResult::Normal => {
@@ -180,6 +186,8 @@ impl LevainEngine {
                     gain,
                     &self.sample_pool,
                 );
+                voice.generation = generation;
+                voice.release_start_sample = release_start_sample;
                 voice.vibrato_phase = vibrato_phase;
                 voice.vibrato_rate_scale = vibrato_rate_scale;
                 voice.apply_note_humanization(&humanize, self.sample_rate, &self.sample_pool);
@@ -212,6 +220,8 @@ impl LevainEngine {
                     gain,
                     &self.sample_pool,
                 );
+                voice.generation = generation;
+                voice.release_start_sample = release_start_sample;
                 voice.vibrato_phase = vibrato_phase;
                 voice.vibrato_rate_scale = vibrato_rate_scale;
                 voice.apply_note_humanization(&humanize, self.sample_rate, &self.sample_pool);
@@ -272,6 +282,8 @@ impl LevainEngine {
                     // A synthetic glide reuses the sounding voice, so it
                     // must inherit the new note's expression address.
                     voice.channel = channel;
+                    voice.generation = generation;
+                    voice.release_start_sample = release_start_sample;
                     voice.articulation = art;
                     voice.held = true;
                 }
@@ -320,13 +332,21 @@ impl LevainEngine {
             has_pending_attack |= !started;
             has_started_attack |= started;
             if started && started_voice.is_none() {
-                started_voice = Some((voice.articulation, voice.velocity));
+                started_voice = Some((
+                    voice.articulation,
+                    voice.velocity,
+                    voice.release_start_sample,
+                ));
             }
         }
         let (release_articulation, release_velocity) = started_voice
+            .map(|(art, vel, _)| (art, vel))
             .or(first_matching_voice)
             .unwrap_or((self.articulation.current, 100));
-        let has_fallback_attack = self.fallback.has_started_note(note);
+        let started_start_sample = started_voice.map_or(0, |(_, _, start)| start);
+        let has_fallback_attack = self
+            .fallback
+            .has_started_note_matching(note, self.pending_note_off_channel);
         let owns_attack = has_pending_attack || has_started_attack || has_fallback_attack;
         let sounds_release = has_started_attack || has_fallback_attack;
         // An obsolete key or member channel cannot lift the bow of the note
@@ -347,29 +367,76 @@ impl LevainEngine {
         let cc1 = self.expression.crossfader.current_cc1();
         if self.expression.sustain_pedal {
             if owns_attack {
-                self.pedal_deferred.defer_note_off(
+                let mut idx = 0;
+                while idx < self.voice_pool.voices.len() {
+                    let entry = {
+                        let voice = &self.voice_pool.voices[idx];
+                        if voice.active
+                            && voice.held
+                            && voice.note == note
+                            && self
+                                .pending_note_off_channel
+                                .is_none_or(|channel| voice.channel == channel)
+                        {
+                            Some(DeferredRelease {
+                                note,
+                                channel: voice.channel,
+                                generation: voice.generation,
+                                cc1,
+                                articulation: voice.articulation,
+                                velocity: voice.velocity,
+                            })
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some(entry) = entry {
+                        if let Some(overflow) = self.pedal_deferred.defer_note_off(entry) {
+                            self.fire_deferred_release(overflow, 0);
+                        }
+                    }
+                    idx += 1;
+                }
+
+                let mut fb_matches = [(0u8, 0u64); MAX_FALLBACK_VOICES];
+                let fb_count = self.fallback.collect_held_matching(
                     note,
-                    cc1,
-                    release_articulation,
-                    release_velocity,
+                    self.pending_note_off_channel,
+                    &mut fb_matches,
                 );
+                for &(fb_channel, fb_generation) in fb_matches.iter().take(fb_count) {
+                    let entry = DeferredRelease {
+                        note,
+                        channel: fb_channel,
+                        generation: fb_generation,
+                        cc1,
+                        articulation: self.articulation.current,
+                        velocity: 100,
+                    };
+                    if let Some(overflow) = self.pedal_deferred.defer_note_off(entry) {
+                        self.fire_deferred_release(overflow, 0);
+                    }
+                }
             }
             return;
         }
 
-        self.fallback.note_off(note);
+        self.fallback
+            .note_off_matching(note, self.pending_note_off_channel);
         self.voice_pool
             .release_note_matching(note, self.pending_note_off_channel);
         // Fire release trigger if available (audit F5), after releasing sounding voices
         // so the new release-trigger voice is not immediately silenced by this note-off.
         if sounds_release {
-            self.trigger_release_if_available(note, cc1, 0, release_articulation, release_velocity);
-        } else if !self
-            .voice_pool
-            .voices
-            .iter()
-            .any(|voice| voice.active && voice.held && voice.note == note)
-        {
+            self.trigger_release_if_available(
+                note,
+                cc1,
+                0,
+                release_articulation,
+                release_velocity,
+                started_start_sample,
+            );
+        } else if !self.voice_pool.has_held_note(note) && !self.fallback.has_started_note(note) {
             self.release_tracker.note_off(note, cc1);
         }
     }

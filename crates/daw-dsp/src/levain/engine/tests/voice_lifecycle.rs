@@ -68,8 +68,8 @@ fn stop_cancels_staggered_pedal_release_before_retrigger() {
     engine.note_off(62);
     engine.handle_cc(64, 0);
     assert_eq!(engine.pending_staggered_count, 1);
-    assert_eq!(engine.pending_staggered_releases[0].0, 62);
-    let stagger_frames = engine.pending_staggered_releases[0].4 as usize;
+    assert_eq!(engine.pending_staggered_releases[0].release.note, 62);
+    let stagger_frames = engine.pending_staggered_releases[0].remaining_samples as usize;
     assert!(stagger_frames > 0);
 
     engine.all_notes_off();
@@ -99,8 +99,8 @@ fn stop_retrigger_keeps_two_layer_note_audible_through_cc1_changes() {
     engine.note_off(60);
     engine.handle_cc(64, 0);
     assert_eq!(engine.pending_staggered_count, 1);
-    assert_eq!(engine.pending_staggered_releases[0].0, 60);
-    let stagger = engine.pending_staggered_releases[0].4 as usize;
+    assert_eq!(engine.pending_staggered_releases[0].release.note, 60);
+    let stagger = engine.pending_staggered_releases[0].remaining_samples as usize;
     assert!(stagger > 0);
 
     engine.all_notes_off();

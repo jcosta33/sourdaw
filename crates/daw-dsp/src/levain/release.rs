@@ -32,6 +32,16 @@ impl ReleaseTracker {
         self.sample_counter += block_size as u64;
     }
 
+    pub(super) fn current_sample(&self) -> u64 {
+        self.sample_counter
+    }
+
+    pub(super) fn clear_note(&mut self, note: u8) {
+        if (note as usize) < MAX_NOTE_TRACKING {
+            self.note_start_times[note as usize] = 0;
+        }
+    }
+
     /// Record when a note starts.
     pub fn note_on(&mut self, note: u8) {
         if (note as usize) < MAX_NOTE_TRACKING {
@@ -51,12 +61,27 @@ impl ReleaseTracker {
         cc1_normalized: f32,
         lookahead: usize,
     ) -> (bool, f32) {
+        self.note_off_for_start_sample(note, 0, cc1_normalized, lookahead, true)
+    }
+
+    pub(super) fn note_off_for_start_sample(
+        &mut self,
+        note: u8,
+        start_sample: u64,
+        cc1_normalized: f32,
+        lookahead: usize,
+        clear_note: bool,
+    ) -> (bool, f32) {
         let idx = note as usize;
         if idx >= MAX_NOTE_TRACKING {
             return (false, 0.0);
         }
 
-        let start = self.note_start_times[idx];
+        let start = if start_sample != 0 {
+            start_sample
+        } else {
+            self.note_start_times[idx]
+        };
         if start == 0 {
             return (false, 0.0);
         }
@@ -66,7 +91,9 @@ impl ReleaseTracker {
             .saturating_add(lookahead as u64)
             .saturating_sub(start);
         let duration_secs = duration_samples as f32 / self.sample_rate;
-        self.note_start_times[idx] = 0;
+        if clear_note {
+            self.note_start_times[idx] = 0;
+        }
 
         // Scale volume by duration (longer held = louder release, up to threshold).
         let dur_scale = (duration_secs / self.config.duration_scale_max).min(1.0);
@@ -99,14 +126,34 @@ impl ReleaseTracker {
 }
 
 /// Maximum deferred releases (fixed-size to avoid audio-thread allocation).
-const MAX_DEFERRED: usize = 128;
+pub(super) const MAX_DEFERRED: usize = 128;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DeferredRelease {
+    pub note: u8,
+    pub channel: u8,
+    pub generation: u64,
+    pub cc1: f32,
+    pub articulation: ArticulationId,
+    pub velocity: u8,
+}
+
+impl DeferredRelease {
+    pub const EMPTY: Self = Self {
+        note: 0,
+        channel: 0,
+        generation: 0,
+        cc1: 0.0,
+        articulation: 0,
+        velocity: 0,
+    };
+}
 
 /// State for deferred releases during sustain pedal hold.
 /// Uses a fixed-size array to avoid heap allocation on the audio thread.
 pub struct PedalDeferredRelease {
     /// Notes waiting for pedal release.
-    /// (note, cc1_at_noteoff, articulation, velocity)
-    deferred: [(u8, f32, ArticulationId, u8); MAX_DEFERRED],
+    deferred: [DeferredRelease; MAX_DEFERRED],
     count: usize,
     pub pedal_held: bool,
 }
@@ -114,23 +161,29 @@ pub struct PedalDeferredRelease {
 impl PedalDeferredRelease {
     pub fn new() -> Self {
         Self {
-            deferred: [(0, 0.0, 0, 0); MAX_DEFERRED],
+            deferred: [DeferredRelease::EMPTY; MAX_DEFERRED],
             count: 0,
             pedal_held: false,
         }
     }
 
-    /// When pedal is held, defer the note-off.
-    pub fn defer_note_off(
-        &mut self,
-        note: u8,
-        cc1: f32,
-        articulation: ArticulationId,
-        velocity: u8,
-    ) {
+    /// When pedal is held, defer the note-off. Returns `Some(entry)` if the
+    /// fixed queue is full so the caller can release immediately instead of
+    /// silently dropping the release.
+    pub fn defer_note_off(&mut self, entry: DeferredRelease) -> Option<DeferredRelease> {
+        if entry.generation != 0 {
+            for existing in self.deferred[..self.count].iter() {
+                if existing.generation == entry.generation {
+                    return None;
+                }
+            }
+        }
         if self.count < MAX_DEFERRED {
-            self.deferred[self.count] = (note, cc1, articulation, velocity);
+            self.deferred[self.count] = entry;
             self.count += 1;
+            None
+        } else {
+            Some(entry)
         }
     }
 
@@ -145,9 +198,8 @@ impl PedalDeferredRelease {
     }
 
     /// When pedal is released, iterate deferred notes with staggered timing.
-    /// Calls the provided closure for each
-    /// (note, cc1, articulation, velocity, stagger_samples).
-    pub fn release_pedal<F: FnMut(u8, f32, ArticulationId, u8, u32)>(
+    /// Calls the provided closure for each `(entry, stagger_samples)`.
+    pub fn release_pedal<F: FnMut(DeferredRelease, u32)>(
         &mut self,
         sample_rate: f32,
         mut callback: F,
@@ -159,13 +211,13 @@ impl PedalDeferredRelease {
         let base_stagger = (0.01 * sample_rate) as u32; // 10ms base
 
         for i in 0..self.count {
-            let (note, cc1, articulation, velocity) = self.deferred[i];
+            let entry = self.deferred[i];
             let stagger = if self.count > 1 {
                 (base_stagger * 3 * i as u32) / (self.count as u32).max(1)
             } else {
                 0
             };
-            callback(note, cc1, articulation, velocity, stagger);
+            callback(entry, stagger);
         }
 
         self.count = 0;
