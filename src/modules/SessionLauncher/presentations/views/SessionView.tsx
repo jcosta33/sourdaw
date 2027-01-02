@@ -2,7 +2,7 @@
  * Session / Clip Launcher View.
  * A column of clip slots per track and a row per scene, launched from the keys beside it.
  */
-import { type CSSProperties, type ReactElement } from 'react';
+import { useRef, type CSSProperties, type ReactElement } from 'react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
@@ -20,6 +20,11 @@ import { getSessionColumnTracks } from '../../useCases/getSessionColumnTracks';
 import { isSessionSceneLaunched } from '../../useCases/isSessionSceneLaunched';
 import { launchSessionScene } from '../../useCases/sessionLaunch/launchSessionScene';
 import { stopAllSessionSlots } from '../../useCases/sessionLaunch/stopAllSessionSlots';
+import {
+    SESSION_SCENE_RAIL_WIDTH_PX,
+    SESSION_TRACK_HEAD_HEIGHT_PX,
+    scrollSessionSlotIntoView,
+} from '../helpers/sessionGridLayout';
 import { useTracks } from '../hooks/useTracks';
 
 import { SessionSceneKey } from './SessionSceneKey';
@@ -45,10 +50,10 @@ const SessionHeads = ({ tracks, activeSlots }: SessionGridProps): ReactElement =
                     key={track.id}
                     title={track.name}
                     className={cn(
-                        'session-track-head flex h-[30px] w-[105px] shrink-0 items-center gap-[7px] pr-1.5 pl-0.5 text-dense',
+                        'session-track-head flex w-[105px] shrink-0 items-center gap-[7px] pr-1.5 pl-0.5 text-dense',
                         hasLaunchedClip ? 'text-text-primary' : 'text-choice-idle'
                     )}
-                    style={trackColorStyle(track.color)}
+                    style={{ ...trackColorStyle(track.color), height: SESSION_TRACK_HEAD_HEIGHT_PX }}
                 >
                     <span aria-hidden="true" className="track-row-strip h-3.5 w-0.5 shrink-0" />
                     <span className="truncate">{track.name}</span>
@@ -60,17 +65,32 @@ const SessionHeads = ({ tracks, activeSlots }: SessionGridProps): ReactElement =
 
 /** Heads and scene keys stay in place while the slots scroll under them, on a floor that does not move. */
 const SessionGrid = ({ tracks, activeSlots }: SessionGridProps): ReactElement => {
+    const scrollerRef = useRef<HTMLDivElement>(null);
     const sceneCount = tracks.reduce((max, track) => Math.max(max, track.clips.length), MIN_SCENES);
     const sceneIndices = Array.from({ length: sceneCount }, (_, index) => index);
     return (
         <>
             <div
                 aria-hidden="true"
-                className="absolute top-[30px] right-0 bottom-0 left-20 rounded-sm bg-(--color-recess-floor)"
+                className="absolute right-0 bottom-0 rounded-sm bg-(--color-recess-floor)"
+                style={{ top: SESSION_TRACK_HEAD_HEIGHT_PX, left: SESSION_SCENE_RAIL_WIDTH_PX - 1 }}
             />
             {/* A pixel wider on the left, so a scene key's focus ring is not cut off. */}
-            <div className="absolute inset-y-0 right-0 -left-px scroll-pt-[30px] scroll-pl-[81px] overflow-auto">
-                <div className="grid w-max grid-cols-[81px_auto] grid-rows-[30px_auto]">
+            <div
+                ref={scrollerRef}
+                className="absolute inset-y-0 right-0 -left-px overflow-auto"
+                style={{
+                    scrollPaddingTop: SESSION_TRACK_HEAD_HEIGHT_PX,
+                    scrollPaddingLeft: SESSION_SCENE_RAIL_WIDTH_PX,
+                }}
+            >
+                <div
+                    className="grid w-max"
+                    style={{
+                        gridTemplateColumns: `${SESSION_SCENE_RAIL_WIDTH_PX}px auto`,
+                        gridTemplateRows: `${SESSION_TRACK_HEAD_HEIGHT_PX}px auto`,
+                    }}
+                >
                     <div className="sticky top-0 left-0 z-20 bg-surface-base" />
                     <SessionHeads tracks={tracks} activeSlots={activeSlots} />
                     <div className="sticky left-0 z-10 bg-surface-base pl-px">
@@ -98,6 +118,7 @@ const SessionGrid = ({ tracks, activeSlots }: SessionGridProps): ReactElement =>
                                         sceneIndex={sceneIndex}
                                         clip={clip}
                                         launched={clip !== undefined && activeSlots[track.id] === clip.id}
+                                        onSlotFocus={(slot) => scrollSessionSlotIntoView(scrollerRef.current, slot)}
                                     />
                                 );
                             })
@@ -107,7 +128,8 @@ const SessionGrid = ({ tracks, activeSlots }: SessionGridProps): ReactElement =>
             </div>
             <div
                 aria-hidden="true"
-                className="pointer-events-none absolute top-[30px] right-0 bottom-0 left-20 rounded-sm shadow-(--shadow-recess)"
+                className="pointer-events-none absolute right-0 bottom-0 rounded-sm shadow-(--shadow-recess)"
+                style={{ top: SESSION_TRACK_HEAD_HEIGHT_PX, left: SESSION_SCENE_RAIL_WIDTH_PX - 1 }}
             />
         </>
     );
@@ -140,7 +162,10 @@ export const SessionView = (): ReactElement => {
                 {tracks.length > 0 ? (
                     <SessionGrid tracks={tracks} activeSlots={activeSlots} />
                 ) : (
-                    <div className="daw-recess absolute inset-x-0 top-[30px] bottom-0 flex items-center justify-center overflow-auto rounded-sm">
+                    <div
+                        className="daw-recess absolute inset-x-0 bottom-0 flex items-center justify-center overflow-auto rounded-sm"
+                        style={{ top: SESSION_TRACK_HEAD_HEIGHT_PX }}
+                    >
                         <DawEmptyState plain title="No session tracks yet" />
                     </div>
                 )}

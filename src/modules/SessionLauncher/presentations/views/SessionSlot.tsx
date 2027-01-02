@@ -20,9 +20,17 @@ type SessionSlotProps = {
     sceneIndex: number;
     clip: { id: string; name: string } | undefined;
     launched: boolean;
+    onSlotFocus?: (slot: HTMLButtonElement) => void;
 };
 
-export const SessionSlot = ({ trackId, trackName, sceneIndex, clip, launched }: SessionSlotProps): ReactElement => (
+export const SessionSlot = ({
+    trackId,
+    trackName,
+    sceneIndex,
+    clip,
+    launched,
+    onSlotFocus,
+}: SessionSlotProps): ReactElement => (
     <div className="pt-[3px] pl-0.5">
         {clip ? (
             <Button
@@ -33,6 +41,7 @@ export const SessionSlot = ({ trackId, trackName, sceneIndex, clip, launched }: 
                 aria-label={`${trackName} scene ${sceneIndex + 1} - ${clip.name}`}
                 aria-pressed={launched}
                 onClick={() => toggleSessionSlot(trackId, clip.id)}
+                onFocus={onSlotFocus ? (event) => onSlotFocus(event.currentTarget) : undefined}
             >
                 <ClipFace trackId={trackId} clipId={clip.id} marker={launched ? <LED on size="xs" /> : undefined} />
             </Button>
