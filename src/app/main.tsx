@@ -67,6 +67,10 @@ function importApplicationModules() {
     ]);
 }
 
+function initBootShiftDetection(): void {
+    void import('#/modules/WorkspaceShell/useCases').then(({ initBootShiftDetector }) => initBootShiftDetector());
+}
+
 async function renderApplication(): Promise<void> {
     if (hasDesktopBridge) {
         // The window's first hidden-state answer arrives over IPC; hold the
@@ -189,5 +193,6 @@ if (composition === 'browser-host') {
 } else if (composition === 'desktop-startup-error') {
     void renderDesktopStartupError();
 } else {
+    initBootShiftDetection();
     void renderApplication();
 }

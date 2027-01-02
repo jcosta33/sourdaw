@@ -20,4 +20,16 @@ describe('RailBackBar', () => {
         expect(key).toHaveClass('text-text-name', 'hover:text-text-primary');
         expect(key).not.toHaveClass('text-foreground');
     });
+
+    it('passes true for keyboard activation (detail 0) and false for pointer activation (detail 1)', () => {
+        const onBack = vi.fn();
+        render(<RailBackBar title="Presets" onBack={onBack} />);
+        const backButton = screen.getByRole('button', { name: 'Presets, back' });
+
+        fireEvent.click(backButton, { detail: 0 });
+        fireEvent.click(backButton, { detail: 1 });
+
+        expect(onBack).toHaveBeenNthCalledWith(1, true);
+        expect(onBack).toHaveBeenNthCalledWith(2, false);
+    });
 });

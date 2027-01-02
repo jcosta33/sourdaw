@@ -64,25 +64,40 @@ const EditorKey = ({ deviceName, editor }: { deviceName: string; editor: DeviceE
     </Button>
 );
 
-const BypassAndEditorRow = ({ device, slot }: { device: Device; slot: DeviceSlot }): ReactElement => (
-    <Stack gap={2} className="mt-4.5">
-        <Row gap={2.5}>
-            <Switch
-                aria-label={`${device.name} on`}
-                checked={!device.bypassed}
-                onCheckedChange={(checked) => bypassDevice(device.id, !checked)}
-            />
-            <span className="text-xs leading-4 text-text-secondary">{device.bypassed ? 'Off' : 'On'}</span>
-            <span className="flex-1" />
-            {slot.editor ? <EditorKey deviceName={device.name} editor={slot.editor} /> : null}
-        </Row>
-        {slot.editorFailure !== undefined && (
-            <span role="alert" className="block break-words text-xs leading-4 text-destructive">
-                {slot.editorFailure}
-            </span>
-        )}
-    </Stack>
-);
+function resolveBypassLabel(input: { safeStartDisabled: boolean; bypassed: boolean }): string {
+    if (input.safeStartDisabled) {
+        return 'Off (safe start)';
+    }
+    return input.bypassed ? 'Off' : 'On';
+}
+
+const BypassAndEditorRow = ({ device, slot }: { device: Device; slot: DeviceSlot }): ReactElement => {
+    const switchDisabled = slot.safeStartDisabled || slot.unavailable;
+    const switchChecked = !device.bypassed && !slot.safeStartDisabled;
+
+    return (
+        <Stack gap={2} className="mt-4.5">
+            <Row gap={2.5}>
+                <Switch
+                    aria-label={`${device.name} on`}
+                    checked={switchChecked}
+                    disabled={switchDisabled}
+                    onCheckedChange={(checked) => bypassDevice(device.id, !checked)}
+                />
+                <span className="text-xs leading-4 text-text-secondary">
+                    {resolveBypassLabel({ safeStartDisabled: slot.safeStartDisabled, bypassed: device.bypassed })}
+                </span>
+                <span className="flex-1" />
+                {slot.editor ? <EditorKey deviceName={device.name} editor={slot.editor} /> : null}
+            </Row>
+            {slot.editorFailure !== undefined && (
+                <span role="alert" className="block break-words text-xs leading-4 text-destructive">
+                    {slot.editorFailure}
+                </span>
+            )}
+        </Stack>
+    );
+};
 
 type PluginNotesProps = {
     device: Device;

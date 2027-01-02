@@ -126,7 +126,7 @@ const MixHealthDialogContent = ({ onOpenChange }: MixHealthDialogContentProps): 
     };
 
     return (
-        <DialogContent className="max-w-2xl gap-0 overflow-hidden p-0 text-foreground">
+        <DialogContent className="max-w-2xl grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 text-foreground">
             <DialogTitle className="sr-only">AI Music Mentor: Mix Health</DialogTitle>
             <DawHeaderBand
                 className="px-4 py-3"
@@ -135,7 +135,7 @@ const MixHealthDialogContent = ({ onOpenChange }: MixHealthDialogContentProps): 
                 titleClassName="text-[11px] text-text-name normal-case tracking-normal"
             />
 
-            <DawDialogBody scrollable className="min-h-[200px] max-h-[500px] px-4 py-4 text-sm leading-relaxed">
+            <DawDialogBody scrollable className="min-h-0 max-h-[500px] px-4 py-4 text-sm leading-relaxed">
                 <DawDialogSection title="Analysis" detail={ANALYSIS_DETAIL_BY_OUTCOME[outcome.kind]}>
                     {outcome.kind === 'report' ? (
                         <div className="prose prose-invert prose-sm max-w-none">

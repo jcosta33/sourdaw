@@ -22,6 +22,8 @@ export type DeviceEditor = {
 
 export type DeviceSlot = {
     unavailable: boolean;
+    /** Switched off for safe start; settings and automation are preserved until turned on. */
+    safeStartDisabled: boolean;
     /** Why a load or restore failed, or why a loaded plugin is degraded. */
     activationMessage: string | undefined;
     /** The host's own refusal from the last attempt to open the editor. */
@@ -43,8 +45,15 @@ function readActivation(device: Device, host: DeviceHostState): ExternalPluginAc
     return host.activations[device.externalInstanceId];
 }
 
+function isSafeStartDisabled(device: Device, host: DeviceHostState): boolean {
+    return isExternalPluginDeviceType(device.type) && readActivation(device, host)?.status === 'disabled';
+}
+
 function isUnavailable(device: Device, host: DeviceHostState): boolean {
     if (!isExternalPluginDeviceType(device.type)) {
+        return false;
+    }
+    if (readActivation(device, host)?.status === 'disabled') {
         return false;
     }
     if (!device.externalPluginId || !findScannedPluginForDevice(device, host.supportedPlugins)) {
@@ -81,6 +90,7 @@ function readHostedSlot(device: Device, host: DeviceHostState): HostedSlot {
 export function deriveDeviceSlot(device: Device, host: DeviceHostState): DeviceSlot {
     return {
         unavailable: isUnavailable(device, host),
+        safeStartDisabled: isSafeStartDisabled(device, host),
         activationMessage: readActivation(device, host)?.message,
         pluginFormat: readPluginFormat(device, host),
         ...readHostedSlot(device, host),

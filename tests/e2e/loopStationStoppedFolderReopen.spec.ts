@@ -92,7 +92,6 @@ async function readProject(page: Page, trackId: string) {
                     layers: slot.layers,
                     volume: slot.volume,
                     quantize: slot.quantize,
-                    fadeBeats: slot.fadeBeats,
                     pcm: await describePcm(slot.audioBufferId),
                 }))
             );

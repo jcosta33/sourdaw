@@ -93,6 +93,9 @@ type FidelityMeasurement = {
     fields: FieldMeasurement[];
     paragraphs: string[];
     rowsInsideFidelity: boolean;
+    elementsOutsideFidelity: string[];
+    hitAreasOutsideScrollport: string[];
+    rowPartOverflows: string[];
     clipping: ClippingMeasurement[];
     overflow: OverflowMeasurement;
     controlsIntersectingFooter: ControlMeasurement[];
@@ -353,49 +356,247 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
             };
         });
 
+        const MAX_INFO_TIP_HIT_AREA_BLEED = 5;
+        const describeElement = (element: Element): string => {
+            const ariaLabel = element.getAttribute('aria-label')?.trim() ?? '';
+            const text = element.textContent.replaceAll(/\s+/g, ' ').trim();
+            const rawLabel = ariaLabel.length > 0 ? ariaLabel : text;
+            const snippet = rawLabel.length > 30 ? `${rawLabel.slice(0, 30)}...` : rawLabel;
+            return snippet.length > 0 ? `${element.tagName} "${snippet}"` : element.tagName;
+        };
+        const formatBounds = (rectangle: Rectangle): string =>
+            `${rectangle.left},${rectangle.top}..${rectangle.right},${rectangle.bottom}`;
+        const isRectInside = (inner: Rectangle, outer: Rectangle): boolean =>
+            inner.left >= outer.left - tolerance &&
+            inner.right <= outer.right + tolerance &&
+            inner.top >= outer.top - tolerance &&
+            inner.bottom <= outer.bottom + tolerance;
+        const parsePxInset = (value: string): number | null => {
+            const trimmed = value.trim();
+            if (!trimmed.endsWith('px')) {
+                return null;
+            }
+            const parsed = Number.parseFloat(trimmed);
+            return Number.isFinite(parsed) ? parsed : null;
+        };
+        const isActiveAbsolutePseudo = (style: CSSStyleDeclaration): boolean =>
+            style.content !== 'none' &&
+            style.content !== '' &&
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            style.position === 'absolute';
+
+        const elementsOutsideFidelity: string[] = [];
+        const hitAreasOutsideScrollport: string[] = [];
+        let maxHitAreaBleedRight = 0;
+
+        for (const element of Array.from(fidelity.querySelectorAll('*'))) {
+            if (element.closest('.sr-only') !== null || !isRendered(element)) {
+                continue;
+            }
+            const rect = rectOf(element);
+            if (!isRectInside(rect, fidelityRect)) {
+                elementsOutsideFidelity.push(
+                    `${describeElement(element)} (${formatBounds(rect)} vs ${formatBounds(fidelityRect)})`
+                );
+            }
+
+            const checkPseudoRightOverflow = (pseudo: '::before' | '::after', style: CSSStyleDeclaration): void => {
+                if (!isActiveAbsolutePseudo(style)) {
+                    return;
+                }
+                const rightInset = parsePxInset(style.right);
+                if (rightInset !== null && rightInset < 0) {
+                    const rightExtent = rect.right - rightInset;
+                    if (rightExtent > fidelityRect.right + tolerance) {
+                        elementsOutsideFidelity.push(
+                            `${describeElement(element)}${pseudo} (right ${round(rightExtent)} vs ${fidelityRect.right})`
+                        );
+                    }
+                }
+            };
+
+            const beforeStyle = getComputedStyle(element, '::before');
+            if (
+                element.tagName === 'BUTTON' &&
+                isActiveAbsolutePseudo(beforeStyle) &&
+                beforeStyle.pointerEvents !== 'none'
+            ) {
+                if (getComputedStyle(element).position === 'static') {
+                    hitAreasOutsideScrollport.push(
+                        `${describeElement(element)} (unanchored ::before on static button)`
+                    );
+                } else {
+                    const leftInset = parsePxInset(beforeStyle.left);
+                    const rightInset = parsePxInset(beforeStyle.right);
+                    const topInset = parsePxInset(beforeStyle.top);
+                    const bottomInset = parsePxInset(beforeStyle.bottom);
+                    const leftExtent = leftInset !== null && leftInset < 0 ? rect.left + leftInset : rect.left;
+                    const rightExtent = rightInset !== null && rightInset < 0 ? rect.right - rightInset : rect.right;
+                    const topExtent = topInset !== null && topInset < 0 ? rect.top + topInset : rect.top;
+                    const bottomExtent =
+                        bottomInset !== null && bottomInset < 0 ? rect.bottom - bottomInset : rect.bottom;
+
+                    if (
+                        leftExtent < scrollportRect.left - tolerance ||
+                        rightExtent > scrollportRect.right + tolerance ||
+                        topExtent < scrollportRect.top - tolerance ||
+                        bottomExtent > scrollportRect.bottom + tolerance
+                    ) {
+                        const hitBounds = `${round(leftExtent)},${round(topExtent)}..${round(rightExtent)},${round(bottomExtent)}`;
+                        hitAreasOutsideScrollport.push(
+                            `${describeElement(element)} (${hitBounds} vs ${formatBounds(scrollportRect)})`
+                        );
+                    }
+
+                    const extendsPastButton =
+                        (leftInset !== null && leftInset < 0) ||
+                        (rightInset !== null && rightInset < 0) ||
+                        (topInset !== null && topInset < 0) ||
+                        (bottomInset !== null && bottomInset < 0);
+                    if (extendsPastButton) {
+                        let ancestor = element.parentElement;
+                        while (ancestor !== null && ancestor !== scrollport) {
+                            const ancestorStyle = getComputedStyle(ancestor);
+                            if (ancestorStyle.overflowX !== 'visible' || ancestorStyle.overflowY !== 'visible') {
+                                hitAreasOutsideScrollport.push(
+                                    `${describeElement(element)} (hit area clipped by ${describeElement(ancestor)})`
+                                );
+                                break;
+                            }
+                            ancestor = ancestor.parentElement;
+                        }
+                    }
+
+                    if (rect.right <= fidelityRect.right + tolerance && beforeStyle.transform === 'none') {
+                        maxHitAreaBleedRight = Math.max(
+                            maxHitAreaBleedRight,
+                            Math.min(MAX_INFO_TIP_HIT_AREA_BLEED, rightExtent - fidelityRect.right)
+                        );
+                    }
+                }
+                if (beforeStyle.transform !== 'none') {
+                    checkPseudoRightOverflow('::before', beforeStyle);
+                }
+            } else {
+                checkPseudoRightOverflow('::before', beforeStyle);
+            }
+            checkPseudoRightOverflow('::after', getComputedStyle(element, '::after'));
+        }
+
+        const rowPartOverflows: string[] = [];
+        for (const row of rowElements) {
+            const rowTitle = titleOf(row);
+            const name = row.firstElementChild;
+            const control = row.lastElementChild;
+            if (name === null || control === null) {
+                continue;
+            }
+            const parts: { partName: string; container: Element; containerRect: Rectangle }[] = [
+                { partName: 'name', container: name, containerRect: rectOf(name) },
+                { partName: 'control', container: control, containerRect: rectOf(control) },
+            ];
+            for (const { partName, container, containerRect } of parts) {
+                for (const descendant of Array.from(container.querySelectorAll('*'))) {
+                    if (descendant.closest('.sr-only') !== null || !isRendered(descendant)) {
+                        continue;
+                    }
+                    const descendantRect = rectOf(descendant);
+                    if (!isRectInside(descendantRect, containerRect)) {
+                        rowPartOverflows.push(
+                            `${rowTitle} ${partName} ${describeElement(descendant)} (${formatBounds(descendantRect)} vs ${formatBounds(containerRect)})`
+                        );
+                    }
+                }
+            }
+        }
+
         const clipping: ClippingMeasurement[] = [];
+        const range = document.createRange();
         for (const element of Array.from(fidelity.querySelectorAll('*'))) {
             // Screen-reader-only text is a one-pixel box by design.
-            if (element.closest('.sr-only') !== null) {
+            if (element.closest('.sr-only') !== null || !isRendered(element)) {
                 continue;
             }
-            if (!isRendered(element) || element.clientWidth <= 0 || element.clientHeight <= 0) {
-                continue;
-            }
-            const hasDirectText = Array.from(element.childNodes).some(
-                (node) => node.nodeType === Node.TEXT_NODE && (node.textContent?.trim() ?? '').length > 0
+            const directTextNodes = Array.from(element.childNodes).filter(
+                (node): node is Text => node.nodeType === Node.TEXT_NODE && (node.textContent?.trim() ?? '').length > 0
             );
-            if (!hasDirectText) {
+            if (directTextNodes.length === 0) {
                 continue;
             }
+
             const text = element.textContent.replaceAll(/\s+/g, ' ').trim();
-            if (element.scrollWidth > element.clientWidth + 1) {
-                clipping.push({
-                    text,
-                    property: 'width',
-                    scroll: element.scrollWidth,
-                    client: element.clientWidth,
-                });
+            const style = getComputedStyle(element);
+            const hasElementBox = element.clientWidth > 0 && element.clientHeight > 0;
+
+            let widthOverflow: ClippingMeasurement | null = null;
+            if (hasElementBox && style.overflowX !== 'visible' && element.scrollWidth > element.clientWidth + 1) {
+                widthOverflow = { text, property: 'width', scroll: element.scrollWidth, client: element.clientWidth };
             }
-            if (element.scrollHeight > element.clientHeight + 1) {
-                clipping.push({
+            let heightOverflow: ClippingMeasurement | null = null;
+            if (hasElementBox && style.overflowY !== 'visible' && element.scrollHeight > element.clientHeight + 1) {
+                heightOverflow = {
                     text,
                     property: 'height',
                     scroll: element.scrollHeight,
                     client: element.clientHeight,
-                });
+                };
+            }
+
+            let boundsElement: Element | null = element;
+            while (boundsElement !== null && (boundsElement.clientWidth <= 0 || boundsElement.clientHeight <= 0)) {
+                if (boundsElement === fidelity) {
+                    boundsElement = null;
+                    break;
+                }
+                boundsElement = boundsElement.parentElement;
+            }
+            if (boundsElement !== null) {
+                const boundsRect = boundsElement.getBoundingClientRect();
+                for (const textNode of directTextNodes) {
+                    range.selectNodeContents(textNode);
+                    const textRect = range.getBoundingClientRect();
+                    if (textRect.width <= 0 || textRect.height <= 0) {
+                        continue;
+                    }
+                    if (
+                        widthOverflow === null &&
+                        (textRect.left < boundsRect.left - 1 || textRect.right > boundsRect.right + 1)
+                    ) {
+                        const spannedWidth =
+                            Math.max(textRect.right, boundsRect.right) - Math.min(textRect.left, boundsRect.left);
+                        widthOverflow = {
+                            text,
+                            property: 'width',
+                            scroll: round(spannedWidth),
+                            client: round(boundsRect.width),
+                        };
+                    }
+                    if (
+                        heightOverflow === null &&
+                        (textRect.top < boundsRect.top - 1 || textRect.bottom > boundsRect.bottom + 1)
+                    ) {
+                        const spannedHeight =
+                            Math.max(textRect.bottom, boundsRect.bottom) - Math.min(textRect.top, boundsRect.top);
+                        heightOverflow = {
+                            text,
+                            property: 'height',
+                            scroll: round(spannedHeight),
+                            client: round(boundsRect.height),
+                        };
+                    }
+                }
+            }
+
+            if (widthOverflow !== null) {
+                clipping.push(widthOverflow);
+            }
+            if (heightOverflow !== null) {
+                clipping.push(heightOverflow);
             }
         }
 
-        const rowsInsideFidelity = rowElements.every((row) => {
-            const rowRectangle = rectOf(row);
-            return (
-                rowRectangle.left >= fidelityRect.left - tolerance &&
-                rowRectangle.right <= fidelityRect.right + tolerance &&
-                rowRectangle.top >= fidelityRect.top - tolerance &&
-                rowRectangle.bottom <= fidelityRect.bottom + tolerance
-            );
-        });
+        const rowsInsideFidelity = rowElements.every((row) => isRectInside(rectOf(row), fidelityRect));
 
         return {
             dialogRect: rectOf(dialogElement),
@@ -418,12 +619,16 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
                 paragraph.textContent.replaceAll(/\s+/g, ' ').trim()
             ),
             rowsInsideFidelity,
+            elementsOutsideFidelity,
+            hitAreasOutsideScrollport,
+            rowPartOverflows,
             clipping,
             overflow: {
                 pageX: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
                 dialogX: dialogElement.scrollWidth > dialogElement.clientWidth + 1,
                 scrollportX: scrollport.scrollWidth > scrollport.clientWidth + 1,
-                fidelityX: fidelity.scrollWidth > fidelity.clientWidth + 1,
+                // Info-tip ::before hit areas extend into padding; section and scrollport bounds guard real overflow.
+                fidelityX: fidelity.scrollWidth > fidelity.clientWidth + maxHitAreaBleedRight + 1,
             },
             controlsIntersectingFooter,
             bottomMostControl,
@@ -536,6 +741,13 @@ function assertGeometry(
         assertButtonsInside(dither, `${context} Dither`);
     }
     expect.soft(measurement.rowsInsideFidelity, `${context}: the settings stay inside the section`).toBe(true);
+    expect.soft(measurement.elementsOutsideFidelity, `${context}: every element stays inside the section`).toEqual([]);
+    expect
+        .soft(measurement.hitAreasOutsideScrollport, `${context}: button hit areas stay inside the scrollport`)
+        .toEqual([]);
+    expect
+        .soft(measurement.rowPartOverflows, `${context}: row name and control children stay inside their containers`)
+        .toEqual([]);
     // dialog.scrollWidth is intentionally not asserted: the pre-existing header's
     // -1.5rem horizontal margins overhang by 24px and are clipped by overflow-hidden.
     expect

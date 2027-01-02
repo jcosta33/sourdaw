@@ -145,7 +145,7 @@ vi.mock('#/modules/FactorySynthesis/useCases', () => ({
 vi.mock('#/modules/Synth/useCases', () => ({ registerProSynthInstruments: vi.fn() }));
 vi.mock('#/modules/Transport/useCases', () => ({
     preferencesSeededTransportState: vi.fn(),
-    ensureTrackStrips: vi.fn(),
+    ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [] })),
     getTransportState: vi.fn(() => transportStateMock.current),
     rearmNativeSessionAfterEngineRetire: vi.fn(() => vi.fn()),
     syncTransportMapsToNativeSession: vi.fn(() => vi.fn()),

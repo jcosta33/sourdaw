@@ -28,8 +28,12 @@ import { executeSingleTurnRead, type SingleTurnReadContext } from './turnReads';
 function rejectedOutcome(
     state: ApplicationOwnedToolLoopState,
     turn: number,
-    reason: string
+    reason: string,
+    userFacingRefusal?: true
 ): ApplicationOwnedToolLoopOutcome {
+    if (userFacingRefusal === true) {
+        return { status: 'rejected', reason, userFacingRefusal: true, receipts: state.receipts, turns: turn };
+    }
     return { status: 'rejected', reason, receipts: state.receipts, turns: turn };
 }
 
@@ -186,7 +190,7 @@ export async function runApplicationOwnedToolLoopTurn(
     }
     const planningOutcome = await requestPlanningTurn(state, turn);
     if (planningOutcome.status === 'rejected') {
-        return rejectedOutcome(state, turn, planningOutcome.reason);
+        return rejectedOutcome(state, turn, planningOutcome.reason, planningOutcome.userFacingRefusal);
     }
     const afterPlanning = postPlanningRejection(state, turn);
     if (afterPlanning !== null) {

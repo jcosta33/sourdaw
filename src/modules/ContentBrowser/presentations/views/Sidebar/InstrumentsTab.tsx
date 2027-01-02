@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, type RefObject } from 'react';
 
 import { getFactoryPresets, getUserPresets } from '#/modules/Arrangement/useCases';
 
@@ -27,6 +27,7 @@ export type InstrumentsTabProps = {
     openedBy?: string | null;
     pushRoute: (route: SidebarRoute) => void;
     panelActions?: SidebarPanelActions;
+    panelRef?: RefObject<HTMLElement | null>;
 };
 
 export const InstrumentsTab = ({
@@ -40,9 +41,10 @@ export const InstrumentsTab = ({
     openedBy,
     pushRoute,
     panelActions,
+    panelRef,
 }: InstrumentsTabProps): ReactElement => {
     const actions = useInstrumentPresetActions({ selectedTrackId, selectedTrack, panelActions, preview });
-    const openRoute = useRouteReturnFocus(currentRoute, 'instruments', pushRoute, openedBy);
+    const openRoute = useRouteReturnFocus({ currentRoute, rootRouteId: 'instruments', pushRoute, openedBy, panelRef });
     const factoryPresets = getFactoryPresets();
     const userPresets = getUserPresets();
     const catalog = deriveInstrumentCatalog(factoryPresets, userPresets, searchQuery, actions.userPresetsVersion);

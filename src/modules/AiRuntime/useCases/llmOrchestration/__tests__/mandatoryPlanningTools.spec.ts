@@ -37,7 +37,10 @@ import { llmStatusStore } from '../../../stores/llmStatusStore';
 import { machineMemoryStore } from '../../../stores/machineMemoryStore';
 import { buildPlanningSystemPrompt } from '../../../transformers/buildPlanningSystemPrompt';
 import { estimateConservativePromptTokens } from '../../../transformers/estimateConservativePromptTokens';
-import { describeLocalContextWindowShortfall } from '../../../transformers/localContextWindowRefusal';
+import {
+    describeLocalContextWindowShortfall,
+    HOSTED_PROJECT_EDIT_REMEDY,
+} from '../../../transformers/localContextWindowRefusal';
 import { createPlanningProject } from '../../__tests__/planningProjectFixture';
 import { createFullThreadContext, threadRequest } from '../../__tests__/threadContextFixture';
 import {
@@ -88,6 +91,14 @@ vi.mock('../../../transformers/estimateConservativePromptTokens', async (importO
             estimator.inputs.push(text);
             return actual.estimateConservativePromptTokens(text);
         },
+    };
+});
+vi.mock('../../../models/ModelInfo', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../models/ModelInfo')>();
+    return {
+        ...actual,
+        DEFAULT_WEBLLM_MODEL_ID: 'Qwen3-8B-q4f16_1-MLC',
+        WEBLLM_PLANNING_MODEL_IDS: new Set(['Qwen3-8B-q4f16_1-MLC', 'Llama-3.1-70B-Instruct-q3f16_1-MLC']),
     };
 });
 vi.mock('../backendResolution/getBackendChain', () => ({ getBackendChain: () => mocks.backendChain.value }));
@@ -1073,7 +1084,7 @@ describe('mandatory planning tools', () => {
                 }
                 expect(outcome.reason).not.toContain('Pro');
                 expect(outcome.reason).not.toContain('Large');
-                expect(outcome.reason).toContain('Use a hosted model');
+                expect(outcome.reason).toBe(HOSTED_PROJECT_EDIT_REMEDY);
             });
 
             it('never loads the cached Pro model on a machine the picker hides it from; it refuses naming no local planner', async () => {
@@ -1089,7 +1100,7 @@ describe('mandatory planning tools', () => {
                     throw new Error('Expected the hidden planner to be refused.');
                 }
                 expect(outcome.reason).not.toContain('Pro');
-                expect(outcome.reason).toContain('Use a hosted model');
+                expect(outcome.reason).toBe(HOSTED_PROJECT_EDIT_REMEDY);
             });
 
             it('refuses without loading, naming no local model, when the machine fits no local model', async () => {
@@ -1165,7 +1176,7 @@ describe('mandatory planning tools', () => {
                     neededTokens: 33_000 + LOCAL_PLANNING_REPLY_RESERVE_TOKENS,
                     windowTokens: 32_768,
                 });
-                expect(outcome).toEqual({ status: 'rejected', reason });
+                expect(outcome).toEqual({ status: 'rejected', reason, userFacingRefusal: true });
                 expect(providerResults).toHaveLength(1);
                 expect(providerResults[0]?.failure).toMatchObject({
                     code: LOCAL_CONTEXT_WINDOW_EXCEEDED_FAILURE_CODE,

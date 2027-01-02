@@ -10,6 +10,7 @@ import {
 
 import { getBranchesLostOnReplacement } from '#/modules/CrdtDocument/useCases';
 import { pickAndImportDawProject } from '#/modules/DawInterchange/useCases';
+import { disarmPluginSafeStartForNextSwitch, setPluginSafeStartPolicy } from '#/modules/PluginHost/useCases';
 import { projectLoadFailureStore } from '#/modules/Project/stores';
 import {
     confirmBranchLoss,
@@ -21,10 +22,13 @@ import {
     newProject,
     offerBackupRecoveryForFailedOpen,
 } from '#/modules/Project/useCases';
+import { ensureTrackStrips } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { onDialogOpenAllProjects } from '../../../useCases/dialogs/onDialogOpenAllProjects';
 import { importDroppedLaunchFiles } from '../../../useCases/importDroppedLaunchFiles';
+import { beginSafeStartProjectOpen } from '../../../useCases/safeStart/beginSafeStartProjectOpen';
+import { endSafeStartProjectOpen } from '../../../useCases/safeStart/endSafeStartProjectOpen';
 
 import {
     getRecentRowId,
@@ -43,6 +47,7 @@ type LaunchTemplate = ReturnType<typeof getTemplates>[number];
 
 type LaunchProjectActionsInput = {
     templates: LaunchTemplate[];
+    openWithoutPlugins: boolean;
     setOpeningKey: Dispatch<SetStateAction<string | null>>;
     setView: Dispatch<SetStateAction<LaunchView>>;
     setLoadingName: Dispatch<SetStateAction<string>>;
@@ -51,8 +56,8 @@ type LaunchProjectActionsInput = {
 
 type LaunchProjectActions = {
     handleNewProject: () => void;
-    handleRecentProjectSelect: (entry: RecentProject) => void;
-    handleStoredProjectSelect: (entry: ReadableStoredProject) => void;
+    handleRecentProjectSelect: (entry: RecentProject, options?: { withoutPlugins?: boolean }) => void;
+    handleStoredProjectSelect: (entry: ReadableStoredProject, options?: { withoutPlugins?: boolean }) => void;
     handleTemplateSelect: (templateId: string) => void;
 };
 
@@ -81,6 +86,7 @@ type LoadLaunchProjectInput = {
     key: string;
     name: string;
     projectId?: string;
+    ownerToken: number;
     isMounted: () => boolean;
     setRecentProjects: Dispatch<SetStateAction<RecentProject[]>>;
     setView: Dispatch<SetStateAction<LaunchView>>;
@@ -143,9 +149,9 @@ async function handleLaunchFailedOpen({
     setRecentProjects,
     setView,
     onFailed,
-}: Omit<LoadLaunchProjectInput, 'onSettled'>): Promise<void> {
+}: Omit<LoadLaunchProjectInput, 'ownerToken' | 'onSettled'>): Promise<boolean> {
     if (hasProjectLoadFailure()) {
-        return;
+        return false;
     }
     if (projectId) {
         const recovery = await offerBackupRecoveryForFailedOpen({
@@ -155,32 +161,43 @@ async function handleLaunchFailedOpen({
             shouldContinue: isMounted,
         });
         if (!isMounted() || hasProjectLoadFailure()) {
-            return;
+            return false;
         }
         if (recovery === 'recovered') {
             notifyUser(`Opened a backup copy of "${name}".`, 'info');
-            return;
+            return true;
         }
         if (recovery === 'cancelled') {
             resetLaunchHome({ key, setRecentProjects, setView, onFailed });
-            return;
+            return false;
         }
     }
     returnAfterFailedOpen({ key, name, setRecentProjects, setView, onFailed });
+    return false;
+}
+
+async function settleCommittedLaunchStrips(): Promise<void> {
+    const strips = ensureTrackStrips({ collectExternalPluginActivations: true });
+    if (strips.status === 'ready' && strips.externalPluginActivations.length > 0) {
+        await Promise.allSettled(strips.externalPluginActivations);
+    }
 }
 
 async function runLaunchProjectLoad({
     key,
     name,
     projectId,
+    ownerToken,
     isMounted,
     setRecentProjects,
     setView,
     onFailed,
     onSettled,
 }: LoadLaunchProjectInput): Promise<void> {
+    let committed = false;
     try {
         await new Promise<void>((resolve) => setTimeout(resolve, 80));
+        await beginSafeStartProjectOpen({ projectId, projectName: name });
         const outcome = await loadRecentProject(key);
         if (outcome === 'aborted' || !isMounted()) {
             return;
@@ -190,23 +207,88 @@ async function runLaunchProjectLoad({
             return;
         }
         if (outcome === 'failed') {
-            await handleLaunchFailedOpen({ key, name, projectId, isMounted, setRecentProjects, setView, onFailed });
+            committed = await handleLaunchFailedOpen({
+                key,
+                name,
+                projectId,
+                isMounted,
+                setRecentProjects,
+                setView,
+                onFailed,
+            });
             return;
         }
         if (outcome !== 'committed') {
             returnAfterFailedOpen({ key, name, setRecentProjects, setView, onFailed });
+            return;
         }
+        committed = true;
+        await settleCommittedLaunchStrips();
     } catch {
         if (isMounted() && !hasProjectLoadFailure()) {
             returnAfterFailedOpen({ key, name, setRecentProjects, setView, onFailed });
         }
     } finally {
+        disarmPluginSafeStartForNextSwitch({ ownerToken, resetToNormal: !committed });
+        void endSafeStartProjectOpen();
         onSettled();
+    }
+}
+
+async function runLaunchNewProject({
+    openWithoutPlugins,
+    setLoadingName,
+    setView,
+}: {
+    openWithoutPlugins: boolean;
+    setLoadingName: Dispatch<SetStateAction<string>>;
+    setView: Dispatch<SetStateAction<LaunchView>>;
+}): Promise<void> {
+    const ownerToken = setPluginSafeStartPolicy(openWithoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
+    setLoadingName('New Project');
+    setView('loading');
+    let created = false;
+    try {
+        created = await newProject();
+        if (!created) {
+            notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
+            setView('home');
+        }
+    } finally {
+        disarmPluginSafeStartForNextSwitch({ ownerToken, resetToNormal: !created });
+    }
+}
+
+async function runLaunchTemplate({
+    template,
+    openWithoutPlugins,
+    setLoadingName,
+    setView,
+}: {
+    template: LaunchTemplate;
+    openWithoutPlugins: boolean;
+    setLoadingName: Dispatch<SetStateAction<string>>;
+    setView: Dispatch<SetStateAction<LaunchView>>;
+}): Promise<void> {
+    const ownerToken = setPluginSafeStartPolicy(openWithoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
+    setLoadingName(template.name);
+    setView('loading');
+    await new Promise<void>((resolve) => setTimeout(resolve, 80));
+    let created = false;
+    try {
+        created = await createFromTemplate(template.id);
+        if (!created) {
+            notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
+            setView('home');
+        }
+    } finally {
+        disarmPluginSafeStartForNextSwitch({ ownerToken, resetToNormal: !created });
     }
 }
 
 const useLaunchProjectActions = ({
     templates,
+    openWithoutPlugins,
     setOpeningKey,
     setView,
     setLoadingName,
@@ -223,22 +305,13 @@ const useLaunchProjectActions = ({
         };
     }, []);
 
-    const startNewProject = (): void => {
-        setLoadingName('New Project');
-        setView('loading');
-        void (async () => {
-            if (!(await newProject())) {
-                notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
-                setView('home');
-            }
-        })();
-    };
-
-    const openProjectByKey = (key: string, name: string, projectId?: string): void => {
+    const openProjectByKey = (key: string, name: string, projectId?: string, explicitWithoutPlugins = false): void => {
         if (openingRef.current) {
             return;
         }
         openingRef.current = true;
+        const withoutPlugins = explicitWithoutPlugins || openWithoutPlugins;
+        const ownerToken = setPluginSafeStartPolicy(withoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
         setOpeningKey(key);
         setLoadingName(name);
         setView('loading');
@@ -246,6 +319,7 @@ const useLaunchProjectActions = ({
             key,
             name,
             projectId,
+            ownerToken,
             isMounted: () => mountedRef.current,
             setRecentProjects,
             setView,
@@ -259,28 +333,18 @@ const useLaunchProjectActions = ({
         });
     };
 
-    const startFromTemplate = (template: LaunchTemplate): void => {
-        setLoadingName(template.name);
-        setView('loading');
-        void (async () => {
-            await new Promise<void>((resolve) => setTimeout(resolve, 80));
-            if (!(await createFromTemplate(template.id))) {
-                notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
-                setView('home');
-            }
-        })();
-    };
-
     const handleNewProject = (): void => {
-        leaveThen(startNewProject);
+        leaveThen(() => {
+            void runLaunchNewProject({ openWithoutPlugins, setLoadingName, setView });
+        });
     };
 
-    const handleRecentProjectSelect = (entry: RecentProject): void => {
-        leaveThen(() => openProjectByKey(entry.key, entry.name, entry.projectId));
+    const handleRecentProjectSelect = (entry: RecentProject, options?: { withoutPlugins?: boolean }): void => {
+        leaveThen(() => openProjectByKey(entry.key, entry.name, entry.projectId, options?.withoutPlugins));
     };
 
-    const handleStoredProjectSelect = (entry: ReadableStoredProject): void => {
-        leaveThen(() => openProjectByKey(entry.key, entry.name, entry.projectId));
+    const handleStoredProjectSelect = (entry: ReadableStoredProject, options?: { withoutPlugins?: boolean }): void => {
+        leaveThen(() => openProjectByKey(entry.key, entry.name, entry.projectId, options?.withoutPlugins));
     };
 
     const handleTemplateSelect = (templateId: string): void => {
@@ -288,19 +352,23 @@ const useLaunchProjectActions = ({
         if (!template) {
             return;
         }
-        leaveThen(() => startFromTemplate(template));
+        leaveThen(() => {
+            void runLaunchTemplate({ template, openWithoutPlugins, setLoadingName, setView });
+        });
     };
 
     return { handleNewProject, handleRecentProjectSelect, handleStoredProjectSelect, handleTemplateSelect };
 };
 
 type LaunchDropInput = {
+    openWithoutPlugins: boolean;
     setView: Dispatch<SetStateAction<LaunchView>>;
     setLoadingName: Dispatch<SetStateAction<string>>;
     setIsDragOver: Dispatch<SetStateAction<boolean>>;
 };
 
 const createLaunchDropHandler = ({
+    openWithoutPlugins,
     setView,
     setLoadingName,
     setIsDragOver,
@@ -309,8 +377,10 @@ const createLaunchDropHandler = ({
         event.preventDefault();
         event.stopPropagation();
         setIsDragOver(false);
+        let ownerToken: number | undefined;
         // The import says when it starts, so a drop it turns down never leaves this view.
         const showLoading = async (): Promise<void> => {
+            ownerToken = setPluginSafeStartPolicy(openWithoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
             setLoadingName('Importing files…');
             setView('loading');
             // Long enough for the wait to be painted before the import takes the main thread.
@@ -318,28 +388,37 @@ const createLaunchDropHandler = ({
         };
         const files = Array.from(event.dataTransfer.files);
         void (async () => {
-            const result = await importDroppedLaunchFiles({ files, onReplacementApproved: showLoading });
-            // A declined drop never showed the wait, and a superseded one belongs to what replaced it.
-            if (result.status === 'kept-open' || result.status === 'superseded') {
-                return;
-            }
-            if (result.status === 'unsupported') {
-                notifyUser(UNSUPPORTED_DROP_MESSAGE, 'warning');
-                return;
-            }
-            if (result.status === 'activation-failed') {
-                notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
-                setView('home');
-                return;
-            }
-            for (const fileName of result.failedFileNames) {
-                notifyUser(`Failed to import "${fileName}"`, 'error');
+            let committed = false;
+            try {
+                const result = await importDroppedLaunchFiles({ files, onReplacementApproved: showLoading });
+                // A declined drop never showed the wait, and a superseded one belongs to what replaced it.
+                if (result.status === 'kept-open' || result.status === 'superseded') {
+                    return;
+                }
+                if (result.status === 'unsupported') {
+                    notifyUser(UNSUPPORTED_DROP_MESSAGE, 'warning');
+                    return;
+                }
+                if (result.status === 'activation-failed') {
+                    notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
+                    setView('home');
+                    return;
+                }
+                committed = true;
+                for (const fileName of result.failedFileNames) {
+                    notifyUser(`Failed to import "${fileName}"`, 'error');
+                }
+            } finally {
+                if (ownerToken !== undefined) {
+                    disarmPluginSafeStartForNextSwitch({ ownerToken, resetToNormal: !committed });
+                }
             }
         })();
     };
 };
 
 type LaunchDawImportInput = {
+    openWithoutPlugins: boolean;
     importingDawProject: boolean;
     setImportingDawProject: Dispatch<SetStateAction<boolean>>;
     setView: Dispatch<SetStateAction<LaunchView>>;
@@ -348,6 +427,7 @@ type LaunchDawImportInput = {
 };
 
 const createLaunchDawImportHandler = ({
+    openWithoutPlugins,
     importingDawProject,
     setImportingDawProject,
     setView,
@@ -360,9 +440,11 @@ const createLaunchDawImportHandler = ({
         }
         // The picker may stay open without resolving, so the feedback stays scoped to the button.
         setImportingDawProject(true);
+        const ownerToken = setPluginSafeStartPolicy(openWithoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
         void (async () => {
+            let ok = false;
             try {
-                const ok = await pickAndImportDawProject();
+                ok = await pickAndImportDawProject();
                 if (!ok) {
                     return;
                 }
@@ -370,6 +452,7 @@ const createLaunchDawImportHandler = ({
                 setView('loading');
                 setRecentProjects(getRecentProjects().slice(0, RECENT_PROJECTS_LIMIT));
             } finally {
+                disarmPluginSafeStartForNextSwitch({ ownerToken, resetToNormal: !ok });
                 setImportingDawProject(false);
             }
         })();
@@ -381,6 +464,7 @@ export type LaunchFlow = {
     loadingName: string;
     importingDawProject: boolean;
     isDragOver: boolean;
+    openWithoutPlugins: boolean;
     recentProjects: RecentProject[];
     storedProjects: readonly StoredProject[];
     storedProjectsLoading: boolean;
@@ -389,12 +473,13 @@ export type LaunchFlow = {
     templates: LaunchTemplate[];
     setView: Dispatch<SetStateAction<LaunchView>>;
     setIsDragOver: Dispatch<SetStateAction<boolean>>;
+    setOpenWithoutPlugins: Dispatch<SetStateAction<boolean>>;
     handleNewProject: () => void;
     handleImportDawProject: () => void;
     handleOpenAllProjects: () => void;
     handleRetryStoredProjects: () => void;
-    handleRecentProjectSelect: (entry: RecentProject) => void;
-    handleStoredProjectSelect: (entry: ReadableStoredProject) => void;
+    handleRecentProjectSelect: (entry: RecentProject, options?: { withoutPlugins?: boolean }) => void;
+    handleStoredProjectSelect: (entry: ReadableStoredProject, options?: { withoutPlugins?: boolean }) => void;
     handleTemplateSelect: (templateId: string) => void;
     handleDrop: (event: DragEvent<HTMLDivElement>) => void;
 };
@@ -480,6 +565,7 @@ export const useLaunchFlow = (): LaunchFlow => {
     const [openingKey, setOpeningKey] = useState<string | null>(null);
     const [importingDawProject, setImportingDawProject] = useState(false);
     const [isDragOver, setIsDragOver] = useState(false);
+    const [openWithoutPlugins, setOpenWithoutPlugins] = useState(false);
     const [recentProjects, setRecentProjects] = useState<RecentProject[]>(() =>
         getRecentProjects().slice(0, RECENT_PROJECTS_LIMIT)
     );
@@ -488,13 +574,15 @@ export const useLaunchFlow = (): LaunchFlow => {
     const templates = getTemplates();
     const projectActions = useLaunchProjectActions({
         templates,
+        openWithoutPlugins,
         setOpeningKey,
         setView,
         setLoadingName,
         setRecentProjects,
     });
-    const handleDrop = createLaunchDropHandler({ setView, setLoadingName, setIsDragOver });
+    const handleDrop = createLaunchDropHandler({ openWithoutPlugins, setView, setLoadingName, setIsDragOver });
     const handleImportDawProject = createLaunchDawImportHandler({
+        openWithoutPlugins,
         importingDawProject,
         setImportingDawProject,
         setView,
@@ -512,6 +600,7 @@ export const useLaunchFlow = (): LaunchFlow => {
         loadingName,
         importingDawProject,
         isDragOver,
+        openWithoutPlugins,
         recentProjects,
         storedProjects: stored.storedProjects,
         storedProjectsLoading: stored.storedProjectsLoading,
@@ -520,6 +609,7 @@ export const useLaunchFlow = (): LaunchFlow => {
         templates,
         setView,
         setIsDragOver,
+        setOpenWithoutPlugins,
         handleOpenAllProjects,
         handleRetryStoredProjects: stored.requestRefresh,
         handleDrop,

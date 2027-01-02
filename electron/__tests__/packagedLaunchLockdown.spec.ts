@@ -111,7 +111,8 @@ vi.mock('electron', () => ({
             return state.isPackaged;
         },
         getAppPath: () => '/Applications/Sourdaw.app/Contents/Resources/app.asar',
-        commandLine: { getSwitchValue: () => 'x11' },
+        getPath: () => '/nonexistent-sourdaw-test-user-data',
+        commandLine: { getSwitchValue: () => 'x11', hasSwitch: () => false },
         requestSingleInstanceLock: () => true,
         whenReady: () => Promise.resolve(),
         on: vi.fn(),

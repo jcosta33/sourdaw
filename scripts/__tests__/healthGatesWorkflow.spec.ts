@@ -73,6 +73,7 @@ const WORKFLOW_PERMISSION_PINS: Readonly<Record<string, Readonly<Record<string, 
 };
 
 const CONTINUE_ON_ERROR_STEP_ALLOWLIST = new Set<string>([
+    'health-gates.yml:preflight:Checkout',
     'health-gates.yml:scope:Checkout',
     'validation.yml:decide:Filter changed paths',
     'validation.yml:static:Checkout',
@@ -81,6 +82,12 @@ const CONTINUE_ON_ERROR_STEP_ALLOWLIST = new Set<string>([
     'validation.yml:lint:Checkout',
     'validation.yml:lint:Start checkout observation',
     'validation.yml:lint:Report checkout observation',
+    'validation.yml:boundaries:Checkout',
+    'validation.yml:affected-unit:Checkout',
+    'validation.yml:rust:Checkout',
+    'validation.yml:native-linux:Checkout',
+    'validation.yml:checkpoint:Checkout',
+    'validation.yml:pr-secrets:Checkout trusted scanner',
     'validation.yml:pr-secrets:Checkout scan target',
     'validation.yml:pr-secrets:Fetch immutable base SHA',
     'nightly.yml:desktop-measure:Capture the Fermenter build receipt',
@@ -115,6 +122,25 @@ function toArray(value: unknown, label: string): unknown[] {
         throw new TypeError(`${label} must be an array`);
     }
     return value;
+}
+
+function assertLowSpeedGitEnv(envValue: unknown, label: string): void {
+    const env = toObject(envValue, `${label} env`);
+    if (env.GIT_CONFIG_COUNT !== '2') {
+        throw new Error(`${label} must set GIT_CONFIG_COUNT to "2"`);
+    }
+    const gitConfig = new Map<string, string>();
+    for (const index of ['0', '1']) {
+        const key = env[`GIT_CONFIG_KEY_${index}`];
+        const value = env[`GIT_CONFIG_VALUE_${index}`];
+        if (typeof key !== 'string' || typeof value !== 'string') {
+            throw new TypeError(`${label} GIT_CONFIG entry ${index} must be strings`);
+        }
+        gitConfig.set(key, value);
+    }
+    if (gitConfig.get('http.lowSpeedLimit') !== '1000' || gitConfig.get('http.lowSpeedTime') !== '60') {
+        throw new Error(`${label} must abort low-speed fetches (1000 bytes/s for 60s)`);
+    }
 }
 
 function exerciseCheckoutFixture(directory: string, report: () => void, exercise: () => void): void {
@@ -313,14 +339,42 @@ function assertValidationGateSummary(validationWorkflow: unknown): string {
 function assertHealthGatesWiring(healthWorkflow: unknown): string {
     const workflow = toObject(healthWorkflow, 'health-gates.yml');
     const jobs = toObject(workflow.jobs, 'health-gates.yml jobs');
+    const preflight = toObject(jobs.preflight, 'health-gates.yml preflight');
+    if (preflight.if !== 'github.event.pull_request.draft == false') {
+        throw new Error('health-gates.yml preflight job must guard draft pull requests');
+    }
+    if (preflight.needs !== undefined) {
+        throw new Error('health-gates.yml preflight job must not declare needs');
+    }
+    const preflightSteps = toArray(preflight.steps, 'health-gates.yml preflight steps').map((step) =>
+        toObject(step, 'preflight step')
+    );
+    const preflightStep = preflightSteps.find((step) => step.name === 'Check changed files early');
+    if (!preflightStep || preflightStep.run !== 'node scripts/prChangedFilePreflight.ts') {
+        throw new Error('health-gates.yml preflight job must run node scripts/prChangedFilePreflight.ts');
+    }
+    const scope = toObject(jobs.scope, 'health-gates.yml scope');
+    const scopeSteps = toArray(scope.steps, 'health-gates.yml scope steps').map((step) => toObject(step, 'scope step'));
+    if (
+        scopeSteps.some(
+            (step) =>
+                step.name === 'Check changed files early' ||
+                (typeof step.run === 'string' && step.run.includes('prChangedFilePreflight.ts'))
+        )
+    ) {
+        throw new Error('health-gates.yml scope job must not run prChangedFilePreflight.ts');
+    }
     const validation = toObject(jobs.validation, 'health-gates.yml validation');
     if (validation.uses !== './.github/workflows/validation.yml') {
         throw new Error('health-gates.yml validation job must call ./.github/workflows/validation.yml');
     }
+    if (validation.needs !== 'scope') {
+        throw new Error('health-gates.yml validation job must depend only on scope');
+    }
     const gate = toObject(jobs.gate, 'health-gates.yml gate');
     const needs = toArray(gate.needs, 'health-gates.yml gate needs');
-    if (JSON.stringify(needs) !== JSON.stringify(['scope', 'validation'])) {
-        throw new Error('health-gates.yml gate.needs must be exactly ["scope", "validation"]');
+    if (JSON.stringify(needs) !== JSON.stringify(['preflight', 'scope', 'validation'])) {
+        throw new Error('health-gates.yml gate.needs must be exactly ["preflight", "scope", "validation"]');
     }
     const steps = toArray(gate.steps, 'health-gates.yml gate steps').map((step) => toObject(step, 'gate step'));
     const gateStep = steps.find((step) => step.name === 'Require selected checks to succeed');
@@ -1446,6 +1500,141 @@ print('fixture passed')
         });
     });
 
+    describe('preflight checkout stall retry', () => {
+        const CHECKOUT_USES = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
+        const RETRY_STEP_NAME = 'Retry stalled preflight checkout';
+        const RETRY_CONDITION = "steps.preflight-checkout.outcome == 'failure'";
+
+        const assertPreflightCheckoutRetry = (targetWorkflows: WorkflowSnapshot): void => {
+            const job = getJob(targetWorkflows, 'health-gates.yml', 'preflight');
+            const steps = toArray(job.steps, 'health-gates.yml preflight steps').map((step) =>
+                toObject(step, 'health-gates.yml preflight step')
+            );
+            const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+            if (checkoutIndex < 0) {
+                throw new Error('health-gates.yml preflight must define Checkout');
+            }
+            const checkout = toObject(steps[checkoutIndex], 'health-gates.yml preflight Checkout');
+            if (checkout.id !== 'preflight-checkout') {
+                throw new Error('health-gates.yml preflight Checkout must have id: preflight-checkout');
+            }
+            if (checkout.if !== undefined) {
+                throw new Error('health-gates.yml preflight Checkout must be unconditional without an if condition');
+            }
+            if (checkout['continue-on-error'] !== true) {
+                throw new Error('health-gates.yml preflight Checkout must set continue-on-error: true');
+            }
+            if (checkout['timeout-minutes'] !== 5) {
+                throw new Error('health-gates.yml preflight Checkout must keep timeout-minutes: 5');
+            }
+            if (checkout.uses !== CHECKOUT_USES) {
+                throw new Error('health-gates.yml preflight Checkout must keep the pinned actions/checkout ref');
+            }
+            if (
+                !isDeepStrictEqual(toObject(checkout.with, 'health-gates.yml preflight Checkout with'), {
+                    'fetch-depth': 2,
+                    'persist-credentials': false,
+                })
+            ) {
+                throw new Error(
+                    'health-gates.yml preflight Checkout must keep fetch-depth: 2 and persist-credentials: false'
+                );
+            }
+            if (
+                !isDeepStrictEqual(toObject(checkout.env, 'health-gates.yml preflight Checkout env'), {
+                    GIT_HTTP_LOW_SPEED_LIMIT: '1000',
+                    GIT_HTTP_LOW_SPEED_TIME: '60',
+                })
+            ) {
+                throw new Error('health-gates.yml preflight Checkout must keep the low-speed abort env');
+            }
+
+            const retryIndex = steps.findIndex((step) => step.name === RETRY_STEP_NAME);
+            if (retryIndex < 0) {
+                throw new Error(`health-gates.yml preflight must define ${RETRY_STEP_NAME}`);
+            }
+            const fetchHistoryIndex = steps.findIndex((step) => step.name === 'Fetch preflight history');
+            if (fetchHistoryIndex < 0) {
+                throw new Error('health-gates.yml preflight must define Fetch preflight history');
+            }
+            if (!(checkoutIndex < retryIndex && retryIndex < fetchHistoryIndex)) {
+                throw new Error(
+                    `health-gates.yml preflight Checkout and ${RETRY_STEP_NAME} must precede Fetch preflight history`
+                );
+            }
+            if (retryIndex !== checkoutIndex + 1) {
+                throw new Error(`health-gates.yml preflight ${RETRY_STEP_NAME} must run immediately after Checkout`);
+            }
+            const retry = toObject(steps[retryIndex], `health-gates.yml preflight ${RETRY_STEP_NAME}`);
+            if (retry.if !== RETRY_CONDITION) {
+                throw new Error(`health-gates.yml preflight ${RETRY_STEP_NAME} must run only when ${RETRY_CONDITION}`);
+            }
+            if (retry['timeout-minutes'] !== 4) {
+                throw new Error(`health-gates.yml preflight ${RETRY_STEP_NAME} timeout-minutes must be 4`);
+            }
+            if (retry.uses !== checkout.uses) {
+                throw new Error(`health-gates.yml preflight ${RETRY_STEP_NAME} must use the same action as Checkout`);
+            }
+            if (!isDeepStrictEqual(retry.with, checkout.with)) {
+                throw new Error(`health-gates.yml preflight ${RETRY_STEP_NAME} with must deep-equal Checkout with`);
+            }
+            if (!isDeepStrictEqual(retry.env, checkout.env)) {
+                throw new Error(`health-gates.yml preflight ${RETRY_STEP_NAME} env must deep-equal Checkout env`);
+            }
+            if (retry['continue-on-error'] !== undefined) {
+                throw new Error(`health-gates.yml preflight ${RETRY_STEP_NAME} must not set continue-on-error`);
+            }
+
+            const softSteps = steps.filter((step) => step['continue-on-error'] === true);
+            const softStepNames = softSteps.map((step) => (typeof step.name === 'string' ? step.name : ''));
+            softStepNames.sort();
+            if (!isDeepStrictEqual(softStepNames, ['Checkout', 'Set up Node'])) {
+                throw new Error(
+                    'health-gates.yml preflight may soft-fail only Checkout (allowlisted for the retry) and Set up Node'
+                );
+            }
+            for (const step of steps.slice(retryIndex + 1)) {
+                if (step.if !== undefined) {
+                    const label = typeof step.name === 'string' ? step.name : 'unnamed step';
+                    throw new Error(
+                        `health-gates.yml preflight ${label} must keep the default success() condition after the retry`
+                    );
+                }
+            }
+
+            const jobTimeout = job['timeout-minutes'];
+            if (typeof jobTimeout !== 'number' || !Number.isInteger(jobTimeout) || jobTimeout !== 30) {
+                throw new Error('health-gates.yml preflight job must keep timeout-minutes: 30');
+            }
+            const declaredStepTimeouts = steps.reduce(
+                (total, step) => total + (typeof step['timeout-minutes'] === 'number' ? step['timeout-minutes'] : 0),
+                0
+            );
+            if (declaredStepTimeouts > jobTimeout) {
+                throw new Error(
+                    `health-gates.yml preflight step timeout-minutes sum ${String(declaredStepTimeouts)} exceeds the job timeout ${String(jobTimeout)}`
+                );
+            }
+        };
+
+        it('enforces credentialless checkout and bounded retry on preflight', () => {
+            expect(() => assertPreflightCheckoutRetry(workflows)).not.toThrow();
+
+            const persisted = cloneWorkflows(workflows);
+            const job = getJob(persisted, 'health-gates.yml', 'preflight');
+            const steps = toArray(job.steps, 'preflight steps').map((step) => toObject(step, 'step'));
+            const retry = steps.find((step) => step.name === RETRY_STEP_NAME);
+            if (retry === undefined) {
+                throw new Error(`missing ${RETRY_STEP_NAME}`);
+            }
+            retry.with = { ...toObject(retry.with, 'retry with'), 'persist-credentials': true };
+            job.steps = steps;
+            setJob(persisted, 'health-gates.yml', 'preflight', job);
+            expect(() => assertCredentiallessCheckouts(persisted)).toThrow('persist-credentials: false');
+            expect(() => assertPreflightCheckoutRetry(persisted)).toThrow('deep-equal Checkout with');
+        });
+    });
+
     describe('required Gate and validation-gate summary jobs', () => {
         it('enforces Gate and validation-gate contracts and executes their verdict scripts', () => {
             expect(() => assertPullRequestGateWorkflows(workflows)).not.toThrow();
@@ -1456,7 +1645,11 @@ print('fixture passed')
                 env: {
                     ...runnerEnvironment,
                     DRAFT: 'false',
-                    RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'success' } }),
+                    RESULTS: JSON.stringify({
+                        preflight: { result: 'success' },
+                        scope: { result: 'success' },
+                        validation: { result: 'success' },
+                    }),
                 },
                 encoding: 'utf8',
             });
@@ -1466,7 +1659,11 @@ print('fixture passed')
                 env: {
                     ...runnerEnvironment,
                     DRAFT: 'true',
-                    RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'success' } }),
+                    RESULTS: JSON.stringify({
+                        preflight: { result: 'success' },
+                        scope: { result: 'success' },
+                        validation: { result: 'success' },
+                    }),
                 },
                 encoding: 'utf8',
             });
@@ -1476,7 +1673,11 @@ print('fixture passed')
                 env: {
                     ...runnerEnvironment,
                     DRAFT: 'false',
-                    RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'failure' } }),
+                    RESULTS: JSON.stringify({
+                        preflight: { result: 'success' },
+                        scope: { result: 'success' },
+                        validation: { result: 'failure' },
+                    }),
                 },
                 encoding: 'utf8',
             });
@@ -1486,11 +1687,44 @@ print('fixture passed')
                 env: {
                     ...runnerEnvironment,
                     DRAFT: 'false',
-                    RESULTS: JSON.stringify({ scope: { result: 'cancelled' }, validation: { result: 'skipped' } }),
+                    RESULTS: JSON.stringify({
+                        preflight: { result: 'success' },
+                        scope: { result: 'cancelled' },
+                        validation: { result: 'skipped' },
+                    }),
                 },
                 encoding: 'utf8',
             });
             expect(gateCancelledScope.status).not.toBe(0);
+
+            for (const badResult of ['failure', 'skipped', 'cancelled'] as const) {
+                const gateBadPreflight = spawnSync('bash', ['-c', gateRun], {
+                    env: {
+                        ...runnerEnvironment,
+                        DRAFT: 'false',
+                        RESULTS: JSON.stringify({
+                            preflight: { result: badResult },
+                            scope: { result: 'success' },
+                            validation: { result: 'success' },
+                        }),
+                    },
+                    encoding: 'utf8',
+                });
+                expect(gateBadPreflight.status, `preflight=${badResult}`).not.toBe(0);
+            }
+
+            const gateMissingPreflight = spawnSync('bash', ['-c', gateRun], {
+                env: {
+                    ...runnerEnvironment,
+                    DRAFT: 'false',
+                    RESULTS: JSON.stringify({
+                        scope: { result: 'success' },
+                        validation: { result: 'success' },
+                    }),
+                },
+                encoding: 'utf8',
+            });
+            expect(gateMissingPreflight.status).not.toBe(0);
 
             const validationPass = spawnSync('bash', ['-c', validationGateRun], {
                 env: { ...runnerEnvironment, PULL_REQUEST: 'true', RESULTS: makeValidationResults() },
@@ -2169,6 +2403,12 @@ print('fixture passed')
             setJob(noAlways, 'health-gates.yml', 'gate', gateJob);
             expect(() => assertPullRequestGateWorkflows(noAlways)).toThrow('cancellation');
 
+            const unguardedPreflight = cloneWorkflows(workflows);
+            const preflightJob = getJob(unguardedPreflight, 'health-gates.yml', 'preflight');
+            delete preflightJob.if;
+            setJob(unguardedPreflight, 'health-gates.yml', 'preflight', preflightJob);
+            expect(() => assertPullRequestGateWorkflows(unguardedPreflight)).toThrow('non-draft pull request');
+
             const repointedValidation = cloneWorkflows(workflows);
             const validationJob = getJob(repointedValidation, 'health-gates.yml', 'validation');
             validationJob.uses = './.github/workflows/nightly.yml';
@@ -2177,7 +2417,7 @@ print('fixture passed')
 
             const extraNeed = cloneWorkflows(workflows);
             const extraNeedGate = getJob(extraNeed, 'health-gates.yml', 'gate');
-            extraNeedGate.needs = ['scope', 'validation', 'extra'];
+            extraNeedGate.needs = ['preflight', 'scope', 'validation', 'extra'];
             setJob(extraNeed, 'health-gates.yml', 'gate', extraNeedGate);
             expect(() => assertHealthGatesWiring(extraNeed['health-gates.yml'])).toThrow('gate.needs');
 
@@ -3207,6 +3447,17 @@ print('fixture passed')
         });
 
         const SECRET_SCAN_CHECKOUT_USES = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
+        const SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME = 'Checkout trusted scanner';
+        const SECRET_SCAN_TRUSTED_CHECKOUT_ID = 'trusted-scanner-checkout';
+        const SECRET_SCAN_TRUSTED_RETRY_STEP_NAME = 'Retry stalled trusted scanner checkout';
+        const SECRET_SCAN_TRUSTED_RETRY_CONDITION = `steps.${SECRET_SCAN_TRUSTED_CHECKOUT_ID}.outcome == 'failure'`;
+        const SECRET_SCAN_TRUSTED_WITH = {
+            ref: '${{ github.event.pull_request.base.sha }}',
+            path: 'trusted-scanner',
+            'persist-credentials': false,
+            'sparse-checkout': '/.gitleaks.toml\n/.gitleaksignore\n',
+            'sparse-checkout-cone-mode': false,
+        };
         const SECRET_SCAN_CHECKOUT_ID = 'scan-target-checkout';
         const SECRET_SCAN_RETRY_STEP_NAME = 'Retry stalled scan target checkout';
         const SECRET_SCAN_RETRY_CONDITION = `steps.${SECRET_SCAN_CHECKOUT_ID}.outcome == 'failure'`;
@@ -3343,11 +3594,21 @@ print('fixture passed')
             assertSecretScanCheckoutBounds(targetWorkflows);
             const job = getJob(targetWorkflows, 'validation.yml', 'pr-secrets');
             const steps = toArray(job.steps, 'pr-secrets steps').map((step) => toObject(step, 'pr-secrets step'));
+            const trustedCheckoutIndex = steps.findIndex(
+                (step) => step.name === SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME
+            );
+            const trustedRetryIndex = steps.findIndex((step) => step.name === SECRET_SCAN_TRUSTED_RETRY_STEP_NAME);
             const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout scan target');
             const retryIndex = steps.findIndex((step) => step.name === SECRET_SCAN_RETRY_STEP_NAME);
             const fetchIndex = steps.findIndex((step) => step.name === SECRET_SCAN_FETCH_STEP_NAME);
             const fetchRetryIndex = steps.findIndex((step) => step.name === SECRET_SCAN_FETCH_RETRY_STEP_NAME);
             const installIndex = steps.findIndex((step) => step.name === SECRET_SCAN_INSTALL_STEP_NAME);
+            if (trustedCheckoutIndex < 0) {
+                throw new Error(`validation.yml pr-secrets must define ${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME}`);
+            }
+            if (trustedRetryIndex < 0) {
+                throw new Error(`validation.yml pr-secrets must define ${SECRET_SCAN_TRUSTED_RETRY_STEP_NAME}`);
+            }
             if (checkoutIndex < 0 || fetchIndex < 0) {
                 throw new Error(
                     'validation.yml pr-secrets must define Checkout scan target and Fetch immutable base SHA'
@@ -3361,6 +3622,21 @@ print('fixture passed')
             }
             if (fetchRetryIndex < 0) {
                 throw new Error(`validation.yml pr-secrets must define ${SECRET_SCAN_FETCH_RETRY_STEP_NAME}`);
+            }
+            if (!(trustedCheckoutIndex < trustedRetryIndex && trustedRetryIndex < checkoutIndex)) {
+                throw new Error(
+                    `validation.yml pr-secrets ${SECRET_SCAN_TRUSTED_RETRY_STEP_NAME} must follow ${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME} and precede Checkout scan target`
+                );
+            }
+            if (trustedRetryIndex !== trustedCheckoutIndex + 1) {
+                throw new Error(
+                    `validation.yml pr-secrets ${SECRET_SCAN_TRUSTED_RETRY_STEP_NAME} must run immediately after ${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME}`
+                );
+            }
+            if (checkoutIndex !== trustedRetryIndex + 1) {
+                throw new Error(
+                    `validation.yml pr-secrets Checkout scan target must run immediately after ${SECRET_SCAN_TRUSTED_RETRY_STEP_NAME}`
+                );
             }
             if (!(checkoutIndex < retryIndex && retryIndex < fetchIndex)) {
                 throw new Error(
@@ -3385,6 +3661,74 @@ print('fixture passed')
             if (installIndex !== fetchRetryIndex + 1) {
                 throw new Error(
                     `validation.yml pr-secrets ${SECRET_SCAN_INSTALL_STEP_NAME} must run immediately after ${SECRET_SCAN_FETCH_RETRY_STEP_NAME}`
+                );
+            }
+
+            const trustedCheckout = steps[trustedCheckoutIndex];
+            if (trustedCheckout === undefined) {
+                throw new Error(`validation.yml pr-secrets must define ${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME}`);
+            }
+            if (trustedCheckout.id !== SECRET_SCAN_TRUSTED_CHECKOUT_ID) {
+                throw new Error(
+                    `${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME} must set id: ${SECRET_SCAN_TRUSTED_CHECKOUT_ID}`
+                );
+            }
+            if (trustedCheckout.if !== undefined) {
+                throw new Error(
+                    `${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME} must be unconditional without an if condition`
+                );
+            }
+            if (trustedCheckout['continue-on-error'] !== true) {
+                throw new Error(
+                    `${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME} must set continue-on-error: true for the retry`
+                );
+            }
+            if (trustedCheckout['timeout-minutes'] !== 1) {
+                throw new Error(`${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME} must keep timeout-minutes: 1`);
+            }
+            if (trustedCheckout.uses !== SECRET_SCAN_CHECKOUT_USES) {
+                throw new Error(`${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME} must keep the pinned actions/checkout ref`);
+            }
+            assertLowSpeedGitEnv(trustedCheckout.env, SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME);
+            if (!isDeepStrictEqual(trustedCheckout.with, SECRET_SCAN_TRUSTED_WITH)) {
+                throw new Error(
+                    `${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME} must keep its pinned sparse-checkout inputs`
+                );
+            }
+
+            const trustedRetry = steps[trustedRetryIndex];
+            if (trustedRetry === undefined) {
+                throw new Error(`validation.yml pr-secrets must define ${SECRET_SCAN_TRUSTED_RETRY_STEP_NAME}`);
+            }
+            if (trustedRetry.if !== SECRET_SCAN_TRUSTED_RETRY_CONDITION) {
+                throw new Error(
+                    `${SECRET_SCAN_TRUSTED_RETRY_STEP_NAME} must run only when ${SECRET_SCAN_TRUSTED_RETRY_CONDITION}`
+                );
+            }
+            if (trustedRetry['timeout-minutes'] !== 1) {
+                throw new Error(`${SECRET_SCAN_TRUSTED_RETRY_STEP_NAME} must keep timeout-minutes: 1`);
+            }
+            if (trustedRetry.uses !== trustedCheckout.uses) {
+                throw new Error(
+                    `${SECRET_SCAN_TRUSTED_RETRY_STEP_NAME} must use the same pinned action as ${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME}`
+                );
+            }
+            if (!isDeepStrictEqual(trustedRetry.with, trustedCheckout.with)) {
+                throw new Error(
+                    `${SECRET_SCAN_TRUSTED_RETRY_STEP_NAME} with must deep-equal ${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME} with`
+                );
+            }
+            if (!isDeepStrictEqual(trustedRetry.env, trustedCheckout.env)) {
+                throw new Error(
+                    `${SECRET_SCAN_TRUSTED_RETRY_STEP_NAME} env must deep-equal ${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME} env`
+                );
+            }
+            if (trustedRetry['continue-on-error'] !== undefined) {
+                throw new Error(`${SECRET_SCAN_TRUSTED_RETRY_STEP_NAME} must not set continue-on-error`);
+            }
+            if (trustedRetry.run !== undefined || trustedRetry['working-directory'] !== undefined) {
+                throw new Error(
+                    `${SECRET_SCAN_TRUSTED_RETRY_STEP_NAME} must be a checkout uses step without run or working-directory`
                 );
             }
 
@@ -3488,9 +3832,15 @@ print('fixture passed')
                 .filter((step) => step['continue-on-error'] === true)
                 .map((step) => (typeof step.name === 'string' ? step.name : ''));
             softStepNames.sort();
-            if (!isDeepStrictEqual(softStepNames, ['Checkout scan target', SECRET_SCAN_FETCH_STEP_NAME])) {
+            if (
+                !isDeepStrictEqual(softStepNames, [
+                    'Checkout scan target',
+                    SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME,
+                    SECRET_SCAN_FETCH_STEP_NAME,
+                ])
+            ) {
                 throw new Error(
-                    'validation.yml pr-secrets may soft-fail only Checkout scan target and Fetch immutable base SHA (allowlisted for their retries)'
+                    'validation.yml pr-secrets may soft-fail only Checkout trusted scanner, Checkout scan target, and Fetch immutable base SHA (allowlisted for their retries)'
                 );
             }
 
@@ -3509,7 +3859,7 @@ print('fixture passed')
             }
             if (jobTimeout !== 18) {
                 throw new Error(
-                    'validation.yml pr-secrets job must keep timeout-minutes: 18 covering both checkout attempts and both base fetch attempts'
+                    'validation.yml pr-secrets job must keep timeout-minutes: 18 covering trusted-scanner checkout, scan-target checkout, and base fetch attempts'
                 );
             }
             const declaredStepTimeouts = steps.reduce(
@@ -3521,9 +3871,9 @@ print('fixture passed')
                     `validation.yml pr-secrets declared step timeout-minutes sum ${String(declaredStepTimeouts)} exceeds the job timeout ${String(jobTimeout)}`
                 );
             }
-            if (declaredStepTimeouts !== 16) {
+            if (declaredStepTimeouts !== 18) {
                 throw new Error(
-                    `validation.yml pr-secrets declared step timeout-minutes sum ${String(declaredStepTimeouts)} must be 4 + 4 + 4 + 4 = 16`
+                    `validation.yml pr-secrets declared step timeout-minutes sum ${String(declaredStepTimeouts)} must be 1 + 1 + 4 + 4 + 4 + 4 = 18`
                 );
             }
         };
@@ -3918,12 +4268,178 @@ print('fixture passed')
             const addedStepTimeout = mutateSecretScanSteps((steps) => {
                 secretScanStepNamed(steps, SECRET_SCAN_INSTALL_STEP_NAME)['timeout-minutes'] = 1;
             });
-            expect(() => assertSecretScanCheckoutRetry(addedStepTimeout)).toThrow('must be 4 + 4 + 4 + 4 = 16');
+            expect(() => assertSecretScanCheckoutRetry(addedStepTimeout)).toThrow('exceeds the job timeout');
+
+            const missingTrustedTimeout = mutateSecretScanSteps((steps) => {
+                delete secretScanStepNamed(steps, SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME)['timeout-minutes'];
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingTrustedTimeout)).toThrow('timeout-minutes: 1');
+
+            const alteredTrustedRetryTimeout = mutateSecretScanSteps((steps) => {
+                secretScanStepNamed(steps, SECRET_SCAN_TRUSTED_RETRY_STEP_NAME)['timeout-minutes'] = 2;
+            });
+            expect(() => assertSecretScanCheckoutRetry(alteredTrustedRetryTimeout)).toThrow('timeout-minutes: 1');
 
             const oversizedStep = mutateSecretScanSteps((steps) => {
                 secretScanStepNamed(steps, 'Install trusted Gitleaks')['timeout-minutes'] = 4;
             });
             expect(() => assertSecretScanCheckoutRetry(oversizedStep)).toThrow('exceeds the job timeout');
+        });
+
+        it('rejects a missing, softened, misordered, or mutated Checkout trusted scanner or retry', () => {
+            const missingTrustedRetry = mutateSecretScanSteps((steps) => {
+                const index = steps.findIndex((step) => step.name === SECRET_SCAN_TRUSTED_RETRY_STEP_NAME);
+                if (index < 0) {
+                    throw new Error('missing trusted scanner retry step');
+                }
+                steps.splice(index, 1);
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingTrustedRetry)).toThrow(
+                SECRET_SCAN_TRUSTED_RETRY_STEP_NAME
+            );
+
+            const interleavedTrustedStep = mutateSecretScanSteps((steps) => {
+                const index = steps.findIndex((step) => step.name === SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME);
+                steps.splice(index + 1, 0, { name: 'Interleaved step', run: 'true' });
+            });
+            expect(() => assertSecretScanCheckoutRetry(interleavedTrustedStep)).toThrow(
+                `immediately after ${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME}`
+            );
+
+            const movedTrustedRetry = mutateSecretScanSteps((steps) => {
+                const index = steps.findIndex((step) => step.name === SECRET_SCAN_TRUSTED_RETRY_STEP_NAME);
+                const retry = steps.splice(index, 1)[0];
+                if (retry === undefined) {
+                    throw new Error('missing trusted scanner retry step');
+                }
+                const scanTargetIndex = steps.findIndex((step) => step.name === 'Checkout scan target');
+                steps.splice(scanTargetIndex + 1, 0, retry);
+            });
+            expect(() => assertSecretScanCheckoutRetry(movedTrustedRetry)).toThrow('precede Checkout scan target');
+
+            const mutateTrustedCheckout = (mutate: (step: JsonObject) => void): WorkflowSnapshot =>
+                mutateSecretScanSteps((steps) => {
+                    mutate(secretScanStepNamed(steps, SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME));
+                });
+
+            const mutateTrustedRetry = (mutate: (retry: JsonObject) => void): WorkflowSnapshot =>
+                mutateSecretScanSteps((steps) => {
+                    mutate(secretScanStepNamed(steps, SECRET_SCAN_TRUSTED_RETRY_STEP_NAME));
+                });
+
+            for (const condition of [
+                undefined,
+                'always()',
+                "${{ steps.trusted-scanner-checkout.outcome == 'success' }}",
+                "steps.scan-target-checkout.outcome == 'failure'",
+            ]) {
+                const alteredCondition = mutateTrustedRetry((retry) => {
+                    if (condition === undefined) {
+                        delete retry.if;
+                    } else {
+                        retry.if = condition;
+                    }
+                });
+                expect(() => assertSecretScanCheckoutRetry(alteredCondition), String(condition)).toThrow(
+                    SECRET_SCAN_TRUSTED_RETRY_CONDITION
+                );
+            }
+
+            const softenedTrustedRetry = mutateTrustedRetry((retry) => {
+                retry['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(softenedTrustedRetry, localActions)).toThrow('continue-on-error');
+            expect(() => assertSecretScanCheckoutRetry(softenedTrustedRetry)).toThrow('must not set continue-on-error');
+
+            expect(() =>
+                assertSecretScanCheckoutRetry(
+                    mutateTrustedRetry((retry) => {
+                        retry.uses = 'actions/checkout@v4';
+                    })
+                )
+            ).toThrow('same pinned action');
+
+            expect(() =>
+                assertSecretScanCheckoutRetry(
+                    mutateTrustedRetry((retry) => {
+                        retry.with = { ...toObject(retry.with, 'retry with'), path: 'other-scanner' };
+                    })
+                )
+            ).toThrow(`deep-equal ${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME} with`);
+
+            expect(() =>
+                assertSecretScanCheckoutRetry(
+                    mutateTrustedRetry((retry) => {
+                        retry.env = { ...toObject(retry.env, 'retry env'), GIT_CONFIG_VALUE_1: '30' };
+                    })
+                )
+            ).toThrow(`deep-equal ${SECRET_SCAN_TRUSTED_CHECKOUT_STEP_NAME} env`);
+
+            expect(() =>
+                assertSecretScanCheckoutRetry(
+                    mutateTrustedRetry((retry) => {
+                        retry['timeout-minutes'] = 1.5;
+                    })
+                )
+            ).toThrow('timeout-minutes: 1');
+
+            expect(() =>
+                assertSecretScanCheckoutRetry(
+                    mutateTrustedCheckout((step) => {
+                        delete step.id;
+                    })
+                )
+            ).toThrow(`id: ${SECRET_SCAN_TRUSTED_CHECKOUT_ID}`);
+
+            expect(() =>
+                assertSecretScanCheckoutRetry(
+                    mutateTrustedCheckout((step) => {
+                        delete step['continue-on-error'];
+                    })
+                )
+            ).toThrow('continue-on-error');
+
+            expect(() =>
+                assertSecretScanCheckoutRetry(
+                    mutateTrustedCheckout((step) => {
+                        step.if = 'failure()';
+                    })
+                )
+            ).toThrow('unconditional');
+
+            expect(() =>
+                assertSecretScanCheckoutRetry(
+                    mutateTrustedCheckout((step) => {
+                        step.uses = 'actions/checkout@v4';
+                    })
+                )
+            ).toThrow('pinned actions/checkout ref');
+
+            expect(() =>
+                assertSecretScanCheckoutRetry(
+                    mutateTrustedCheckout((step) => {
+                        step['timeout-minutes'] = 2;
+                    })
+                )
+            ).toThrow('timeout-minutes: 1');
+
+            expect(() =>
+                assertSecretScanCheckoutRetry(
+                    mutateTrustedCheckout((step) => {
+                        const env = toObject(step.env, 'env');
+                        env.GIT_CONFIG_VALUE_0 = '0';
+                        step.env = env;
+                    })
+                )
+            ).toThrow('low-speed');
+
+            expect(() =>
+                assertSecretScanCheckoutRetry(
+                    mutateTrustedCheckout((step) => {
+                        step.with = { ...toObject(step.with, 'with'), 'persist-credentials': true };
+                    })
+                )
+            ).toThrow('sparse-checkout inputs');
         });
 
         it('rejects a base fetch not internally bounded below its 4-minute step cap', () => {
@@ -5634,7 +6150,11 @@ print('fixture passed')
                     env: {
                         ...runnerEnvironment,
                         DRAFT: 'false',
-                        RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'failure' } }),
+                        RESULTS: JSON.stringify({
+                            preflight: { result: 'success' },
+                            scope: { result: 'success' },
+                            validation: { result: 'failure' },
+                        }),
                     },
                     encoding: 'utf8',
                     timeout: SPAWN_CEILING_MS,
@@ -5770,5 +6290,565 @@ print('fixture passed')
             },
             22 * SPAWN_CEILING_MS + 5_000
         );
+    });
+
+    describe('Remaining validation checkout bounds and retries', () => {
+        const VALIDATION_CHECKOUT_USES = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
+        const RETRY_STEP_NAME = 'Retry stalled checkout';
+
+        type RemainingCheckoutSpec = {
+            jobId: 'boundaries' | 'affected-unit' | 'rust' | 'native-linux' | 'checkpoint';
+            jobTimeout: number;
+            checkoutId: string;
+            stepTimeout: number;
+            expectedWith: Readonly<Record<string, unknown>> | undefined;
+            nextStepName: string;
+            nonSoftStepName: string;
+            softStepNames: readonly string[];
+            allowedDownstreamIf: Readonly<Record<string, string>>;
+        };
+
+        const REMAINING_CHECKOUT_SPECS: readonly RemainingCheckoutSpec[] = [
+            {
+                jobId: 'boundaries',
+                jobTimeout: 20,
+                checkoutId: 'boundaries-checkout',
+                stepTimeout: 4,
+                expectedWith: { 'persist-credentials': false },
+                nextStepName: 'Set up pnpm',
+                nonSoftStepName: 'Set up pnpm',
+                softStepNames: ['Checkout', 'Set up Node'],
+                allowedDownstreamIf: {},
+            },
+            {
+                jobId: 'affected-unit',
+                jobTimeout: 35,
+                checkoutId: 'affected-unit-checkout',
+                stepTimeout: 4,
+                expectedWith: { 'persist-credentials': false },
+                nextStepName: 'Set up pnpm',
+                nonSoftStepName: 'Set up pnpm',
+                softStepNames: ['Checkout', 'Set up Node'],
+                allowedDownstreamIf: {
+                    'Upload affected unit plan manifest': '${{ always() }}',
+                    'Run selected affected unit specs':
+                        "steps.plan.outputs.outcome == 'affected' || steps.plan.outputs.outcome == 'partial'",
+                },
+            },
+            {
+                jobId: 'rust',
+                jobTimeout: 60,
+                checkoutId: 'rust-checkout',
+                stepTimeout: 4,
+                expectedWith: undefined,
+                nextStepName: 'Set up pnpm',
+                nonSoftStepName: 'Set up pnpm',
+                softStepNames: ['Checkout', 'Set up Node'],
+                allowedDownstreamIf: {},
+            },
+            {
+                jobId: 'native-linux',
+                jobTimeout: 60,
+                checkoutId: 'native-linux-checkout',
+                stepTimeout: 4,
+                expectedWith: { 'persist-credentials': false },
+                nextStepName: 'Install ALSA development headers',
+                nonSoftStepName: 'Install ALSA development headers',
+                softStepNames: ['Checkout'],
+                allowedDownstreamIf: {},
+            },
+            {
+                jobId: 'checkpoint',
+                jobTimeout: 10,
+                checkoutId: 'checkpoint-checkout',
+                stepTimeout: 2,
+                expectedWith: { 'persist-credentials': false },
+                nextStepName: 'Set up Node',
+                nonSoftStepName: 'Exercise checkpoint and native hooks',
+                softStepNames: ['Checkout'],
+                allowedDownstreamIf: {},
+            },
+        ];
+
+        const assertRemainingCheckoutBounds = (
+            targetWorkflows: WorkflowSnapshot,
+            spec: RemainingCheckoutSpec
+        ): void => {
+            const job = getJob(targetWorkflows, 'validation.yml', spec.jobId);
+            const jobTimeout = job['timeout-minutes'];
+            if (typeof jobTimeout !== 'number' || !Number.isInteger(jobTimeout) || jobTimeout <= 0) {
+                throw new Error(`validation.yml ${spec.jobId} job must declare an integer timeout-minutes`);
+            }
+            if (jobTimeout !== spec.jobTimeout) {
+                throw new Error(
+                    `validation.yml ${spec.jobId} job must keep timeout-minutes: ${String(spec.jobTimeout)}`
+                );
+            }
+
+            const steps = toArray(job.steps, `${spec.jobId} steps`).map((step) => toObject(step, `${spec.jobId} step`));
+            const declaredStepTimeouts = steps.reduce(
+                (total, step) => total + (typeof step['timeout-minutes'] === 'number' ? step['timeout-minutes'] : 0),
+                0
+            );
+            if (declaredStepTimeouts > jobTimeout) {
+                throw new Error(
+                    `validation.yml ${spec.jobId} declared step timeout-minutes sum ${String(declaredStepTimeouts)} exceeds the job timeout ${String(jobTimeout)}`
+                );
+            }
+
+            const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+            const retryIndex = steps.findIndex((step) => step.name === RETRY_STEP_NAME);
+            const nextStepIndex = steps.findIndex((step) => step.name === spec.nextStepName);
+            if (checkoutIndex < 0) {
+                throw new Error(`validation.yml ${spec.jobId} must define Checkout`);
+            }
+            if (retryIndex < 0) {
+                throw new Error(`validation.yml ${spec.jobId} must define ${RETRY_STEP_NAME}`);
+            }
+            if (nextStepIndex < 0) {
+                throw new Error(`validation.yml ${spec.jobId} must define ${spec.nextStepName}`);
+            }
+            if (retryIndex !== checkoutIndex + 1) {
+                throw new Error(`validation.yml ${spec.jobId} ${RETRY_STEP_NAME} must run immediately after Checkout`);
+            }
+            if (nextStepIndex !== retryIndex + 1) {
+                throw new Error(
+                    `validation.yml ${spec.jobId} ${spec.nextStepName} must run immediately after ${RETRY_STEP_NAME}`
+                );
+            }
+
+            const checkout = steps[checkoutIndex];
+            if (checkout === undefined) {
+                throw new Error(`validation.yml ${spec.jobId} must define Checkout`);
+            }
+            if (checkout.uses !== VALIDATION_CHECKOUT_USES) {
+                throw new Error(`validation.yml ${spec.jobId} Checkout must keep the pinned actions/checkout SHA`);
+            }
+            if (checkout.id !== spec.checkoutId) {
+                throw new Error(`validation.yml ${spec.jobId} Checkout must set id: ${spec.checkoutId}`);
+            }
+            if (checkout.if !== undefined) {
+                throw new Error(`validation.yml ${spec.jobId} Checkout must be unconditional without an if condition`);
+            }
+            if (checkout['continue-on-error'] !== true) {
+                throw new Error(`validation.yml ${spec.jobId} Checkout must set continue-on-error: true`);
+            }
+            if (checkout['timeout-minutes'] !== spec.stepTimeout) {
+                throw new Error(
+                    `validation.yml ${spec.jobId} Checkout must keep timeout-minutes: ${String(spec.stepTimeout)}`
+                );
+            }
+            assertLowSpeedGitEnv(checkout.env, `validation.yml ${spec.jobId} Checkout`);
+            if (!isDeepStrictEqual(checkout.with, spec.expectedWith)) {
+                throw new Error(`validation.yml ${spec.jobId} Checkout must keep its expected with inputs`);
+            }
+
+            const expectedRetryCondition = `steps.${spec.checkoutId}.outcome == 'failure'`;
+            const retry = steps[retryIndex];
+            if (retry === undefined) {
+                throw new Error(`validation.yml ${spec.jobId} must define ${RETRY_STEP_NAME}`);
+            }
+            if (retry.if !== expectedRetryCondition) {
+                throw new Error(
+                    `validation.yml ${spec.jobId} ${RETRY_STEP_NAME} must run only when ${expectedRetryCondition}`
+                );
+            }
+            if (retry['timeout-minutes'] !== spec.stepTimeout) {
+                throw new Error(
+                    `validation.yml ${spec.jobId} ${RETRY_STEP_NAME} must keep timeout-minutes: ${String(spec.stepTimeout)}`
+                );
+            }
+            if (retry['continue-on-error'] !== undefined) {
+                throw new Error(`validation.yml ${spec.jobId} ${RETRY_STEP_NAME} must not set continue-on-error`);
+            }
+            if (retry.uses !== checkout.uses) {
+                throw new Error(
+                    `validation.yml ${spec.jobId} ${RETRY_STEP_NAME} must use the same pinned action as Checkout`
+                );
+            }
+            if (!isDeepStrictEqual(retry.env, checkout.env)) {
+                throw new Error(`validation.yml ${spec.jobId} ${RETRY_STEP_NAME} env must deep-equal Checkout env`);
+            }
+            if (!isDeepStrictEqual(retry.with, checkout.with)) {
+                throw new Error(`validation.yml ${spec.jobId} ${RETRY_STEP_NAME} with must deep-equal Checkout with`);
+            }
+            if (retry.run !== undefined || retry['working-directory'] !== undefined) {
+                throw new Error(
+                    `validation.yml ${spec.jobId} ${RETRY_STEP_NAME} must be a checkout uses step without run or working-directory`
+                );
+            }
+
+            const softStepNames = steps
+                .filter((step) => step['continue-on-error'] === true)
+                .map((step) => (typeof step.name === 'string' ? step.name : ''));
+            softStepNames.sort();
+            if (!isDeepStrictEqual(softStepNames, [...spec.softStepNames].sort())) {
+                throw new Error(`validation.yml ${spec.jobId} may soft-fail only ${spec.softStepNames.join(', ')}`);
+            }
+
+            for (const step of steps.slice(retryIndex + 1)) {
+                const label = typeof step.name === 'string' ? step.name : 'unnamed step';
+                const expectedIf = Object.hasOwn(spec.allowedDownstreamIf, label)
+                    ? spec.allowedDownstreamIf[label]
+                    : undefined;
+                if (step.if !== expectedIf) {
+                    throw new Error(
+                        `validation.yml ${spec.jobId} ${label} must keep its fail-closed downstream condition after the retry`
+                    );
+                }
+            }
+        };
+
+        const assertAllValidationCheckoutsRetried = (targetWorkflows: WorkflowSnapshot): void => {
+            const validation = toObject(targetWorkflows['validation.yml'], 'validation.yml');
+            const jobs = toObject(validation.jobs, 'validation.yml jobs');
+            for (const [jobId, rawJob] of Object.entries(jobs)) {
+                const job = toObject(rawJob, `validation.yml job ${jobId}`);
+                let steps: JsonObject[] = [];
+                if (Array.isArray(job.steps)) {
+                    steps = job.steps.map((step) => toObject(step, `validation.yml ${jobId} step`));
+                }
+                const checkoutIndices: number[] = [];
+                let index = 0;
+                while (index < steps.length) {
+                    const step = steps[index];
+                    if (
+                        step === undefined ||
+                        typeof step.uses !== 'string' ||
+                        !step.uses.startsWith('actions/checkout@')
+                    ) {
+                        index += 1;
+                        continue;
+                    }
+                    checkoutIndices.push(index);
+                    const stepLabel = typeof step.name === 'string' ? step.name : `step ${String(index)}`;
+                    if (!/^actions\/checkout@[0-9a-f]{40}$/.test(step.uses)) {
+                        throw new Error(`validation.yml ${jobId} ${stepLabel} must pin actions/checkout SHA`);
+                    }
+                    if (typeof step.id !== 'string' || step.id === '') {
+                        throw new Error(`validation.yml ${jobId} ${stepLabel} must declare a step id`);
+                    }
+                    if (step.if !== undefined) {
+                        throw new Error(`validation.yml ${jobId} ${stepLabel} must be unconditional`);
+                    }
+                    if (step['continue-on-error'] !== true) {
+                        throw new Error(`validation.yml ${jobId} ${stepLabel} must set continue-on-error: true`);
+                    }
+                    const timeout = step['timeout-minutes'];
+                    if (typeof timeout !== 'number' || !Number.isInteger(timeout) || timeout <= 0 || timeout > 10) {
+                        throw new Error(`validation.yml ${jobId} ${stepLabel} must declare a bounded timeout-minutes`);
+                    }
+                    const retry = steps[index + 1];
+                    if (
+                        retry === undefined ||
+                        typeof retry.uses !== 'string' ||
+                        !retry.uses.startsWith('actions/checkout@')
+                    ) {
+                        throw new Error(
+                            `validation.yml ${jobId} ${stepLabel} must be followed immediately by a checkout retry step`
+                        );
+                    }
+                    const expectedIf = `steps.${step.id}.outcome == 'failure'`;
+                    if (retry.if !== expectedIf) {
+                        throw new Error(`validation.yml ${jobId} retry for ${stepLabel} must check ${expectedIf}`);
+                    }
+                    if (retry['continue-on-error'] !== undefined) {
+                        throw new Error(`validation.yml ${jobId} retry for ${stepLabel} must be blocking`);
+                    }
+                    if (retry['timeout-minutes'] !== timeout) {
+                        throw new Error(
+                            `validation.yml ${jobId} retry for ${stepLabel} must match timeout-minutes: ${String(timeout)}`
+                        );
+                    }
+                    if (
+                        retry.uses !== step.uses ||
+                        !isDeepStrictEqual(retry.with, step.with) ||
+                        !isDeepStrictEqual(retry.env, step.env) ||
+                        retry.run !== undefined ||
+                        retry['working-directory'] !== undefined
+                    ) {
+                        throw new Error(
+                            `validation.yml ${jobId} retry for ${stepLabel} must mirror action, env, and with`
+                        );
+                    }
+                    index += 2;
+                }
+                if (checkoutIndices.length > 0) {
+                    const jobTimeout = job['timeout-minutes'];
+                    const declaredStepTimeouts = steps.reduce(
+                        (total, step) =>
+                            total + (typeof step['timeout-minutes'] === 'number' ? step['timeout-minutes'] : 0),
+                        0
+                    );
+                    if (
+                        typeof jobTimeout !== 'number' ||
+                        !Number.isInteger(jobTimeout) ||
+                        declaredStepTimeouts > jobTimeout
+                    ) {
+                        throw new Error(`validation.yml ${jobId} step timeouts must fit within job timeout-minutes`);
+                    }
+                }
+            }
+        };
+
+        const mutateJob = (
+            jobId: RemainingCheckoutSpec['jobId'],
+            mutate: (job: JsonObject) => void
+        ): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', jobId);
+            mutate(job);
+            setJob(cloned, 'validation.yml', jobId, job);
+            return cloned;
+        };
+
+        const mutateJobSteps = (
+            jobId: RemainingCheckoutSpec['jobId'],
+            mutate: (steps: JsonObject[]) => void
+        ): WorkflowSnapshot =>
+            mutateJob(jobId, (job) => {
+                const steps = toArray(job.steps, `${jobId} steps`).map((step) => toObject(step, `${jobId} step`));
+                mutate(steps);
+                job.steps = steps;
+            });
+
+        const stepNamed = (steps: JsonObject[], name: string): JsonObject => {
+            const step = steps.find((candidate) => candidate.name === name);
+            if (step === undefined) {
+                throw new Error(`missing ${name} step`);
+            }
+            return step;
+        };
+
+        it('bounds and retries every remaining validation.yml checkout and all workflow checkouts', () => {
+            for (const spec of REMAINING_CHECKOUT_SPECS) {
+                expect(() => assertRemainingCheckoutBounds(workflows, spec)).not.toThrow();
+            }
+            expect(() => assertAllValidationCheckoutsRetried(workflows)).not.toThrow();
+            expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
+        });
+
+        it.each(REMAINING_CHECKOUT_SPECS)(
+            '$jobId rejects missing, widened, unpinned, softened, or misordered checkout retries and altered inputs/env',
+            (spec) => {
+                expect(() =>
+                    assertRemainingCheckoutBounds(
+                        mutateJob(spec.jobId, (job) => {
+                            job['timeout-minutes'] = spec.jobTimeout + 1;
+                        }),
+                        spec
+                    )
+                ).toThrow(`timeout-minutes: ${String(spec.jobTimeout)}`);
+
+                expect(() =>
+                    assertRemainingCheckoutBounds(
+                        mutateJobSteps(spec.jobId, (steps) => {
+                            stepNamed(steps, spec.nextStepName)['timeout-minutes'] = spec.jobTimeout;
+                        }),
+                        spec
+                    )
+                ).toThrow('exceeds the job timeout');
+
+                for (const targetStepName of ['Checkout', RETRY_STEP_NAME]) {
+                    expect(() =>
+                        assertRemainingCheckoutBounds(
+                            mutateJobSteps(spec.jobId, (steps) => {
+                                delete stepNamed(steps, targetStepName)['timeout-minutes'];
+                            }),
+                            spec
+                        )
+                    ).toThrow(`timeout-minutes: ${String(spec.stepTimeout)}`);
+
+                    expect(() =>
+                        assertRemainingCheckoutBounds(
+                            mutateJobSteps(spec.jobId, (steps) => {
+                                stepNamed(steps, targetStepName)['timeout-minutes'] = spec.stepTimeout + 1;
+                            }),
+                            spec
+                        )
+                    ).toThrow(`timeout-minutes: ${String(spec.stepTimeout)}`);
+
+                    expect(() =>
+                        assertRemainingCheckoutBounds(
+                            mutateJobSteps(spec.jobId, (steps) => {
+                                stepNamed(steps, targetStepName).uses = 'actions/checkout@v7';
+                            }),
+                            spec
+                        )
+                    ).toThrow('pinned');
+
+                    expect(() =>
+                        assertRemainingCheckoutBounds(
+                            mutateJobSteps(spec.jobId, (steps) => {
+                                const step = stepNamed(steps, targetStepName);
+                                const env = toObject(step.env, 'env');
+                                env.GIT_CONFIG_VALUE_0 = '0';
+                                step.env = env;
+                            }),
+                            spec
+                        )
+                    ).toThrow(targetStepName === 'Checkout' ? 'low-speed' : 'deep-equal Checkout env');
+                }
+
+                expect(() =>
+                    assertRemainingCheckoutBounds(
+                        mutateJobSteps(spec.jobId, (steps) => {
+                            delete stepNamed(steps, 'Checkout').id;
+                        }),
+                        spec
+                    )
+                ).toThrow(`id: ${spec.checkoutId}`);
+
+                expect(() =>
+                    assertRemainingCheckoutBounds(
+                        mutateJobSteps(spec.jobId, (steps) => {
+                            delete stepNamed(steps, 'Checkout')['continue-on-error'];
+                        }),
+                        spec
+                    )
+                ).toThrow('continue-on-error');
+
+                expect(() =>
+                    assertRemainingCheckoutBounds(
+                        mutateJobSteps(spec.jobId, (steps) => {
+                            stepNamed(steps, 'Checkout').if = 'failure()';
+                        }),
+                        spec
+                    )
+                ).toThrow('unconditional');
+
+                expect(() =>
+                    assertRemainingCheckoutBounds(
+                        mutateJobSteps(spec.jobId, (steps) => {
+                            const checkout = stepNamed(steps, 'Checkout');
+                            if (spec.expectedWith === undefined) {
+                                checkout.with = { 'persist-credentials': false };
+                            } else {
+                                checkout.with = { ...toObject(checkout.with, 'with'), 'persist-credentials': true };
+                            }
+                        }),
+                        spec
+                    )
+                ).toThrow('expected with inputs');
+
+                expect(() =>
+                    assertRemainingCheckoutBounds(
+                        mutateJobSteps(spec.jobId, (steps) => {
+                            const index = steps.findIndex((step) => step.name === RETRY_STEP_NAME);
+                            steps.splice(index, 1);
+                        }),
+                        spec
+                    )
+                ).toThrow(RETRY_STEP_NAME);
+
+                expect(() =>
+                    assertRemainingCheckoutBounds(
+                        mutateJobSteps(spec.jobId, (steps) => {
+                            const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+                            steps.splice(checkoutIndex + 1, 0, { name: 'Interleaved step', run: 'true' });
+                        }),
+                        spec
+                    )
+                ).toThrow('immediately after Checkout');
+
+                for (const wrongIf of [undefined, 'always()', `steps.static-checkout.outcome == 'failure'`]) {
+                    expect(() =>
+                        assertRemainingCheckoutBounds(
+                            mutateJobSteps(spec.jobId, (steps) => {
+                                const retry = stepNamed(steps, RETRY_STEP_NAME);
+                                if (wrongIf === undefined) {
+                                    delete retry.if;
+                                } else {
+                                    retry.if = wrongIf;
+                                }
+                            }),
+                            spec
+                        )
+                    ).toThrow(`steps.${spec.checkoutId}.outcome == 'failure'`);
+                }
+
+                const softenedRetry = mutateJobSteps(spec.jobId, (steps) => {
+                    stepNamed(steps, RETRY_STEP_NAME)['continue-on-error'] = true;
+                });
+                expect(() => assertNoContinueOnError(softenedRetry, localActions)).toThrow('continue-on-error');
+                expect(() => assertRemainingCheckoutBounds(softenedRetry, spec)).toThrow(
+                    'must not set continue-on-error'
+                );
+
+                expect(() =>
+                    assertRemainingCheckoutBounds(
+                        mutateJobSteps(spec.jobId, (steps) => {
+                            const retry = stepNamed(steps, RETRY_STEP_NAME);
+                            if (spec.expectedWith === undefined) {
+                                retry.with = { 'persist-credentials': false };
+                            } else {
+                                retry.with = { ...toObject(retry.with, 'with'), 'fetch-depth': 1 };
+                            }
+                        }),
+                        spec
+                    )
+                ).toThrow('deep-equal Checkout with');
+
+                expect(() =>
+                    assertRemainingCheckoutBounds(
+                        mutateJobSteps(spec.jobId, (steps) => {
+                            stepNamed(steps, RETRY_STEP_NAME).run = 'true';
+                        }),
+                        spec
+                    )
+                ).toThrow('without run or working-directory');
+
+                const secondSoftStep = mutateJobSteps(spec.jobId, (steps) => {
+                    stepNamed(steps, spec.nonSoftStepName)['continue-on-error'] = true;
+                });
+                expect(() => assertNoContinueOnError(secondSoftStep, localActions)).toThrow('continue-on-error');
+                expect(() => assertRemainingCheckoutBounds(secondSoftStep, spec)).toThrow('may soft-fail only');
+
+                expect(() =>
+                    assertRemainingCheckoutBounds(
+                        mutateJobSteps(spec.jobId, (steps) => {
+                            stepNamed(steps, spec.nextStepName).if = 'always()';
+                        }),
+                        spec
+                    )
+                ).toThrow('fail-closed downstream condition');
+            }
+        );
+
+        it('rejects any unretried actions/checkout step added anywhere in validation.yml', () => {
+            const addedUnretriedCheckout = cloneWorkflows(workflows);
+            const depReviewJob = getJob(addedUnretriedCheckout, 'validation.yml', 'dependency-review');
+            const depReviewSteps = toArray(depReviewJob.steps, 'dependency-review steps').map((step) =>
+                toObject(step, 'step')
+            );
+            depReviewSteps.unshift({
+                name: 'Unretried checkout',
+                uses: VALIDATION_CHECKOUT_USES,
+            });
+            depReviewJob.steps = depReviewSteps;
+            setJob(addedUnretriedCheckout, 'validation.yml', 'dependency-review', depReviewJob);
+            expect(() => assertAllValidationCheckoutsRetried(addedUnretriedCheckout)).toThrow('declare a step id');
+
+            const removedBoundariesRetry = mutateJobSteps('boundaries', (steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === RETRY_STEP_NAME);
+                steps.splice(retryIndex, 1);
+            });
+            expect(() => assertAllValidationCheckoutsRetried(removedBoundariesRetry)).toThrow(
+                'followed immediately by a checkout retry step'
+            );
+
+            const extraRustCheckout = mutateJobSteps('rust', (steps) => {
+                steps.push({
+                    name: 'Extra unretried checkout',
+                    id: 'extra-checkout',
+                    'timeout-minutes': 4,
+                    'continue-on-error': true,
+                    uses: VALIDATION_CHECKOUT_USES,
+                });
+            });
+            expect(() => assertAllValidationCheckoutsRetried(extraRustCheckout)).toThrow(
+                'followed immediately by a checkout retry step'
+            );
+        });
     });
 });

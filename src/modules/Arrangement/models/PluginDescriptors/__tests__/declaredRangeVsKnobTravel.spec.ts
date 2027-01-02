@@ -3187,7 +3187,9 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             yeast: 48,
             // The ceiling field, whose id arrives through the panel's own handler.
             crust: 1,
-            'grand-boule': 9,
+            // Legacy MorphPanel.tsx contributes 2 until removed in PR 6, while
+            // the Piano columns contribute 9 unbound + 1 bound lidPosition.
+            'grand-boule': 11,
         });
 
         // The table rows render through one generic `<K>` and are pinned

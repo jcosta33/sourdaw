@@ -4,7 +4,7 @@ import { describeLoopSlotCell, type LoopSlotCellDescription } from '../describeL
 
 import type { LoopLayer, LoopSlot, LoopSlotState } from '../../../stores/loopStationStore';
 
-const layer: LoopLayer = { id: 'layer', layerIndex: 0, recordedAt: '', muted: false, volume: 1 };
+const layer: LoopLayer = { id: 'layer', layerIndex: 0, recordedAt: '' };
 
 function slotIn(state: LoopSlotState, overrides: Partial<LoopSlot> = {}): LoopSlot {
     return {
@@ -18,7 +18,6 @@ function slotIn(state: LoopSlotState, overrides: Partial<LoopSlot> = {}): LoopSl
         loopCount: 0,
         volume: 1,
         quantize: true,
-        fadeBeats: 0,
         ...overrides,
     };
 }

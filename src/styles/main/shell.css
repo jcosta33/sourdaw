@@ -341,3 +341,10 @@
         width: 28px;
     }
 }
+
+/* Clears a top-docked notice without moving the notice into the dialog's DOM or Tab order. */
+[data-slot='dialog-content'][data-notice-top-clearance] {
+    top: var(--notice-top-clearance);
+    translate: -50% 0;
+    max-height: calc(100dvh - var(--notice-top-clearance) - 1rem);
+}

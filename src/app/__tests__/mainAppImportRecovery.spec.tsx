@@ -51,6 +51,7 @@ vi.mock('../configureDeviceRuntimeSink', () => ({ configureDeviceRuntimeSink: mo
 vi.mock('../clearInheritedRetrospectiveCaptureArm', () => ({ clearInheritedRetrospectiveCaptureArm: vi.fn() }));
 vi.mock('#/modules/WorkspaceShell/presentations/views', () => ({ UnlitTitleStrip: () => null }));
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
+    initBootShiftDetector: vi.fn(),
     resetDisplayScaleForStartup: vi.fn().mockResolvedValue(undefined),
     windowChromeControls: () => ({ frameless: false }),
 }));

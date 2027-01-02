@@ -21,7 +21,6 @@ import {
     getNewerProjectVersionMessage,
     getRecentProjects,
     isNewerProjectVersionError,
-    loadProject,
     reportProjectLoadFailure,
     saveProject,
     whenProjectIdentityTransitionDependenciesConfigured,
@@ -31,7 +30,6 @@ import { restoreLibrary, seedFactoryLibrary } from '#/modules/SampleLibrary/useC
 import { readLoopStationNativeLoopBusy } from '#/modules/SessionLauncher/stores';
 import { registerProSynthInstruments } from '#/modules/Synth/useCases';
 import {
-    ensureTrackStrips,
     getTransportState,
     rearmNativeSessionAfterEngineRetire,
     syncTransportMapsToNativeSession,
@@ -41,6 +39,9 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { hasShownFirstLoadHint } from '../../useCases/hasShownFirstLoadHint';
 import { initProjectWorkingViewPersistence } from '../../useCases/initProjectWorkingViewPersistence';
 import { markFirstLoadHintShown } from '../../useCases/markFirstLoadHintShown';
+import { openBootProjectWithSafeStart } from '../../useCases/safeStart/openBootProjectWithSafeStart';
+import { readSafeStartLaunchState } from '../../useCases/safeStart/readSafeStartLaunchState';
+import { showSafeStartPrompt } from '../../useCases/safeStart/showSafeStartPrompt';
 
 const FIRST_LOAD_HINT_DELAY_MS = 3000;
 
@@ -48,7 +49,7 @@ function canPrepareNativeTempoLoop(): boolean {
     return !punchRecordingStore.value?.enabled && !readLoopStationNativeLoopBusy();
 }
 
-function reportInitLoadFailure(message: string): void {
+function reportInitLoadFailure(message: string, fallbackProjectId?: string): void {
     if (projectLoadFailureStore.value !== null) {
         return;
     }
@@ -57,7 +58,7 @@ function reportInitLoadFailure(message: string): void {
     if (project?.initialized) {
         failedProjectId = project.projectId;
     } else {
-        failedProjectId = getRecentProjects()[0]?.projectId;
+        failedProjectId = fallbackProjectId ?? getRecentProjects()[0]?.projectId;
     }
     const failure: ProjectLoadFailureState = {
         message,
@@ -89,6 +90,7 @@ export const useAppInitialization = (): void => {
         let unsubscribeControlRoomMonitoring: (() => void) | null = null;
         let unsubscribeAutoInputMonitoring: (() => void) | null = null;
         let disposed = false;
+        let fallbackFailedProjectId: string | undefined;
 
         void (async () => {
             try {
@@ -129,11 +131,22 @@ export const useAppInitialization = (): void => {
                 // Bootstrap fills the committed-project access this subscribes
                 // through in the same task that opens the gate above.
                 unsubscribeAutoInputMonitoring = syncAutoInputMonitoring();
-                await loadProject({ shouldContinue: () => !disposed });
+                const launchPrompt = await readSafeStartLaunchState();
                 if (disposed) {
                     return;
                 }
-                ensureTrackStrips();
+                if (launchPrompt !== null) {
+                    showSafeStartPrompt(launchPrompt);
+                    return;
+                }
+                const recentProject = getRecentProjects()[0];
+                fallbackFailedProjectId = recentProject?.projectId;
+                await openBootProjectWithSafeStart({
+                    policy: { mode: 'normal' },
+                    projectId: recentProject?.projectId,
+                    projectName: recentProject?.name,
+                    shouldContinue: () => !disposed,
+                });
             } catch (error) {
                 if (disposed) {
                     return;
@@ -147,7 +160,7 @@ export const useAppInitialization = (): void => {
                 logger.error(new Error('App initialization failed', { cause: error }));
                 const message = 'App failed to load — please reload the page.';
                 notifyUser(message, 'error');
-                reportInitLoadFailure(message);
+                reportInitLoadFailure(message, fallbackFailedProjectId);
             }
         })();
 

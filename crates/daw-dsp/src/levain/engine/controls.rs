@@ -1,5 +1,6 @@
+use super::super::release::{DeferredRelease, MAX_DEFERRED};
 use super::super::types::macro_time_scale;
-use super::{LevainEngine, MAX_STAGGERED_RELEASES};
+use super::{LevainEngine, PendingStaggeredRelease, MAX_STAGGERED_RELEASES};
 use crate::params::{ATTACK, MASTER_GAIN, RELEASE, TONE};
 
 impl LevainEngine {
@@ -17,30 +18,25 @@ impl LevainEngine {
         // with staggered timing to avoid coordinated stop.
         if cc == 64 && was_pedal_held && !self.expression.sustain_pedal {
             // Collect notes to release (can't borrow self mutably in the closure).
-            let mut notes_to_release = [(0u8, 0.0f32, 0u16, 0u8, 0u32); 128];
+            let mut notes_to_release = [(DeferredRelease::EMPTY, 0u32); MAX_DEFERRED];
             let mut release_count = 0usize;
-            self.pedal_deferred.release_pedal(
-                self.sample_rate,
-                |note, cc1, articulation, velocity, stagger| {
-                    if release_count < 128 {
-                        notes_to_release[release_count] =
-                            (note, cc1, articulation, velocity, stagger);
+            self.pedal_deferred
+                .release_pedal(self.sample_rate, |entry, stagger| {
+                    if release_count < MAX_DEFERRED {
+                        notes_to_release[release_count] = (entry, stagger);
                         release_count += 1;
                     }
-                },
-            );
+                });
             // Audit F14: `stagger` used to be discarded (`_stagger`), so
             // every deferred note released in the same instant the pedal
             // lifted regardless of the timing `PedalDeferredRelease`
             // computed. A zero stagger (always the first note) still fires
             // synchronously; the rest queue into `pending_staggered_releases`
             // and fire from `process_block` once their delay elapses.
-            for &(note, cc1, articulation, velocity, stagger) in
-                notes_to_release.iter().take(release_count)
-            {
+            for &(release, stagger) in notes_to_release.iter().take(release_count) {
                 if stagger == 0 {
-                    self.fire_deferred_release(note, cc1, 0, articulation, velocity);
-                } else if self.pending_staggered_count < MAX_STAGGERED_RELEASES {
+                    self.fire_deferred_release(release, 0);
+                } else {
                     let delay = if self.render_quantum.prepared {
                         // The queue already counts from the quantum end.
                         // Staggers within its horizon become due at this span.
@@ -50,11 +46,32 @@ impl LevainEngine {
                     } else {
                         stagger
                     };
-                    self.pending_staggered_releases[self.pending_staggered_count] =
-                        (note, cc1, articulation, velocity, delay);
-                    self.pending_staggered_count += 1;
+                    self.enqueue_staggered_release(release, delay);
                 }
             }
+        }
+    }
+
+    fn enqueue_staggered_release(&mut self, release: DeferredRelease, delay: u32) {
+        if release.generation != 0 {
+            for existing in
+                self.pending_staggered_releases[..self.pending_staggered_count].iter_mut()
+            {
+                if existing.release.generation == release.generation {
+                    existing.remaining_samples = delay;
+                    return;
+                }
+            }
+        }
+        if self.pending_staggered_count < MAX_STAGGERED_RELEASES {
+            self.pending_staggered_releases[self.pending_staggered_count] =
+                PendingStaggeredRelease {
+                    release,
+                    remaining_samples: delay,
+                };
+            self.pending_staggered_count += 1;
+        } else {
+            self.fire_deferred_release(release, 0);
         }
     }
 

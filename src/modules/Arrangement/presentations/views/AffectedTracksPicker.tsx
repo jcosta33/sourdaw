@@ -81,7 +81,7 @@ export const AffectedTracksPicker = ({
             <DialogContent
                 ref={sheetRef}
                 aria-modal="true"
-                className="daw-sheet-focus w-[320px] sm:max-w-[320px]"
+                className="daw-sheet-focus w-[320px] grid-rows-[auto_minmax(3rem,1fr)_auto] overflow-y-auto sm:max-w-[320px]"
                 // Opened on a checkbox, one Space press would change which tracks the layer reaches.
                 onOpenAutoFocus={(event) => {
                     event.preventDefault();
@@ -95,7 +95,7 @@ export const AffectedTracksPicker = ({
                     <AffectedTracksSummary count={selected.size} />
                 </DialogHeader>
 
-                <Stack gap={1} className="max-h-[260px] overflow-y-auto pr-1">
+                <Stack gap={1} className="min-h-0 max-h-[260px] overflow-y-auto pr-1">
                     {tracks.length === 0 ? (
                         <p className="text-[11px] text-text-tertiary">No tracks available.</p>
                     ) : (

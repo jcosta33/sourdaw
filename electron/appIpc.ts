@@ -24,9 +24,11 @@ export type {
     NativeMenuSaveResult,
     RegisterNativeMenuChannelsInput,
 } from './appIpc/nativeMenuChannels.js';
+export type { RegisterSafeStartChannelsInput } from './appIpc/safeStartChannels.js';
 export { registerScanCommand } from './appIpc/scanCommand.js';
 export { registerDialogChannels } from './appIpc/dialogChannels.js';
 export { registerPluginFolderChannels } from './appIpc/pluginFolderChannels.js';
 export { registerSystemChannels, registerPathChannels } from './appIpc/systemChannels.js';
 export { registerWindowControlChannels } from './appIpc/windowControlChannels.js';
 export { registerNativeMenuChannels } from './appIpc/nativeMenuChannels.js';
+export { registerSafeStartChannels } from './appIpc/safeStartChannels.js';

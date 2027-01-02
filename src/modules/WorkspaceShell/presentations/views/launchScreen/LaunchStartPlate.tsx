@@ -59,7 +59,7 @@ const AllProjectsLink = ({ flow, className }: FlowProps & { className?: string }
 
 type RecentRowProps = {
     entry: RecentProject;
-    onOpen: (entry: RecentProject) => void;
+    onOpen: (entry: RecentProject, options?: { withoutPlugins?: boolean }) => void;
 };
 
 // A native button on purpose: a recent project is a 32px line of two texts, not a key.
@@ -70,7 +70,7 @@ const RecentRow = ({ entry, onOpen }: RecentRowProps): ReactElement => (
             id={getRecentRowId(entry.key)}
             aria-label={`Open recent project ${entry.name}`}
             className="group flex h-8 w-full cursor-pointer items-center justify-between gap-4 rounded-[4px] px-2 text-left hover:bg-choice-fill-hover focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
-            onClick={() => onOpen(entry)}
+            onClick={(event) => onOpen(entry, { withoutPlugins: event.shiftKey })}
         >
             <span className="min-w-0 truncate leading-[18px] text-text-name group-hover:text-foreground group-focus-visible:text-foreground">
                 {entry.name}
@@ -148,6 +148,34 @@ const LaunchDawImport = ({ flow }: FlowProps): ReactElement => {
     );
 };
 
+const LaunchSafeStartToggle = ({ flow }: FlowProps): ReactElement => {
+    const hintId = useId();
+
+    return (
+        <div className="mt-4 flex items-start gap-2.5">
+            <input
+                type="checkbox"
+                id="launch-open-without-plugins"
+                checked={flow.openWithoutPlugins}
+                aria-describedby={hintId}
+                className="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
+                onChange={(event) => flow.setOpenWithoutPlugins(event.target.checked)}
+            />
+            <div className="min-w-0">
+                <label
+                    htmlFor="launch-open-without-plugins"
+                    className="block cursor-pointer text-[13px] leading-[18px] text-text-primary"
+                >
+                    Open without plug-ins
+                </label>
+                <p id={hintId} className="mt-0.5 text-[11px] leading-[15px] text-text-tertiary">
+                    Keep plug-ins, settings, and automation switched off (or hold Shift while clicking a project)
+                </p>
+            </div>
+        </div>
+    );
+};
+
 /** The left plate: start something of your own, or go back to it. */
 export const LaunchStartPlate = ({ flow }: FlowProps): ReactElement => {
     const firstVisit = flow.recentProjects.length === 0;
@@ -176,6 +204,7 @@ export const LaunchStartPlate = ({ flow }: FlowProps): ReactElement => {
                 className={cn('mt-5', hasNoProjects(flow) && DROP_LEVEL_WITH_PICTURES)}
             />
             <LaunchDawImport flow={flow} />
+            <LaunchSafeStartToggle flow={flow} />
         </div>
     );
 };

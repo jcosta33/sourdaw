@@ -86,7 +86,9 @@ export const LaunchAllProjects = ({ flow }: FlowProps): ReactElement => {
                 error={flow.storedProjectsError}
                 activeKey={null}
                 openingKey={flow.openingKey}
-                onSelect={flow.handleStoredProjectSelect}
+                onSelect={(entry, options) =>
+                    flow.handleStoredProjectSelect(entry, { withoutPlugins: options?.shiftKey })
+                }
                 onRetry={flow.handleRetryStoredProjects}
             />
         </section>

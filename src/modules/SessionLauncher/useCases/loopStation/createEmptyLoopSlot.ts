@@ -13,6 +13,5 @@ export function createEmptyLoopSlot(pad: Pick<LoopSlot, 'id' | 'trackId' | 'row'
         loopCount: 0,
         volume: 1,
         quantize: true,
-        fadeBeats: 0.125,
     };
 }

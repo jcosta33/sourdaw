@@ -70,7 +70,12 @@
  * wrong `native/offline` answer costs a failed or unfaithful export.
  */
 
-import { clipHasActiveGainEnvelope, type GainEnvelopeStoreState, type Track } from '#/modules/Arrangement/stores';
+import {
+    clipHasActiveGainEnvelope,
+    type GainEnvelopeStoreState,
+    type TakeLaneStoreState,
+    type Track,
+} from '#/modules/Arrangement/stores';
 import { hasPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 
@@ -91,6 +96,7 @@ import { nativeOfflineInstrumentSink } from './nativeOfflineInstrumentSink';
 import { readNativeOfflineHostedRuntime } from './readNativeOfflineHostedRuntime';
 import { requiresOfflineGrinderNeuralHydration } from './requiresOfflineGrinderNeuralHydration';
 import { resolveOutputTarget } from './resolveOutputTarget';
+import { resolveTrackClipsWithComping } from './resolveTrackClipsWithComping';
 
 export type OfflineRenderEngineSelection =
     | Readonly<{ engine: 'native/offline'; transport: NativeGraphTransport }>
@@ -174,6 +180,7 @@ export type SelectOfflineRenderEngineInput = Readonly<{
     hostedPluginRuntime?: NativeOfflineHostedRuntime;
     /** Optional region start beat; when greater than a fading clip's start, gate off native render. */
     regionStartBeat?: number;
+    takeLanes?: TakeLaneStoreState | null;
 }>;
 
 /** Why this track's chain cannot render natively, or `null` when every device on it can. */
@@ -382,24 +389,19 @@ function clipGateReason(input: {
 function trackClipGateReason(input: {
     track: Track;
     midiOnly?: boolean;
+    takeLanes?: TakeLaneStoreState | null;
     renderableTracks: readonly Track[];
     hostedRuntime: NativeOfflineHostedRuntime;
     gainEnvelopes: SelectOfflineRenderEngineInput['gainEnvelopes'];
     regionStartBeat: number | undefined;
 }): string | null {
-    const { track, midiOnly = false, renderableTracks, hostedRuntime, gainEnvelopes, regionStartBeat } = input;
-    for (const clip of track.clips) {
+    const { track, midiOnly = false, takeLanes, ...clipInput } = input;
+    const clips = midiOnly ? track.clips : resolveTrackClipsWithComping(track.id, track.clips, takeLanes);
+    for (const clip of clips) {
         if (clip.muted || (midiOnly && clip.type !== 'midi')) {
             continue;
         }
-        const reason = clipGateReason({
-            track,
-            clip,
-            renderableTracks,
-            hostedRuntime,
-            gainEnvelopes,
-            regionStartBeat,
-        });
+        const reason = clipGateReason({ ...clipInput, track, clip });
         if (reason !== null) {
             return reason;
         }
@@ -489,6 +491,7 @@ function scheduledTrackGateReason(
         }
         const reason = trackClipGateReason({
             track,
+            takeLanes: input.takeLanes,
             renderableTracks: input.renderableTracks,
             hostedRuntime,
             gainEnvelopes: input.gainEnvelopes,

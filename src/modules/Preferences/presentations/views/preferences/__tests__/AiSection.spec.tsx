@@ -90,7 +90,7 @@ describe('AiSection', () => {
         expect(screen.getByRole('option', { name: 'Browser WebLLM' })).toBeInTheDocument();
         expect(screen.getByRole('option', { name: 'Hosted provider' })).toBeInTheDocument();
         expect(screen.getByLabelText('AI execution backend')).toHaveAccessibleDescription(
-            /Automatic uses WebLLM in this browser only/
+            'Automatic uses WebLLM in this browser only. Local models answer questions in chat; select a hosted provider explicitly to edit the project.'
         );
         expect(screen.queryByText(/No local language model is admitted in this release/)).not.toBeInTheDocument();
 

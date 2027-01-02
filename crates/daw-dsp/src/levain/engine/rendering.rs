@@ -1,6 +1,6 @@
 use super::super::mic::MAX_MIC_POSITIONS;
 use super::super::voice::VibratoSettings;
-use super::{LevainEngine, RenderQuantum};
+use super::{LevainEngine, PendingStaggeredRelease, RenderQuantum};
 
 impl LevainEngine {
     // -----------------------------------------------------------------------
@@ -163,15 +163,18 @@ impl LevainEngine {
         // whose end reaches it. It measures release-layer gain at that end.
         let mut index = 0;
         while index < self.pending_staggered_count {
-            let (note, cc1, articulation, velocity, remaining) =
-                self.pending_staggered_releases[index];
-            if remaining as usize <= frames {
-                self.fire_deferred_release(note, cc1, release_lookahead, articulation, velocity);
+            let PendingStaggeredRelease {
+                release,
+                remaining_samples,
+            } = self.pending_staggered_releases[index];
+            if remaining_samples as usize <= frames {
+                self.fire_deferred_release(release, release_lookahead);
                 self.pending_staggered_count -= 1;
                 self.pending_staggered_releases[index] =
                     self.pending_staggered_releases[self.pending_staggered_count];
             } else {
-                self.pending_staggered_releases[index].4 = remaining - frames as u32;
+                self.pending_staggered_releases[index].remaining_samples =
+                    remaining_samples - frames as u32;
                 index += 1;
             }
         }

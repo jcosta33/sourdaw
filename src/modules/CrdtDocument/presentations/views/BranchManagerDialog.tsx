@@ -322,7 +322,7 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
                     })
                 }
                 onKeyDown={guardDeleteKeyPropagation}
-                className="w-auto max-w-[calc(100vw-2rem)] sm:max-w-[640px]"
+                className="flex w-auto max-w-[calc(100vw-2rem)] flex-col sm:max-w-[640px]"
             >
                 <div className="branches-dialog-surface">
                     <BranchHeader closeRef={closeRef} onClose={onClose} />

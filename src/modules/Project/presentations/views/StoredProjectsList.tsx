@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type MouseEvent, type ReactElement } from 'react';
 
 import { AlertTriangle, Loader2 } from 'lucide-react';
 
@@ -20,7 +20,7 @@ export type StoredProjectsListProps = {
     activeKey: string | null;
     activeProjectId?: string;
     openingKey: string | null;
-    onSelect: (entry: ReadableStoredProjectEntry) => void;
+    onSelect: (entry: ReadableStoredProjectEntry, options?: { shiftKey: boolean }) => void;
     onRetry: () => void;
 };
 
@@ -80,7 +80,7 @@ type ReadableStoredProjectRowProps = {
     entry: ReadableStoredProjectEntry;
     isOpen: boolean;
     openingKey: string | null;
-    onSelect: (entry: ReadableStoredProjectEntry) => void;
+    onSelect: (entry: ReadableStoredProjectEntry, options?: { shiftKey: boolean }) => void;
 };
 
 const ReadableStoredProjectRow = ({
@@ -92,9 +92,9 @@ const ReadableStoredProjectRow = ({
     const isOpening = openingKey === entry.key;
     const isWaiting = openingKey !== null && !isOpening;
 
-    const handleClick = (): void => {
+    const handleClick = (event: MouseEvent<HTMLButtonElement>): void => {
         if (openingKey === null) {
-            onSelect(entry);
+            onSelect(entry, { shiftKey: event.shiftKey });
         }
     };
 

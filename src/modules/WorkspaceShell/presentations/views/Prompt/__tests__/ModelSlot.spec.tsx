@@ -46,6 +46,7 @@ vi.mock('#/modules/AiRuntime/useCases', async (importOriginal) => ({
     isLlmAvailable,
 }));
 
+const STANDARD = 'Qwen3-4B-q4f16_1-MLC';
 const PRO = 'Qwen3-8B-q4f16_1-MLC';
 const LIGHT = 'Qwen3-1.7B-q4f16_1-MLC';
 const LARGE = 'Llama-3.1-70B-Instruct-q3f16_1-MLC';
@@ -248,7 +249,7 @@ describe('ModelSlot with no backend', () => {
         });
         openMenu('Model: None');
         expect(localRows()).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Download and load Pro' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Download and load Standard' })).toBeInTheDocument();
     });
 
     it.each([
@@ -279,9 +280,9 @@ describe('ModelSlot while idle', () => {
         expect(menu).toHaveAccessibleName('AI Model Setup');
         expect(localRows()).toBeInTheDocument();
         expect(screen.getByText(/^Downloads and verifies this model/)).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Download and load Pro' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Download and load Standard' }));
 
-        expect(initEngine).toHaveBeenCalledExactlyOnceWith(PRO, CONSENT);
+        expect(initEngine).toHaveBeenCalledExactlyOnceWith(STANDARD, CONSENT);
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
@@ -290,7 +291,7 @@ describe('ModelSlot while idle', () => {
         render(<ModelSlot />);
         openMenu('Model: None');
 
-        fireEvent.click(screen.getByRole('button', { name: 'Download and load Pro' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Download and load Standard' }));
 
         expect(initEngine).not.toHaveBeenCalled();
     });
@@ -442,7 +443,7 @@ describe('ModelSlot after a failure', () => {
 
         expect(screen.getByRole('alert')).toHaveTextContent('The model download failed.');
         fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-        expect(initEngine).toHaveBeenCalledExactlyOnceWith(PRO, CONSENT);
+        expect(initEngine).toHaveBeenCalledExactlyOnceWith(STANDARD, CONSENT);
     });
 
     it('offers the download, not a retry, for a model the user picked', () => {
@@ -476,11 +477,11 @@ describe('ModelSlot after a failure', () => {
     it('retries a model refused for storage', () => {
         llmStatusStore.set({
             state: 'error',
-            message: 'Not enough room for the Pro model.',
+            message: 'Not enough room for the Standard model.',
             refusal: {
                 reason: 'insufficient-storage',
-                modelId: PRO,
-                requiredBytes: 4_630_000_000,
+                modelId: STANDARD,
+                requiredBytes: 2_280_000_000,
                 availableBytes: 1_200_000_000,
             },
         });
@@ -489,16 +490,16 @@ describe('ModelSlot after a failure', () => {
         const menu = openFailedMenu();
 
         expect(menu).toHaveAccessibleName('AI Model Refused');
-        expect(screen.getByRole('alert')).toHaveTextContent('Not enough room for the Pro model.');
+        expect(screen.getByRole('alert')).toHaveTextContent('Not enough room for the Standard model.');
         fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-        expect(initEngine).toHaveBeenCalledExactlyOnceWith(PRO, CONSENT);
+        expect(initEngine).toHaveBeenCalledExactlyOnceWith(STANDARD, CONSENT);
     });
 
     it('offers no retry for a GPU feature this machine lacks', () => {
         llmStatusStore.set({
             state: 'error',
             message: 'This GPU lacks shader-f16.',
-            refusal: { reason: 'shader-f16-unavailable', modelId: PRO },
+            refusal: { reason: 'shader-f16-unavailable', modelId: STANDARD },
         });
         render(<ModelSlot />);
 
@@ -506,7 +507,7 @@ describe('ModelSlot after a failure', () => {
 
         expect(screen.getByRole('alert')).toHaveTextContent('This GPU lacks shader-f16.');
         expect(retryKey()).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Download and load Pro' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Download and load Standard' })).toBeInTheDocument();
     });
 
     it('says no local model fits and offers no load', () => {

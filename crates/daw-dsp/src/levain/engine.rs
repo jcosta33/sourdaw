@@ -19,7 +19,7 @@ use super::legato::{LegatoEngine, LegatoTransitionStore};
 use super::mic::{MicMixer, MAX_MIC_POSITIONS};
 use super::performance::{AutoArticulation, AutoDivisi, EnsembleTiming};
 use super::realism::RealismEngine;
-use super::release::{PedalDeferredRelease, ReleaseTracker};
+use super::release::{DeferredRelease, PedalDeferredRelease, ReleaseTracker};
 use super::tone::ToneTilt;
 use super::types::*;
 use super::voice::{VibratoSettings, VoicePool};
@@ -39,6 +39,19 @@ mod tests;
 /// Maximum staggered pedal releases in flight at once (matches
 /// `PedalDeferredRelease`'s own `MAX_DEFERRED`).
 const MAX_STAGGERED_RELEASES: usize = 128;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct PendingStaggeredRelease {
+    pub release: DeferredRelease,
+    pub remaining_samples: u32,
+}
+
+impl PendingStaggeredRelease {
+    pub const EMPTY: Self = Self {
+        release: DeferredRelease::EMPTY,
+        remaining_samples: 0,
+    };
+}
 
 /// Round-robin candidates one mic position's lookup offers a note-on.
 const MAX_ROUND_ROBIN_CANDIDATES: usize = 16;
@@ -189,11 +202,13 @@ pub struct LevainEngine {
 
     render_quantum: RenderQuantum,
 
-    /// Pedal-release note-offs waiting for their staggered delay to elapse:
-    /// (note, cc1_at_noteoff, articulation, velocity, remaining_samples).
+    /// Pedal-release note-offs waiting for their staggered delay to elapse.
     /// Fixed-size so staggering costs no audio-thread allocation.
-    pending_staggered_releases: [(u8, f32, ArticulationId, u8, u32); MAX_STAGGERED_RELEASES],
+    pending_staggered_releases: [PendingStaggeredRelease; MAX_STAGGERED_RELEASES],
     pending_staggered_count: usize,
+
+    /// Monotonic counter assigning a unique nonzero identity to each note-on.
+    next_note_generation: u64,
 
     /// Samples rendered since construction — the engine's clock, feeding the
     /// auto-articulation runs detector (`AutoArticulation::record_note_on`).
@@ -231,8 +246,9 @@ impl LevainEngine {
             num_articulations: 1,
             num_mics: 1,
             render_quantum: RenderQuantum::default(),
-            pending_staggered_releases: [(0, 0.0, 0, 0, 0); MAX_STAGGERED_RELEASES],
+            pending_staggered_releases: [PendingStaggeredRelease::EMPTY; MAX_STAGGERED_RELEASES],
             pending_staggered_count: 0,
+            next_note_generation: 1,
             elapsed_samples: 0,
         }
     }
@@ -261,5 +277,11 @@ impl LevainEngine {
     #[inline]
     fn loaded_mics(&self) -> usize {
         self.num_mics.min(MAX_MIC_POSITIONS)
+    }
+
+    pub(super) fn allocate_note_generation(&mut self) -> u64 {
+        let generation = self.next_note_generation;
+        self.next_note_generation = generation.wrapping_add(1).max(1);
+        generation
     }
 }
