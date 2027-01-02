@@ -1,0 +1,78 @@
+export const RECENT_PROJECT_BRANCHES_KEY_PREFIX = 'sourdaw:project-branches:';
+
+export const RECENT_PROJECT_BRANCHES_FORMAT_VERSION = 1;
+
+export const MAX_RECENT_PROJECT_BRANCHES_BYTES = 64 * 1024 * 1024;
+
+export function getRecentProjectBranchesKey(recentKey: string): string {
+    return `${RECENT_PROJECT_BRANCHES_KEY_PREFIX}${recentKey}`;
+}
+
+export type StoredRecentProjectBranchesV1 = {
+    readonly formatVersion: 1;
+    readonly projectId: string;
+    readonly updatedAt: number;
+    readonly sdaw: Uint8Array;
+    readonly branchState: unknown;
+};
+
+export type ParseRecentProjectBranchesResult =
+    | { status: 'none' }
+    | { status: 'ok'; record: StoredRecentProjectBranchesV1 }
+    | { status: 'too-new'; version: number }
+    | { status: 'invalid'; reason: string };
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+    if (typeof value !== 'object' || value === null) {
+        return false;
+    }
+    const prototype = Object.getPrototypeOf(value) as unknown;
+    return prototype === Object.prototype || prototype === null;
+}
+
+export function parseRecentProjectBranches(raw: unknown): ParseRecentProjectBranchesResult {
+    if (raw === null || raw === undefined) {
+        return { status: 'none' };
+    }
+    if (!isPlainObject(raw)) {
+        return { status: 'invalid', reason: 'Branch bundle must be a plain object' };
+    }
+
+    const { formatVersion, projectId, updatedAt, sdaw, branchState } = raw;
+    if (typeof formatVersion !== 'number' || !Number.isInteger(formatVersion) || formatVersion < 1) {
+        return { status: 'invalid', reason: 'Invalid formatVersion' };
+    }
+    if (formatVersion > RECENT_PROJECT_BRANCHES_FORMAT_VERSION) {
+        return { status: 'too-new', version: formatVersion };
+    }
+    if (formatVersion !== RECENT_PROJECT_BRANCHES_FORMAT_VERSION) {
+        return { status: 'invalid', reason: 'Unsupported formatVersion' };
+    }
+
+    if (typeof projectId !== 'string' || projectId.length === 0) {
+        return { status: 'invalid', reason: 'Invalid projectId' };
+    }
+    if (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt)) {
+        return { status: 'invalid', reason: 'Invalid updatedAt' };
+    }
+    if (!(sdaw instanceof Uint8Array)) {
+        return { status: 'invalid', reason: 'Invalid sdaw payload' };
+    }
+    if (sdaw.byteLength === 0 || sdaw.byteLength > MAX_RECENT_PROJECT_BRANCHES_BYTES) {
+        return { status: 'invalid', reason: 'sdaw payload size out of bounds' };
+    }
+    if (!isPlainObject(branchState)) {
+        return { status: 'invalid', reason: 'Invalid branchState' };
+    }
+
+    return {
+        status: 'ok',
+        record: {
+            formatVersion: RECENT_PROJECT_BRANCHES_FORMAT_VERSION,
+            projectId,
+            updatedAt,
+            sdaw,
+            branchState,
+        },
+    };
+}

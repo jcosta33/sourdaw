@@ -44,7 +44,7 @@ const mocks = vi.hoisted(() => {
         migrateActiveProjectIdentity: vi.fn(() => Promise.resolve(false)),
         repairState,
         actionHistory: { value: null },
-        writeNamedProjectJsonByKey: vi.fn<(key: string, json: string) => Promise<void>>(),
+        writeNamedProjectJsonByKey: vi.fn<(key: string, json: string, branchBundle?: unknown) => Promise<void>>(),
         readNamedProjectJson: vi.fn<(key: string) => Promise<string | null>>(),
         ensureCachedAudioBuffersDurable: vi.fn<typeof ensureCachedAudioBuffersDurable>(() =>
             Promise.resolve({ status: 'durable', isCurrent: () => true, release: vi.fn() })

@@ -382,7 +382,8 @@ describe('Import Project File after a failed pre-save', () => {
         expect(writeNamedProjectJsonByKey).toHaveBeenCalledOnce();
         expect(writeNamedProjectJsonByKey).toHaveBeenCalledWith(
             getProjectSnapshotKey(createdAt),
-            expect.stringContaining('"outgoing-edit"')
+            expect.stringContaining('"outgoing-edit"'),
+            null
         );
         expect(confirmUser).toHaveBeenCalledExactlyOnceWith({
             title: 'Leave “Song” without saving?',

@@ -86,4 +86,112 @@ describe('writeNamedProjectJsonByKey', () => {
 
         await expect(write).rejects.toThrow(/unavailable/i);
     });
+
+    it('atomically writes JSON and companion branch bundle in one transaction and reads it back', async () => {
+        const controls = installFakeIndexedDb();
+        const { writeNamedProjectJsonByKey } = await import('../writeNamedProjectJsonByKey');
+        const { readRecentProjectBranches } = await import('../readRecentProjectBranches');
+        const { getRecentProjectBranchesKey, RECENT_PROJECT_BRANCHES_FORMAT_VERSION } = await import(
+            '../../../models/RecentProjectBranches'
+        );
+
+        const bundle = {
+            formatVersion: RECENT_PROJECT_BRANCHES_FORMAT_VERSION,
+            projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
+            updatedAt: 5,
+            sdaw: new Uint8Array([10, 20, 30]),
+            branchState: { activeBranchId: 'main', branches: [] },
+        };
+
+        const txBefore = controls.writeTransactionCount();
+        await writeNamedProjectJsonByKey(KEY, JSON_BODY, bundle);
+
+        expect(controls.writeTransactionCount() - txBefore).toBe(1);
+        expect(controls.values.get(KEY)).toBe(JSON_BODY);
+        expect(controls.values.get(getRecentProjectBranchesKey(KEY))).toEqual(bundle);
+        await expect(readRecentProjectBranches(KEY)).resolves.toEqual({ status: 'ok', record: bundle });
+    });
+
+    it('atomically writes JSON and deletes a stale companion branch bundle when branchBundle is null', async () => {
+        const controls = installFakeIndexedDb();
+        const { writeNamedProjectJsonByKey } = await import('../writeNamedProjectJsonByKey');
+        const { readRecentProjectBranches } = await import('../readRecentProjectBranches');
+        const { getRecentProjectBranchesKey, RECENT_PROJECT_BRANCHES_FORMAT_VERSION } = await import(
+            '../../../models/RecentProjectBranches'
+        );
+
+        const bundle = {
+            formatVersion: RECENT_PROJECT_BRANCHES_FORMAT_VERSION,
+            projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
+            updatedAt: 5,
+            sdaw: new Uint8Array([10, 20, 30]),
+            branchState: { activeBranchId: 'main', branches: [] },
+        };
+        await writeNamedProjectJsonByKey(KEY, JSON_BODY, bundle);
+
+        const updatedJson = JSON.stringify({ version: 1, meta: { name: 'Single', updatedAt: 6 } });
+        const txBefore = controls.writeTransactionCount();
+        await writeNamedProjectJsonByKey(KEY, updatedJson, null);
+
+        expect(controls.writeTransactionCount() - txBefore).toBe(1);
+        expect(controls.values.get(KEY)).toBe(updatedJson);
+        expect(controls.values.has(getRecentProjectBranchesKey(KEY))).toBe(false);
+        await expect(readRecentProjectBranches(KEY)).resolves.toEqual({ status: 'none' });
+    });
+
+    it('rejects oversized companion branch bundles without writing either key', async () => {
+        const controls = installFakeIndexedDb();
+        const { writeNamedProjectJsonByKey } = await import('../writeNamedProjectJsonByKey');
+        const {
+            getRecentProjectBranchesKey,
+            MAX_RECENT_PROJECT_BRANCHES_BYTES,
+            RECENT_PROJECT_BRANCHES_FORMAT_VERSION,
+        } = await import('../../../models/RecentProjectBranches');
+
+        const oversized = {
+            formatVersion: RECENT_PROJECT_BRANCHES_FORMAT_VERSION,
+            projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
+            updatedAt: 5,
+            sdaw: new Uint8Array(MAX_RECENT_PROJECT_BRANCHES_BYTES + 1),
+            branchState: { activeBranchId: 'main', branches: [] },
+        };
+
+        await expect(writeNamedProjectJsonByKey(KEY, JSON_BODY, oversized)).rejects.toThrow(/oversized/i);
+        expect(controls.values.has(KEY)).toBe(false);
+        expect(controls.values.has(getRecentProjectBranchesKey(KEY))).toBe(false);
+    });
+
+    it('rejects readRecentProjectBranches when IndexedDB is unavailable', async () => {
+        const controls = installFakeIndexedDb({ deferOpen: true });
+        const { readRecentProjectBranches } = await import('../readRecentProjectBranches');
+
+        const reading = readRecentProjectBranches(KEY);
+        controls.failOpen();
+
+        await expect(reading).rejects.toThrow(/unavailable/i);
+    });
+
+    it('atomically deletes both the named JSON and companion branch bundle on removeNamedProjectJsonByKey', async () => {
+        const controls = installFakeIndexedDb();
+        const { writeNamedProjectJsonByKey } = await import('../writeNamedProjectJsonByKey');
+        const { removeNamedProjectJsonByKey } = await import('../removeNamedProjectJsonByKey');
+        const { getRecentProjectBranchesKey, RECENT_PROJECT_BRANCHES_FORMAT_VERSION } = await import(
+            '../../../models/RecentProjectBranches'
+        );
+
+        await writeNamedProjectJsonByKey(KEY, JSON_BODY, {
+            formatVersion: RECENT_PROJECT_BRANCHES_FORMAT_VERSION,
+            projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
+            updatedAt: 5,
+            sdaw: new Uint8Array([1, 2]),
+            branchState: { activeBranchId: 'main', branches: [] },
+        });
+
+        const txBefore = controls.writeTransactionCount();
+        await removeNamedProjectJsonByKey(KEY);
+
+        expect(controls.writeTransactionCount() - txBefore).toBe(1);
+        expect(controls.values.has(KEY)).toBe(false);
+        expect(controls.values.has(getRecentProjectBranchesKey(KEY))).toBe(false);
+    });
 });

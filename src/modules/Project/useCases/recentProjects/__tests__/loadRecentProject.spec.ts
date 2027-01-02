@@ -7,7 +7,12 @@ import {
     prepareCachedAudioBuffersFromIdb,
     resetAudioGraph,
 } from '#/modules/AudioEngine/useCases';
-import { compactProject, resetCrdtProject, startCrdtAutoSave } from '#/modules/CrdtDocument/useCases';
+import {
+    compactProject,
+    prepareExternalProjectDocument,
+    resetCrdtProject,
+    startCrdtAutoSave,
+} from '#/modules/CrdtDocument/useCases';
 import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
 import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -15,6 +20,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { CURRENT_PROJECT_VERSION } from '../../../models/ProjectData';
 import { createProjectVersionTooNewError } from '../../../models/ProjectVersionError';
 import { readNamedProjectJson } from '../../../repositories/project/readNamedProjectJson';
+import { readRecentProjectBranches } from '../../../repositories/project/readRecentProjectBranches';
 import { writeProjectJson } from '../../../repositories/project/writeProjectJson';
 import { defaultProjectStoreState, projectStore } from '../../../stores/projectStore';
 import { hydrateArrangementStoreFromProjectData } from '../../projectPersistence/helpers/hydrateArrangementStoreFromProjectData';
@@ -37,6 +43,10 @@ const { audioContext } = vi.hoisted(() => ({
 
 vi.mock('../../../repositories/project/readNamedProjectJson', () => ({
     readNamedProjectJson: vi.fn(),
+}));
+
+vi.mock('../../../repositories/project/readRecentProjectBranches', () => ({
+    readRecentProjectBranches: vi.fn(),
 }));
 
 vi.mock('../../../repositories/project/writeProjectJson', () => ({
@@ -245,6 +255,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
     readOwnedProjectPublications: vi.fn(() => []),
     compactProject: vi.fn().mockResolvedValue(undefined),
     persistCrdtProject: vi.fn().mockResolvedValue(undefined),
+    prepareExternalProjectDocument: vi.fn(),
     resetCrdtProject: vi.fn((_name: string, onAuthorityReplaced?: () => void) => {
         documentIdentity.epoch += 1;
         onAuthorityReplaced?.();
@@ -327,6 +338,8 @@ describe('loadRecentProject', () => {
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
         projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
         vi.mocked(readNamedProjectJson).mockReset();
+        vi.mocked(readRecentProjectBranches).mockReset().mockResolvedValue({ status: 'none' });
+        vi.mocked(prepareExternalProjectDocument).mockReset();
         vi.mocked(writeProjectJson).mockClear();
         vi.mocked(notifyUser).mockClear();
         directoryMocks.bindProjectDirectoryRoot.mockReset().mockResolvedValue(undefined);
@@ -1176,5 +1189,172 @@ describe('loadRecentProject', () => {
         } finally {
             stopDirtyTracking();
         }
+    });
+
+    describe('companion multi-branch bundle', () => {
+        const branchState = {
+            activeBranchId: 'dub',
+            branches: [
+                {
+                    branchId: 'main',
+                    name: 'Main',
+                    rootDocId: 'branch_main',
+                    sourceBranchId: null,
+                    createdAt: 1,
+                    createdFromHeads: [],
+                    note: '',
+                },
+                {
+                    branchId: 'dub',
+                    name: 'Dub',
+                    rootDocId: 'root',
+                    sourceBranchId: 'main',
+                    createdAt: 2,
+                    createdFromHeads: [],
+                    note: '',
+                },
+            ],
+        };
+
+        const validBundleRecord = {
+            formatVersion: 1 as const,
+            projectId: validProjectData.meta.projectId,
+            updatedAt: validProjectData.meta.updatedAt,
+            sdaw: new Uint8Array([1, 2, 3, 4]),
+            branchState,
+        };
+
+        it('opens a multi-branch companion bundle via prepareExternalProjectDocument and loadProject', async () => {
+            vi.mocked(readNamedProjectJson).mockResolvedValueOnce(validProject);
+            vi.mocked(readRecentProjectBranches).mockResolvedValueOnce({ status: 'ok', record: validBundleRecord });
+            const commit = vi.fn();
+            vi.mocked(prepareExternalProjectDocument).mockResolvedValueOnce({
+                commit,
+                rootMediaSlots: { tracks: null, arrangements: null },
+            });
+            directoryMocks.loadProject.mockImplementationOnce(() => {
+                projectStore.set({
+                    ...structuredClone(defaultProjectStoreState),
+                    projectId: validProjectData.meta.projectId,
+                    loading: false,
+                    initialized: true,
+                    identityPersistencePending: false,
+                });
+                return Promise.resolve(true);
+            });
+
+            await expect(loadRecentProject('multi-branch-key')).resolves.toBe('committed');
+
+            expect(prepareExternalProjectDocument).toHaveBeenCalledExactlyOnceWith(
+                validBundleRecord.sdaw,
+                validBundleRecord.projectId,
+                { maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION, branchState }
+            );
+            expect(loadProject).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    explicit: true,
+                    directory: expect.objectContaining({
+                        projectId: validBundleRecord.projectId,
+                        projectName: validProjectData.meta.name,
+                        createdAt: validProjectData.meta.createdAt,
+                        audioFromBrowserStorage: true,
+                        commitDocument: commit,
+                    }),
+                })
+            );
+            expect(writeProjectJson).toHaveBeenCalledWith(validProject);
+            expect(directoryMocks.clearLastProjectDirectoryBinding).toHaveBeenCalledWith(
+                validProjectData.meta.projectId
+            );
+            expect(hydrateModuleStoresFromProjectData).not.toHaveBeenCalled();
+        });
+
+        it('returns newer-version and notifies when the companion branch bundle format is too new', async () => {
+            vi.mocked(readNamedProjectJson).mockResolvedValueOnce(validProject);
+            vi.mocked(readRecentProjectBranches).mockResolvedValueOnce({ status: 'too-new', version: 2 });
+
+            await expect(loadRecentProject('too-new-branches')).resolves.toBe('newer-version');
+
+            expect(loadProject).not.toHaveBeenCalled();
+            expect(hydrateModuleStoresFromProjectData).not.toHaveBeenCalled();
+            expect(notifyUser).toHaveBeenCalledWith(
+                'This project was made with a newer version of Sourdaw. Reload the page to update and open it.',
+                'error'
+            );
+        });
+
+        it('returns newer-version when prepareExternalProjectDocument rejects with a newer document version', async () => {
+            vi.mocked(readNamedProjectJson).mockResolvedValueOnce(validProject);
+            vi.mocked(readRecentProjectBranches).mockResolvedValueOnce({ status: 'ok', record: validBundleRecord });
+            vi.mocked(prepareExternalProjectDocument).mockRejectedValueOnce(
+                createProjectVersionTooNewError('Document version 99 requires a newer version of Sourdaw')
+            );
+
+            await expect(loadRecentProject('newer-doc-version')).resolves.toBe('newer-version');
+
+            expect(loadProject).not.toHaveBeenCalled();
+            expect(notifyUser).toHaveBeenCalledWith(
+                'This project was made with a newer version of Sourdaw. Reload the page to update and open it.',
+                'error'
+            );
+        });
+
+        it('returns failed without falling back to single-branch when companion branch bundle is invalid', async () => {
+            vi.mocked(readNamedProjectJson).mockResolvedValueOnce(validProject);
+            vi.mocked(readRecentProjectBranches).mockResolvedValueOnce({
+                status: 'invalid',
+                reason: 'corrupt sdaw',
+            });
+
+            await expect(loadRecentProject('invalid-branches')).resolves.toBe('failed');
+
+            expect(loadProject).not.toHaveBeenCalled();
+            expect(hydrateModuleStoresFromProjectData).not.toHaveBeenCalled();
+        });
+
+        it('returns failed without falling back to single-branch when projectId mismatches', async () => {
+            vi.mocked(readNamedProjectJson).mockResolvedValueOnce(validProject);
+            vi.mocked(readRecentProjectBranches).mockResolvedValueOnce({
+                status: 'ok',
+                record: { ...validBundleRecord, projectId: 'bbbbbbbb-bbbb-8bbb-8bbb-bbbbbbbbbbbb' },
+            });
+
+            await expect(loadRecentProject('mismatched-branches')).resolves.toBe('failed');
+
+            expect(prepareExternalProjectDocument).not.toHaveBeenCalled();
+            expect(loadProject).not.toHaveBeenCalled();
+            expect(hydrateModuleStoresFromProjectData).not.toHaveBeenCalled();
+        });
+
+        it('returns failed without falling back to single-branch when reading companion branches rejects', async () => {
+            vi.mocked(readNamedProjectJson).mockResolvedValueOnce(validProject);
+            vi.mocked(readRecentProjectBranches).mockRejectedValueOnce(new Error('IndexedDB read error'));
+
+            await expect(loadRecentProject('unreadable-branches')).resolves.toBe('failed');
+
+            expect(loadProject).not.toHaveBeenCalled();
+            expect(hydrateModuleStoresFromProjectData).not.toHaveBeenCalled();
+        });
+
+        it('returns failed for a requireDurable multi-branch load when identityPersistencePending remains set', async () => {
+            vi.mocked(readNamedProjectJson).mockResolvedValueOnce(validProject);
+            vi.mocked(readRecentProjectBranches).mockResolvedValueOnce({ status: 'ok', record: validBundleRecord });
+            vi.mocked(prepareExternalProjectDocument).mockResolvedValueOnce({
+                commit: vi.fn(),
+                rootMediaSlots: { tracks: null, arrangements: null },
+            });
+            directoryMocks.loadProject.mockImplementationOnce(() => {
+                projectStore.set({
+                    ...structuredClone(defaultProjectStoreState),
+                    projectId: validProjectData.meta.projectId,
+                    loading: false,
+                    initialized: true,
+                    identityPersistencePending: true,
+                });
+                return Promise.resolve(true);
+            });
+
+            await expect(loadRecentProject('non-durable-branches', { requireDurable: true })).resolves.toBe('failed');
+        });
     });
 });

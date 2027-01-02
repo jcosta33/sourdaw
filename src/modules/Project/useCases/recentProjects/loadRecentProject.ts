@@ -1,9 +1,15 @@
 import { logger } from '#/infra/logger/appLogger';
+import { prepareExternalProjectDocument } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { checkProjectDataVersion } from '../../models/ProjectData';
+import { checkProjectDataVersion, CURRENT_PROJECT_VERSION } from '../../models/ProjectData';
+import {
+    type ParseRecentProjectBranchesResult,
+    type StoredRecentProjectBranchesV1,
+} from '../../models/RecentProjectBranches';
 import { projectDirectoryBinding } from '../../repositories/project/projectDirectoryBinding';
 import { readNamedProjectJson } from '../../repositories/project/readNamedProjectJson';
+import { readRecentProjectBranches } from '../../repositories/project/readRecentProjectBranches';
 import { writeProjectJson } from '../../repositories/project/writeProjectJson';
 import { projectStore } from '../../stores/projectStore';
 import { forgetPreviousProjectFolder } from '../projectPersistence/helpers/forgetPreviousProjectFolder';
@@ -204,6 +210,107 @@ function parseRecentProjectData(
     return { status: 'ok', data };
 }
 
+type LoadMultiBranchRecentProjectInput = {
+    key: string;
+    data: HydratableProjectData;
+    record: StoredRecentProjectBranchesV1;
+    transaction: ProjectLoadTransaction;
+    outgoingProject: OutgoingProjectDisposition | undefined;
+    requireDurable: boolean;
+    shouldProceed?: () => boolean;
+};
+
+async function loadMultiBranchRecentProject({
+    key,
+    data,
+    record,
+    transaction,
+    outgoingProject,
+    requireDurable,
+    shouldProceed,
+}: LoadMultiBranchRecentProjectInput): Promise<LoadRecentProjectOutcome> {
+    if (record.projectId !== data.meta.projectId) {
+        logger.error(new Error(`Recent project branches identity mismatch for key: ${key}`));
+        transaction.abandon();
+        return isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed';
+    }
+    if (isTransitionSuperseded(transaction, shouldProceed)) {
+        transaction.abandon();
+        return 'aborted';
+    }
+
+    let prepared: Awaited<ReturnType<typeof prepareExternalProjectDocument>>;
+    try {
+        prepared = await prepareExternalProjectDocument(record.sdaw, record.projectId, {
+            maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION,
+            branchState: record.branchState,
+        });
+    } catch (error) {
+        if (isNewerProjectVersionError(error)) {
+            const superseded = isTransitionSuperseded(transaction, shouldProceed);
+            transaction.abandon();
+            if (superseded) {
+                return 'aborted';
+            }
+            logger.warn('Refused newer recent project branches version', error);
+            notifyUser(getNewerProjectVersionMessage(), 'error');
+            return 'newer-version';
+        }
+        logger.error(new Error('Failed to prepare recent project branches', { cause: error }));
+        transaction.abandon();
+        return isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed';
+    }
+
+    if (isTransitionSuperseded(transaction, shouldProceed)) {
+        transaction.abandon();
+        return 'aborted';
+    }
+
+    let loaded: boolean;
+    try {
+        loaded = await loadProject({
+            directory: {
+                projectId: record.projectId,
+                projectName: data.meta.name,
+                createdAt: data.meta.createdAt,
+                decodedAudioBuffers: {},
+                frozenAudioBuffers: {},
+                media: new Map(),
+                audioFromBrowserStorage: true,
+                commitDocument: prepared.commit,
+            },
+            transaction,
+            explicit: true,
+            outgoingProject,
+            shouldProceed,
+        });
+    } catch (error) {
+        logger.error(new Error('Failed to load recent project branches', { cause: error }));
+        return isTransactionOnlySuperseded(transaction) ? 'aborted' : 'failed';
+    }
+
+    if (!loaded) {
+        return isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed';
+    }
+    const durabilityPending = projectStore.value?.identityPersistencePending === true;
+    if (isTransactionOnlySuperseded(transaction)) {
+        return 'aborted';
+    }
+    if (requireDurable && durabilityPending) {
+        return 'failed';
+    }
+    try {
+        await writeProjectJson(JSON.stringify(data));
+    } catch (error) {
+        logger.warn('Failed to publish active project JSON:', error);
+    }
+    await forgetPreviousProjectFolder(
+        data.meta.projectId,
+        'Project opened, but this browser could not update its startup folder.'
+    );
+    return 'committed';
+}
+
 export async function loadRecentProject(
     key: string,
     {
@@ -246,6 +353,42 @@ export async function loadRecentProject(
 
     if (shouldProceed !== undefined && !shouldProceed()) {
         return 'aborted';
+    }
+
+    let branchResult: ParseRecentProjectBranchesResult;
+    try {
+        branchResult = await readRecentProjectBranches(key);
+    } catch (error) {
+        logger.error(new Error('Failed to read recent project branches', { cause: error }));
+        transaction.abandon();
+        return isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed';
+    }
+
+    if (branchResult.status === 'too-new') {
+        const superseded = isTransitionSuperseded(transaction, shouldProceed);
+        transaction.abandon();
+        if (superseded) {
+            return 'aborted';
+        }
+        logger.warn(`Newer project branches version (${branchResult.version}) for key: ${key}`);
+        notifyUser(getNewerProjectVersionMessage(), 'error');
+        return 'newer-version';
+    }
+    if (branchResult.status === 'invalid') {
+        logger.error(new Error(`Invalid recent project branches for key ${key}: ${branchResult.reason}`));
+        transaction.abandon();
+        return isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed';
+    }
+    if (branchResult.status === 'ok') {
+        return loadMultiBranchRecentProject({
+            key,
+            data,
+            record: branchResult.record,
+            transaction,
+            outgoingProject,
+            requireDurable,
+            shouldProceed,
+        });
     }
 
     let result: Awaited<ReturnType<typeof replaceProjectData>>;

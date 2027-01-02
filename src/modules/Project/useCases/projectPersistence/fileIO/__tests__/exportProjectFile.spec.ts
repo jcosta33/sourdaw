@@ -41,7 +41,11 @@ const captureExternalPluginStatesMock = vi.hoisted(() =>
     )
 );
 const agentProjectRepairStateStoreMock = vi.hoisted((): { value: unknown } => ({ value: null }));
-const branchStoreValue = vi.hoisted(() => ({ activeBranchId: 'main' }));
+const branchStoreValue = vi.hoisted(
+    (): { activeBranchId: string; branches?: { branchId: string; name: string }[] } => ({
+        activeBranchId: 'main',
+    })
+);
 const projectState = vi.hoisted(() => ({
     projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
     name: 'P',
@@ -263,6 +267,7 @@ describe('exportProjectFile', () => {
         });
         agentProjectRepairStateStoreMock.value = null;
         branchStoreValue.activeBranchId = 'main';
+        delete branchStoreValue.branches;
         projectState.projectId = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa';
         projectState.name = 'P';
         projectState.createdAt = 1;
@@ -638,5 +643,36 @@ describe('exportProjectFile', () => {
             cause: tooLarge,
         });
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(TOO_LARGE, 'error');
+    });
+
+    it('warns in the singular when one other branch exists', async () => {
+        branchStoreValue.activeBranchId = 'dub';
+        branchStoreValue.branches = [
+            { branchId: 'main', name: 'Main' },
+            { branchId: 'dub', name: 'Dub' },
+        ];
+
+        await expect(exportProjectFile()).resolves.toBe('written');
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Project exported to "P.sourdaw", but only the open branch "Dub" was exported — 1 other branch was not included.',
+            'warning'
+        );
+    });
+
+    it('warns in the plural when multiple other branches exist', async () => {
+        branchStoreValue.activeBranchId = 'main';
+        branchStoreValue.branches = [
+            { branchId: 'main', name: 'Main' },
+            { branchId: 'dub', name: 'Dub' },
+            { branchId: 'live', name: 'Live' },
+        ];
+
+        await expect(exportProjectFile()).resolves.toBe('written');
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Project exported to "P.sourdaw", but only the open branch "Main" was exported — 2 other branches were not included.',
+            'warning'
+        );
     });
 });

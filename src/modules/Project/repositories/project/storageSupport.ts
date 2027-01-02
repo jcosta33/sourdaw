@@ -113,6 +113,13 @@ async function runTransaction<Result>(
     });
 }
 
+function idbReadValue(key: string): Promise<unknown> {
+    return runTransaction<unknown>('readonly', (store) => {
+        const request = store.get(key);
+        return () => request.result;
+    });
+}
+
 function idbRead(key: string): Promise<string | null> {
     return runTransaction<string | null>('readonly', (store) => {
         const request = store.get(key);
@@ -134,6 +141,21 @@ async function idbGet(key: string): Promise<string | null> {
 function idbPut(key: string, value: string): Promise<void> {
     return runTransaction<void>('readwrite', (store) => {
         store.put(value, key);
+        return () => undefined;
+    });
+}
+
+function idbPutBatch(
+    writes: readonly { key: string; value: unknown }[],
+    deletes: readonly string[] = []
+): Promise<void> {
+    return runTransaction<void>('readwrite', (store) => {
+        for (const write of writes) {
+            store.put(write.value, write.key);
+        }
+        for (const key of deletes) {
+            store.delete(key);
+        }
         return () => undefined;
     });
 }
@@ -192,7 +214,9 @@ const storageSupport = {
     listIndexedDbRecords: idbListRecords,
     primaryKey: ACTIVE_PROJECT_KEY,
     putIndexedDb: idbPut,
+    putIndexedDbBatch: idbPutBatch,
     readIndexedDbOrThrow: idbRead,
+    readIndexedDbValueOrThrow: idbReadValue,
     setCachedJson,
 };
 
