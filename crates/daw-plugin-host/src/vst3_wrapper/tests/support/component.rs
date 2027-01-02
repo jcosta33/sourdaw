@@ -662,7 +662,9 @@ pub(in crate::vst3_wrapper::tests) unsafe fn fake_process(
                     continue;
                 }
                 // SAFETY: `row < data.numOutputs` within the host's live array.
-                let output = unsafe { &*data.outputs.add(row) };
+                let output_ptr = unsafe { data.outputs.add(row) };
+                // SAFETY: `output_ptr` addresses a readable `AudioBusBuffers` entry.
+                let output = unsafe { &*output_ptr };
                 // SAFETY: 32-bit sample arm for an active bus.
                 let out_buffers = unsafe { output.__field0.channelBuffers32 };
                 if out_buffers.is_null() {
@@ -671,13 +673,17 @@ pub(in crate::vst3_wrapper::tests) unsafe fn fake_process(
                 let channels = (output.numChannels.max(0) as usize).min(channel_values.len());
                 for (channel, value) in channel_values.iter().copied().enumerate().take(channels) {
                     // SAFETY: `channel < output.numChannels`.
-                    let target = unsafe { *out_buffers.add(channel) };
+                    let slot = unsafe { out_buffers.add(channel) };
+                    // SAFETY: `slot` addresses an initialized channel pointer entry.
+                    let target = unsafe { *slot };
                     if target.is_null() {
                         continue;
                     }
                     for sample in 0..data.numSamples.max(0) as usize {
                         // SAFETY: `sample < data.numSamples` in host scratch.
-                        unsafe { *target.add(sample) = value };
+                        let dst = unsafe { target.add(sample) };
+                        // SAFETY: `dst` addresses a writable `f32` in the output buffer.
+                        unsafe { *dst = value };
                     }
                 }
             }

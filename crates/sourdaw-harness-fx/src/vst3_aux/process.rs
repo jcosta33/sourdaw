@@ -86,8 +86,9 @@ impl IAudioProcessorTrait for Vst3AuxInstrument {
             let count = unsafe { changes.getParameterCount() };
             for index in 0..count {
                 // SAFETY: `index` is below `count`.
-                let Some(queue) = (unsafe { ComRef::from_raw(changes.getParameterData(index)) })
-                else {
+                let raw_queue = unsafe { changes.getParameterData(index) };
+                // SAFETY: `raw_queue` is null or a queue owned by `changes`.
+                let Some(queue) = (unsafe { ComRef::from_raw(raw_queue) }) else {
                     continue;
                 };
                 // SAFETY: `queue` is live for this call.
@@ -171,12 +172,16 @@ impl IAudioProcessorTrait for Vst3AuxInstrument {
                 }
                 for (channel, factor) in factors.iter().enumerate() {
                     // SAFETY: `channel < factors.len() <= bus.numChannels`.
-                    let channel_ptr = unsafe { *table.add(channel) };
+                    let slot = unsafe { table.add(channel) };
+                    // SAFETY: `slot` points to an initialized channel pointer entry.
+                    let channel_ptr = unsafe { *slot };
                     if channel_ptr.is_null() {
                         continue;
                     }
                     // SAFETY: `frame < data.numSamples` in host scratch.
-                    unsafe { *channel_ptr.add(frame as usize) = level * factor };
+                    let sample = unsafe { channel_ptr.add(frame as usize) };
+                    // SAFETY: `sample` points to a writable `f32` in the output buffer.
+                    unsafe { *sample = level * factor };
                 }
             }
         }

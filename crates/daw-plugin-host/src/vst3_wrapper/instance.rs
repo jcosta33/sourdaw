@@ -365,6 +365,8 @@ pub(super) struct AuxOutputRollback {
     pub(super) row: usize,
     pub(super) slot: usize,
     pub(super) latency: u32,
+    pub(super) previous_aux_outputs:
+        [Option<super::wrapper::ActiveVst3AuxOutput>; super::wrapper::MAX_VST3_AUX_OUTPUTS],
 }
 
 fn create_component(

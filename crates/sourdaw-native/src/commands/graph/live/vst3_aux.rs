@@ -27,6 +27,7 @@ impl<'a> Vst3AuxOutputAdmission<'a> {
         runtime: &'a SharedHostedPlugin,
         ui: &'a dyn UiThread,
         source: &Vst3AuxSourcePayload,
+        retain_rows: Vec<usize>,
     ) -> Result<Self, GraphRefusal> {
         let visit = runtime
             .try_control_visit()
@@ -43,7 +44,7 @@ impl<'a> Vst3AuxOutputAdmission<'a> {
                         return Err(GraphRefusal::ClapAuxUnavailable);
                     }
                     plugin
-                        .prepare_vst3_aux_output_by_name(&port_name)
+                        .prepare_vst3_aux_output_by_name(&port_name, &retain_rows)
                         .map_err(|error| GraphRefusal::Vst3AuxSetup(error.to_string()))?
                         .ok_or(GraphRefusal::ClapAuxUnavailable)
                 },
@@ -174,9 +175,21 @@ pub(in crate::commands::graph) fn prepare_vst3_aux_output<'a>(
     runtime: &'a SharedHostedPlugin,
     ui: Option<&'a dyn UiThread>,
     source: &Vst3AuxSourcePayload,
+    working: &GraphRegistry,
 ) -> Result<Vst3AuxOutputAdmission<'a>, GraphRefusal> {
     let ui = ui.ok_or(GraphRefusal::ClapAuxUnavailable)?;
-    Vst3AuxOutputAdmission::begin(runtime, ui, source)
+    let retain_rows: Vec<usize> = working
+        .clap_aux_returns()
+        .iter()
+        .flatten()
+        .filter_map(|edge| match edge.route().binding {
+            AuxOutputBinding::Vst3 { token, .. } if token != 0 => {
+                Some(edge.route().port_id as usize)
+            }
+            _ => None,
+        })
+        .collect();
+    Vst3AuxOutputAdmission::begin(runtime, ui, source, retain_rows)
 }
 
 pub(in crate::commands::graph) fn revalidate_and_patch(

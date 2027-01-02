@@ -59,33 +59,37 @@ pub(in crate::commands::graph) const fn route_target_for(output: StripOutput) ->
     }
 }
 
-fn admit_aux_return_route(
+struct AuxReturnEndpoint<'a> {
     command: &'static str,
-    source_track_id: &str,
-    bus_id: &str,
-    device_id: &str,
-    instance_id: &str,
+    source_track_id: &'a str,
+    bus_id: &'a str,
+    device_id: &'a str,
+    instance_id: &'a str,
+}
+
+fn admit_aux_return_route(
+    endpoint: AuxReturnEndpoint<'_>,
     registry: &GraphRegistry,
     hosted: &HostedInstances,
     resolve: impl FnOnce(&HostedRuntime) -> Result<(u32, u64, AuxOutputBinding), GraphRefusal>,
 ) -> Result<AdmittedClapAuxReturns, GraphRefusal> {
     let track = registry
-        .strip(source_track_id)
+        .strip(endpoint.source_track_id)
         .filter(|track| track.kind() == StripKind::Track && track.contributes_audio())
         .ok_or(GraphRefusal::ClapAuxEndpoint)?;
     let bus = registry
-        .strip(bus_id)
+        .strip(endpoint.bus_id)
         .filter(|bus| bus.kind() == StripKind::Bus)
         .ok_or(GraphRefusal::ClapAuxEndpoint)?;
     let device = registry
-        .device(device_id)
+        .device(endpoint.device_id)
         .filter(|device| {
-            device.strip_id() == source_track_id && device.origin() == DeviceOrigin::Hosted
+            device.strip_id() == endpoint.source_track_id && device.origin() == DeviceOrigin::Hosted
         })
         .ok_or(GraphRefusal::ClapAuxEndpoint)?;
     let instance = hosted
         .instances
-        .get(instance_id)
+        .get(endpoint.instance_id)
         .filter(|instance| {
             instance.device.engine_plugin_id == device.native_effect_id()
                 && instance.device.chain_kind == DeviceKind::Generator
@@ -126,8 +130,8 @@ fn admit_aux_return_route(
     }
     if registry.would_cycle(track, bus.route_target()) {
         return Err(GraphRefusal::ClosesCycle {
-            command,
-            strip_id: source_track_id.to_owned(),
+            command: endpoint.command,
+            strip_id: endpoint.source_track_id.to_owned(),
         });
     }
     routes[destination] = Some(AdmittedClapAuxReturn::new(
@@ -154,11 +158,13 @@ pub(in crate::commands::graph) fn connect_clap_aux_return(
     hosted: &HostedInstances,
 ) -> Result<AdmittedClapAuxReturns, GraphRefusal> {
     admit_aux_return_route(
-        "connect-clap-aux-return",
-        source_track_id,
-        bus_id,
-        &source.device_id,
-        &source.instance_id,
+        AuxReturnEndpoint {
+            command: "connect-clap-aux-return",
+            source_track_id,
+            bus_id,
+            device_id: &source.device_id,
+            instance_id: &source.instance_id,
+        },
         registry,
         hosted,
         |plugin| {
@@ -186,11 +192,13 @@ pub(in crate::commands::graph) fn connect_vst3_aux_return(
     hosted: &HostedInstances,
 ) -> Result<AdmittedClapAuxReturns, GraphRefusal> {
     admit_aux_return_route(
-        "connect-vst3-aux-return",
-        source_track_id,
-        bus_id,
-        &source.device_id,
-        &source.instance_id,
+        AuxReturnEndpoint {
+            command: "connect-vst3-aux-return",
+            source_track_id,
+            bus_id,
+            device_id: &source.device_id,
+            instance_id: &source.instance_id,
+        },
         registry,
         hosted,
         |plugin| {

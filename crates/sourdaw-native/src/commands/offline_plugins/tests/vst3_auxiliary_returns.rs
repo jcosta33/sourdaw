@@ -194,11 +194,45 @@ fn native_vst3_auxiliary_returns_isolate_buses_and_survive_reordered_layouts() {
             output.render(1).expect("settle stop");
         };
 
-        // Invalid names and stale witnesses are refused before altering state.
+        // Invalid names, non-standalone batches, cycles, and stale witnesses are refused before altering state.
         refused(apply(vec![connect("return-a", "", witness)]));
         refused(apply(vec![connect("return-a", "Main", witness)]));
         refused(apply(vec![connect("return-a", "Missing", witness)]));
         refused(apply(vec![connect("return-a", "Mono Return", "stale")]));
+        let non_standalone = apply(vec![
+            connect("return-a", "Mono Return", witness),
+            write("return-a", "track-fader", 1.0),
+        ]);
+        refused(non_standalone.clone());
+        assert!(
+            non_standalone["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("after the native topology has settled"),
+            "{non_standalone}"
+        );
+
+        applied(apply(vec![json!({
+            "kind": "set-track-output",
+            "trackId": "return-a",
+            "target": { "kind": "bus", "busId": "upstream" }
+        })]));
+        output.render(1).expect("settle reverse edge");
+        let cycle = apply(vec![connect("return-a", "Mono Return", witness)]);
+        refused(cycle.clone());
+        assert!(
+            cycle["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("cycle"),
+            "{cycle}"
+        );
+        applied(apply(vec![json!({
+            "kind": "set-track-output",
+            "trackId": "return-a",
+            "target": { "kind": "master" }
+        })]));
+        output.render(1).expect("restore return-a master output");
 
         let conn_a = apply(vec![connect("return-a", "Mono Return", witness)]);
         applied(conn_a.clone());
@@ -211,6 +245,22 @@ fn native_vst3_auxiliary_returns_isolate_buses_and_survive_reordered_layouts() {
             .to_owned();
         applied(conn_b.clone());
         output.render(1).expect("settle return-b");
+
+        // Rolling disconnect is refused while stopped.
+        let stopped_live_disconnect = apply(vec![json!({
+            "kind": "disconnect-live-vst3-aux-return",
+            "busId": "return-a",
+            "engineIncarnation": incarnation,
+            "connectedBatch": conn_a["admittedBatch"]
+        })]);
+        refused(stopped_live_disconnect.clone());
+        assert!(
+            stopped_live_disconnect["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("Try disconnecting"),
+            "{stopped_live_disconnect}"
+        );
 
         // Duplicate port and 3rd bus capacity refusals.
         refused(apply(vec![connect("spare", "Mono Return", witness)]));
@@ -284,6 +334,29 @@ fn native_vst3_auxiliary_returns_isolate_buses_and_survive_reordered_layouts() {
         output.service_owner_commands();
         let _ = assert_no_alloc::assert_no_alloc(|| output.render_pcm(BLOCK))
             .expect("render rolling block 0");
+        let while_playing = apply(vec![connect("spare", "Mono Return", witness)]);
+        refused(while_playing.clone());
+        assert!(
+            while_playing["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("settled stopped transport"),
+            "{while_playing}"
+        );
+        let wrong_batch = apply(vec![json!({
+            "kind": "disconnect-live-vst3-aux-return",
+            "busId": "return-a",
+            "engineIncarnation": incarnation,
+            "connectedBatch": conn_a["admittedBatch"].as_u64().unwrap() + 999
+        })]);
+        refused(wrong_batch.clone());
+        assert!(
+            wrong_batch["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("stale or unavailable"),
+            "{wrong_batch}"
+        );
         let rolling_remove = apply(vec![json!({
             "kind": "disconnect-live-vst3-aux-return",
             "busId": "return-a",

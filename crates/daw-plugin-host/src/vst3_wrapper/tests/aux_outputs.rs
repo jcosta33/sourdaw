@@ -123,12 +123,12 @@ fn aux_outputs_isolate_main_mono_and_stereo_signals_and_zero_alloc_on_audio_thre
     let mut wrapper = load(&state, INSTRUMENT_CID);
 
     let mono_prep = wrapper
-        .prepare_aux_output_by_name("Mono Return")
+        .prepare_aux_output_by_name("Mono Return", &[])
         .expect("prepare mono aux")
         .expect("mono aux available");
     let mono_binding = mono_prep.binding();
     let stereo_prep = wrapper
-        .prepare_aux_output_by_name("Return B")
+        .prepare_aux_output_by_name("Return B", &[mono_prep.row()])
         .expect("prepare stereo aux")
         .expect("stereo aux available");
     let stereo_binding = stereo_prep.binding();
@@ -239,4 +239,69 @@ fn aux_outputs_isolate_main_mono_and_stereo_signals_and_zero_alloc_on_audio_thre
     assert!(invalid);
     assert!(stereo_l.iter().all(|s| *s == 0.0));
     assert!(stereo_r.iter().all(|s| *s == 0.0));
+}
+
+#[test]
+fn aux_outputs_release_displaced_slots_and_discard_restores_previous_buses() {
+    let state = FakeState::with_buses(
+        Vec::new(),
+        vec![
+            FakeBus::main(SpeakerArr::kStereo),
+            FakeBus::aux(SpeakerArr::kMono),
+            FakeBus::aux(SpeakerArr::kStereo),
+            FakeBus::aux(SpeakerArr::kStereo),
+        ],
+    );
+    state.event_input_buses.store(1, Ordering::Release);
+    *state.custom_output_names.lock().unwrap() = vec![
+        Some("Main"),
+        Some("Aux 1"),
+        Some("Aux 2"),
+        Some("Aux 3"),
+    ];
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+
+    let aux1 = wrapper
+        .prepare_aux_output_by_name("Aux 1", &[])
+        .expect("prepare Aux 1")
+        .expect("Aux 1 available");
+    let aux1_token = aux1.binding().token;
+    let aux2 = wrapper
+        .prepare_aux_output_by_name("Aux 2", &[aux1.row()])
+        .expect("prepare Aux 2")
+        .expect("Aux 2 available");
+    let aux2_row = aux2.row();
+    let aux2_token = aux2.binding().token;
+    assert_eq!(
+        state.active_buses(BusDirections_::kOutput as int32),
+        vec![true, true, true, false]
+    );
+    assert!(wrapper.has_aux_output(aux1_token));
+    assert!(wrapper.has_aux_output(aux2_token));
+
+    // Preparing Aux 3 while retaining Aux 2 displaces Aux 1.
+    let aux3 = wrapper
+        .prepare_aux_output_by_name("Aux 3", &[aux2_row])
+        .expect("prepare Aux 3")
+        .expect("Aux 3 available");
+    let aux3_token = aux3.binding().token;
+    assert_eq!(
+        state.active_buses(BusDirections_::kOutput as int32),
+        vec![true, false, true, true]
+    );
+    assert!(!wrapper.has_aux_output(aux1_token));
+    assert!(wrapper.has_aux_output(aux2_token));
+    assert!(wrapper.has_aux_output(aux3_token));
+
+    // Discarding Aux 3 restores Aux 1 + Aux 2 cleanly.
+    wrapper
+        .discard_aux_output(aux3)
+        .expect("discard Aux 3");
+    assert_eq!(
+        state.active_buses(BusDirections_::kOutput as int32),
+        vec![true, true, true, false]
+    );
+    assert!(wrapper.has_aux_output(aux1_token));
+    assert!(wrapper.has_aux_output(aux2_token));
+    assert!(!wrapper.has_aux_output(aux3_token));
 }

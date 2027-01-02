@@ -367,7 +367,7 @@ fn admit_live_batch(
                 Err(reason) => return batch_reply(&GraphApplyResultPayload::rejected(reason.to_string()).reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch))),
             };
             aux_runtime = runtime;
-            prepared_vst3_aux = match vst3_aux::prepare_vst3_aux_output(&aux_runtime, detector_ui, &source) {
+            prepared_vst3_aux = match vst3_aux::prepare_vst3_aux_output(&aux_runtime, detector_ui, &source, &working) {
                 Ok(admission) => Some(admission),
                 Err(reason) => return batch_reply(&GraphApplyResultPayload::rejected(reason.to_string()).reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch))),
             };

@@ -18,7 +18,7 @@ use crate::traits::{
     ClapDetectorBinding, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterOrigin,
     HostParameterUpdate, HostTransport, HostedAuxOutputBinding, HostedAuxOutputs,
     HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
-    PluginHostRequestNotifier, ProcessMode, ProcessingGate, ServiceChange, SharedEditorWindow,
+    PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
     Vst3AuxOutputOption, Vst3LiveAudioPortId,
 };
 use crate::vst3_wrapper::{PreparedVst3AuxOutput, PreparedVst3Detector, Vst3Wrapper};
@@ -152,10 +152,11 @@ impl HostedRuntime {
     pub fn prepare_vst3_aux_output_by_name(
         &mut self,
         port_name: &str,
+        retain_rows: &[usize],
     ) -> Result<Option<PreparedVst3AuxOutput>, PluginError> {
         match self {
             Self::Clap(_) => Ok(None),
-            Self::Vst3(plugin) => Ok(plugin.prepare_aux_output_by_name(port_name)?),
+            Self::Vst3(plugin) => Ok(plugin.prepare_aux_output_by_name(port_name, retain_rows)?),
         }
     }
 
