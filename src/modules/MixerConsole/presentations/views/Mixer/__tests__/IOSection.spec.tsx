@@ -594,9 +594,7 @@ describe('IOSection', () => {
 
         render(<IOSection track={bus} />);
         fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
-        fireEvent.click(
-            await screen.findByRole('menuitem', { name: 'Keys / VST3 Harness / Mono Return (1 channel)' })
-        );
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Keys / VST3 Harness / Mono Return (1 channel)' }));
         expect(listVst3AuxOutputs).toHaveBeenNthCalledWith(2, 'loaded-vst3');
 
         await act(async () => recheck.resolve({ outputs: [{ ...port, layoutWitness: '58' }], reason: null }));
@@ -695,26 +693,27 @@ describe('IOSection', () => {
                 externalInstanceId: 'loaded-vst3',
             };
             const bus = createTrack({ id: 'bus-1', name: 'Bus', kind: 'bus' });
+            const scannedPlugins = format
+                ? [
+                      {
+                          id: 'vst3-harness',
+                          name: 'VST3 Harness',
+                          vendor: 'Fixture',
+                          format,
+                          category: 'Instrument',
+                          path: '/plugins/harness.vst3',
+                          version: '1.0',
+                          descriptor_id: 'vst3-harness-desc',
+                          num_inputs: 0,
+                          num_outputs: 4,
+                          num_parameters: 0,
+                          has_custom_ui: false,
+                      },
+                  ]
+                : [];
             pluginScanStore.set({
                 ...defaultPluginScanState,
-                scannedPlugins: format
-                    ? [
-                          {
-                              id: 'vst3-harness',
-                              name: 'VST3 Harness',
-                              vendor: 'Fixture',
-                              format,
-                              category: 'Instrument',
-                              path: '/plugins/harness.vst3',
-                              version: '1.0',
-                              descriptor_id: 'vst3-harness-desc',
-                              num_inputs: 0,
-                              num_outputs: 4,
-                              num_parameters: 0,
-                              has_custom_ui: false,
-                          },
-                      ]
-                    : [],
+                scannedPlugins,
             });
             const tracks = [{ ...source, devices: [device] }, bus];
             mocks.tracks = tracks;

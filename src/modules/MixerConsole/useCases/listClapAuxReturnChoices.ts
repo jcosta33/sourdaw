@@ -20,10 +20,7 @@ type Choice = {
 };
 
 function isVst3Device(device: Device): boolean {
-    const scannedFormat = findScannedPluginForDevice(
-        device,
-        pluginScanStore.value?.scannedPlugins ?? []
-    )?.format;
+    const scannedFormat = findScannedPluginForDevice(device, pluginScanStore.value?.scannedPlugins ?? [])?.format;
     const format = scannedFormat ?? parsePortablePluginId(device.externalPluginPortableId)?.format;
     return format?.toLowerCase() === 'vst3';
 }

@@ -233,6 +233,7 @@ describe('VST3 auxiliary return history and persistence', () => {
         const baseImportData = {
             version: 3,
             meta: {
+                projectId: '12345678-1234-4234-8234-123456789abc',
                 name: 'VST3 Return Song',
                 createdAt: 0,
                 updatedAt: 0,

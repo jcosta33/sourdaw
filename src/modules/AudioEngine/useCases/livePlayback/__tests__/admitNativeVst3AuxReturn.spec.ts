@@ -251,7 +251,7 @@ describe('VST3 auxiliary return live admission, disconnect, and offline refusal'
             runtimeRevision: 3,
             reports: [],
         }));
-        nativeLiveGraphSession.backend = backend as NonNullable<typeof nativeLiveGraphSession.backend>;
+        nativeLiveGraphSession.backend = backend;
         nativeLiveGraphSession.rolling = false;
         nativeClapAuxReturnStatusStore.set({
             return: {
@@ -292,7 +292,7 @@ describe('VST3 auxiliary return live admission, disconnect, and offline refusal'
             engineIncarnation: ENGINE_INCARNATION,
             reports: [],
         }));
-        nativeLiveGraphSession.backend = backend as NonNullable<typeof nativeLiveGraphSession.backend>;
+        nativeLiveGraphSession.backend = backend;
         nativeLiveGraphSession.rolling = true;
         transportStore.set({ ...defaultTransportState, isPlaying: true });
         const status = {

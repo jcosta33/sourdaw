@@ -438,11 +438,7 @@ function rebasePendingClapAuxReturns(input: {
     const presenceRoutes =
         input.baseDocumentPresence !== undefined ? sanitize(input.baseDocumentPresence.slot).routesByBusId : undefined;
     const rebased: Record<string, ClapAuxReturn> = {};
-    const busIds = new Set([
-        ...Object.keys(baseRoutes),
-        ...Object.keys(hydratedRoutes),
-        ...Object.keys(pendingRoutes),
-    ]);
+    const busIds = new Set([...Object.keys(baseRoutes), ...Object.keys(hydratedRoutes), ...Object.keys(pendingRoutes)]);
     for (const busId of busIds) {
         const resolved = resolveRebasedRoute({
             busId,
