@@ -1,3 +1,5 @@
+import { type FrequencyBand } from '../models/MixComparisonTypes';
+
 /**
  * Pure audio-signal helpers used by `analyzeMix`. Owned by AudioAnalysis
  * (previously sourced from AiRuntime); moving them here breaks the
@@ -7,57 +9,33 @@
 export const SILENCE_FLOOR_DB = -100;
 
 /**
- * Where a measurement came from. The analysers are read as instantaneous
- * snapshots; a verdict produced from one is only as good as that snapshot, so
- * the provenance travels with every result instead of being implied.
+ * Where a measurement came from. Mix analysis renders the arrangement offline
+ * over a stated range so verdicts are deterministic and reproducible.
  */
-export type MixEvidenceProvenance = 'live-analyser-snapshot';
+export type MixEvidenceProvenance = 'offline-render';
+
+export type MixMeasurementRange = {
+    startBeat: number;
+    endBeat: number;
+    durationSeconds: number;
+    truncated: boolean;
+};
 
 /**
- * Whether the snapshot carried enough program evidence to advise on. Silence is
- * a measured state (peak and RMS land exactly on the floor), not a healthy
- * mix, so it is reported as insufficient instead of being advised on.
+ * Whether the offline render carried enough program evidence to advise on.
+ * Silence, empty arrangements, and interrupted renders are reported explicitly
+ * as insufficient instead of being advised on.
  */
 export type MixEvidenceStatus =
-    | { availability: 'measured'; provenance: MixEvidenceProvenance }
+    | { availability: 'measured'; provenance: MixEvidenceProvenance; range: MixMeasurementRange }
     | {
           availability: 'insufficient';
-          reason: 'audio-context-suspended' | 'no-signal';
+          reason: 'no-clips' | 'no-signal' | 'render-busy' | 'render-failed' | 'stale-revision';
           provenance: MixEvidenceProvenance;
+          range: MixMeasurementRange | null;
       };
 
-function linearToDb(linear: number): number {
-    if (linear <= 0) {
-        return SILENCE_FLOOR_DB;
-    }
-    return 20 * Math.log10(linear);
-}
-
-export type LevelReading = { peakDb: number; rmsDb: number };
-
-export function readLevels(analyser: AnalyserNode): LevelReading {
-    const data = new Float32Array(analyser.frequencyBinCount);
-    analyser.getFloatTimeDomainData(data);
-
-    let peak = 0;
-    let sumSquares = 0;
-
-    for (let index = 0; index < data.length; index++) {
-        const sample = data[index]!;
-        const abs = Math.abs(sample);
-        if (abs > peak) {
-            peak = abs;
-        }
-        sumSquares += sample * sample;
-    }
-
-    const rms = Math.sqrt(sumSquares / data.length);
-
-    return {
-        peakDb: linearToDb(peak),
-        rmsDb: linearToDb(rms),
-    };
-}
+export type LevelReading = { peakDb: number; rmsDb: number; loudnessLufs: number | null };
 
 export type FrequencyBands = {
     sub: number | null;
@@ -68,71 +46,49 @@ export type FrequencyBands = {
     high: number | null;
 };
 
-const BAND_RANGES: Array<{ key: keyof FrequencyBands; low: number; high: number }> = [
-    { key: 'sub', low: 20, high: 60 },
-    { key: 'bass', low: 60, high: 250 },
-    { key: 'lowMid', low: 250, high: 500 },
-    { key: 'mid', low: 500, high: 2000 },
-    { key: 'highMid', low: 2000, high: 6000 },
-    { key: 'high', low: 6000, high: 20000 },
+const TOTAL_OCTAVE_SPAN = Math.log2(20000 / 20);
+
+const PINK_BAND_OCTAVES: ReadonlyArray<{
+    key: keyof FrequencyBands;
+    octaves: number;
+    energy: (bandEnergy: Readonly<Record<FrequencyBand, number>>) => number;
+}> = [
+    { key: 'sub', octaves: Math.log2(60 / 20), energy: (b) => b.sub },
+    { key: 'bass', octaves: Math.log2(250 / 60), energy: (b) => b.bass },
+    { key: 'lowMid', octaves: Math.log2(500 / 250), energy: (b) => b['low-mid'] },
+    { key: 'mid', octaves: Math.log2(2000 / 500), energy: (b) => b.mid },
+    { key: 'highMid', octaves: Math.log2(8000 / 2000), energy: (b) => b['high-mid'] + b.presence },
+    { key: 'high', octaves: Math.log2(20000 / 8000), energy: (b) => b.air },
 ];
 
 /**
- * Aggregate one FFT frame into the advertised bands.
- *
- * Each bin is attributed by its center frequency to at most one band
- * (`low <= center < high`), so a bin can never feed two bands' advice. A band
- * with no attributable bin is unresolvable at this analyser's frequency
- * resolution — reported as `null` (unavailable), never as a number invented
- * from a neighboring band's bin. A band with attributable bins but no energy is
- * measured silence and reads the finite floor.
+ * Calibrate per-band energy shares against an ideal pink-noise (-3 dB/octave)
+ * spectrum anchored at `referenceRmsDb`. Equal energy per octave reads flat
+ * across all six bands so neutral pink noise produces ~0 dB band deltas.
  */
-export function readFrequencyBalance(analyser: AnalyserNode): FrequencyBands {
-    const binCount = analyser.frequencyBinCount;
-    const data = new Float32Array(binCount);
-    analyser.getFloatFrequencyData(data);
-
-    const sampleRate = analyser.context.sampleRate;
-    const binWidth = sampleRate / (binCount * 2);
-
-    const powerSums: Record<keyof FrequencyBands, number> = {
-        sub: 0,
-        bass: 0,
-        lowMid: 0,
-        mid: 0,
-        highMid: 0,
-        high: 0,
-    };
-    const binCounts: Record<keyof FrequencyBands, number> = {
-        sub: 0,
-        bass: 0,
-        lowMid: 0,
-        mid: 0,
-        highMid: 0,
-        high: 0,
-    };
-
-    // Bin 0 is DC and is never attributed, so a band can only speak for bins
-    // that actually lie inside its advertised range.
-    for (let i = 1; i < binCount; i++) {
-        const centerHz = i * binWidth;
-        const band = BAND_RANGES.find((range) => centerHz >= range.low && centerHz < range.high);
-        if (!band) {
-            continue;
-        }
-        const dbVal = data[i] ?? SILENCE_FLOOR_DB;
-        powerSums[band.key] += Number.isFinite(dbVal) ? 10 ** (dbVal / 10) : 0;
-        binCounts[band.key] += 1;
+export function computePinkNormalizedBands(
+    bandEnergy: Readonly<Record<FrequencyBand, number>> | null,
+    referenceRmsDb: number
+): FrequencyBands {
+    if (bandEnergy === null) {
+        return {
+            sub: null,
+            bass: null,
+            lowMid: null,
+            mid: null,
+            highMid: null,
+            high: null,
+        };
     }
 
     const bands = {} as FrequencyBands;
-    for (const { key } of BAND_RANGES) {
-        if (binCounts[key] === 0) {
-            bands[key] = null;
-        } else if (powerSums[key] === 0) {
+    for (const { key, octaves, energy } of PINK_BAND_OCTAVES) {
+        const share = energy(bandEnergy);
+        const pinkShare = octaves / TOTAL_OCTAVE_SPAN;
+        if (!Number.isFinite(share) || share <= 0) {
             bands[key] = SILENCE_FLOOR_DB;
         } else {
-            bands[key] = 10 * Math.log10(powerSums[key] / binCounts[key]);
+            bands[key] = Math.max(SILENCE_FLOOR_DB, referenceRmsDb + 10 * Math.log10(share / pinkShare));
         }
     }
 
@@ -144,6 +100,7 @@ export type TrackLevelSummary = {
     trackName: string;
     peakDb: number;
     rmsDb: number;
+    loudnessLufs: number | null;
     isMuted: boolean;
     isSoloed: boolean;
     isClipping: boolean;
@@ -154,6 +111,24 @@ export type MixIssue = {
     category: 'level' | 'frequency' | 'stereo' | 'dynamics';
     message: string;
     trackId?: string;
+};
+
+type InsufficientReason = Extract<MixEvidenceStatus, { availability: 'insufficient' }>['reason'];
+
+const INSUFFICIENT_ISSUE_MESSAGES: Record<InsufficientReason, string> = {
+    'no-clips': 'No clips in the arrangement — no mix evidence was measured',
+    'no-signal': 'No signal rendered over the measured range — the mix is silent or muted',
+    'render-busy': 'Offline renderer is busy — no mix evidence was measured',
+    'render-failed': 'Offline mix render failed — no mix evidence was measured',
+    'stale-revision': 'Project changed during offline measurement — no mix evidence was measured',
+};
+
+const INSUFFICIENT_SUGGESTIONS: Record<InsufficientReason, string> = {
+    'no-clips': 'Add audio or MIDI clips to the arrangement before asking for mix advice',
+    'no-signal': 'Check track mutes, solo state, and clip levels over the measured range before asking for mix advice',
+    'render-busy': 'Wait for the active render or export to finish, then refresh mix analysis',
+    'render-failed': 'Verify track routing and audio sources, then refresh mix analysis',
+    'stale-revision': 'Refresh mix analysis once edits finish to measure the current project',
 };
 
 export type DetectIssuesInput = {
@@ -170,10 +145,7 @@ export function detectIssues({ masterLevels, bands, trackLevels, status }: Detec
         issues.push({
             severity: 'info',
             category: 'level',
-            message:
-                status.reason === 'audio-context-suspended'
-                    ? 'The audio engine is not running — no mix evidence was measured'
-                    : 'No signal measured at the master output — playback is stopped or the section is silent',
+            message: INSUFFICIENT_ISSUE_MESSAGES[status.reason],
         });
         return issues;
     }
@@ -183,7 +155,7 @@ export function detectIssues({ masterLevels, bands, trackLevels, status }: Detec
             issues.push({
                 severity: 'critical',
                 category: 'level',
-                message: `${tl.trackName} is clipping at ${tl.peakDb.toFixed(1)} dB`,
+                message: `${tl.trackName} is clipping at ${tl.peakDb.toFixed(1)} dBTP`,
                 trackId: tl.trackId,
             });
         }
@@ -193,7 +165,7 @@ export function detectIssues({ masterLevels, bands, trackLevels, status }: Detec
         issues.push({
             severity: 'warning',
             category: 'level',
-            message: `Master peak is ${masterLevels.peakDb.toFixed(1)} dB — low headroom`,
+            message: `Master true peak is ${masterLevels.peakDb.toFixed(1)} dBTP — low headroom`,
         });
     }
 
@@ -269,11 +241,7 @@ export function generateSuggestions({
     const suggestions: string[] = [];
 
     if (status.availability === 'insufficient') {
-        suggestions.push(
-            status.reason === 'audio-context-suspended'
-                ? 'Start the audio engine so the analyser can measure real output before asking for mix advice'
-                : 'Start playback (or audition a loud enough section) so the analyser has program material to measure'
-        );
+        suggestions.push(INSUFFICIENT_SUGGESTIONS[status.reason]);
         return suggestions;
     }
 
@@ -287,7 +255,7 @@ export function generateSuggestions({
     if (masterLevels.peakDb > -3) {
         const reduction = masterLevels.peakDb + 6;
         suggestions.push(
-            `Master is hot at ${masterLevels.peakDb.toFixed(1)} dB — reduce by ${reduction.toFixed(1)} dB to leave headroom for mastering`
+            `Master is hot at ${masterLevels.peakDb.toFixed(1)} dBTP — reduce by ${reduction.toFixed(1)} dB to leave headroom for mastering`
         );
     }
 
@@ -300,11 +268,11 @@ export function generateSuggestions({
     }
 
     if (bands.highMid !== null && bands.mid !== null && bands.highMid - bands.mid > 6) {
-        suggestions.push('Consider a gentle cut around 2–6 kHz on bright tracks to tame harshness');
+        suggestions.push('Consider a gentle cut around 2–8 kHz on bright tracks to tame harshness');
     }
 
-    // The healthy verdict requires measured evidence: a snapshot that found no
-    // signal, or bands this analyser could not resolve, is never "good".
+    // The healthy verdict requires measured evidence: an insufficient render or
+    // unresolved band never earns a clean bill of health.
     if (issues.length === 0) {
         suggestions.push('Mix has good frequency balance and healthy levels');
     }

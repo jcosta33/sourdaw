@@ -13,7 +13,7 @@ Public surface: `useCases/index.ts` only; the module exports no stores, events o
 ## Key Subsystems
 
 - **`transformers/`**: Pure chroma extraction shared by dedicated workers and synchronous callers.
-- **`services/`**: Key classification, chroma flatness, key correlation profiles (`keyProfileCorrelation.ts`), spectral balance and level analyzers (`mixAnalysisHelpers.ts`, `readFrequencyBalance.ts`, `readLevels.ts`).
+- **`services/`**: Key classification, chroma flatness, key correlation profiles (`keyProfileCorrelation.ts`), spectral balance and level analyzers (`mixAnalysisHelpers.ts`).
 - **`repositories/`**: Remote stem separation and availability checks (`separateStems.ts`, `isStemSeparationAvailable.ts`).
 - **`models/`**: Feature metrics and pitch representations (`MixComparisonTypes.ts`, `PitchTypes.ts`).
 - **`handlers/`**: Production command handlers (`handleAnalyzeMix.ts`, `handleAudioToMidi.ts`, `handleAutoFixMix.ts`, `handleCompareToReference.ts`, `handleDetectKey.ts`, `handleDetectTempo.ts`).

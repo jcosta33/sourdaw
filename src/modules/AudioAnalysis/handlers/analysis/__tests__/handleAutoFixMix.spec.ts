@@ -71,6 +71,7 @@ function create_track_level(input: Partial<TrackLevel> & Pick<TrackLevel, 'track
         trackName: input.trackName ?? input.trackId,
         peakDb: input.peakDb ?? -10,
         rmsDb: input.rmsDb ?? -20,
+        loudnessLufs: input.loudnessLufs ?? -18,
         isMuted: input.isMuted ?? false,
         isSoloed: input.isSoloed ?? false,
         isClipping: input.isClipping ?? false,
@@ -83,13 +84,16 @@ type CreateAnalysisResultInput = {
     status?: AnalyzeMixOutput['status'];
 };
 
+const DEFAULT_RANGE = { startBeat: 0, endBeat: 16, durationSeconds: 8, truncated: false };
+
 function create_analysis_result(input: CreateAnalysisResultInput = {}): AnalyzeMixOutput {
     return {
         timestamp: 1,
-        status: input.status ?? { availability: 'measured', provenance: 'live-analyser-snapshot' },
+        status: input.status ?? { availability: 'measured', provenance: 'offline-render', range: DEFAULT_RANGE },
         overallLevel: {
             peakDb: -10,
             rmsDb: -20,
+            loudnessLufs: -18,
             ...input.overallLevel,
         },
         frequencyBalance: {
@@ -296,7 +300,12 @@ describe('handleAutoFixMix', () => {
             create_analysis_result({
                 trackLevels: [create_track_level({ trackId: 't1', isClipping: true, peakDb: 2 })],
                 overallLevel: { peakDb: -100 },
-                status: { availability: 'insufficient', reason: 'no-signal', provenance: 'live-analyser-snapshot' },
+                status: {
+                    availability: 'insufficient',
+                    reason: 'no-signal',
+                    provenance: 'offline-render',
+                    range: DEFAULT_RANGE,
+                },
             })
         );
 
@@ -327,7 +336,12 @@ describe('handleAutoFixMix', () => {
         vi.mocked(analyzeMix).mockResolvedValueOnce(
             create_analysis_result({
                 overallLevel: { peakDb: -100 },
-                status: { availability: 'insufficient', reason: 'no-signal', provenance: 'live-analyser-snapshot' },
+                status: {
+                    availability: 'insufficient',
+                    reason: 'no-signal',
+                    provenance: 'offline-render',
+                    range: DEFAULT_RANGE,
+                },
             })
         );
 

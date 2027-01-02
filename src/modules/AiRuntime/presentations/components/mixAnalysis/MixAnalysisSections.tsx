@@ -55,8 +55,8 @@ export const BAND_LABELS: Array<{ key: keyof MixAnalysis['frequencyBalance']; la
     { key: 'bass', label: 'Bass', range: '60–250 Hz' },
     { key: 'lowMid', label: 'Low-Mid', range: '250–500 Hz' },
     { key: 'mid', label: 'Mid', range: '500–2k Hz' },
-    { key: 'highMid', label: 'Hi-Mid', range: '2k–6k Hz' },
-    { key: 'high', label: 'High', range: '6k–20k Hz' },
+    { key: 'highMid', label: 'Hi-Mid', range: '2k–8k Hz' },
+    { key: 'high', label: 'High', range: '8k–20k Hz' },
 ];
 
 // ── FrequencyBar ────────────────────────────────────────────────────────
@@ -89,23 +89,44 @@ export const FrequencyBar = ({ label, range, db }: FrequencyBarProps): ReactElem
 
 // ── EvidenceStatus ──────────────────────────────────────────────────────
 
+type InsufficientReason = Extract<MixAnalysis['status'], { availability: 'insufficient' }>['reason'];
+
+const INSUFFICIENT_STATUS_MESSAGES: Record<InsufficientReason, string> = {
+    'no-clips': 'No clips in the arrangement — add audio or MIDI clips before analyzing.',
+    'no-signal': 'No signal was rendered over the measured range — check mutes or clip levels.',
+    'render-busy': 'Offline renderer is busy — wait for the active render to finish and refresh.',
+    'render-failed': 'Offline mix render failed — check track routing and refresh.',
+    'stale-revision': 'Project changed during measurement — refresh to measure the current mix.',
+};
+
+function formatBeat(beat: number): string {
+    return Number.isInteger(beat) ? String(beat) : beat.toFixed(1);
+}
+
 type EvidenceStatusProps = { status: MixAnalysis['status'] };
 
-export const EvidenceStatus = ({ status }: EvidenceStatusProps): ReactElement | null => {
-    if (status.availability !== 'insufficient') {
-        return null;
+export const EvidenceStatus = ({ status }: EvidenceStatusProps): ReactElement => {
+    if (status.availability === 'measured') {
+        const { range } = status;
+        return (
+            <div
+                role="status"
+                data-testid="mix-analysis-range"
+                className="rounded bg-surface-overlay px-2 py-1.5 text-[10px] text-muted-foreground"
+            >
+                Measured offline: beats {formatBeat(range.startBeat)}–{formatBeat(range.endBeat)} (
+                {range.durationSeconds.toFixed(1)} s){range.truncated ? ' (capped)' : ''}
+            </div>
+        );
     }
-    const message =
-        status.reason === 'audio-context-suspended'
-            ? 'The audio engine is not running — measurements are unavailable until it starts.'
-            : 'No signal was measured — start playback so the analyser hears the mix.';
+
     return (
         <div
             role="status"
             data-testid="mix-analysis-insufficient"
             className="rounded bg-surface-overlay px-2 py-1.5 text-[10px] text-[var(--color-state-warning)]"
         >
-            {message}
+            {INSUFFICIENT_STATUS_MESSAGES[status.reason]}
         </div>
     );
 };
@@ -115,14 +136,19 @@ export const EvidenceStatus = ({ status }: EvidenceStatusProps): ReactElement | 
 type OverallLevelProps = { level: MixAnalysis['overallLevel'] };
 
 export const OverallLevel = ({ level }: OverallLevelProps): ReactElement => (
-    <DawUtilitySection title="Master Level" detail="Peak and RMS at the current master output.">
+    <DawUtilitySection title="Master Level" detail="Offline loudness, true peak, and RMS over the measured range.">
         <DawUtilityMetric
-            label="Peak"
-            value={`${level.peakDb.toFixed(1)} dB`}
+            label="True Peak"
+            value={`${level.peakDb.toFixed(1)} dBTP`}
             startSlot={<DawStatusDot className={`mt-0.5 size-2.5 ${levelColor(level.peakDb)}`} />}
             valueClassName={`text-xs font-medium ${levelTextColor(level.peakDb)}`}
         >
-            <DawReadoutRow label="RMS" value={`${level.rmsDb.toFixed(1)} dB`} valueClassName="text-xs" />
+            <DawReadoutRow
+                label="Loudness"
+                value={level.loudnessLufs !== null ? `${level.loudnessLufs.toFixed(1)} LUFS` : '—'}
+                valueClassName="text-xs"
+            />
+            <DawReadoutRow label="RMS" value={`${level.rmsDb.toFixed(1)} dBFS`} valueClassName="text-xs" />
         </DawUtilityMetric>
     </DawUtilitySection>
 );
@@ -132,7 +158,7 @@ export const OverallLevel = ({ level }: OverallLevelProps): ReactElement => (
 type FrequencyBalanceProps = { bands: MixAnalysis['frequencyBalance'] };
 
 export const FrequencyBalance = ({ bands }: FrequencyBalanceProps): ReactElement => (
-    <DawUtilitySection title="Frequency Balance" detail="Broad-spectrum energy by band.">
+    <DawUtilitySection title="Frequency Balance" detail="Pink-noise-calibrated energy per octave by band.">
         <Stack gap={1.5}>
             {BAND_LABELS.map(({ key, label, range }) => (
                 <FrequencyBar key={key} label={label} range={range} db={bands[key]} />
@@ -174,7 +200,7 @@ export const TrackLevelsList = ({ trackLevels }: TrackLevelsListProps): ReactEle
                                 <span
                                     className={`text-[10px] font-mono ${tl.isClipping ? 'underline text-[var(--color-state-danger)]' : 'text-muted-foreground'}`}
                                 >
-                                    {tl.peakDb.toFixed(1)} dB
+                                    {tl.peakDb.toFixed(1)} dBTP
                                 </span>
                                 <DawStatusDot className={levelColor(tl.peakDb)} />
                             </Row>

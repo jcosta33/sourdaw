@@ -107,11 +107,26 @@ describe('MixAnalysisPanel', () => {
 
     it('should render analysis results when available', () => {
         mockState.result = {
-            status: { availability: 'measured', provenance: 'live-analyser-snapshot' },
-            overallLevel: -12,
-            frequencyBalance: [{ freq: 100, level: -20 }],
-            trackLevels: [{ trackId: 't1', level: -10 }],
-            issues: [{ severity: 'warning', message: 'Clipping detected' }],
+            status: {
+                availability: 'measured',
+                provenance: 'offline-render',
+                range: { startBeat: 0, endBeat: 16, durationSeconds: 8, truncated: false },
+            },
+            overallLevel: { peakDb: -6, rmsDb: -12, loudnessLufs: -14 },
+            frequencyBalance: { sub: -12, bass: -12, lowMid: -12, mid: -12, highMid: -12, high: -12 },
+            trackLevels: [
+                {
+                    trackId: 't1',
+                    trackName: 'Track 1',
+                    peakDb: -10,
+                    rmsDb: -18,
+                    loudnessLufs: -16,
+                    isMuted: false,
+                    isSoloed: false,
+                    isClipping: false,
+                },
+            ],
+            issues: [{ severity: 'warning', category: 'level', message: 'Clipping detected' }],
             suggestions: ['Reduce bass level'],
             timestamp: Date.now(),
         };
@@ -125,11 +140,15 @@ describe('MixAnalysisPanel', () => {
 
     it('should dispatch autoFixMix through executeUserAppAction when auto-fix button is clicked', () => {
         mockState.result = {
-            status: { availability: 'measured', provenance: 'live-analyser-snapshot' },
-            overallLevel: -12,
-            frequencyBalance: [],
+            status: {
+                availability: 'measured',
+                provenance: 'offline-render',
+                range: { startBeat: 0, endBeat: 16, durationSeconds: 8, truncated: false },
+            },
+            overallLevel: { peakDb: -6, rmsDb: -12, loudnessLufs: -14 },
+            frequencyBalance: { sub: -12, bass: -12, lowMid: -12, mid: -12, highMid: -12, high: -12 },
             trackLevels: [],
-            issues: [{ severity: 'warning', message: 'Test issue' }],
+            issues: [{ severity: 'warning', category: 'level', message: 'Test issue' }],
             suggestions: [],
             timestamp: Date.now(),
         };
@@ -145,13 +164,14 @@ describe('MixAnalysisPanel', () => {
             status: {
                 availability: 'insufficient',
                 reason: 'no-signal',
-                provenance: 'live-analyser-snapshot',
+                provenance: 'offline-render',
+                range: { startBeat: 0, endBeat: 16, durationSeconds: 8, truncated: false },
             },
-            overallLevel: -12,
+            overallLevel: { peakDb: -100, rmsDb: -100, loudnessLufs: null },
             frequencyBalance: { sub: null, bass: null, lowMid: null, mid: null, highMid: null, high: null },
             trackLevels: [],
-            issues: [{ severity: 'info', message: 'No signal measured' }],
-            suggestions: ['Start playback'],
+            issues: [{ severity: 'info', category: 'level', message: 'No signal measured' }],
+            suggestions: ['Check mutes'],
             timestamp: Date.now(),
         };
         render(<MixAnalysisPanel />);

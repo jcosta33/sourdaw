@@ -5,10 +5,12 @@ import { mixAnalysisStore } from '../../stores/mixAnalysisStore';
 import { beginMixAnalysis } from '../beginMixAnalysis';
 import { completeMixAnalysis } from '../completeMixAnalysis';
 
+const measuredRange = { startBeat: 0, endBeat: 16, durationSeconds: 8, truncated: false };
+
 const previous_result: MixAnalysis = {
     timestamp: 1,
-    status: { availability: 'measured', provenance: 'live-analyser-snapshot' },
-    overallLevel: { peakDb: -6, rmsDb: -12 },
+    status: { availability: 'measured', provenance: 'offline-render', range: measuredRange },
+    overallLevel: { peakDb: -6, rmsDb: -12, loudnessLufs: -14 },
     frequencyBalance: {
         sub: 0,
         bass: 0,
@@ -24,8 +26,8 @@ const previous_result: MixAnalysis = {
 
 const completed_result: MixAnalysis = {
     timestamp: 2,
-    status: { availability: 'measured', provenance: 'live-analyser-snapshot' },
-    overallLevel: { peakDb: -3, rmsDb: -9 },
+    status: { availability: 'measured', provenance: 'offline-render', range: measuredRange },
+    overallLevel: { peakDb: -3, rmsDb: -9, loudnessLufs: -11 },
     frequencyBalance: {
         sub: 1,
         bass: 2,
@@ -40,6 +42,7 @@ const completed_result: MixAnalysis = {
             trackName: 'Lead',
             peakDb: -3,
             rmsDb: -9,
+            loudnessLufs: -11,
             isMuted: false,
             isSoloed: false,
             isClipping: false,
