@@ -6082,6 +6082,7 @@ print('fixture passed')
             stepTimeout: number;
             expectedWith: Readonly<Record<string, unknown>> | undefined;
             nextStepName: string;
+            nonSoftStepName: string;
             softStepNames: readonly string[];
             allowedDownstreamIf: Readonly<Record<string, string>>;
         };
@@ -6094,6 +6095,7 @@ print('fixture passed')
                 stepTimeout: 4,
                 expectedWith: { 'persist-credentials': false },
                 nextStepName: 'Set up pnpm',
+                nonSoftStepName: 'Set up pnpm',
                 softStepNames: ['Checkout', 'Set up Node'],
                 allowedDownstreamIf: {},
             },
@@ -6104,6 +6106,7 @@ print('fixture passed')
                 stepTimeout: 4,
                 expectedWith: { 'persist-credentials': false },
                 nextStepName: 'Set up pnpm',
+                nonSoftStepName: 'Set up pnpm',
                 softStepNames: ['Checkout', 'Set up Node'],
                 allowedDownstreamIf: {
                     'Upload affected unit plan manifest': '${{ always() }}',
@@ -6118,6 +6121,7 @@ print('fixture passed')
                 stepTimeout: 4,
                 expectedWith: undefined,
                 nextStepName: 'Set up pnpm',
+                nonSoftStepName: 'Set up pnpm',
                 softStepNames: ['Checkout', 'Set up Node'],
                 allowedDownstreamIf: {},
             },
@@ -6128,6 +6132,7 @@ print('fixture passed')
                 stepTimeout: 4,
                 expectedWith: { 'persist-credentials': false },
                 nextStepName: 'Install ALSA development headers',
+                nonSoftStepName: 'Install ALSA development headers',
                 softStepNames: ['Checkout'],
                 allowedDownstreamIf: {},
             },
@@ -6138,6 +6143,7 @@ print('fixture passed')
                 stepTimeout: 2,
                 expectedWith: { 'persist-credentials': false },
                 nextStepName: 'Set up Node',
+                nonSoftStepName: 'Exercise checkpoint and native hooks',
                 softStepNames: ['Checkout'],
                 allowedDownstreamIf: {},
             },
@@ -6566,7 +6572,7 @@ print('fixture passed')
                 ).toThrow('without run or working-directory');
 
                 const secondSoftStep = mutateJobSteps(spec.jobId, (steps) => {
-                    stepNamed(steps, spec.nextStepName)['continue-on-error'] = true;
+                    stepNamed(steps, spec.nonSoftStepName)['continue-on-error'] = true;
                 });
                 expect(() => assertNoContinueOnError(secondSoftStep, localActions)).toThrow('continue-on-error');
                 expect(() => assertRemainingCheckoutBounds(secondSoftStep, spec)).toThrow('may soft-fail only');
