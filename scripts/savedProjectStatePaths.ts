@@ -437,10 +437,6 @@ export const SAVED_PROJECT_STATE_SURFACES: readonly SavedProjectStateSurface[] =
         scopes: ['persisted-state'],
     },
     {
-        matcher: { kind: 'prefix', value: 'src/modules/projectversioning/usecases/versioncontrol/tagging/' },
-        scopes: ['persisted-state'],
-    },
-    {
         matcher: { kind: 'exact', value: 'src/modules/projectversioning/models/projectversion.ts' },
         scopes: ['persisted-state'],
     },
@@ -461,13 +457,6 @@ export const SAVED_PROJECT_STATE_SURFACES: readonly SavedProjectStateSurface[] =
     {
         matcher: {
             kind: 'exact',
-            value: 'src/modules/projectversioning/usecases/versioncontrol/autosaveversion.ts',
-        },
-        scopes: ['persisted-state'],
-    },
-    {
-        matcher: {
-            kind: 'exact',
             value: 'src/modules/projectversioning/usecases/versioncontrol/snapshothelpers/capturesnapshot.ts',
         },
         scopes: ['persisted-state'],
@@ -476,13 +465,6 @@ export const SAVED_PROJECT_STATE_SURFACES: readonly SavedProjectStateSurface[] =
         matcher: {
             kind: 'exact',
             value: 'src/modules/projectversioning/usecases/versioncontrol/snapshothelpers/restoresnapshot.ts',
-        },
-        scopes: ['persisted-state'],
-    },
-    {
-        matcher: {
-            kind: 'exact',
-            value: 'src/modules/projectversioning/usecases/versioncontrol/queries/setautosaveinterval.ts',
         },
         scopes: ['persisted-state'],
     },
