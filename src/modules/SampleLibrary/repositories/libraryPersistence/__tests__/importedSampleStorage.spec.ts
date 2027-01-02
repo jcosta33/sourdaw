@@ -3,8 +3,8 @@ import { Blob as NodeBlob } from 'node:buffer';
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createImportedSampleStorage } from '../importedSampleStorage';
 import { openDb } from '../helpers';
+import { createImportedSampleStorage } from '../importedSampleStorage';
 
 beforeEach(() => {
     vi.stubGlobal('indexedDB', new IDBFactory());
@@ -25,7 +25,7 @@ async function seedLegacy(): Promise<void> {
             }
         };
         request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
+        request.onerror = () => reject(request.error ?? new Error('Open failed'));
     });
     await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(['roots', 'samples', 'handles'], 'readwrite');
@@ -33,7 +33,7 @@ async function seedLegacy(): Promise<void> {
             tx.objectStore(name).put({ id: name, marker: name });
         }
         tx.oncomplete = () => resolve();
-        tx.onabort = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error ?? new Error('Transaction aborted'));
     });
     db.close();
 }
@@ -60,13 +60,13 @@ describe('imported sample storage', () => {
         const db = await new Promise<IDBDatabase>((resolve, reject) => {
             const request = indexedDB.open('sourdaw-library');
             request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
+            request.onerror = () => reject(request.error ?? new Error('Open failed'));
         });
         for (const name of ['roots', 'samples', 'handles']) {
             const request = db.transaction(name).objectStore(name).get(name);
             const value = await new Promise<unknown>((resolve, reject) => {
                 request.onsuccess = () => resolve(request.result);
-                request.onerror = () => reject(request.error);
+                request.onerror = () => reject(request.error ?? new Error('Read failed'));
             });
             expect(value).toEqual({ id: name, marker: name });
         }
@@ -107,7 +107,7 @@ describe('imported sample storage', () => {
             const tx = db.transaction('importedSamples', 'readwrite');
             tx.objectStore('importedSamples').add({ id: 'imported:broken', source: 'damaged' });
             tx.oncomplete = () => resolve();
-            tx.onabort = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error ?? new Error('Transaction aborted'));
         });
         db.close();
 
@@ -124,11 +124,7 @@ describe('imported sample storage', () => {
         await storage.save(row);
         await storage.save(earlier);
         await storage.save(tied);
-        expect((await storage.list()).rows.map((sample) => sample.id)).toEqual([
-            earlier.id,
-            tied.id,
-            row.id,
-        ]);
+        expect((await storage.list()).rows.map((sample) => sample.id)).toEqual([earlier.id, tied.id, row.id]);
     });
 });
 

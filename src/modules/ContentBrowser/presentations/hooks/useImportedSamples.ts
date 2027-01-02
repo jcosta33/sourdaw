@@ -29,20 +29,21 @@ export function useImportedSamples() {
     useEffect(() => {
         let current = true;
         mounted.current = true;
-        void importedSampleLibrary()
-            .list()
-            .then((result) => {
+        async function load(): Promise<void> {
+            try {
+                const result = await importedSampleLibrary().list();
                 if (current) {
                     setSamples(result.rows.map(toSample));
                     setUnreadableCount(result.unreadableCount);
                     setStatus('ready');
                 }
-            })
-            .catch(() => {
+            } catch {
                 if (current) {
                     setStatus('failed');
                 }
-            });
+            }
+        }
+        void load();
         return () => {
             current = false;
             mounted.current = false;
@@ -62,12 +63,13 @@ export function useImportedSamples() {
             );
             return;
         }
+        const isCurrent = () => mounted.current;
         for (const file of Array.from(files)) {
-            if (!mounted.current) {
+            if (!isCurrent()) {
                 return;
             }
-            const result = await importLibrarySample(file, () => mounted.current);
-            if (!mounted.current || result.status === 'cancelled') {
+            const result = await importLibrarySample(file, isCurrent);
+            if (!isCurrent() || result.status === 'cancelled') {
                 return;
             }
             if (result.status === 'invalid') {

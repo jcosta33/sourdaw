@@ -48,12 +48,16 @@ describe('imported library binding', () => {
     });
     it('restores the durable row and hides it only after deletion commits', async () => {
         let finish!: () => void;
-        mocks.remove.mockReturnValue(new Promise<void>((resolve) => {
-            finish = resolve;
-        }));
+        mocks.remove.mockReturnValue(
+            new Promise<void>((resolve) => {
+                finish = resolve;
+            })
+        );
         const { result } = renderHook(() => useImportedSamples());
         await waitFor(() => expect(result.current.status).toBe('ready'));
-        expect(result.current.samples).toEqual([expect.objectContaining({ id: row.id, name: 'kick', duration: '0:01' })]);
+        expect(result.current.samples).toEqual([
+            expect.objectContaining({ id: row.id, name: 'kick', duration: '0:01' }),
+        ]);
         const sample = result.current.samples[0];
         if (!sample) {
             throw new Error('Expected restored sample');

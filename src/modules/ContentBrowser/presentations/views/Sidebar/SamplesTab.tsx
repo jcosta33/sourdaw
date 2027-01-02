@@ -167,6 +167,25 @@ const SampleRow = ({
     </div>
 );
 
+function ImportedStatus({ status, unreadableCount, hasSamples }: {
+    status: NonNullable<SamplesTabProps['status']>;
+    unreadableCount: number;
+    hasSamples: boolean;
+}): ReactElement {
+    return (
+        <>
+            {unreadableCount > 0 ? (
+                <p role="status" className="px-1 text-[11px] text-muted-foreground">
+                    Some imported samples could not be read.
+                </p>
+            ) : null}
+            {status === 'loading' ? <EmptyState message="Loading imported samples…" /> : null}
+            {status === 'failed' ? <EmptyState message="Could not read imported samples. Reload to try again." /> : null}
+            {status === 'ready' && !hasSamples && unreadableCount === 0 ? <EmptyState message="No samples yet" /> : null}
+        </>
+    );
+}
+
 export const SamplesTab = ({
     samples,
     favorites,
@@ -211,18 +230,7 @@ export const SamplesTab = ({
                 </LatchButton>
             </Row>
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-                {unreadableCount > 0 ? (
-                    <p role="status" className="px-1 text-[11px] text-muted-foreground">
-                        Some imported samples could not be read.
-                    </p>
-                ) : null}
-                {status === 'loading' ? <EmptyState message="Loading imported samples…" /> : null}
-                {status === 'failed' ? (
-                    <EmptyState message="Could not read imported samples. Reload to try again." />
-                ) : null}
-                {status === 'ready' && samples.length === 0 && unreadableCount === 0 ? (
-                    <EmptyState message="No samples yet" />
-                ) : null}
+                <ImportedStatus status={status} unreadableCount={unreadableCount} hasSamples={hasSamples} />
                 {categories.map((category) => {
                     const rows = renderCategoryRows(category);
                     if (onlyDefaultCategory) {

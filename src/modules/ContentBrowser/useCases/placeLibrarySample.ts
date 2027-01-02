@@ -339,6 +339,9 @@ async function prepareSample(
     hold: AudioHold,
     restoration: SampleRestoration
 ): Promise<Preparation> {
+    if (!authority.isCurrent()) {
+        return ABANDONED;
+    }
     const candidateBufferId = sample.audioBufferId ?? sample.id;
     let cachedBuffer = getCachedAudioBuffer({ bufferId: candidateBufferId });
     if (restoration.initiallyUncached) {
@@ -543,9 +546,6 @@ export async function placeLibrarySample(input: PlaceLibrarySampleInput): Promis
                 isCurrent: authority.isCurrent,
             });
             releaseAudio = restored.release;
-            if (!authority.isCurrent()) {
-                return;
-            }
             preparation = await prepareSample(sample, authority, assetTransfer, readTempo, decodeHold, {
                 initiallyUncached: restored.initiallyUncachedIds.includes(candidateBufferId),
                 restoredBuffer: restored.restoredBuffers.get(candidateBufferId),

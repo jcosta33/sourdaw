@@ -477,7 +477,10 @@ describe('imported sample placement after real cache eviction', () => {
         const original = originalPcm();
         const bytes = await audioBufferToWav(original, 32);
         const library = importedSampleLibrary();
-        const imported = await library.import(new File([bytes], 'Imported.wav', { type: 'audio/wav' }), original.duration);
+        const imported = await library.import(
+            new File([bytes], 'Imported.wav', { type: 'audio/wav' }),
+            original.duration
+        );
         const context = getAudioContext();
         const previousDecode = context.decodeAudioData;
         context.decodeAudioData = vi.fn().mockResolvedValue(original);

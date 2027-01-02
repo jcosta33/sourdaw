@@ -10,13 +10,13 @@ export function previewImportedSample(id: string, name: string, preview: Preview
     if (!isImportedSampleId(id)) {
         return false;
     }
-    const request = preview.library.begin();
+    const request = preview.library.begin({ failureMessage: `Could not preview "${name}" from your imported library.` });
     if (!request) {
         return true;
     }
-    void importedSampleLibrary()
-        .read(id)
-        .then(async (file) => {
+    async function start(): Promise<void> {
+        try {
+            const file = await importedSampleLibrary().read(id);
             if (!request.isCurrent()) {
                 return;
             }
@@ -29,13 +29,14 @@ export function previewImportedSample(id: string, name: string, preview: Preview
             if (request.isCurrent()) {
                 request.play(id, buffer);
             }
-        })
-        .catch(() => {
+        } catch {
             if (!request.isCurrent()) {
                 return;
             }
             request.stop();
             notifyUser(`Could not read "${name}" from your imported library.`, 'error');
-        });
+        }
+    }
+    void start();
     return true;
 }

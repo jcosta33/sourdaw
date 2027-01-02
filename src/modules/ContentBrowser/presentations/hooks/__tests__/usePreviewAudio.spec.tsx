@@ -1109,6 +1109,35 @@ describe('usePreviewAudio', () => {
         );
     });
 
+    it('reports an imported source start failure through the real playback owner', async () => {
+        mockContext.source.start.mockImplementationOnce(() => {
+            throw new Error('start failed');
+        });
+        const { result } = renderHook(() => usePreviewAudio());
+        act(() => {
+            result.current.library.begin({ failureMessage: 'Imported preview failed.' })?.play('imported:1', previewBuffer());
+        });
+        await waitFor(() => expect(preset.notify).toHaveBeenCalledWith('Imported preview failed.', 'error'));
+        expect(preset.notify).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays silent when an imported preview is stopped before resume rejects', async () => {
+        const resume = Promise.withResolvers<void>();
+        mockContext.ctx.state = 'suspended';
+        mockContext.ctx.resume.mockReturnValueOnce(resume.promise);
+        const { result } = renderHook(() => usePreviewAudio());
+        act(() => {
+            result.current.library.begin({ failureMessage: 'Imported preview failed.' })?.play('imported:1', previewBuffer());
+            result.current.stop();
+        });
+        await act(async () => {
+            resume.reject(new Error('late resume failure'));
+            await resume.promise.catch(() => undefined);
+        });
+        expect(preset.notify).not.toHaveBeenCalled();
+        expect(mockContext.source.start).not.toHaveBeenCalled();
+    });
+
     it('visibly reports a genuine source start failure through the real playback owner', async () => {
         const warn = vi.spyOn(logger, 'warn');
         const { source } = mockContext;

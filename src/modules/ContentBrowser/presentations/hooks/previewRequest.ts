@@ -2,14 +2,15 @@ import { type playAudioBufferPreview } from '#/modules/AudioEngine/useCases';
 
 export type AudioPreviewIntent = NonNullable<Parameters<typeof playAudioBufferPreview>[0]['intent']>;
 export type PresetReadyOutcome = { status: 'ready' } | { status: 'failed'; error: unknown };
-export type PresetTerminal = {
+export type PreviewTerminal = {
     readyOutcome: Promise<PresetReadyOutcome>;
     phase: 'pending' | 'cleanup-current' | 'cleanup-retired' | 'settled' | 'revoked';
+    message: string;
 };
 export type PreviewRequest = {
     phase: 'admitting' | 'active' | 'settled';
     owner: Owner | null;
-    preset: PresetTerminal | null;
+    terminal: PreviewTerminal | null;
     library: boolean;
 };
 export type Owner = {
@@ -47,8 +48,8 @@ export function observePresetReady(intent: Owner['intent']): Promise<PresetReady
 
 export function releaseRequest(request: PreviewRequest, preserveTerminal = false): void {
     request.phase = 'settled';
-    if (request.preset && !preserveTerminal) {
-        request.preset.phase = 'revoked';
+    if (request.terminal && !preserveTerminal) {
+        request.terminal.phase = 'revoked';
     }
     try {
         request.owner?.stop();

@@ -1,6 +1,7 @@
 import { awaitRequest, awaitTransaction } from '#/infra/storage/awaitIndexedDb';
 
-import { isImportedSampleId } from '../../models/isImportedSampleId';
+import { isImportedSampleId } from '../../models/ImportedSampleIdentity';
+
 import { IMPORTED_SAMPLES_STORE, openDb } from './helpers';
 
 type ImportedSample = {
