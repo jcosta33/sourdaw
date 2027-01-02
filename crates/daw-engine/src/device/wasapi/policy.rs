@@ -363,6 +363,7 @@ pub(crate) fn negotiate_windows_stream(
     exclusive: bool,
     force_default_period: bool,
     requested_buffer_frames: Option<usize>,
+    preferred_sample_rate: Option<u32>,
 ) -> Result<NegotiatedPlan, NegotiationFailure> {
     let mix = session
         .mix_format()
@@ -380,7 +381,25 @@ pub(crate) fn negotiate_windows_stream(
 
     let mut exclusive_degraded = None;
     if exclusive {
-        for candidate in &candidates {
+        let mut exclusive_candidates = Vec::new();
+        if let Some(rate) = preferred_sample_rate.filter(|&rate| rate > 0 && rate != mix.rate) {
+            for (source, layout) in [
+                (CandidateSource::EngineF32, SampleLayout::F32),
+                (CandidateSource::EngineI16, SampleLayout::I16),
+            ] {
+                exclusive_candidates.push(FormatCandidate {
+                    source,
+                    spec: FormatSpec {
+                        layout,
+                        rate,
+                        channels: mix.channels,
+                    },
+                });
+            }
+        }
+        exclusive_candidates.extend_from_slice(&candidates);
+
+        for candidate in &exclusive_candidates {
             match exclusive_claim_outcome(session.init_exclusive(candidate)) {
                 ExclusiveClaimOutcome::UseExclusive => {
                     return Ok(NegotiatedPlan {
@@ -602,6 +621,7 @@ mod tests {
         low_latency: HashMap<CandidateSource, Result<(), i32>>,
         shared_default: HashMap<CandidateSource, Result<(), i32>>,
         exclusive: HashMap<CandidateSource, Result<(), i32>>,
+        exclusive_by_rate: HashMap<(u32, CandidateSource), Result<(), i32>>,
         calls: Vec<String>,
     }
 
@@ -613,6 +633,7 @@ mod tests {
                 low_latency: HashMap::new(),
                 shared_default: HashMap::new(),
                 exclusive: HashMap::new(),
+                exclusive_by_rate: HashMap::new(),
                 calls: Vec::new(),
             }
         }
@@ -664,8 +685,15 @@ mod tests {
         }
 
         fn init_exclusive(&mut self, candidate: &FormatCandidate) -> Result<(), i32> {
-            self.calls.push(format!("exclusive {:?}", candidate.source));
-            *self.exclusive.get(&candidate.source).unwrap_or(&Ok(()))
+            self.calls.push(format!(
+                "exclusive {:?} {}Hz",
+                candidate.source, candidate.spec.rate
+            ));
+            *self
+                .exclusive_by_rate
+                .get(&(candidate.spec.rate, candidate.source))
+                .or_else(|| self.exclusive.get(&candidate.source))
+                .unwrap_or(&Ok(()))
         }
     }
 
@@ -870,7 +898,8 @@ mod tests {
         // and the driver minimum is not requested.
         let mut session = FakeSession::new(MIX_F32_STEREO_48K);
 
-        let plan = negotiate_windows_stream(&mut session, false, false, None).expect("a stream");
+        let plan =
+            negotiate_windows_stream(&mut session, false, false, None, None).expect("a stream");
 
         assert_eq!(
             plan.path,
@@ -901,7 +930,8 @@ mod tests {
             Err(AUDCLNT_E_UNSUPPORTED_FORMAT),
         );
 
-        let plan = negotiate_windows_stream(&mut session, false, false, None).expect("a stream");
+        let plan =
+            negotiate_windows_stream(&mut session, false, false, None, None).expect("a stream");
 
         assert_eq!(plan.format.source, CandidateSource::EngineF32);
         assert_eq!(
@@ -930,7 +960,8 @@ mod tests {
             .periods
             .insert(CandidateSource::DeviceMix, Err(E_NOINTERFACE));
 
-        let plan = negotiate_windows_stream(&mut session, false, false, None).expect("a stream");
+        let plan =
+            negotiate_windows_stream(&mut session, false, false, None, None).expect("a stream");
 
         assert_eq!(plan.path, WindowsStreamPath::SharedDefaultPeriod);
         assert_eq!(
@@ -950,7 +981,8 @@ mod tests {
         // may have caused the failure.
         let mut session = FakeSession::new(MIX_F32_STEREO_48K);
 
-        let plan = negotiate_windows_stream(&mut session, false, true, None).expect("a stream");
+        let plan =
+            negotiate_windows_stream(&mut session, false, true, None, None).expect("a stream");
 
         assert_eq!(plan.path, WindowsStreamPath::SharedDefaultPeriod);
         assert!(!session.calls.iter().any(|call| call.starts_with("periods")));
@@ -972,7 +1004,7 @@ mod tests {
                 .insert(source, Err(AUDCLNT_E_UNSUPPORTED_FORMAT));
         }
 
-        let failure = negotiate_windows_stream(&mut session, false, false, None)
+        let failure = negotiate_windows_stream(&mut session, false, false, None, None)
             .expect_err("no format was accepted");
 
         let NegotiationFailure::Exhausted { refusals } = failure else {
@@ -1012,7 +1044,8 @@ mod tests {
             renderable: None,
         });
 
-        let plan = negotiate_windows_stream(&mut session, false, false, None).expect("a stream");
+        let plan =
+            negotiate_windows_stream(&mut session, false, false, None, None).expect("a stream");
 
         assert_eq!(plan.path, WindowsStreamPath::SharedDefaultPeriod);
         assert_eq!(plan.format.source, CandidateSource::EngineF32);
@@ -1032,7 +1065,7 @@ mod tests {
         );
 
         assert_eq!(
-            negotiate_windows_stream(&mut session, false, false, None),
+            negotiate_windows_stream(&mut session, false, false, None, None),
             Err(NegotiationFailure::Fatal {
                 hresult: AUDCLNT_E_DEVICE_INVALIDATED
             })
@@ -1043,7 +1076,8 @@ mod tests {
     fn an_accepted_exclusive_claim_takes_the_exclusive_path() {
         let mut session = FakeSession::new(MIX_F32_STEREO_48K);
 
-        let plan = negotiate_windows_stream(&mut session, true, false, None).expect("a stream");
+        let plan =
+            negotiate_windows_stream(&mut session, true, false, None, None).expect("a stream");
 
         assert_eq!(plan.path, WindowsStreamPath::Exclusive);
         assert_eq!(plan.exclusive_degraded, None);
@@ -1058,8 +1092,8 @@ mod tests {
                 .insert(source, Err(AUDCLNT_E_DEVICE_IN_USE));
         }
 
-        let plan =
-            negotiate_windows_stream(&mut session, true, false, None).expect("a shared stream");
+        let plan = negotiate_windows_stream(&mut session, true, false, None, None)
+            .expect("a shared stream");
 
         // Degraded, not silent: the plan carries the refusal for the caller
         // to report, and the shared path still opened.
@@ -1086,8 +1120,8 @@ mod tests {
                 .insert(source, Err(AUDCLNT_E_UNSUPPORTED_FORMAT));
         }
 
-        let plan =
-            negotiate_windows_stream(&mut session, true, false, None).expect("a shared stream");
+        let plan = negotiate_windows_stream(&mut session, true, false, None, None)
+            .expect("a shared stream");
 
         assert_eq!(plan.exclusive_degraded, Some(AUDCLNT_E_UNSUPPORTED_FORMAT));
         assert_ne!(plan.path, WindowsStreamPath::Exclusive);
@@ -1102,7 +1136,7 @@ mod tests {
         );
 
         assert_eq!(
-            negotiate_windows_stream(&mut session, true, false, None),
+            negotiate_windows_stream(&mut session, true, false, None, None),
             Err(NegotiationFailure::Fatal {
                 hresult: AUDCLNT_E_DEVICE_INVALIDATED
             })
@@ -1228,8 +1262,8 @@ mod tests {
         session
             .periods
             .insert(CandidateSource::DeviceMix, Ok(bounded));
-        let plan =
-            negotiate_windows_stream(&mut session, false, false, Some(256)).expect("a stream");
+        let plan = negotiate_windows_stream(&mut session, false, false, Some(256), None)
+            .expect("a stream");
         assert_eq!(
             plan.path,
             WindowsStreamPath::SharedLowLatency { period_frames: 256 }
@@ -1238,6 +1272,58 @@ mod tests {
         assert_eq!(
             supported_buffer_size_range_from_periods(plan.supported_periods),
             super::super::super::BufferSizeRange::new(128, 2048, 128)
+        );
+    }
+
+    #[test]
+    fn shared_mode_ignores_unsupported_preferred_sample_rate_and_opens_at_mix_rate() {
+        let mut session = FakeSession::new(MIX_F32_STEREO_48K);
+
+        let plan = negotiate_windows_stream(&mut session, false, false, None, Some(96_000))
+            .expect("shared stream opens at mix rate");
+
+        assert_eq!(
+            plan.path,
+            WindowsStreamPath::SharedLowLatency { period_frames: 480 }
+        );
+        assert_eq!(plan.format.spec.rate, 48_000);
+        assert!(plan.refusals.is_empty());
+    }
+
+    #[test]
+    fn exclusive_mode_tries_preferred_sample_rate_first_and_falls_back_to_mix_rate_on_refusal() {
+        let mut session = FakeSession::new(MIX_F32_STEREO_48K);
+        let plan = negotiate_windows_stream(&mut session, true, false, None, Some(96_000))
+            .expect("exclusive stream opens at preferred rate");
+        assert_eq!(plan.path, WindowsStreamPath::Exclusive);
+        assert_eq!(plan.format.spec.rate, 96_000);
+        assert_eq!(plan.format.source, CandidateSource::EngineF32);
+        assert!(plan.refusals.is_empty());
+
+        let mut fallback_session = FakeSession::new(MIX_F32_STEREO_48K);
+        fallback_session.exclusive_by_rate.insert(
+            (96_000, CandidateSource::EngineF32),
+            Err(AUDCLNT_E_UNSUPPORTED_FORMAT),
+        );
+        fallback_session.exclusive_by_rate.insert(
+            (96_000, CandidateSource::EngineI16),
+            Err(AUDCLNT_E_UNSUPPORTED_FORMAT),
+        );
+
+        let fallback_plan =
+            negotiate_windows_stream(&mut fallback_session, true, false, None, Some(96_000))
+                .expect("exclusive stream falls back to mix rate");
+        assert_eq!(fallback_plan.path, WindowsStreamPath::Exclusive);
+        assert_eq!(fallback_plan.format.spec.rate, 48_000);
+        assert_eq!(fallback_plan.format.source, CandidateSource::DeviceMix);
+        assert_eq!(
+            fallback_session.calls,
+            vec![
+                "mix_format".to_string(),
+                "exclusive EngineF32 96000Hz".to_string(),
+                "exclusive EngineI16 96000Hz".to_string(),
+                "exclusive DeviceMix 48000Hz".to_string(),
+            ]
         );
     }
 }

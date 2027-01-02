@@ -107,6 +107,7 @@ pub struct EngineOpenOptions {
     pub requested_buffer_frames: Option<usize>,
     pub requested_output_device: Option<RequestedAudioDevice>,
     pub requested_input_device: Option<RequestedAudioDevice>,
+    pub preferred_sample_rate: Option<u32>,
 }
 
 impl EngineHandle {
@@ -122,11 +123,31 @@ impl EngineHandle {
         Self::open(EngineOpenOptions::default())
     }
 
+    fn spawn_for_device(options: EngineOpenOptions) -> Result<Self, EngineBootError> {
+        match spawn_with_fallback(|force_default| Self::spawn(options.clone(), force_default)) {
+            Ok(handle) => Ok(handle),
+            Err(primary_err) => {
+                let Some(requested_rate) = options.preferred_sample_rate else {
+                    return Err(primary_err);
+                };
+                let fallback_options = EngineOpenOptions {
+                    preferred_sample_rate: None,
+                    ..options
+                };
+                let mut handle = spawn_with_fallback(|force_default| {
+                    Self::spawn(fallback_options.clone(), force_default)
+                })?;
+                handle.requested_sample_rate = Some(requested_rate);
+                Ok(handle)
+            }
+        }
+    }
+
     /// Boot the native audio engine with explicit open options, falling back to
-    /// the device default period if the requested buffer size cannot start.
+    /// the device default sample rate, buffer period, or output device if needed.
     pub fn open(options: EngineOpenOptions) -> Result<Self, EngineBootError> {
         let requested_output = options.requested_output_device.clone();
-        match spawn_with_fallback(|force_default| Self::spawn(options.clone(), force_default)) {
+        match Self::spawn_for_device(options.clone()) {
             Ok(handle) => Ok(handle),
             Err(primary_err) => {
                 let Some(requested) = requested_output else {
@@ -136,9 +157,7 @@ impl EngineHandle {
                     requested_output_device: None,
                     ..options
                 };
-                let mut handle = spawn_with_fallback(|force_default| {
-                    Self::spawn(fallback_options.clone(), force_default)
-                })?;
+                let mut handle = Self::spawn_for_device(fallback_options)?;
                 handle.requested_output_device = Some(requested.clone());
                 handle.output_fallback_notice = Some(OutputDeviceFallbackNotice {
                     requested_device_id: requested.id,
@@ -231,6 +250,7 @@ impl EngineHandle {
                 force_default_buffer,
                 requested_output_device: options.requested_output_device.clone(),
                 requested_input_device: options.requested_input_device.clone(),
+                preferred_sample_rate: options.preferred_sample_rate,
             },
         )?;
 
@@ -278,6 +298,8 @@ impl EngineHandle {
             granted_output_device_name: spawned.output_device_name,
             output_fallback_notice: spawned.output_fallback_notice,
             requested_input_device: options.requested_input_device,
+            requested_sample_rate: options.preferred_sample_rate,
+            supported_sample_rates: spawned.supported_sample_rates,
             active_project_takes: Vec::new(),
         })
     }
@@ -285,6 +307,16 @@ impl EngineHandle {
     /// The sample rate the running stream renders at.
     pub const fn sample_rate(&self) -> f32 {
         self.sample_rate
+    }
+
+    /// The sample rate asked of the device when opening, if any.
+    pub const fn requested_sample_rate(&self) -> Option<u32> {
+        self.requested_sample_rate
+    }
+
+    /// Sample rates advertised as supported by the opened output device.
+    pub fn supported_sample_rates(&self) -> &[u32] {
+        &self.supported_sample_rates
     }
 
     /// The preferred buffer size in frames asked of the device when opening.

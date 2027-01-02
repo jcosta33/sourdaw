@@ -37,6 +37,7 @@ impl OutputBackend for FakeMultiDeviceOutputBackend {
             device_id: Some("out-default".to_string()),
             device_name: Some("Built-in Output".to_string()),
             fallback_notice: None,
+            supported_sample_rates: vec![48_000],
         }))
     }
 
@@ -56,6 +57,7 @@ impl OutputBackend for FakeMultiDeviceOutputBackend {
                 device_id: Some("out-usb".to_string()),
                 device_name: Some("USB Interface Out".to_string()),
                 fallback_notice: None,
+                supported_sample_rates: vec![48_000],
             })),
             "out-broken" => Err(OutputOpenByIdError::Failed(fake_output_open_error())),
             _ => Err(OutputOpenByIdError::Missing),
@@ -284,6 +286,7 @@ fn opening_a_non_default_output_device_by_id_succeeds_without_fallback() {
                     id: "out-usb".to_string(),
                     name: Some("USB Interface Out".to_string()),
                 }),
+                preferred_sample_rate: None,
             },
             &cell,
         )
@@ -319,6 +322,7 @@ fn missing_or_refusing_output_device_falls_back_to_default_with_notice() {
                         id: id.to_string(),
                         name: name.map(ToString::to_string),
                     }),
+                    preferred_sample_rate: None,
                 },
                 &cell,
             )

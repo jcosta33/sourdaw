@@ -25,5 +25,6 @@ mod errors;
 mod liveness;
 mod ownership;
 mod project;
+mod sample_rate;
 mod stream_contracts;
 mod support;

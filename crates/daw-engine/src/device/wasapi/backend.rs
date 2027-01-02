@@ -1018,6 +1018,10 @@ impl StreamRuntime {
             device_id: self.device_id.clone(),
             device_name: self.device_name.clone(),
             fallback_notice: None,
+            supported_sample_rates: crate::device::collect_supported_sample_rates(
+                &[],
+                Some(self.format.rate),
+            ),
         }
     }
 
@@ -1297,6 +1301,7 @@ fn attach_owned_stream(
         request.exclusive,
         request.force_default_period,
         request.requested_buffer_frames,
+        request.preferred_sample_rate,
     )
     .map_err(|failure| WasapiOutputError::Negotiation(NegotiationError(failure)))?;
     let supported_buffer_size_range =

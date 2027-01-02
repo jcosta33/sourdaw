@@ -94,6 +94,17 @@ pub fn assess_clock_drift_warning_for_platform(
 
 const STANDARD_SAMPLE_RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000];
 
+/// Select the output sample rate to request from the device: returns
+/// `requested` only when it is non-zero and present in `supported_rates`,
+/// otherwise `None` (keep the device's default rate).
+pub(crate) fn select_supported_sample_rate(
+    requested: Option<u32>,
+    supported_rates: &[u32],
+) -> Option<u32> {
+    let rate = requested.filter(|&rate| rate > 0)?;
+    supported_rates.contains(&rate).then_some(rate)
+}
+
 pub(crate) fn collect_supported_sample_rates(
     ranges: &[(u32, u32)],
     default_rate: Option<u32>,
