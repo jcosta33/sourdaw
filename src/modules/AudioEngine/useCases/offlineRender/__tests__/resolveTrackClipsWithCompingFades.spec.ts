@@ -433,7 +433,7 @@ describe('resolveTrackClipsWithComping fade slicing', () => {
         }
 
         expect(head.fadeIn).toEqual({ userEndSec: 2, endGain: 0.5 });
-        expect(head.fadeOut).toEqual({ userStartSec: undefined });
+        expect(head.fadeOut).toBeUndefined();
         const gHead = recordGainCalls();
         scheduleOfflineClipSource({
             context: gHead.context,
@@ -447,8 +447,8 @@ describe('resolveTrackClipsWithComping fade slicing', () => {
             { node: 0, op: 'linear', gain: 0.5, time: 2 },
         ]);
 
-        expect(middle.fadeIn).toEqual({ userEndSec: 4, startGain: 0.5, endGain: 1 });
-        expect(middle.fadeOut).toEqual({ userStartSec: 12, startGain: 1, endGain: 0.5 });
+        expect(middle.fadeIn).toEqual({ userEndSec: 4, startGain: 0.5 });
+        expect(middle.fadeOut).toEqual({ userStartSec: 12, endGain: 0.5 });
         const gMiddle = recordGainCalls();
         scheduleOfflineClipSource({
             context: gMiddle.context,
@@ -464,8 +464,8 @@ describe('resolveTrackClipsWithComping fade slicing', () => {
             { node: 0, op: 'linear', gain: 0.5, time: 14 },
         ]);
 
-        expect(tail.fadeIn).toEqual({ userEndSec: undefined });
-        expect(tail.fadeOut).toEqual({ userStartSec: 14, startGain: 0.5, endGain: 0 });
+        expect(tail.fadeIn).toBeUndefined();
+        expect(tail.fadeOut).toEqual({ userStartSec: 14, startGain: 0.5 });
         const gTail = recordGainCalls();
         scheduleOfflineClipSource({
             context: gTail.context,
@@ -476,9 +476,77 @@ describe('resolveTrackClipsWithComping fade slicing', () => {
         });
         expect(gTail.calls.filter((call) => call.node === 0)).toEqual([
             { node: 0, op: 'set', gain: 0.5, time: 14 },
-            { node: 0, op: 'set', gain: 0.5, time: 14 },
             { node: 0, op: 'linear', gain: 0, time: 16 },
         ]);
+    });
+
+    it('strips cut-edge skipMicroFadeIn/skipMicroFadeOut in offline comp resolution and keeps seam micro-fades', () => {
+        const clip = makeAudioClip({
+            startBeat: 0,
+            endBeat: 32,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            skipMicroFadeIn: true,
+            skipMicroFadeOut: true,
+        });
+
+        const threePieceState = buildThreePieceCompState(clip.id);
+        takeLaneStore.set(threePieceState);
+        const offlineThree = resolveTrackClipsWithComping(TRACK_ID, [clip], threePieceState);
+        expect(offlineThree).toEqual(resolveClipsWithComping(TRACK_ID, [clip]));
+        expect(offlineThree).toHaveLength(3);
+
+        expect(offlineThree[0]!.skipMicroFadeIn).toBe(true);
+        expect(Object.hasOwn(offlineThree[0]!, 'skipMicroFadeOut')).toBe(false);
+        expect(Object.hasOwn(offlineThree[1]!, 'skipMicroFadeIn')).toBe(false);
+        expect(Object.hasOwn(offlineThree[1]!, 'skipMicroFadeOut')).toBe(false);
+        expect(Object.hasOwn(offlineThree[2]!, 'skipMicroFadeIn')).toBe(false);
+        expect(offlineThree[2]!.skipMicroFadeOut).toBe(true);
+
+        const [p1, p2, p3] = offlineThree.map(projectSinglePlayback);
+        expect(p1).toBeDefined();
+        expect(p2).toBeDefined();
+        expect(p3).toBeDefined();
+        if (!p1 || !p2 || !p3) {
+            throw new Error('Expected 3 projected playbacks');
+        }
+        expect(p1.fadeIn).toBeUndefined();
+        expect(p1.fadeOut).toEqual({ userStartSec: undefined });
+        expect(p2.fadeIn).toEqual({ userEndSec: undefined });
+        expect(p2.fadeOut).toEqual({ userStartSec: undefined });
+        expect(p3.fadeIn).toEqual({ userEndSec: undefined });
+        expect(p3.fadeOut).toBeUndefined();
+
+        const baseGapState: TakeLaneStoreState = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: TRACK_ID,
+                    takes: [
+                        {
+                            id: 'take-2',
+                            clipId: clip.id,
+                            name: 'Take 2',
+                            startBeat: 0,
+                            endBeat: 32,
+                            selected: false,
+                            sourceOffsetBeats: 32,
+                        },
+                    ],
+                    activeCompRegions: [{ startBeat: 12, endBeat: 20, takeId: 'take-2' }],
+                },
+            ],
+        };
+        takeLaneStore.set(baseGapState);
+        const offlineBaseGap = resolveTrackClipsWithComping(TRACK_ID, [clip], baseGapState);
+        expect(offlineBaseGap).toEqual(resolveClipsWithComping(TRACK_ID, [clip]));
+        expect(offlineBaseGap).toHaveLength(3);
+        expect(offlineBaseGap[0]!.skipMicroFadeIn).toBe(true);
+        expect(Object.hasOwn(offlineBaseGap[0]!, 'skipMicroFadeOut')).toBe(false);
+        expect(Object.hasOwn(offlineBaseGap[1]!, 'skipMicroFadeIn')).toBe(false);
+        expect(Object.hasOwn(offlineBaseGap[1]!, 'skipMicroFadeOut')).toBe(false);
+        expect(Object.hasOwn(offlineBaseGap[2]!, 'skipMicroFadeIn')).toBe(false);
+        expect(offlineBaseGap[2]!.skipMicroFadeOut).toBe(true);
     });
 
     it('gates comped faded audio clips off native export and declines partial fades in native builder', async () => {
