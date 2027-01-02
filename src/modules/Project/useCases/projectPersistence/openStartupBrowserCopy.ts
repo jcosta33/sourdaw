@@ -11,9 +11,7 @@ import { runProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { loadProject } from './loadProject';
 
 type OpenStartupBrowserCopyResult =
-    | { status: 'opened' }
-    | { status: 'unavailable'; message: string }
-    | { status: 'failed'; message: string };
+    { status: 'opened' } | { status: 'unavailable'; message: string } | { status: 'failed'; message: string };
 
 function formatOpenedBrowserCopyMessage(folderName: string): string {
     const trimmed = folderName.trim();

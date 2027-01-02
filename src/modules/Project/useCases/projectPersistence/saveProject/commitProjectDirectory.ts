@@ -17,11 +17,7 @@ import { ProjectSnapshotSupersededError } from './ProjectSnapshotSupersededError
 const { bindProjectDirectoryRoot, loadProjectDirectoryRoot, openProjectDirectory } = projectDirectoryBinding;
 
 export type DirectoryCommitOutcome =
-    | 'none'
-    | 'written'
-    | 'bookmark-unreadable'
-    | 'selection-cancelled'
-    | 'folder-writes-paused';
+    'none' | 'written' | 'bookmark-unreadable' | 'selection-cancelled' | 'folder-writes-paused';
 
 type DirectoryRootSelection =
     | { status: 'none' }

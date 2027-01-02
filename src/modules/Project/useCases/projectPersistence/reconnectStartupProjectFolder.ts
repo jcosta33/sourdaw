@@ -12,9 +12,7 @@ import { runProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { loadProject } from './loadProject';
 
 type ReconnectStartupProjectFolderResult =
-    | { status: 'opened' }
-    | { status: 'permission-denied'; message: string }
-    | { status: 'failed'; message: string };
+    { status: 'opened' } | { status: 'permission-denied'; message: string } | { status: 'failed'; message: string };
 
 /**
  * Re-request readwrite permission on the failed startup folder handle inside the user's
