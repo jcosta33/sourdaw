@@ -63,12 +63,20 @@ function takeOccurrenceOriginBeat(
     return frozenMidiTakeOccurrenceOriginBeat(take.midiSource);
 }
 
-function isShiftedAudioTake(take: TakeLaneStoreState['lanes'][number]['takes'][number]): boolean {
-    return (
+function selectedTakeCutEdges(
+    sourceClip: Pick<Clip, 'startBeat' | 'endBeat'>,
+    take: TakeLaneStoreState['lanes'][number]['takes'][number],
+    overlapStart: number,
+    overlapEnd: number
+): { start: boolean; end: boolean } {
+    const shifted =
         take.sourceOffsetBeats !== undefined ||
         take.sourceOffsetSeconds !== undefined ||
-        take.passAnchorSeconds !== undefined
-    );
+        take.passAnchorSeconds !== undefined;
+    return {
+        start: overlapStart > sourceClip.startBeat || shifted,
+        end: overlapEnd < sourceClip.endBeat || shifted,
+    };
 }
 
 function resolveSelectedTakeRegion(
@@ -138,14 +146,10 @@ function resolveSelectedTakeRegion(
         fragment.midiTakeSource = take.midiSource;
         fragment.midiTakeId = take.id;
     }
-    const shifted = isShiftedAudioTake(take);
     return applyCompFragmentFades(fragment, {
         source: sourceClip,
         span: { startBeat: overlapStart, endBeat: overlapEnd },
-        cut: {
-            start: overlapStart > sourceClip.startBeat || shifted,
-            end: overlapEnd < sourceClip.endBeat || shifted,
-        },
+        cut: selectedTakeCutEdges(sourceClip, take, overlapStart, overlapEnd),
         timeline,
     });
 }

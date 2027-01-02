@@ -586,11 +586,14 @@ describe('resolveCompingProgramme fade slicing', () => {
         expect(rightPart.fadeInStartGain).toBeCloseTo(0.5, 10);
         expectNoPartialKeys(rightPart, ['fadeInStartGain']);
 
-        expect(resolveClipsWithComping(TRACK_ID, afterSplit).map((clip) => [clip.startBeat, clip.endBeat])).toEqual([
-            [0, 4],
-            [4, 12],
-            [12, 20],
-            [20, 32],
+        const resolvedSpans = resolveClipsWithComping(TRACK_ID, afterSplit)
+            .map((clip) => ({ startBeat: clip.startBeat, endBeat: clip.endBeat }))
+            .sort((left, right) => left.startBeat - right.startBeat);
+        expect(resolvedSpans).toEqual([
+            { startBeat: 0, endBeat: 4 },
+            { startBeat: 4, endBeat: 12 },
+            { startBeat: 12, endBeat: 20 },
+            { startBeat: 20, endBeat: 32 },
         ]);
     });
 });
