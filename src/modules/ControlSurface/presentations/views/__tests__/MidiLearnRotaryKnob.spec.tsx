@@ -102,6 +102,95 @@ describe('MidiLearnRotaryKnob', () => {
         expect(container.querySelector('.size-2.rounded-full')).toBeInTheDocument();
     });
 
+    it('keeps title unchanged when a single mapping exists', () => {
+        midiLearnStore.set({
+            mappingsSchemaVersion: 1,
+            mappings: [
+                {
+                    id: 'mapping-1',
+                    channel: 0,
+                    cc: 71,
+                    targetType: 'deviceParam',
+                    trackId: 'track-1',
+                    deviceId: 'device-1',
+                    paramId: 'cutoff',
+                    minValue: 0,
+                    maxValue: 1,
+                },
+            ],
+            isLearning: false,
+            learningTarget: null,
+        });
+
+        const { container } = render(
+            <MidiLearnRotaryKnob
+                value={50}
+                onChange={vi.fn()}
+                paramId="cutoff"
+                targetType="deviceParam"
+                trackId="track-1"
+                deviceId="device-1"
+                title="Frequency"
+            />
+        );
+
+        expect(getRoot(container)).toHaveAttribute('title', 'Frequency');
+    });
+
+    it('discloses all active mappings in title with props.title and unavailable reason for 2+ mappings', () => {
+        capability.hasMidiInput = false;
+        capability.degradations = [
+            { feature: 'midi-input', reason: 'api-absent', message: 'MIDI input is unavailable' },
+        ];
+        midiLearnStore.set({
+            mappingsSchemaVersion: 1,
+            mappings: [
+                {
+                    id: 'mapping-1',
+                    channel: 0,
+                    cc: 71,
+                    targetType: 'deviceParam',
+                    trackId: 'track-1',
+                    deviceId: 'device-1',
+                    paramId: 'cutoff',
+                    minValue: 0,
+                    maxValue: 1,
+                },
+                {
+                    id: 'mapping-2',
+                    channel: 0,
+                    cc: 72,
+                    targetType: 'deviceParam',
+                    trackId: 'track-1',
+                    deviceId: 'device-1',
+                    paramId: 'cutoff',
+                    minValue: 0,
+                    maxValue: 1,
+                },
+            ],
+            isLearning: false,
+            learningTarget: null,
+        });
+
+        const { container } = render(
+            <MidiLearnRotaryKnob
+                value={50}
+                onChange={vi.fn()}
+                paramId="cutoff"
+                targetType="deviceParam"
+                trackId="track-1"
+                deviceId="device-1"
+                title="Frequency"
+            />
+        );
+
+        expect(container.querySelector('.size-2.rounded-full')).toBeInTheDocument();
+        expect(getRoot(container)).toHaveAttribute(
+            'title',
+            'Frequency — 2 controls: MIDI CC 71 (ch 1), MIDI CC 72 (ch 1) — MIDI input is unavailable'
+        );
+    });
+
     it('does not project another target with the same parameter id', () => {
         midiLearnStore.set({
             mappingsSchemaVersion: 1,

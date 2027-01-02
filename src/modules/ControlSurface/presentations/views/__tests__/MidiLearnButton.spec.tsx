@@ -13,8 +13,8 @@ vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn(),
 }));
 
-vi.mock('../../../useCases/midiLearn/findMappingForTarget', () => ({
-    findMappingForTarget: vi.fn(),
+vi.mock('../../../useCases/midiLearn/findMappingsForTarget', () => ({
+    findMappingsForTarget: vi.fn(),
 }));
 
 vi.mock('../../../useCases/midiLearn/startMidiLearn', () => ({
@@ -31,14 +31,14 @@ vi.mock('../../../useCases/midiLearn/removeMapping', () => ({
 
 import { useStore } from '#/infra/store/useStore';
 
-import { findMappingForTarget } from '../../../useCases/midiLearn/findMappingForTarget';
+import { findMappingsForTarget } from '../../../useCases/midiLearn/findMappingsForTarget';
 import { removeMapping } from '../../../useCases/midiLearn/removeMapping';
 import { startMidiLearn } from '../../../useCases/midiLearn/startMidiLearn';
 import { stopMidiLearn } from '../../../useCases/midiLearn/stopMidiLearn';
 import { MidiLearnButton } from '../MidiLearnButton';
 
 const mockedUseStore = vi.mocked(useStore);
-const mockedFindMapping = vi.mocked(findMappingForTarget);
+const mockedFindMappings = vi.mocked(findMappingsForTarget);
 const mockedStartLearn = vi.mocked(startMidiLearn);
 const mockedStopLearn = vi.mocked(stopMidiLearn);
 const mockedRemoveMapping = vi.mocked(removeMapping);
@@ -53,7 +53,7 @@ function renderButton(
         isLearning: state.isLearning ?? false,
         learningTarget: (state.learningTarget as never) ?? null,
     });
-    mockedFindMapping.mockReturnValue(undefined);
+    mockedFindMappings.mockReturnValue([]);
     render(<MidiLearnButton targetType="trackGain" trackId="t1" deviceId={undefined} paramId={undefined} {...props} />);
 }
 
@@ -130,15 +130,17 @@ describe('MidiLearnButton — existing mapping', () => {
             isLearning: false,
             learningTarget: null,
         });
-        mockedFindMapping.mockReturnValue({
-            id: 'm1',
-            channel: 3,
-            cc: 7,
-            targetType: 'trackGain',
-            trackId: 't1',
-            minValue: 0,
-            maxValue: 1,
-        });
+        mockedFindMappings.mockReturnValue([
+            {
+                id: 'm1',
+                channel: 3,
+                cc: 7,
+                targetType: 'trackGain',
+                trackId: 't1',
+                minValue: 0,
+                maxValue: 1,
+            },
+        ]);
         render(<MidiLearnButton targetType="trackGain" trackId="t1" />);
         expect(screen.getByRole('button')).toHaveTextContent('7');
     });
@@ -150,19 +152,89 @@ describe('MidiLearnButton — existing mapping', () => {
             isLearning: false,
             learningTarget: null,
         });
-        mockedFindMapping.mockReturnValue({
-            id: 'm1',
-            channel: 2,
-            cc: 74,
-            targetType: 'deviceParam',
-            trackId: 't1',
-            deviceId: 'd1',
-            paramId: 'cutoff',
-            minValue: 0,
-            maxValue: 1,
-        });
+        mockedFindMappings.mockReturnValue([
+            {
+                id: 'm1',
+                channel: 2,
+                cc: 74,
+                targetType: 'deviceParam',
+                trackId: 't1',
+                deviceId: 'd1',
+                paramId: 'cutoff',
+                minValue: 0,
+                maxValue: 1,
+            },
+        ]);
         render(<MidiLearnButton targetType="deviceParam" trackId="t1" deviceId="d1" paramId="cutoff" />);
         expect(screen.getByRole('button')).toHaveAttribute('aria-label', 'MIDI CC 74 (ch 3)');
+    });
+
+    it('shows "2×" badge and full control summary when multiple mappings exist', () => {
+        mockedUseStore.mockReturnValue({
+            mappingsSchemaVersion: 1,
+            mappings: [],
+            isLearning: false,
+            learningTarget: null,
+        });
+        mockedFindMappings.mockReturnValue([
+            {
+                id: 'm1',
+                channel: 0,
+                cc: 71,
+                targetType: 'trackGain',
+                trackId: 't1',
+                minValue: 0,
+                maxValue: 1,
+            },
+            {
+                id: 'm2',
+                channel: 0,
+                cc: 72,
+                targetType: 'trackGain',
+                trackId: 't1',
+                minValue: 0,
+                maxValue: 1,
+            },
+        ]);
+        render(<MidiLearnButton targetType="trackGain" trackId="t1" />);
+
+        const button = screen.getByRole('button');
+        expect(button).toHaveTextContent('2×');
+        expect(button).toHaveAttribute('aria-label', '2 controls: MIDI CC 71 (ch 1), MIDI CC 72 (ch 1)');
+    });
+
+    it('shows "M" text when multiple mappings exist and learning is active (learning takes priority)', () => {
+        mockedUseStore.mockReturnValue({
+            mappingsSchemaVersion: 1,
+            mappings: [],
+            isLearning: true,
+            learningTarget: { targetType: 'trackGain', trackId: 't1', deviceId: undefined, paramId: undefined },
+        });
+        mockedFindMappings.mockReturnValue([
+            {
+                id: 'm1',
+                channel: 0,
+                cc: 71,
+                targetType: 'trackGain',
+                trackId: 't1',
+                minValue: 0,
+                maxValue: 1,
+            },
+            {
+                id: 'm2',
+                channel: 0,
+                cc: 72,
+                targetType: 'trackGain',
+                trackId: 't1',
+                minValue: 0,
+                maxValue: 1,
+            },
+        ]);
+        render(<MidiLearnButton targetType="trackGain" trackId="t1" />);
+
+        const button = screen.getByRole('button');
+        expect(button).toHaveTextContent('M');
+        expect(button).toHaveAttribute('aria-label', 'Listening for MIDI CC...');
     });
 
     it('shows "M" text when mapping exists but is learning (learning takes priority)', () => {
@@ -172,15 +244,17 @@ describe('MidiLearnButton — existing mapping', () => {
             isLearning: true,
             learningTarget: { targetType: 'trackGain', trackId: 't1', deviceId: undefined, paramId: undefined },
         });
-        mockedFindMapping.mockReturnValue({
-            id: 'm1',
-            channel: 0,
-            cc: 7,
-            targetType: 'trackGain',
-            trackId: 't1',
-            minValue: 0,
-            maxValue: 1,
-        });
+        mockedFindMappings.mockReturnValue([
+            {
+                id: 'm1',
+                channel: 0,
+                cc: 7,
+                targetType: 'trackGain',
+                trackId: 't1',
+                minValue: 0,
+                maxValue: 1,
+            },
+        ]);
         render(<MidiLearnButton targetType="trackGain" trackId="t1" />);
         // Learning takes priority over mapping display.
         expect(screen.getByRole('button')).toHaveTextContent('M');
@@ -242,15 +316,17 @@ describe('MidiLearnButton — click behavior', () => {
             isLearning: false,
             learningTarget: null,
         });
-        mockedFindMapping.mockReturnValue({
-            id: 'm1',
-            channel: 3,
-            cc: 7,
-            targetType: 'trackGain',
-            trackId: 't1',
-            minValue: 0,
-            maxValue: 1,
-        });
+        mockedFindMappings.mockReturnValue([
+            {
+                id: 'm1',
+                channel: 3,
+                cc: 7,
+                targetType: 'trackGain',
+                trackId: 't1',
+                minValue: 0,
+                maxValue: 1,
+            },
+        ]);
         render(<MidiLearnButton targetType="trackGain" trackId="t1" />);
 
         fireEvent.click(screen.getByRole('button'), { altKey: true });
