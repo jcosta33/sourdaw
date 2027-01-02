@@ -241,7 +241,7 @@ describe('stored sample placement residency', () => {
             expect(release).toHaveBeenCalledOnce();
             expect(promote).not.toHaveBeenCalled();
             expect(fixture.notifications).toMatchObject([
-                    { message: new SharedAssetSizeError().message, level: 'error' },
+                { message: new SharedAssetSizeError().message, level: 'error' },
             ]);
         } finally {
             batchAdmission.pressure = undefined;
