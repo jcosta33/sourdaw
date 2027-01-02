@@ -354,9 +354,7 @@ function assertHealthGatesWiring(healthWorkflow: unknown): string {
         throw new Error('health-gates.yml preflight job must run node scripts/prChangedFilePreflight.ts');
     }
     const scope = toObject(jobs.scope, 'health-gates.yml scope');
-    const scopeSteps = toArray(scope.steps, 'health-gates.yml scope steps').map((step) =>
-        toObject(step, 'scope step')
-    );
+    const scopeSteps = toArray(scope.steps, 'health-gates.yml scope steps').map((step) => toObject(step, 'scope step'));
     if (
         scopeSteps.some(
             (step) =>
