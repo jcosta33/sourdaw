@@ -32,7 +32,7 @@ type LoopCaptureInput = {
     prepareLivePreview?: (capture: OverdubCaptureRing) => Promise<void>;
     recoveryMetadata?: RecordingStartRecoveryMetadata;
 };
-type CaptureFrame = { sampleZeroContextFrame: number; sampleRate: number };
+type CaptureFrame = { sampleZeroContextFrame: number; sampleRate: number; inputLatencySeconds?: number | null };
 type Terminal =
     | ({
           kind: 'completed';
@@ -199,6 +199,7 @@ function createCaptureSession(
                 session.firstFrame.resolve({
                     sampleZeroContextFrame: result.sampleZeroContextFrame,
                     sampleRate: result.sampleRate,
+                    inputLatencySeconds: result.inputLatencySeconds,
                 });
             } else {
                 session.firstFrame.reject(new Error(result.detail));
@@ -288,9 +289,12 @@ function readCaptureFrame(
     };
 }
 
-function publishFirstFrame(session: CaptureSession, { sampleZeroContextFrame, sampleRate }: CaptureFrame): void {
+function publishFirstFrame(
+    session: CaptureSession,
+    { sampleZeroContextFrame, sampleRate, inputLatencySeconds }: CaptureFrame
+): void {
     clearInterval(session.firstFramePoll);
-    session.firstFrame.resolve({ sampleZeroContextFrame, sampleRate });
+    session.firstFrame.resolve({ sampleZeroContextFrame, sampleRate, inputLatencySeconds });
 }
 
 function beginCapturingFrames(
@@ -325,7 +329,7 @@ function beginCapturingFrames(
         );
         if (frame) {
             clearTimeout(session.deadline);
-            publishFirstFrame(session, frame);
+            publishFirstFrame(session, { ...frame, inputLatencySeconds: format.inputLatencySeconds });
         }
     }, FRAME_POLL_MS);
 }

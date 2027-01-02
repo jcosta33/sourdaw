@@ -62,7 +62,7 @@ export function readLoopReplay(index: number) {
         throw new Error('The recording processor did not acknowledge a final PCM frame count');
     }
     const stoppedSamples = processor.stoppedSamples;
-    const expectedFrames = stoppedSamples / finalized.channels;
+    const capturedFrames = stoppedSamples / finalized.channels;
     // The tap may render before the monitored route is connected.
     let quantum = 0;
     for (const { output } of witness.blocks.values()) {
@@ -87,7 +87,7 @@ export function readLoopReplay(index: number) {
         { start: 512, end: 4608 },
         ...windowBoundaries.map((frame) => ({
             start: frame - 64,
-            end: Math.min(frame + 64, expectedFrames - witness.offsetFrames - 256),
+            end: Math.min(frame + 64, launch.frames - 256),
         })),
     ];
     const matchingOffset = (startFrame: number, channel: number) => {
@@ -124,11 +124,11 @@ export function readLoopReplay(index: number) {
         launch,
         rate: witness.rate,
         stoppedSamples,
-        expectedFrames,
+        capturedFrames,
         latencySeconds: witness.latencySeconds,
         offsetFrames: witness.offsetFrames,
         sampleRanges,
-        passes: [launch.frame, launch.frame + expectedFrames].map((frame) => [
+        passes: [launch.frame, launch.frame + launch.frames].map((frame) => [
             matchingOffset(frame, 0),
             matchingOffset(frame, 1),
         ]),
