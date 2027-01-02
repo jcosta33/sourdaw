@@ -16,6 +16,7 @@ import {
 } from './e2eUtils';
 import { attach_first_paint_console, first_paint_boot_progress } from './firstPaintDiagnostics';
 import { pianoRollTool } from './helpers/pianoRollToolbar';
+import { expectNewMidiClip } from './helpers/timelineClips';
 
 import type { FirstPaintBootProgress } from './firstPaintDiagnostics';
 
@@ -253,7 +254,7 @@ async function createPlayableMidiClip(page: Page): Promise<Locator> {
     const y = await midiLaneY(page);
     await timeline.click({ button: 'right', position: { x: 30, y } });
     await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
-    await expect(page.getByText(/New midi clip/i).first()).toBeVisible();
+    await expectNewMidiClip(page, 'MIDI 1');
     await timeline.dblclick({ position: { x: 30, y } });
     const pianoRoll = page.getByLabel('Piano roll editor');
     await expect(pianoRoll).toBeVisible();
@@ -977,7 +978,7 @@ test.describe('Offline project smoke', () => {
             const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
             await expect(async () => {
                 await timeline.click({ position: { x: 30, y: 20 } });
-                await expect(inspector.getByText('Clip Gain').first()).toBeVisible({ timeout: 1000 });
+                await expect(inspector.getByText(/Trim start|Follow action/i).first()).toBeVisible({ timeout: 1000 });
             }).toPass({ timeout: 15_000 });
 
             await page.keyboard.press(`${MODIFIER}+s`);

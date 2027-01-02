@@ -218,7 +218,7 @@ export const TimelineEmptyMenu = ({ x, y, trackId, beat, onClose }: TimelineEmpt
             <DawMenuButton
                 role="menuitem"
                 onClick={act(() => {
-                    void executeUserAppAction({ type: 'createBus', payload: { name: 'Bus' } });
+                    void executeUserAppAction({ type: 'addTrack', payload: { kind: 'bus' } });
                 })}
             >
                 Add Bus Track

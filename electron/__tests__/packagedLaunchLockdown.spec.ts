@@ -10,7 +10,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SYSTEM_TOTAL_MEMORY_CHANNEL } from '../channels.js';
+import { PATHS_SAMPLES_BASE_CHANNEL, SYSTEM_TOTAL_MEMORY_CHANNEL } from '../channels.js';
 import { commandChannel, SCAN_PLUGINS } from '../commands.js';
 import { NATIVE_ADDON_FILE, NATIVE_ADDON_PATH_ENV, NATIVE_SCAN_HELPER_FILE } from '../native.js';
 import { APP_ENTRY_URL } from '../protocol.js';
@@ -187,6 +187,14 @@ const getSystemMemoryHandler = (): IpcHandler => {
 
 const invokeSystemMemoryFrom = (url: string): unknown => getSystemMemoryHandler()({ senderFrame: { url } });
 
+const samplesBaseFrom = (url: string): unknown => {
+    const handler = state.ipcHandlers.get(PATHS_SAMPLES_BASE_CHANNEL);
+    if (handler === undefined) {
+        throw new Error('Samples base IPC handler was not registered');
+    }
+    return handler({ senderFrame: { url } });
+};
+
 const expectUntrustedSystemMemoryRejected = (url: string): void => {
     const handler = getSystemMemoryHandler();
     expect(() => handler({ senderFrame: { url } })).toThrow(UNTRUSTED_SENDER_RE);
@@ -354,6 +362,29 @@ describe('packaged launch environment lockdown', () => {
         expect(keysMatching('SOURDAW_DEV_SERVER_URL')).toEqual([]);
         expect(keysMatching('SOURDAW_DESKTOP_PROBE_EXIT_MS')).toEqual([]);
         expect(keysMatching('SOURDAW_DESKTOP_RUNTIME_SCOPE_ROOT')).toEqual([]);
+    });
+
+    it('serves samples from the trusted frame origin in the unpackaged dev shell', async () => {
+        state.isPackaged = false;
+        vi.stubEnv('SOURDAW_DESKTOP_DEV', '1');
+        vi.stubEnv('SOURDAW_DEV_SERVER_URL', LOOPBACK_DEV_URL);
+
+        await bootMain();
+
+        expect(samplesBaseFrom(`${LOOPBACK_DEV_URL}projects/demo`)).toBe('http://localhost:5173/samples');
+        expect(samplesBaseFrom(APP_ENTRY_URL)).toBe('app://sourdaw/samples');
+        expect(() => samplesBaseFrom(ATTACKER_ORIGIN)).toThrow(UNTRUSTED_SENDER_RE);
+    });
+
+    it('keeps packaged samples on the app origin despite dev environment overrides', async () => {
+        state.isPackaged = true;
+        vi.stubEnv('SOURDAW_DESKTOP_DEV', '1');
+        vi.stubEnv('SOURDAW_DEV_SERVER_URL', LOOPBACK_DEV_URL);
+
+        await bootMain();
+
+        expect(samplesBaseFrom(APP_ENTRY_URL)).toBe('app://sourdaw/samples');
+        expect(() => samplesBaseFrom(LOOPBACK_DEV_URL)).toThrow(UNTRUSTED_SENDER_RE);
     });
 
     it('ignores even a loopback dev server URL in a packaged build', async () => {

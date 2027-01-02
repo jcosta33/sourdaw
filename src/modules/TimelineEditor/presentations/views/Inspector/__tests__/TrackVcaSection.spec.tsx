@@ -35,15 +35,6 @@ vi.mock('#/components/daw/DawCompactSelect', () => ({
     ),
 }));
 
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ title, actions }: { title?: string; actions?: React.ReactNode }) => (
-        <div data-testid="header-band">
-            <span>{title}</span>
-            {actions ? <div data-testid="header-actions">{actions}</div> : null}
-        </div>
-    ),
-}));
-
 vi.mock('#/components/ui/button', () => ({
     Button: ({
         children,
@@ -55,10 +46,6 @@ vi.mock('#/components/ui/button', () => ({
             {children}
         </button>
     ),
-}));
-
-vi.mock('../../../components/Inspector/SurfaceCard', () => ({
-    SurfaceCard: ({ children }: { children: React.ReactNode }) => <div data-testid="surface-card">{children}</div>,
 }));
 
 function makeTrack(overrides: Partial<Track> = {}): Track {
@@ -119,14 +106,12 @@ describe('TrackVcaSection', () => {
         expect(container.firstChild).toBeNull();
     });
 
-    it('renders the VCA track header, select with None option, and create button for member tracks', () => {
+    it('renders the select with None option and create button flat for member tracks', () => {
         render(<TrackVcaSection track={mockTrack} />);
-        expect(screen.getByText('VCA Track')).toBeInTheDocument();
         expect(screen.getByLabelText('VCA track')).toBeInTheDocument();
         // Once at the row's edge and once as the select's option.
         expect(screen.getAllByText('None')).toHaveLength(2);
         expect(screen.getByLabelText('Create VCA track')).toBeInTheDocument();
-        expect(screen.getByTestId('surface-card')).toBeInTheDocument();
     });
 
     it('lists canonical VCA tracks by name in the dropdown', () => {
@@ -211,7 +196,7 @@ describe('TrackVcaSection', () => {
         expect(screen.queryByRole('button')).not.toBeInTheDocument();
     });
 
-    it('renders assigned member tracks read-only when inspecting a VCA track with members', () => {
+    it('renders assigned member rows with Remove buttons that unassign from the VCA', () => {
         const vcaTrack = makeTrack({ id: 'vca-1', name: 'Drums VCA', kind: 'vca' });
         const kick = makeTrack({ id: 'kick', name: 'Kick', color: '#ff5555', vcaGroupId: 'vca-1' });
         const snare = makeTrack({ id: 'snare', name: 'Snare', color: '#55ff55', vcaGroupId: 'vca-1' });
@@ -219,10 +204,19 @@ describe('TrackVcaSection', () => {
         render(<TrackVcaSection track={vcaTrack} />);
 
         expect(screen.getByTestId('vca-members-section')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Moves together' })).toBeInTheDocument();
         const items = screen.getAllByRole('listitem');
         expect(items.map((item) => item.textContent)).toEqual(['Kick', 'Snare']);
         expect(screen.queryByText('Test Track')).not.toBeInTheDocument();
-        expect(screen.queryByRole('button')).not.toBeInTheDocument();
         expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Remove Kick' }));
+        expect(mockExecuteUserAppAction).toHaveBeenCalledWith(
+            {
+                type: 'setTrackVca',
+                payload: { trackId: 'kick', vcaTrackId: null, expectedVcaTrackId: 'vca-1' },
+            },
+            { shouldExecute: expect.any(Function) }
+        );
     });
 });

@@ -1,13 +1,15 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 
 import { InviteCodeRow } from '../InviteCodeRow';
 
 describe('InviteCodeRow', () => {
-    it('should render', () => {
+    it('calls onCopy when the Copy button is clicked', () => {
         const onCopy = vi.fn();
         render(<InviteCodeRow value="abc-123" copied={false} onCopy={onCopy} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Copy invite code' }));
+        const button = screen.getByRole('button', { name: 'Copy invite code' });
+        expect(button).toHaveTextContent('Copy');
+        fireEvent.click(button);
         expect(onCopy).toHaveBeenCalled();
     });
 
@@ -15,17 +17,15 @@ describe('InviteCodeRow', () => {
         const fullInvite = 'x'.repeat(60);
         const { container } = render(<InviteCodeRow value={fullInvite} copied={false} onCopy={vi.fn()} />);
         const code = container.querySelector('code');
-        // Visible text is clipped to 40 chars + ellipsis...
         expect(code?.textContent).toBe(`${'x'.repeat(40)}...`);
-        // ...but the accessible name carries the complete string.
         expect(code).toHaveAttribute('aria-label', fullInvite);
     });
 
-    it('shows a check icon once copied is true', () => {
+    it('shows "Copied" and a check icon once copied is true', () => {
         const { container } = render(<InviteCodeRow value="abc-123" copied onCopy={vi.fn()} />);
-        expect(screen.getByRole('button', { name: 'Copied invite code' })).toBeInTheDocument();
-        expect(container.querySelector('svg.lucide-check')).toBeInTheDocument();
-        expect(container.querySelector('svg.lucide-copy')).not.toBeInTheDocument();
+        const button = screen.getByRole('button', { name: 'Copied invite code' });
+        expect(button).toHaveTextContent('Copied');
+        expect(container.querySelector('svg path')?.getAttribute('d')).toBe('M2.8 8.4 6.4 12 13.2 4.4');
     });
 
     it('does not truncate a value at or under 40 characters', () => {

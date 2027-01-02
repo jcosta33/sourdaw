@@ -5,7 +5,7 @@ import { DeviceKnob } from '#/components/daw/DeviceKnob';
 
 import { createBacteriaParameterControl } from '../../useCases/bacteriaParamBridge/createBacteriaParameterControl';
 import { BACTERIA_BAND_KNOBS, type BacteriaBandKnobKey } from '../helpers/bacteriaBandKnobs';
-import { formatBacteriaReading, formatSpokenBacteriaReading } from '../helpers/formatBacteriaReading';
+import { formatBacteriaKnobReading } from '../helpers/formatBacteriaReading';
 
 type BacteriaBandKnobProps = {
     deviceId: string;
@@ -55,8 +55,9 @@ export function BacteriaBandKnob({
                         size="panel"
                         name={label}
                         value={value}
-                        valueText={formatBacteriaReading(value, reading)}
-                        spokenText={formatSpokenBacteriaReading(value, reading, step)}
+                        formatValue={(current, fineDecimals) =>
+                            formatBacteriaKnobReading(current, reading, fineDecimals)
+                        }
                         onChange={control.change}
                         gestureAuthority={control.gestureAuthority}
                         min={min}

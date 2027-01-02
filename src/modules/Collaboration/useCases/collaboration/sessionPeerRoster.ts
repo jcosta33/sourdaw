@@ -8,6 +8,7 @@ import {
     sanitizePeerName,
 } from '../../models/CollaborationTypes';
 import { DOC_ID_ASSET } from '../../models/SyncChannelConstants';
+import { preJoinBackup } from '../../ports/preJoinBackupPort';
 import { collaborationStore } from '../../stores/collaborationStore';
 import { type CollaborationPeer } from '../collaborationQueries';
 
@@ -414,6 +415,13 @@ function addOrUpdatePeer({ senderPeerId, peer }: AddOrUpdatePeerInput): void {
  * also fires on the transient ICE `disconnected` state.
  */
 function removePeer(owner: InstalledSessionOwner, peerId: PeerId): void {
+    const preJoinRecord = owner.peerPreJoinBackups.get(peerId);
+    if (preJoinRecord) {
+        owner.peerPreJoinBackups.delete(peerId);
+        if (preJoinRecord.status === 'captured') {
+            preJoinBackup.releasePreJoinBackupPin(preJoinRecord.backupId);
+        }
+    }
     collaborationStore.update((state) => {
         if (!state) {
             return state;

@@ -26,7 +26,7 @@ export function BacteriaInputGainKnob({ deviceId, committedValue }: TrimKnobProp
                 size="panel"
                 name="Input"
                 value={value}
-                valueText={formatLevel(value)}
+                formatValue={(current, fineDecimals) => formatLevel(current, fineDecimals)}
                 onChange={control.change}
                 gestureAuthority={control.gestureAuthority}
                 min={GAIN_TRIM_DB.min}
@@ -58,7 +58,7 @@ export function BacteriaOutputGainKnob({ deviceId, committedValue }: TrimKnobPro
                 size="panel"
                 name="Output"
                 value={value}
-                valueText={formatLevel(value)}
+                formatValue={(current, fineDecimals) => formatLevel(current, fineDecimals)}
                 onChange={control.change}
                 gestureAuthority={control.gestureAuthority}
                 min={GAIN_TRIM_DB.min}

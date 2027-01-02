@@ -63,6 +63,7 @@ describe('a fine key step', () => {
         const read = () => ({
             value: Number(knob.getAttribute('aria-valuenow')),
             text: knob.getAttribute('aria-valuetext'),
+            printed: knob.parentElement?.lastElementChild?.textContent,
         });
 
         const before = read();
@@ -75,6 +76,9 @@ describe('a fine key step', () => {
 
         expect(first.value).toBeGreaterThan(before.value);
         expect(second.value).toBeGreaterThan(first.value);
+        expect(before.printed).toBe(before.text);
+        expect(first.printed).toBe(first.text);
+        expect(second.printed).toBe(second.text);
         expect(first.text).not.toBe(before.text);
         expect(second.text).not.toBe(first.text);
         // Let both writes finish before the project closes.

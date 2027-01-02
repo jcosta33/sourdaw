@@ -2,6 +2,7 @@ import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomer
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
 import { AppActionCommittedError, AppActionConflictError } from '../../errors/AppActionExecutionError';
+import { SKIPPED_RETIRED_MACRO_ACTION_TYPES } from '../../models/Macro';
 import { macroGeneratedIdByActionType, noGeneratedId } from '../../models/MacroGeneratedId';
 import {
     type MacroReplayCreate,
@@ -189,7 +190,8 @@ export async function playMacro(macroId: string): Promise<void> {
     if (!macro) {
         return;
     }
-    const refusalReason = findRefusalReason(macro.actions);
+    const playableActions = macro.actions.filter((action) => !SKIPPED_RETIRED_MACRO_ACTION_TYPES.has(action.type));
+    const refusalReason = findRefusalReason(playableActions);
     if (refusalReason !== null) {
         throw new AppActionConflictError('playMacro', refusalReason);
     }
@@ -219,7 +221,7 @@ export async function playMacro(macroId: string): Promise<void> {
 
     const undoSnapshot = captureMacroUndoSnapshot();
 
-    for (const [stepIndex, action] of macro.actions.entries()) {
+    for (const [stepIndex, action] of playableActions.entries()) {
         try {
             // The preceding step records history after its product transaction.
             // Settle that pending truth before the next owner captures its source.
@@ -234,7 +236,7 @@ export async function playMacro(macroId: string): Promise<void> {
                     formatMacroStepRefusal({
                         action,
                         stepIndex,
-                        totalSteps: macro.actions.length,
+                        totalSteps: playableActions.length,
                         error,
                         rollbackFailure,
                     }),

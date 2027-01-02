@@ -122,6 +122,12 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     prepareExternalProjectDocument: vi.fn(() => {
         throw new Error('Unexpected directory read in this fixture');
     }),
+    compareStoredProjectWithExternal: vi.fn(() => {
+        throw new Error('Unexpected directory comparison in this fixture');
+    }),
+    inspectCheckpointRootMedia: vi.fn(() => {
+        throw new Error('Unexpected backup media inspection in this fixture');
+    }),
     commandSourcePublicationMatches: vi.fn<
         typeof import('#/modules/CrdtDocument/useCases').commandSourcePublicationMatches
     >(() => false),

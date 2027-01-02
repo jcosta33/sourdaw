@@ -181,7 +181,6 @@ export const presetMayEmitByActionType: { readonly [Type in RuntimeActionType]: 
     previousSetlistItem: true,
     addAdjustmentRegion: true,
     quantizeTransients: true,
-    toggleNodeView: true,
     setControlSurface: true,
     connectPush: true,
     disconnectPush: true,

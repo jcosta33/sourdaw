@@ -55,6 +55,31 @@ export const TrackInspector = ({
         );
     }
 
+    if (track.kind === 'bus') {
+        return (
+            <InspectorBody>
+                <TrackHeaderSection track={track} />
+                <TrackLevelSection track={track} />
+                <TrackDevicesSection track={track} onSelectDevice={onSelectDevice} />
+                <SendsEditor track={track} />
+                <div>
+                    <SignalFlowSection
+                        track={track}
+                        expanded={signalFlowExpanded}
+                        onExpandedChange={onSignalFlowExpandedChange}
+                    />
+                    <TrackAutomationSection track={track} />
+                    <TrackRoutingSection track={track} />
+                    <TrackVcaSection track={track} />
+                    <TrackFreezeSection track={track} />
+                    <TrackLatencySection trackId={track.id} />
+                    <TrackColorSection track={track} />
+                    <TrackNotesSection track={track} />
+                </div>
+            </InspectorBody>
+        );
+    }
+
     return (
         <InspectorBody>
             <TrackHeaderSection track={track} />

@@ -396,7 +396,6 @@ export const automationRecordingPolicyByActionType: {
     elasticRemoveMarker: noPolicy,
     elasticToggleMarkerLock: noPolicy,
     elasticSetTool: noPolicy,
-    toggleNodeView: noPolicy,
     setClapAuxReturn: noPolicy,
     setControlSurface: noPolicy,
     addCvOutput: noPolicy,

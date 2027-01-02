@@ -97,11 +97,10 @@ async function forkCurrentBranch(page: Page): Promise<void> {
     const dialog = page.getByRole('dialog', { name: /Branches/i });
     await dialog.waitFor({ state: 'visible' });
     await dialog.getByLabel('New branch name').fill(BRANCH_NAME);
-    await dialog.getByRole('button', { name: /^Fork$/i }).click();
-    await expect(dialog.getByRole('button', { name: `Switch to branch ${BRANCH_NAME}` })).toHaveAttribute(
-        'aria-current',
-        'true'
-    );
+    await dialog.getByRole('button', { name: /^Create branch$/i }).click();
+    const forkedLane = dialog.locator('.branches-lane').filter({ hasText: BRANCH_NAME });
+    await expect(forkedLane).toHaveAttribute('aria-current', 'true');
+    await expect(forkedLane.getByText('You hear this one')).toBeVisible();
     // The dialog clears the name only after `await forkProjectBranch` settles;
     // the aria-current state above is published while that durable transition
     // is still in flight.

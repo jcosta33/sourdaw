@@ -1,12 +1,10 @@
 import { type ReactElement, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
 
-import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
-import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { getDawTabId } from '#/components/daw/DawTabStrip';
-import { RotaryKnob, type GestureAuthority } from '#/components/daw/RotaryKnob';
+import { type GestureAuthority } from '#/components/daw/RotaryKnob';
 import { Stack } from '#/components/layout';
 
-import { getProofPatchSnapshot, TARGET_LABELS, type ProofPatch, type ProofTarget } from '../../models/ProofPatch';
+import { getProofPatchSnapshot, type ProofPatch, type ProofTarget } from '../../models/ProofPatch';
 import { getProofState } from '../../stores/proofStore';
 import { prepareProofPatchSelection } from '../../useCases/prepareProofPatchSelection';
 import { proofLimiterCeiling, proofLimiterLookahead } from '../../useCases/proofParamBridge/proofLimiterCeiling';
@@ -17,25 +15,66 @@ import {
 } from '../../useCases/proofParamBridge/reconcileProofLimiterCeiling';
 import { proofPatchProjection } from '../../useCases/proofParamBridge/reconcileProofPatch';
 import { reorderChain } from '../../useCases/proofParamBridge/reorderChain';
-import { resetIntegratedMeters } from '../../useCases/proofParamBridge/resetIntegratedMeters';
 import { setProofParamWithPatch } from '../../useCases/proofParamBridge/setProofParamWithPatch';
+import { IMAGER_DEFAULT_LOW_XOVER_HZ } from '../helpers/proofImagerMath';
 import { useProofCeilingSettlement } from '../hooks/useProofCeilingSettlement';
 
-import { formatLufs, ProofDeskMetrics, ProofQuickReadMeters } from './ProofComparisonMeters';
-import { ProofNormalizationAlert } from './ProofMeterLeaves';
+import { ProofChainLoudness } from './ProofChainLoudness';
 import { ProofPanelHeader } from './ProofPanelHeader';
 import { type ProofPatchChange, type ProofSection } from './proofPanelModel';
 import { ProofSectionContent } from './ProofPanelSections';
+import { ProofTabFooter } from './ProofTabFooter';
 import { useProofPanelPatch } from './useProofPanelPatch';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-// Selectable delivery targets. `custom` is deliberately absent: it is the state
-// a saved project can carry, not one the user picks here.
-const TARGET_OPTIONS: { value: ProofTarget; label: string }[] = (
-    ['streaming', 'cd', 'club', 'broadcast', 'podcast'] as const
-).map((value) => ({ value, label: TARGET_LABELS[value] }));
+type ProofPanelBodyProps = {
+    section: ProofSection;
+    deviceId: string;
+    patch: ProofPatch;
+    tabsId: string;
+    panelId: string;
+    onSelectTarget: (target: ProofTarget) => void;
+    children: ReactElement;
+};
 
+const ProofPanelBody = ({
+    section,
+    deviceId,
+    patch,
+    tabsId,
+    panelId,
+    onSelectTarget,
+    children,
+}: ProofPanelBodyProps): ReactElement => {
+    if (section === 'Chain') {
+        return (
+            <div className="min-w-0 pb-4">
+                <div className="device-window-content">
+                    <ProofChainLoudness deviceId={deviceId} patch={patch} onSelectTarget={onSelectTarget} />
+                </div>
+                <div className="proof-hr" />
+                <div id={panelId} role="tabpanel" aria-labelledby={getDawTabId(tabsId, section)}>
+                    {children}
+                </div>
+            </div>
+        );
+    }
+
+    return (
+        <div className="proof-tab-shell">
+            <div
+                id={panelId}
+                role="tabpanel"
+                aria-labelledby={getDawTabId(tabsId, section)}
+                className="proof-tab-panel"
+            >
+                {children}
+            </div>
+            <ProofTabFooter deviceId={deviceId} patch={patch} onSelectTarget={onSelectTarget} />
+        </div>
+    );
+};
 function matchesOrReconciled(next: number, prev: number, reconciledAndUnheld: boolean): boolean {
     return Object.is(next, prev) || reconciledAndUnheld;
 }
@@ -95,6 +134,24 @@ function shouldPreserveActivePreview(input: {
         patch.name === previousPatch.patch.name &&
         (patch.presetId === undefined || patch.presetId === previousPatch.patch.presetId);
     return hasReconciledUpdate && identityStable && ceilingOk && lookaheadOk;
+}
+
+function useTrackedMonoBassFreq(deviceId: string, patch: ProofPatch): number {
+    const initialFreq = patch.imgAutoMonoBass ? patch.imgMonoBassFreq : IMAGER_DEFAULT_LOW_XOVER_HZ;
+    const [lastActive, setLastActive] = useState<{ deviceId: string; freq: number }>({
+        deviceId,
+        freq: initialFreq,
+    });
+
+    if (lastActive.deviceId !== deviceId) {
+        setLastActive({ deviceId, freq: initialFreq });
+        return initialFreq;
+    }
+    if (patch.imgAutoMonoBass && lastActive.freq !== patch.imgMonoBassFreq) {
+        setLastActive({ deviceId, freq: patch.imgMonoBassFreq });
+        return patch.imgMonoBassFreq;
+    }
+    return lastActive.freq;
 }
 
 // ── Component ────────────────────────────────────────────────────────────────
@@ -269,6 +326,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
 
     const tabsId = useId();
     const panelId = useId();
+    const lastActiveMonoBassFreq = useTrackedMonoBassFreq(deviceId, patch);
     const [selection, setSelection] = useState<{ deviceId: string; section: ProofSection }>({
         deviceId,
         section: 'Chain',
@@ -296,101 +354,26 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                 onSelectSection={(nextSection) => setSelection({ deviceId, section: nextSection })}
                 onPatchChange={handlePatchChange}
             />
-            <Stack gap={3} className="device-window-content min-w-0 py-3">
-                <div className="flex min-w-0 flex-wrap items-end gap-2">
-                    <label className="flex min-w-0 flex-col gap-1 text-xs">
-                        Target
-                        <DawCompactSelect
-                            className="max-w-full"
-                            aria-label="Target"
-                            value={patch.target}
-                            onChange={(event) => {
-                                const option = TARGET_OPTIONS.find(({ value }) => value === event.target.value);
-                                if (option) {
-                                    handleTargetSelection(option.value);
-                                }
-                            }}
-                        >
-                            {patch.target === 'custom' ? (
-                                <option value="custom" disabled>
-                                    Custom
-                                </option>
-                            ) : null}
-                            {TARGET_OPTIONS.map((option) => (
-                                <option key={option.value} value={option.value}>
-                                    {option.label}
-                                </option>
-                            ))}
-                        </DawCompactSelect>
-                    </label>
-                    <output aria-label="Target loudness" className="text-xs tabular-nums">
-                        {formatLufs(patch.targetLufs)} LUFS
-                    </output>
-                    <DawPluginChip
-                        type="button"
-                        tone="mint"
-                        size="sm"
-                        disabled={patch.target === 'custom'}
-                        onClick={() => handleTargetSelection(patch.target)}
-                    >
-                        Apply target
-                    </DawPluginChip>
-                </div>
-                <section aria-label="Listening comparison" className="proof-window min-w-0 space-y-1 p-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs">
-                            With Proof enabled: A dry at chain input, input and output gain bypassed · B wet
-                        </span>
-                        <DawPluginChip
-                            type="button"
-                            tone="mint"
-                            size="sm"
-                            aria-label="Reset meters (Integrated, Peak and LRA)"
-                            onClick={() => resetIntegratedMeters(deviceId)}
-                        >
-                            Reset meters
-                        </DawPluginChip>
-                        <div className="flex shrink-0 items-center gap-2 @md:ml-auto">
-                            <RotaryKnob
-                                value={patch.limCeiling}
-                                aria-label="Master limiter ceiling"
-                                onChange={(value, isTransient) =>
-                                    handlePatchChange({ key: 'limCeiling', value, isTransient })
-                                }
-                                gestureOwner={gestureOwner}
-                                gestureAuthority={gestureAuthority}
-                                min={-12}
-                                max={0}
-                                step={0.1}
-                                defaultValue={-1}
-                                size="md"
-                                tone="cyan"
-                            />
-                            <span className="text-xs">Ceiling {patch.limCeiling.toFixed(1)} dBTP</span>
-                        </div>
-                    </div>
-                    <ProofDeskMetrics deviceId={deviceId} />
-                    <p className="text-xs">
-                        Reset clears Integrated, Peak and LRA. In A, Integrated, LRA and downstream stage readings hold.
-                    </p>
-                    <div className="grid min-w-0 grid-cols-2 gap-1 @xl:grid-cols-4">
-                        <ProofQuickReadMeters deviceId={deviceId} />
-                    </div>
-                </section>
-                <ProofNormalizationAlert deviceId={deviceId} patch={patch} />
-                <div id={panelId} role="tabpanel" aria-labelledby={getDawTabId(tabsId, section)}>
-                    <ProofSectionContent
-                        section={section}
-                        patch={patch}
-                        deviceId={deviceId}
-                        gestureOwner={gestureOwner}
-                        gestureAuthority={gestureAuthority}
-                        onPatchChange={handlePatchChange}
-                        onLookaheadCancel={invalidateGesture}
-                        onChainReorder={handleChainReorder}
-                    />
-                </div>
-            </Stack>
+            <ProofPanelBody
+                section={section}
+                deviceId={deviceId}
+                patch={patch}
+                tabsId={tabsId}
+                panelId={panelId}
+                onSelectTarget={handleTargetSelection}
+            >
+                <ProofSectionContent
+                    section={section}
+                    patch={patch}
+                    deviceId={deviceId}
+                    lastActiveMonoBassFreq={lastActiveMonoBassFreq}
+                    gestureOwner={gestureOwner}
+                    gestureAuthority={gestureAuthority}
+                    onPatchChange={handlePatchChange}
+                    onLookaheadCancel={invalidateGesture}
+                    onChainReorder={handleChainReorder}
+                />
+            </ProofPanelBody>
         </Stack>
     );
 };

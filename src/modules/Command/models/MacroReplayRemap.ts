@@ -551,7 +551,6 @@ export const macroReplayRemapByActionType: {
     elasticRemoveMarker: leaveReferencesUnmapped,
     elasticToggleMarkerLock: leaveReferencesUnmapped,
     elasticSetTool: leaveReferencesUnmapped,
-    toggleNodeView: leaveReferencesUnmapped,
     setClapAuxReturn: leaveReferencesUnmapped,
     setControlSurface: leaveReferencesUnmapped,
     addCvOutput: leaveReferencesUnmapped,

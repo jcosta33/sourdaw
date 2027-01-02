@@ -267,6 +267,13 @@ function cachedProjectDirectoryRoot(projectId: string): FileSystemDirectoryHandl
     return invalidatedProjectIds.has(projectId) ? null : (cachedRoots.get(projectId) ?? null);
 }
 
+/** Forget any cached folder handle for this session without touching durable bookmarks. */
+function forgetProjectDirectoryRootForSession(projectId: string): void {
+    advanceRootCacheGeneration(projectId);
+    cachedRoots.delete(projectId);
+    invalidatedProjectIds.add(projectId);
+}
+
 /**
  * Seed the live cache from a durable binding read at boot. The bookmark already owns this folder,
  * so the first explicit Save must reuse it instead of asking again.
@@ -349,6 +356,7 @@ export const projectDirectoryBinding = {
     clearLastProjectDirectoryBinding,
     detachProjectDirectoryLinks,
     cachedProjectDirectoryRoot,
+    forgetProjectDirectoryRootForSession,
     rememberProjectDirectoryRoot,
     bindProjectDirectoryRoot,
     beginProjectDirectorySelection,

@@ -4,12 +4,9 @@ import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
 import { ScrollArea } from '#/components/ui/scroll-area';
-import { useStore } from '#/infra/store/useStore';
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
 import { decodeAudioFile } from '#/modules/AudioEngine/useCases';
 import { LibraryBrowser, LibrarySourceBpmDraftsProvider } from '#/modules/SampleLibrary/presentations/views';
-import { defaultLibraryState, libraryStore } from '#/modules/SampleLibrary/stores';
-import { searchSamples } from '#/modules/SampleLibrary/useCases';
 import { AUDIO_ACCEPT_ATTRIBUTE, isAudioFile } from '#/utils/audioFileExtensions';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -21,6 +18,9 @@ import { useImportedSampleResidency } from '../hooks/useImportedSampleResidency'
 import { usePreviewAudio } from '../hooks/usePreviewAudio';
 import { useTracks } from '../hooks/useTracks';
 
+import { CrossKindSearchView } from './Sidebar/crossKindSearch/CrossKindSearchView';
+import { useCrossKindSearch } from './Sidebar/crossKindSearch/useCrossKindSearch';
+import { shouldShowBackBar, useUnifiedBrowserSearch } from './Sidebar/crossKindSearch/useUnifiedBrowserSearch';
 import { EffectsTab } from './Sidebar/EffectsTab';
 import { InstrumentsTab, type InstrumentsTabProps } from './Sidebar/InstrumentsTab';
 import { MacrosPanel } from './Sidebar/MacrosPanel';
@@ -263,22 +263,16 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
         popRoute();
     };
 
-    const [searchQuery, setSearchQuery] = useState('');
+    const { searchQuery, fieldQuery, handleSearchChange, isCrossKindSearching, crossKindQuery } =
+        useUnifiedBrowserSearch({
+            shownView,
+            activeTab,
+            libSubTab,
+            stackLength: currentStack.length,
+        });
     // The tabs' content shares one inset, so its rows share both edges; a menu-opened view cancels it.
     const usesInsetLayout = shownView === null;
     const nonFillTabPanelClassName = usesInsetLayout ? 'h-full pr-1.5' : 'h-full pl-1 pr-0.5';
-    // On the Library Folders view the one field drives the library's own search, the store every
-    // other writer (the agent's searchSamples action included) also uses.
-    const libraryState = useStore(libraryStore, defaultLibraryState);
-    const isLibraryFolders = section === 'library' && libSubTab === 'folders';
-    const fieldQuery = isLibraryFolders ? libraryState.searchQuery : searchQuery;
-    const handleSearchChange = (query: string): void => {
-        if (isLibraryFolders) {
-            searchSamples(query);
-            return;
-        }
-        setSearchQuery(query);
-    };
     const [userSamples, setUserSamples] = useState<UserSample[]>([]);
     const [favorites, setFavorites] = useState<Set<string>>(loadSidebarFavorites);
     const { tracks, selectedTrackId } = useTracks();
@@ -359,11 +353,23 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
     );
 
     const selectedTrack = tracks.find((track) => track.id === selectedTrackId) ?? null;
-    const libraryFillsPanel = libraryPanelFillsHeight({
-        section,
-        routeId: currentRoute.id,
-        libSubTab,
+    const crossKindSearch = useCrossKindSearch({
+        query: crossKindQuery,
+        activeTab,
+        selectedTrackId,
+        selectedTrack,
+        userSamples,
+        favorites,
+        preview,
+        panelActions,
     });
+    const libraryFillsPanel =
+        !isCrossKindSearching &&
+        libraryPanelFillsHeight({
+            section,
+            routeId: currentRoute.id,
+            libSubTab,
+        });
     const renderLibrarySubTab = (): ReactElement => {
         if (libSubTab === 'folders') {
             return (
@@ -434,6 +440,49 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
         );
     };
 
+    const renderPanelContent = (): ReactElement => {
+        if (isCrossKindSearching) {
+            return (
+                <CrossKindSearchView
+                    query={fieldQuery}
+                    sections={crossKindSearch.sections}
+                    activeIndex={crossKindSearch.activeIndex}
+                    expandedKinds={crossKindSearch.expandedKinds}
+                    selectedTrackName={selectedTrack ? selectedTrack.name : null}
+                    selectedTrackKind={selectedTrack ? selectedTrack.kind : null}
+                    favorites={favorites}
+                    onToggleFavorite={toggleFavorite}
+                    preview={preview}
+                    instrumentActions={crossKindSearch.instrumentActions}
+                    onExpandKind={crossKindSearch.expandKind}
+                    onActivateItem={crossKindSearch.activateItem}
+                    onToggleSamplePreview={crossKindSearch.toggleSamplePreview}
+                    readSamplePeaks={crossKindSearch.readSamplePeaks}
+                    isSamplePlaying={crossKindSearch.isSamplePlaying}
+                />
+            );
+        }
+        return (
+            <>
+                {renderLibraryTab()}
+                <SidebarRouteContent
+                    section={section}
+                    currentRoute={currentRoute}
+                    openedBy={currentOpenedBy}
+                    selectedTrackId={selectedTrackId}
+                    searchQuery={searchQuery}
+                    selectedTrack={selectedTrack}
+                    favorites={favorites}
+                    onToggleFavorite={toggleFavorite}
+                    preview={preview}
+                    filteredPlugins={filteredPlugins}
+                    pushRoute={pushRoute}
+                    panelActions={panelActions}
+                />
+            </>
+        );
+    };
+
     const browserPanel = (
         <div
             role="tabpanel"
@@ -442,24 +491,15 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
             data-block-selection-delete={section === 'effects' ? '' : undefined}
             className={libraryFillsPanel ? 'flex h-full min-h-0 flex-col pr-1.5' : nonFillTabPanelClassName}
         >
-            {renderLibraryTab()}
-            <SidebarRouteContent
-                section={section}
-                currentRoute={currentRoute}
-                openedBy={currentOpenedBy}
-                selectedTrackId={selectedTrackId}
-                searchQuery={searchQuery}
-                selectedTrack={selectedTrack}
-                favorites={favorites}
-                onToggleFavorite={toggleFavorite}
-                preview={preview}
-                filteredPlugins={filteredPlugins}
-                pushRoute={pushRoute}
-                panelActions={panelActions}
-            />
+            {renderPanelContent()}
         </div>
     );
     const scrollAreaClassName = describeScrollAreaClassName({ fillsHeight: libraryFillsPanel, usesInsetLayout });
+    const showBackBar = shouldShowBackBar({
+        shownView,
+        isCrossKindSearching,
+        stackLength: currentStack.length,
+    });
 
     return (
         <DawPanelSurface
@@ -489,6 +529,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
             <DawSearchInput
                 value={fieldQuery}
                 onChange={handleSearchChange}
+                onKeyDown={crossKindSearch.handleSearchKeyDown}
                 placeholder="Search"
                 aria-label="Search browser"
                 data-testid="browser-search"
@@ -496,7 +537,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
                 containerClassName="h-[30px] shrink-0 gap-2 px-2.5 py-0 [&_svg]:[stroke-width:1.8px]"
                 inputClassName="px-0.5 text-[13px]"
             />
-            {shownView || currentStack.length > 1 ? (
+            {showBackBar ? (
                 <RailBackBar
                     title={currentRoute.title}
                     onBack={goBack}

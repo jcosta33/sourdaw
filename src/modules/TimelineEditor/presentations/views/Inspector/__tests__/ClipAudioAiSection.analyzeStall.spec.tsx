@@ -28,21 +28,14 @@
  * without depending on timing.
  */
 
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { type ReactNode } from 'react';
+
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { detectDominantPitch, summarizeFeatures } from '#/modules/AudioAnalysis/useCases';
 
-import { ClipAudioAiSection } from '../ClipAudioAiSection';
-
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ title, startSlot }: { title: string; startSlot?: React.ReactNode }) => (
-        <div>
-            {startSlot}
-            <span>{title}</span>
-        </div>
-    ),
-}));
+import { ClipAnalyzeFoldRow } from '../ClipAudioAiSection';
 
 vi.mock('#/components/ui/button', () => ({
     Button: ({
@@ -50,13 +43,15 @@ vi.mock('#/components/ui/button', () => ({
         onClick,
         disabled,
         'aria-label': ariaLabel,
+        'aria-expanded': ariaExpanded,
     }: {
-        children: React.ReactNode;
+        children: ReactNode;
         onClick?: () => void;
         disabled?: boolean;
         'aria-label'?: string;
+        'aria-expanded'?: boolean;
     }) => (
-        <button type="button" onClick={onClick} disabled={disabled} aria-label={ariaLabel}>
+        <button type="button" onClick={onClick} disabled={disabled} aria-label={ariaLabel} aria-expanded={ariaExpanded}>
             {children}
         </button>
     ),
@@ -68,24 +63,7 @@ vi.mock('#/components/ui/slider', () => ({
     ),
 }));
 
-vi.mock('#/components/ui/tooltip', () => ({
-    Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    TooltipContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    TooltipTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
-
-vi.mock('../../../components/Inspector/ControlHeader', () => ({
-    ControlHeader: ({ label, value }: { label: string; value?: string }) => (
-        <div>
-            <span>{label}</span>
-            {value === undefined ? null : <span>{value}</span>}
-        </div>
-    ),
-}));
-
-vi.mock('#/modules/AiGeneration/useCases', () => ({
-    handleAiDenoiseClip: vi.fn(),
-}));
+vi.mock('#/modules/AiGeneration/useCases', () => ({ handleAiDenoiseClip: vi.fn() }));
 
 vi.mock('#/modules/AiRuntime/useCases', () => ({ notifyAiChange: vi.fn() }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
@@ -118,15 +96,12 @@ const clip = {
     audioBufferId: 'buffer-1',
 };
 
-describe('ClipAudioAiSection Analyze handler — the spinner that cannot paint', () => {
+describe('ClipAnalyzeFoldRow Analyze handler — the spinner that cannot paint', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
     it('never makes the Analyzing state observable, and still routes both results to the panel', () => {
-        // Each analysis reports what the DOM showed at the instant it ran —
-        // i.e. part-way through the synchronous click handler, after
-        // `setIsAnalyzing(true)` has been called.
         const spinnerWhileAnalysing: boolean[] = [];
         const observeSpinner = (): void => {
             spinnerWhileAnalysing.push(screen.queryByText(SPINNER_LABEL) !== null);
@@ -148,21 +123,16 @@ describe('ClipAudioAiSection Analyze handler — the spinner that cannot paint',
             return { noteName: 'C4', frequency: 261.6, clarity: 0.93, midiPitch: 60, timeSec: 0 };
         });
 
-        render(<ClipAudioAiSection clip={clip} trackId="track-1" />);
+        render(<ClipAnalyzeFoldRow clip={clip} />);
+        fireEvent.click(screen.getByRole('button', { name: /Analyze Clip/ }));
         expect(screen.queryByText(SPINNER_LABEL)).toBeNull();
 
-        fireEvent.click(screen.getByRole('button', { name: /Analyze/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Analyze Clip' }));
 
         expect({
-            // Both analyses ran inside one synchronous handler...
             analysesRun: spinnerWhileAnalysing.length,
-            // ...and neither of them ever saw the spinner React was told to show.
             spinnerWhileAnalysing,
-            // Still showing nothing afterwards, because the pair of updates
-            // collapsed into one render that reads `false`.
             spinnerAfterClick: screen.queryByText(SPINNER_LABEL) !== null,
-            // The work really happened and its readouts reached the panel, so
-            // the absence above is "never painted", not "never ran".
             features: screen.queryByText(/RMS: 0\.250/)?.textContent ?? null,
             pitch: screen.queryByText(/Dominant: C4/)?.textContent ?? null,
         }).toEqual({

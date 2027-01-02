@@ -109,7 +109,7 @@ function storedEnvelope(): unknown {
 /** Asks for a branch the way a musician does: the Fork button of the branch manager. */
 function pressFork(name: string): void {
     fireEvent.change(screen.getByLabelText('New branch name'), { target: { value: name } });
-    fireEvent.click(screen.getByRole('button', { name: 'Fork' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create branch' }));
 }
 
 /** The dialog clears the name only once the branch has been written. */

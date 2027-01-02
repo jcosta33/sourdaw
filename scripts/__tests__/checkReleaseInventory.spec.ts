@@ -125,8 +125,8 @@ const WEBLLM_SURFACE_ID = 'webllm-qwen-artifacts';
 const WEBLLM_LEGAL_PATH_PREFIX = 'public/legal/';
 // The v0_2_87 libraries introduce the publisher-named TVM → TIRx → FFI chain.
 // Pin the independently reviewed paths, separate source buckets, source mapping
-// and exact legal bytes, including the shared notice's updated attribution.
-const WEBLLM_LEGAL_CLOSURE_DIGEST = 'e2d1f27f3012f0e56dd0ac7f2f607fb4d50ce1e5b1fdbac3400f709502de5179';
+// and exact legal bytes, including the shared notice's Electron 45.8.3 MIT attribution.
+const WEBLLM_LEGAL_CLOSURE_DIGEST = '43a1f3f016a201b51005bef9ffd6e5e642209b3156e068de2eaa944d088e5794';
 const APACHE_TVM_COMMIT = 'e345029cedf0be76a087fcad9c89a97bed4f7204';
 const TVM_TIRX_COMMIT = '198a04573ea44e060c1087c8223cf082c64a6c03';
 const TVM_FFI_COMMIT = '6628c464e3b824d09c9cf65ac0c6c24f973f6d56';
@@ -774,6 +774,100 @@ function webLlmLegalSourceKinds(path: string): string[] {
         ];
     }
     throw new Error(`unexpected WebLLM legal path in oracle: ${path}`);
+}
+
+const WEBLLM_LEGAL_PATH_DIGESTS: Readonly<Record<string, string>> = {
+    'public/legal/Apache-2.0.txt': '84a271fd53a9c884c0bf6672ab87add1b06adb9302f898ba23b966d2ce6971a1',
+    'public/legal/Apache-TVM/3rdparty/tvm-ffi/LICENSE':
+        'bb354d8b94589ad8817f2dff029d39a1133d217407f73679d0b0311c980e511f',
+    'public/legal/Apache-TVM/3rdparty/tvm-ffi/NOTICE':
+        '5181189219b74687e08884d813b8f98c874d0e4ba84eb7afc4bb350d22502c24',
+    'public/legal/Apache-TVM/3rdparty/tvm-ffi/licenses/LICENSE.dlpack.txt':
+        '3e8f6bc39276a586d60c8c5aaece2ff989262181cf2b3d2a128db58f97a9300c',
+    'public/legal/Apache-TVM/3rdparty/tvm-ffi/licenses/LICENSE.libbacktrace.txt':
+        '769d83cbbb817ba4e25d1f166238426aa45519981eca116011e4113087c7b7b3',
+    'public/legal/Apache-TVM/3rdparty/tvm-ffi/licenses/LICENSE.pytorch.txt':
+        'a8a2c6b67cf8a597ffaa5c82380a6bd1b82629c0417e00673d8013d662eb500a',
+    'public/legal/Apache-TVM/3rdparty/tvm-ffi/licenses/NOTICE.pytorch.txt':
+        'c2cc7bf0caec7652c2b460a8a470bea1677f241e4ab8e431df34cf17f5a9fec0',
+    'public/legal/Apache-TVM/3rdparty/tvm-tirx/LICENSE':
+        '28ae7e5d6c9f2e86cce69167c1614c90a6eab6d94d44c534c4a7e53ece2f8025',
+    'public/legal/Apache-TVM/3rdparty/tvm-tirx/NOTICE':
+        'b6b8e7ee8be210e593b5f5f7af4adf33004f2206b72833e98ea8ce639ec4c9ba',
+    'public/legal/Apache-TVM/3rdparty/tvm-tirx/licenses/LICENSE.builtin_fp16.txt':
+        '1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d',
+    'public/legal/Apache-TVM/LICENSE': 'd09045045216257b05efe68713a50384fb94eb8f31adb724bcdbea2c33a5fef2',
+    'public/legal/Apache-TVM/NOTICE': '967cd2fb97712c43271e2b1c4f636c4d8823898869f0f76f65bf8a3232584f0f',
+    'public/legal/Apache-TVM/licenses/LICENSE.cutlass.txt':
+        '5c0ae811de8913e3285da38f4652d8bf0b1ce89f1eb28efdc0f0e94e3f564d07',
+    'public/legal/Apache-TVM/licenses/LICENSE.cutlass_fpA_intB_gemm.txt':
+        'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30',
+    'public/legal/Apache-TVM/licenses/LICENSE.libflash_attn.txt':
+        '8c9ccb96c065e706135b6cbad279b721da6156e51f3a5f27c6b3329af9416d73',
+    'public/legal/Apache-TVM/licenses/LICENSE.tensorrt_llm.txt':
+        'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30',
+    'public/legal/Apache-TVM/licenses/LICENSE.vllm.txt':
+        'c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4',
+    'public/legal/Llama-3.1-ACCEPTABLE-USE-POLICY.txt':
+        'f456a3f5b15ab588c84d06cf095a245bfee0bbc1620b48ed00af2cca4a711735',
+    'public/legal/Llama-3.1-LICENSE.txt': 'bf2eac60b81e5c5f779fc3b4849d3bfacfd63f97f3eb68b44e9c6868c5801712',
+    'public/legal/Llama-NOTICE.txt': 'ddc80f2bc383f7e8a5eeef4dc39a1545f4154cb8a82fcb71af761bdac1d661c0',
+    'public/legal/MLC-LLM-NOTICE.txt': '3a7dfb37bb96ce6f5a1cc0d6d4c8da3b8a35e6ec4692647ba0a37f6155c7e694',
+    'public/legal/Qwen-NOTICE.txt': 'b9adf0d5d38c111db457713cb7d8684ec9a255c848f75671fed5dd632805f431',
+    'public/legal/THIRD-PARTY-NOTICES.md': '012e527786348eb754c18fc674453d44acc945a1b1090e9ac838fec28974713b',
+};
+
+const WEBLLM_LEGAL_SOURCE_BUCKETS: Readonly<Record<string, readonly string[]>> = {
+    apacheTvmRaw: [
+        `https://raw.githubusercontent.com/apache/tvm/${APACHE_TVM_COMMIT}/LICENSE`,
+        `https://raw.githubusercontent.com/apache/tvm/${APACHE_TVM_COMMIT}/NOTICE`,
+        `https://raw.githubusercontent.com/apache/tvm/${APACHE_TVM_COMMIT}/licenses/LICENSE.cutlass.txt`,
+        `https://raw.githubusercontent.com/apache/tvm/${APACHE_TVM_COMMIT}/licenses/LICENSE.cutlass_fpA_intB_gemm.txt`,
+        `https://raw.githubusercontent.com/apache/tvm/${APACHE_TVM_COMMIT}/licenses/LICENSE.libflash_attn.txt`,
+        `https://raw.githubusercontent.com/apache/tvm/${APACHE_TVM_COMMIT}/licenses/LICENSE.tensorrt_llm.txt`,
+        `https://raw.githubusercontent.com/apache/tvm/${APACHE_TVM_COMMIT}/licenses/LICENSE.vllm.txt`,
+    ],
+    tvmTirxRaw: [
+        `https://raw.githubusercontent.com/apache/tvm-tirx/${TVM_TIRX_COMMIT}/LICENSE`,
+        `https://raw.githubusercontent.com/apache/tvm-tirx/${TVM_TIRX_COMMIT}/NOTICE`,
+        `https://raw.githubusercontent.com/apache/tvm-tirx/${TVM_TIRX_COMMIT}/licenses/LICENSE.builtin_fp16.txt`,
+    ],
+    tvmFfiRaw: [
+        `https://raw.githubusercontent.com/apache/tvm-ffi/${TVM_FFI_COMMIT}/LICENSE`,
+        `https://raw.githubusercontent.com/apache/tvm-ffi/${TVM_FFI_COMMIT}/NOTICE`,
+        `https://raw.githubusercontent.com/apache/tvm-ffi/${TVM_FFI_COMMIT}/licenses/LICENSE.dlpack.txt`,
+        `https://raw.githubusercontent.com/apache/tvm-ffi/${TVM_FFI_COMMIT}/licenses/LICENSE.libbacktrace.txt`,
+        `https://raw.githubusercontent.com/apache/tvm-ffi/${TVM_FFI_COMMIT}/licenses/LICENSE.pytorch.txt`,
+        `https://raw.githubusercontent.com/apache/tvm-ffi/${TVM_FFI_COMMIT}/licenses/NOTICE.pytorch.txt`,
+    ],
+    mlcLlmNotice: ['https://github.com/mlc-ai/mlc-llm/tree/44fd06d04f22c87820e205b0f2b2e5e6a1f6ca85'],
+    qwenLicenseSet: [
+        'https://huggingface.co/Qwen/Qwen3-1.7B/blob/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e/LICENSE',
+        'https://huggingface.co/Qwen/Qwen3-4B/blob/1cfa9a7208912126459214e8b04321603b3df60c/LICENSE',
+        'https://huggingface.co/Qwen/Qwen3-8B/blob/b968826d9c46dd6066d109eabc6255188de91218/LICENSE',
+    ],
+    webLlmLicense: ['https://github.com/mlc-ai/web-llm/blob/9e572d6ed95e248f29634996cd32cc8f3023d89d/LICENSE'],
+    llamaLicenseSet: [
+        'https://github.com/meta-llama/llama-models/blob/1f0feb795a4130697ced243fb53051670d591653/models/llama3_1/LICENSE',
+        'https://github.com/meta-llama/llama-models/blob/1f0feb795a4130697ced243fb53051670d591653/models/llama3_1/USE_POLICY.md',
+        'https://huggingface.co/mlc-ai/Llama-3.1-70B-Instruct-q3f16_1-MLC/tree/9d30b348cad6c840c8568ae585e1690f19f4338c',
+        'https://www.llama.com/llama3_1/license/',
+        'https://www.llama.com/llama3_1/use-policy/',
+    ],
+};
+
+function expectedWebLlmLegalClosure() {
+    const legalPaths = Object.keys(WEBLLM_LEGAL_PATH_DIGESTS).sort();
+    return {
+        legalPaths,
+        sourceBuckets: Object.fromEntries(
+            Object.entries(WEBLLM_LEGAL_SOURCE_BUCKETS).map(([bucket, sources]) => [bucket, [...sources].sort()])
+        ),
+        pathSourceKinds: Object.fromEntries(legalPaths.map((path) => [path, webLlmLegalSourceKinds(path)])),
+        pathDigests: Object.entries(WEBLLM_LEGAL_PATH_DIGESTS)
+            .map(([path, digest]) => `sha256:${digest}:${path}`)
+            .sort(),
+    };
 }
 
 function webLlmLegalClosureOracle(
@@ -1701,7 +1795,10 @@ describe('release inventory', () => {
     });
 
     it('pins the WebLLM legal closure to exact paths, source buckets, and path-addressed digests', () => {
-        expect(sha256(JSON.stringify(webLlmLegalClosureOracle()))).toBe(WEBLLM_LEGAL_CLOSURE_DIGEST);
+        const actual = webLlmLegalClosureOracle();
+        const expected = expectedWebLlmLegalClosure();
+        expect(actual).toEqual(expected);
+        expect(sha256(JSON.stringify(actual))).toBe(WEBLLM_LEGAL_CLOSURE_DIGEST);
     });
 
     it('binds every admitted Apache-TVM legal file to its immutable source bytes and public notice link', () => {
@@ -1756,7 +1853,9 @@ describe('release inventory', () => {
         const source = expectedApacheTvmRawSource(path);
         expect(surface.sources).toContain(source);
         const missingSource = { ...surface, sources: surface.sources.filter((candidate) => candidate !== source) };
-        expect(sha256(JSON.stringify(webLlmLegalClosureOracle(missingSource)))).not.toBe(WEBLLM_LEGAL_CLOSURE_DIGEST);
+        const actual = webLlmLegalClosureOracle(missingSource);
+        expect(actual).not.toEqual(expectedWebLlmLegalClosure());
+        expect(sha256(JSON.stringify(actual))).not.toBe(WEBLLM_LEGAL_CLOSURE_DIGEST);
     });
 
     it('rejects nested TIRx legal byte drift', () => {

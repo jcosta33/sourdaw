@@ -216,6 +216,8 @@ describe('ExpandedChannelStrip', () => {
         const marks = [screen.getByRole('img', { name: 'Solo safe' }), screen.getByTestId('channel-hidden-track-1')];
 
         expect(marks.map((mark) => mark.classList.contains('sr-only'))).toEqual([armed, true]);
+        expect(marks[0]!.classList.contains('text-text-secondary')).toBe(!armed);
+        expect(marks[0]).not.toHaveClass('text-state-active');
     });
 
     it.each([true, false])('marks input monitoring, read out only while the key stands there (armed: %s)', (armed) => {
@@ -230,6 +232,8 @@ describe('ExpandedChannelStrip', () => {
         const mark = screen.getByRole('img', { name: 'Input monitoring on' });
 
         expect(mark.classList.contains('sr-only')).toBe(armed);
+        expect(mark.classList.contains('text-text-secondary')).toBe(!armed);
+        expect(mark).not.toHaveClass('text-state-active');
     });
 
     it('draws no monitoring mark unless monitoring is on', () => {

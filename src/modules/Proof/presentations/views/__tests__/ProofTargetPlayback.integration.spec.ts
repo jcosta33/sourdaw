@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -238,7 +238,8 @@ describe('master Proof target playback', () => {
     it('admits playback after selecting the master Proof target alongside Crust', async () => {
         const fixture = await initializeMasterPlayback();
         render(createElement(ProofPanel, { deviceId: 'a' }));
-        fireEvent.change(screen.getByRole('combobox', { name: 'Target' }), { target: { value: 'broadcast' } });
+        const targets = within(screen.getByRole('radiogroup', { name: 'Target' }));
+        fireEvent.click(targets.getByRole('radio', { name: /^Broadcast/ }));
         await vi.waitFor(() => {
             const device = trackStore.value?.tracks.find((track) => track.id === 'master-track')?.devices[0];
             expect(device?.parameterValues).toMatchObject({ target_mode: 3, target_lufs: -23 });

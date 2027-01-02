@@ -13,7 +13,7 @@ import { beginDragGesture } from '#/utils/UI/activeDragGesture';
 
 import { type DrivenValueHandle } from './drivenValueHandle';
 import { buildValueArc, knobFraction, resolveOriginFraction } from './knobArc';
-import { computeKnobKeyValue, computeKnobRawDragValue, quantizeKnobValue } from './knobMath';
+import { computeKnobKeyValue, computeKnobRawDragValue, quantizeKnobValue, resolveKnobSteps } from './knobMath';
 import { KnobModulationHalos, type ModulationHalo } from './KnobModulationHalos';
 import { KnobReachArc, type KnobReach } from './KnobReachArc';
 import { KNOB_SIZES, type KnobSize } from './knobSizes';
@@ -165,8 +165,7 @@ export const RotaryKnob = ({
     drivenValueRef,
 }: RotaryKnobProps): ReactElement => {
     // Derive sensible defaults from range when not explicitly provided
-    const step = stepProp ?? Math.max(0.001, (max - min) / 200);
-    const fineStep = fineStepProp ?? step / 10;
+    const { step, fineStep } = resolveKnobSteps({ min, max, step: stepProp, fineStep: fineStepProp });
     const normalized = knobFraction(value, { min, max, scale });
     const arcColorValue = resolveArcColor(arcColor, tone);
     const originFraction = resolveOriginFraction(arcOrigin, { min, max, scale });

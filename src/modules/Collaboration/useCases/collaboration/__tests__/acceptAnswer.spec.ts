@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { type CollaborationState, JOIN_VERSION } from '../../../models/CollaborationTypes';
+import { configurePreJoinBackupPort } from '../../../ports/preJoinBackupPort';
 import { collaborationStore } from '../../../stores/collaborationStore';
 import { acceptAnswer } from '../acceptAnswer';
 import { generateInvite } from '../generateInvite';
@@ -68,6 +69,7 @@ function makeOwner() {
         revokedPeerIds: new Set<string>(),
         revokedPendingInviteIds: new Set<string>(),
         peerInviteIds: new Map<string, string>(),
+        peerPreJoinBackups: new Map<string, unknown>(),
     };
 }
 
@@ -100,6 +102,18 @@ describe('acceptAnswer', () => {
         vi.clearAllMocks();
         ownerA.peerInviteIds.clear();
         ownerB.peerInviteIds.clear();
+        ownerA.peerPreJoinBackups.clear();
+        ownerB.peerPreJoinBackups.clear();
+        configurePreJoinBackupPort({
+            capturePreJoinBackup: () =>
+                Promise.resolve({
+                    status: 'captured',
+                    backupId: 'test-prejoin-backup',
+                    capturedAt: 1_700_000_000_000,
+                }),
+            openPreJoinBackupAsCopy: () => Promise.resolve({ status: 'cancelled' }),
+            releasePreJoinBackupPin: () => undefined,
+        });
         collaborationStore.set({ ...baseState, peers: [] });
         acceptAnswerOnPeer = vi.fn<AnswerPeer['acceptAnswer']>().mockResolvedValue(undefined);
         peers = new Map();

@@ -53,14 +53,6 @@ vi.mock('#/components/daw/DawCompactSelect', () => ({
     ),
 }));
 
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ title }: { title?: string }) => <div data-testid="header-band">{title}</div>,
-}));
-
-vi.mock('../../../components/Inspector/SurfaceCard', () => ({
-    SurfaceCard: ({ children }: { children: React.ReactNode }) => <div data-testid="surface-card">{children}</div>,
-}));
-
 describe('TrackMidiOutputSection', () => {
     const mockTrack: Track = {
         id: 'track-1',
@@ -109,7 +101,7 @@ describe('TrackMidiOutputSection', () => {
 
     it('should render without crashing', () => {
         render(<TrackMidiOutputSection track={mockTrack} allTracks={mockAllTracks} />);
-        expect(screen.getByTestId('header-band')).toHaveTextContent('MIDI Output');
+        expect(screen.getByRole('button', { name: 'MIDI Output None' })).toBeInTheDocument();
     });
 
     it('should render output destination select', () => {
@@ -254,12 +246,6 @@ describe('TrackMidiOutputSection', () => {
         render(<TrackMidiOutputSection track={mockTrack} allTracks={mockAllTracks} />);
         fireEvent.click(getFollowChordCheckbox());
         expect(mockToggleChordTrackFollow).toHaveBeenCalledWith('track-1');
-    });
-
-    it('should render two surface cards', () => {
-        render(<TrackMidiOutputSection track={mockTrack} allTracks={mockAllTracks} />);
-        const surfaceCards = screen.getAllByTestId('surface-card');
-        expect(surfaceCards.length).toBe(2);
     });
 
     it('should show routing description when output is set', () => {

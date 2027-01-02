@@ -1,5 +1,7 @@
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { type ReactNode } from 'react';
+
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { handleAiDenoiseClip } from '#/modules/AiGeneration/useCases';
 import { notifyAiChange } from '#/modules/AiRuntime/useCases';
@@ -13,23 +15,20 @@ import {
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { ClipAudioAiSection } from '../ClipAudioAiSection';
+import { ClipAnalyzeFoldRow, ClipAudioAiSection } from '../ClipAudioAiSection';
 
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({
-        title,
-        startSlot,
-        compact,
-        className,
+vi.mock('#/components/daw/DawKeySlot', () => ({
+    DawKeySlot: ({
+        children,
+        role,
+        'aria-label': ariaLabel,
     }: {
-        title: string;
-        startSlot?: React.ReactNode;
-        compact?: boolean;
-        className?: string;
+        children: ReactNode;
+        role?: string;
+        'aria-label'?: string;
     }) => (
-        <div className={className} data-compact={compact}>
-            {startSlot}
-            <span>{title}</span>
+        <div role={role} aria-label={ariaLabel}>
+            {children}
         </div>
     ),
 }));
@@ -42,27 +41,33 @@ vi.mock('#/components/ui/button', () => ({
         variant,
         size,
         className,
+        role,
         'aria-label': ariaLabel,
-        'aria-pressed': ariaPressed,
+        'aria-checked': ariaChecked,
+        'aria-expanded': ariaExpanded,
     }: {
-        children: React.ReactNode;
+        children: ReactNode;
         onClick?: () => void;
         disabled?: boolean;
         variant?: string;
         size?: string;
         className?: string;
+        role?: string;
         'aria-label'?: string;
-        'aria-pressed'?: boolean;
+        'aria-checked'?: boolean;
+        'aria-expanded'?: boolean;
     }) => (
         <button
             type="button"
+            role={role}
             onClick={onClick}
             disabled={disabled}
             data-variant={variant}
             data-size={size}
             className={className}
             aria-label={ariaLabel}
-            aria-pressed={ariaPressed}
+            aria-checked={ariaChecked}
+            aria-expanded={ariaExpanded}
         >
             {children}
         </button>
@@ -100,45 +105,18 @@ vi.mock('#/components/ui/slider', () => ({
     ),
 }));
 
-vi.mock('#/components/ui/tooltip', () => ({
-    Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    TooltipContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    TooltipTrigger: ({ children, asChild: _asChild }: { children: React.ReactNode; asChild?: boolean }) => (
-        <>{children}</>
-    ),
-}));
-
-vi.mock('../../../components/Inspector/ControlHeader', () => ({
-    ControlHeader: ({
-        label,
-        value,
-        valueClassName,
-        className,
-    }: {
-        label: string;
-        value?: string;
-        valueClassName?: string;
-        className?: string;
-    }) => (
-        <div className={className}>
-            <span>{label}</span>
-            {value && <span className={valueClassName}>{value}</span>}
-        </div>
-    ),
-}));
-
 // Non-spread listing of handleAiDenoiseClip — ClipAudioAiSection imports it for Apply Denoise.
 vi.mock('#/modules/AiGeneration/useCases', () => ({
     handleAiDenoiseClip: vi.fn(),
 }));
 
-// Non-spread listing of notifyAiChange — ClipAudioAiSection imports it for denoise, MIDI (Basic), and polyphonic success toasts.
+// Non-spread listing of notifyAiChange for denoise, One voice, and Chords toasts.
 vi.mock('#/modules/AiRuntime/useCases', () => ({ notifyAiChange: vi.fn() }));
 
 // Non-spread listing of executeUserAppAction — ClipAudioAiSection imports it for A/B denoise switching.
 vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction: vi.fn(() => Promise.resolve()) }));
 
-// Non-spread listing of audioToMidi, detectDominantPitch, insertPolyphonicMidiNotes, polyphonicAudioToMidi, and summarizeFeatures — ClipAudioAiSection imports each for MIDI (Basic), Analyze Clip, and Audio → MIDI (Poly).
+// Non-spread listing of audio analysis use cases for One voice, Chords, and Analyze Clip.
 vi.mock('#/modules/AudioAnalysis/useCases', () => ({
     audioToMidi: vi.fn(),
     detectDominantPitch: vi.fn(),
@@ -175,41 +153,29 @@ describe('ClipAudioAiSection', () => {
         vi.clearAllMocks();
     });
 
-    it('should render without crashing', () => {
-        render(<ClipAudioAiSection {...defaultProps} />);
-        expect(screen.getByText('AI Actions')).toBeInTheDocument();
-    });
-
-    it('should display denoise section', () => {
+    it('renders Denoise and Make notes from audio sections', () => {
         render(<ClipAudioAiSection {...defaultProps} />);
         expect(screen.getByText('Denoise')).toBeInTheDocument();
-    });
-
-    it('should render denoise strength slider', () => {
-        render(<ClipAudioAiSection {...defaultProps} />);
         expect(screen.getByLabelText('Denoise strength')).toBeInTheDocument();
+        expect(screen.getByText('70%')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Apply' })).toBeInTheDocument();
+        expect(screen.getByText('Make notes from audio')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'One voice' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Chords' })).toBeInTheDocument();
     });
 
-    it('should render apply denoise button', () => {
+    it('renders disabled Original and Denoised radio controls when clip has no denoise A/B pair', () => {
         render(<ClipAudioAiSection {...defaultProps} />);
-        expect(screen.getByRole('button', { name: /Apply Denoise/ })).toBeInTheDocument();
+
+        const original = screen.getByRole('radio', { name: 'Original' });
+        const denoised = screen.getByRole('radio', { name: 'Denoised' });
+        expect(original).toBeDisabled();
+        expect(denoised).toBeDisabled();
+        expect(original).toHaveAttribute('aria-checked', 'true');
+        expect(denoised).toHaveAttribute('aria-checked', 'false');
     });
 
-    it('should render original and denoised controls when the clip carries a valid denoise A/B pair', () => {
-        const denoisedClip = {
-            ...defaultProps.clip,
-            audioBufferId: 'buffer-1-denoised-abc',
-            originalAudioBufferId: 'buffer-1',
-            denoisedAudioBufferId: 'buffer-1-denoised-abc',
-        };
-
-        render(<ClipAudioAiSection clip={denoisedClip} trackId="track-1" />);
-
-        expect(screen.getByRole('button', { name: 'Listen to original audio' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Listen to denoised audio' })).toBeInTheDocument();
-    });
-
-    it('derives A/B aria-pressed state from clip.audioBufferId and dispatches setClipDenoiseAudio on toggle', () => {
+    it('derives A/B aria-checked state from clip.audioBufferId and dispatches setClipDenoiseAudio on toggle', () => {
         const denoisedClip = {
             ...defaultProps.clip,
             audioBufferId: 'buffer-1-denoised-abc',
@@ -217,10 +183,12 @@ describe('ClipAudioAiSection', () => {
             denoisedAudioBufferId: 'buffer-1-denoised-abc',
         };
         const { rerender } = render(<ClipAudioAiSection clip={denoisedClip} trackId="track-1" />);
-        const original = screen.getByRole('button', { name: 'Listen to original audio' });
-        const denoised = screen.getByRole('button', { name: 'Listen to denoised audio' });
-        expect(original).toHaveAttribute('aria-pressed', 'false');
-        expect(denoised).toHaveAttribute('aria-pressed', 'true');
+        const original = screen.getByRole('radio', { name: 'Original' });
+        const denoised = screen.getByRole('radio', { name: 'Denoised' });
+        expect(original).toBeEnabled();
+        expect(denoised).toBeEnabled();
+        expect(original).toHaveAttribute('aria-checked', 'false');
+        expect(denoised).toHaveAttribute('aria-checked', 'true');
 
         fireEvent.click(original);
         expect(executeUserAppAction).toHaveBeenCalledWith({
@@ -237,16 +205,10 @@ describe('ClipAudioAiSection', () => {
         });
 
         rerender(<ClipAudioAiSection clip={{ ...denoisedClip, audioBufferId: 'buffer-1' }} trackId="track-1" />);
-        expect(screen.getByRole('button', { name: 'Listen to original audio' })).toHaveAttribute(
-            'aria-pressed',
-            'true'
-        );
-        expect(screen.getByRole('button', { name: 'Listen to denoised audio' })).toHaveAttribute(
-            'aria-pressed',
-            'false'
-        );
+        expect(screen.getByRole('radio', { name: 'Original' })).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByRole('radio', { name: 'Denoised' })).toHaveAttribute('aria-checked', 'false');
 
-        fireEvent.click(screen.getByRole('button', { name: 'Listen to denoised audio' }));
+        fireEvent.click(screen.getByRole('radio', { name: 'Denoised' }));
         expect(executeUserAppAction).toHaveBeenLastCalledWith({
             type: 'setClipDenoiseAudio',
             payload: {
@@ -270,45 +232,36 @@ describe('ClipAudioAiSection', () => {
             denoisedAudioBufferId: 'buffer-1-denoised-abc',
         };
         render(<ClipAudioAiSection clip={denoisedClip} trackId="track-1" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Listen to original audio' }));
+        fireEvent.click(screen.getByRole('radio', { name: 'Original' }));
         await waitFor(() => {
             expect(notifyUser).toHaveBeenCalledWith('Failed to switch clip audio', 'error');
         });
     });
 
-    it('should not render original and denoised controls when the clip has no denoise A/B pair', () => {
-        render(<ClipAudioAiSection {...defaultProps} />);
-
-        expect(screen.queryByRole('button', { name: 'Listen to original audio' })).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Listen to denoised audio' })).not.toBeInTheDocument();
-    });
-
     it('dispatches handleAiDenoiseClip with clip.id and normalized strength', () => {
         render(<ClipAudioAiSection {...defaultProps} />);
 
-        fireEvent.click(screen.getByRole('button', { name: /Apply Denoise/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
         expect(handleAiDenoiseClip).toHaveBeenCalledWith('clip-1', 0.7);
     });
 
-    it('keeps the progress of a running denoise readable on its disabled key', () => {
+    it('disables Apply button with Denoising… while running', () => {
         vi.mocked(handleAiDenoiseClip).mockReturnValueOnce(new Promise(() => {}));
         render(<ClipAudioAiSection {...defaultProps} />);
 
-        fireEvent.click(screen.getByRole('button', { name: /Apply Denoise/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
-        expect(screen.getByRole('button', { name: /Denoising…/ })).toBeDisabled();
-        expect(screen.getByText('Denoising…')).toHaveClass('text-text-secondary!');
+        expect(screen.getByRole('button', { name: 'Denoising…' })).toBeDisabled();
     });
 
-    it('keeps the progress of a running conversion readable on its disabled key', () => {
+    it('disables Chords button with Converting… while running', () => {
         vi.mocked(polyphonicAudioToMidi).mockReturnValueOnce(new Promise(() => {}));
         render(<ClipAudioAiSection {...defaultProps} />);
 
-        fireEvent.click(screen.getByRole('button', { name: /Audio → MIDI \(Poly\)/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Chords' }));
 
-        expect(screen.getByRole('button', { name: /Converting…/ })).toBeDisabled();
-        expect(screen.getByText('Converting…')).toHaveClass('text-text-secondary!');
+        expect(screen.getByRole('button', { name: 'Converting…' })).toBeDisabled();
     });
 
     it('does not advertise unavailable stem separation', () => {
@@ -316,12 +269,7 @@ describe('ClipAudioAiSection', () => {
         expect(screen.queryByText('Separate Stems')).not.toBeInTheDocument();
     });
 
-    it('should render MIDI (Basic) button', () => {
-        render(<ClipAudioAiSection {...defaultProps} />);
-        expect(screen.getByText('MIDI (Basic)')).toBeInTheDocument();
-    });
-
-    it.each([true, false])('waits for Basic commit before notifying outcome %s', async (converted) => {
+    it('waits for One voice commit before notifying success', async () => {
         let release!: (result: boolean) => void;
         vi.mocked(audioToMidi).mockReturnValueOnce(
             new Promise((resolve) => {
@@ -329,25 +277,37 @@ describe('ClipAudioAiSection', () => {
             })
         );
         render(<ClipAudioAiSection {...defaultProps} />);
-        fireEvent.click(screen.getByText('MIDI (Basic)'));
+        fireEvent.click(screen.getByRole('button', { name: 'One voice' }));
         expect(audioToMidi).toHaveBeenCalledWith({ clipId: 'clip-1', trackId: 'track-1' });
         expect(notifyAiChange).not.toHaveBeenCalled();
-        expect(notifyUser).not.toHaveBeenCalled();
+
         await act(async () => {
-            release(converted);
+            release(true);
         });
-        if (converted) {
-            expect(notifyAiChange).toHaveBeenCalledWith('Audio converted to MIDI', [
-                'New MIDI clip created from detected onsets',
-            ]);
-            expect(notifyUser).not.toHaveBeenCalled();
-        } else {
-            expect(notifyAiChange).not.toHaveBeenCalled();
-            expect(notifyUser).toHaveBeenCalledWith('Audio to MIDI conversion failed', 'error');
-        }
+        expect(notifyAiChange).toHaveBeenCalledWith('Audio converted to MIDI', [
+            'New MIDI clip created from detected onsets',
+        ]);
+        expect(notifyUser).not.toHaveBeenCalled();
     });
 
-    it.each([true, false])('waits for polyphonic insertion before notifying outcome %s', async (converted) => {
+    it('waits for One voice commit before notifying failure', async () => {
+        let release!: (result: boolean) => void;
+        vi.mocked(audioToMidi).mockReturnValueOnce(
+            new Promise((resolve) => {
+                release = resolve;
+            })
+        );
+        render(<ClipAudioAiSection {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: 'One voice' }));
+
+        await act(async () => {
+            release(false);
+        });
+        expect(notifyAiChange).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledWith('Audio to MIDI conversion failed', 'error');
+    });
+
+    it('waits for Chords polyphonic insertion before notifying success', async () => {
         const analysis = {
             notes: [{ pitchMidi: 60, startTimeSeconds: 0.2, durationSeconds: 0.3, amplitude: 0.8 }],
             sourceClip: { startBeat: 0, endBeat: 4, name: 'Clip', projectRevision: 'source-revision' },
@@ -360,40 +320,83 @@ describe('ClipAudioAiSection', () => {
             })
         );
         render(<ClipAudioAiSection {...defaultProps} />);
-        fireEvent.click(screen.getByRole('button', { name: /Audio → MIDI \(Poly\)/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Chords' }));
         await waitFor(() =>
             expect(insertPolyphonicMidiNotes).toHaveBeenCalledWith(analysis.notes, analysis.sourceClip, 'track-1')
         );
         expect(notifyAiChange).not.toHaveBeenCalled();
-        expect(notifyUser).not.toHaveBeenCalled();
+
         await act(async () => {
-            release(converted ? { clipId: 'created', trackId: 'created-track' } : null);
+            release({ clipId: 'created', trackId: 'created-track' });
         });
-        if (converted) {
-            expect(notifyAiChange).toHaveBeenCalledWith('Polyphonic MIDI conversion complete', [
-                'Detected 1 polyphonic notes',
-                'New MIDI track and clip created',
-            ]);
-            expect(notifyUser).not.toHaveBeenCalled();
-        } else {
-            expect(notifyAiChange).not.toHaveBeenCalled();
-            expect(notifyUser).toHaveBeenCalledWith('Polyphonic conversion failed', 'error');
-        }
+        expect(notifyAiChange).toHaveBeenCalledWith('Polyphonic MIDI conversion complete', [
+            'Detected 1 polyphonic notes',
+            'New MIDI track and clip created',
+        ]);
+        expect(notifyUser).not.toHaveBeenCalled();
     });
 
-    it('should render Polyphonic MIDI section', () => {
+    it('waits for Chords polyphonic insertion before notifying failure', async () => {
+        const analysis = {
+            notes: [{ pitchMidi: 60, startTimeSeconds: 0.2, durationSeconds: 0.3, amplitude: 0.8 }],
+            sourceClip: { startBeat: 0, endBeat: 4, name: 'Clip', projectRevision: 'source-revision' },
+        };
+        vi.mocked(polyphonicAudioToMidi).mockResolvedValueOnce(analysis);
+        let release!: (result: Awaited<ReturnType<typeof insertPolyphonicMidiNotes>>) => void;
+        vi.mocked(insertPolyphonicMidiNotes).mockReturnValueOnce(
+            new Promise((resolve) => {
+                release = resolve;
+            })
+        );
         render(<ClipAudioAiSection {...defaultProps} />);
-        expect(screen.getByText('Polyphonic MIDI (AI)')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Chords' }));
+        await waitFor(() =>
+            expect(insertPolyphonicMidiNotes).toHaveBeenCalledWith(analysis.notes, analysis.sourceClip, 'track-1')
+        );
+
+        await act(async () => {
+            release(null);
+        });
+        expect(notifyAiChange).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledWith('Polyphonic conversion failed', 'error');
+    });
+});
+
+describe('ClipAnalyzeFoldRow', () => {
+    const clip = {
+        id: 'clip-1',
+        type: 'audio' as const,
+        name: 'Test Audio',
+        trackId: 'track-1',
+        startBeat: 0,
+        endBeat: 8,
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        gain: 1,
+        color: '#ff0000',
+        locked: false,
+        muted: false,
+        audioBufferId: 'buffer-1',
+    };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
     });
 
-    it('should render Audio Analysis section', () => {
-        render(<ClipAudioAiSection {...defaultProps} />);
-        expect(screen.getByText('Audio Analysis')).toBeInTheDocument();
-    });
+    function expandAnalyzeRow(): void {
+        fireEvent.click(screen.getByRole('button', { name: /Analyze Clip/ }));
+    }
 
-    it('should render analyze clip button', () => {
-        render(<ClipAudioAiSection {...defaultProps} />);
-        expect(screen.getByRole('button', { name: /Analyze Clip/ })).toBeInTheDocument();
+    it('renders Not analyzed summary before analysis and expands to show Analyze Clip button', () => {
+        render(<ClipAnalyzeFoldRow clip={clip} />);
+
+        const foldButton = screen.getByRole('button', { name: /Analyze Clip/ });
+        expect(foldButton).toHaveTextContent('Not analyzed');
+        expect(foldButton).toHaveAttribute('aria-expanded', 'false');
+
+        fireEvent.click(foldButton);
+        expect(foldButton).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('button', { name: 'Analyze Clip' })).toBeInTheDocument();
     });
 
     it('renders unavailable spectral readouts without NaN for silent audio across repeated analyses', () => {
@@ -408,10 +411,12 @@ describe('ClipAudioAiSection', () => {
         });
         vi.mocked(detectDominantPitch).mockReturnValue(null);
 
-        render(<ClipAudioAiSection {...defaultProps} />);
-        const analyzeButton = screen.getByRole('button', { name: /Analyze Clip/ });
+        render(<ClipAnalyzeFoldRow clip={clip} />);
+        expandAnalyzeRow();
+        const analyzeButton = screen.getByRole('button', { name: 'Analyze Clip' });
 
         fireEvent.click(analyzeButton);
+        expect(screen.getByText('Analyzed')).toBeInTheDocument();
         expect(screen.getByText('RMS: 0.000 | Brightness: unavailable | Tonality: unavailable')).toBeInTheDocument();
         expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
 
@@ -420,7 +425,7 @@ describe('ClipAudioAiSection', () => {
         expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
     });
 
-    it('renders formatted measurements and dominant pitch for an ordinary clip', () => {
+    it('renders formatted measurements, dominant pitch, and note summary for an ordinary clip', () => {
         vi.mocked(summarizeFeatures).mockReturnValue({
             avgRms: 0.25,
             peakRms: 0.61,
@@ -438,9 +443,11 @@ describe('ClipAudioAiSection', () => {
             timeSec: 0,
         });
 
-        render(<ClipAudioAiSection {...defaultProps} />);
-        fireEvent.click(screen.getByRole('button', { name: /Analyze Clip/ }));
+        render(<ClipAnalyzeFoldRow clip={clip} />);
+        expandAnalyzeRow();
+        fireEvent.click(screen.getByRole('button', { name: 'Analyze Clip' }));
 
+        expect(screen.getByText('C4')).toBeInTheDocument();
         expect(screen.getByText('RMS: 0.250 | Brightness: 1800 Hz | Tonality: 0.60')).toBeInTheDocument();
         expect(screen.getByText('Dominant: C4 (261.6 Hz, 93% clarity)')).toBeInTheDocument();
     });
@@ -475,8 +482,9 @@ describe('ClipAudioAiSection', () => {
             })
             .mockReturnValueOnce(null);
 
-        render(<ClipAudioAiSection {...defaultProps} />);
-        const analyzeButton = screen.getByRole('button', { name: /Analyze Clip/ });
+        render(<ClipAnalyzeFoldRow clip={clip} />);
+        expandAnalyzeRow();
+        const analyzeButton = screen.getByRole('button', { name: 'Analyze Clip' });
 
         fireEvent.click(analyzeButton);
         expect(screen.getByText('RMS: 0.250 | Brightness: 1800 Hz | Tonality: 0.60')).toBeInTheDocument();
@@ -509,8 +517,9 @@ describe('ClipAudioAiSection', () => {
             })
             .mockReturnValueOnce(null);
 
-        render(<ClipAudioAiSection {...defaultProps} />);
-        const analyzeButton = screen.getByRole('button', { name: /Analyze Clip/ });
+        render(<ClipAnalyzeFoldRow clip={clip} />);
+        expandAnalyzeRow();
+        const analyzeButton = screen.getByRole('button', { name: 'Analyze Clip' });
 
         fireEvent.click(analyzeButton);
         expect(screen.getByText('RMS: 0.250 | Brightness: 1800 Hz | Tonality: 0.60')).toBeInTheDocument();
@@ -543,8 +552,9 @@ describe('ClipAudioAiSection', () => {
             });
         vi.mocked(detectDominantPitch).mockReturnValue(null);
 
-        render(<ClipAudioAiSection {...defaultProps} />);
-        const analyzeButton = screen.getByRole('button', { name: /Analyze Clip/ });
+        render(<ClipAnalyzeFoldRow clip={clip} />);
+        expandAnalyzeRow();
+        const analyzeButton = screen.getByRole('button', { name: 'Analyze Clip' });
 
         fireEvent.click(analyzeButton);
         expect(screen.getByText('RMS: 0.100 | Brightness: unavailable | Tonality: 0.80')).toBeInTheDocument();
@@ -575,8 +585,9 @@ describe('ClipAudioAiSection', () => {
             });
         vi.mocked(detectDominantPitch).mockReturnValue(null);
 
-        render(<ClipAudioAiSection {...defaultProps} />);
-        const analyzeButton = screen.getByRole('button', { name: /Analyze Clip/ });
+        render(<ClipAnalyzeFoldRow clip={clip} />);
+        expandAnalyzeRow();
+        const analyzeButton = screen.getByRole('button', { name: 'Analyze Clip' });
 
         fireEvent.click(analyzeButton);
         expect(screen.getByText('RMS: 0.200 | Brightness: 1200 Hz | Tonality: 0.00')).toBeInTheDocument();

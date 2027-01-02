@@ -1,7 +1,10 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, type ReactNode } from 'react';
 
 import { NotificationHistory } from '#/infra/dialogService/NotificationHistory';
+import { useStoreSelector } from '#/infra/store/useStoreSelector';
+import { cn } from '#/utils/Styles/cn';
 
+import { workspaceStore } from '../../stores/workspaceStore';
 import { toggleCollaborationPanel } from '../../useCases/togglePanel/panelToggles/toggleCollaborationPanel';
 import { describeCollaboration } from '../helpers/describeCollaboration';
 import { useCollaborationState } from '../hooks/useCollaborationState';
@@ -32,15 +35,34 @@ export const NoticesButton = (): ReactElement => (
 );
 
 export const CollaborationButton = (): ReactElement => {
-    const words = describeCollaboration(useCollaborationState());
+    const state = useCollaborationState();
+    const panelOpen = useStoreSelector(workspaceStore, (workspace) => workspace?.collaborationPanelOpen ?? false);
+    const words = describeCollaboration(state);
+    const isLive = state.connectionStatus === 'connected' && state.peers.some((peer) => peer.isConnected);
+
+    let content: ReactNode = words;
+    if (isLive) {
+        content = (
+            <span>
+                <span
+                    className="mr-[7px] inline-block size-[5px] rounded-full bg-state-success align-[1px]"
+                    aria-hidden="true"
+                />
+                {words}
+            </span>
+        );
+    }
+
     return (
         <StatusBarKey
             onClick={toggleCollaborationPanel}
+            aria-expanded={panelOpen}
             aria-label={`${words}. Toggle collaboration panel`}
             data-testid="toggle-collaboration"
             title={words}
+            className={cn((panelOpen || isLive) && 'text-text-primary')}
         >
-            {words}
+            {content}
         </StatusBarKey>
     );
 };

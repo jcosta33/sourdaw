@@ -143,6 +143,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 vi.mock('#/modules/Routing/useCases', () => ({
     addSidechainRoute: mocks.addSidechainRoute,
     addSidechainRouteSnapshot: vi.fn(),
+    readSidechainRouteSnapshot: vi.fn(),
     ensureBusStrip: vi.fn(),
     getAllSidechainRoutes: vi.fn(),
     getSidechainRoutesForTrack: vi.fn(),

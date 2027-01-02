@@ -3,6 +3,7 @@ import { type Page } from '@playwright/test';
 import { test, expect } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 import { pianoRollTool, withPianoRollZoomSlider } from './helpers/pianoRollToolbar';
+import { expectNewMidiClip } from './helpers/timelineClips';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -27,7 +28,7 @@ async function stampEligibleGrooveClip(page: Page): Promise<void> {
     await expect(canvas).toBeVisible();
     await canvas.click({ button: 'right', position: { x: 300, y: 30 } });
     await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
-    await expect(page.getByText(/New midi clip/i).first()).toBeVisible();
+    await expectNewMidiClip(page, 'MIDI 1');
     await canvas.dblclick({ position: { x: 300, y: 30 } });
     const pianoRoll = page.getByLabel('Piano roll editor');
     await expect(pianoRoll).toBeVisible();

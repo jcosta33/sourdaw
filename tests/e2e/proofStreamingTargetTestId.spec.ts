@@ -27,19 +27,21 @@ test.describe('Proof streaming-loudness target — selection applies target loud
     });
 
     test('selecting a different target updates its loudness', async ({ page }) => {
-        const target = page.getByRole('combobox', { name: 'Target', exact: true });
-        const loudness = page.getByLabel('Target loudness', { exact: true });
-        await expect(target).toHaveValue('streaming');
-        await expect(loudness).toContainText('-14');
-        await target.scrollIntoViewIfNeeded();
-        const ownsHitTarget = await target.evaluate((element) => {
+        const targetGroup = page.getByRole('radiogroup', { name: 'Target', exact: true });
+        const streaming = targetGroup.getByRole('radio', { name: /^Streaming/ });
+        const club = targetGroup.getByRole('radio', { name: /^Club \/ DJ/ });
+        await expect(streaming).toHaveAttribute('aria-checked', 'true');
+        await expect(streaming).toContainText('−14');
+        await club.scrollIntoViewIfNeeded();
+        const ownsHitTarget = await club.evaluate((element) => {
             const rect = element.getBoundingClientRect();
             const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
             return hit !== null && element.contains(hit);
         });
         expect(ownsHitTarget).toBe(true);
-        await target.selectOption({ label: 'Club / DJ' });
-        await expect(target).toHaveValue('club');
-        await expect(loudness).toContainText('-6');
+        await club.click();
+        await expect(club).toHaveAttribute('aria-checked', 'true');
+        await expect(streaming).toHaveAttribute('aria-checked', 'false');
+        await expect(club).toContainText('−6');
     });
 });

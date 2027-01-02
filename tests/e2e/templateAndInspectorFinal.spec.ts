@@ -140,7 +140,6 @@ test.describe('Inspector — MIDI FX Slots', () => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
         // A MIDI track inspector always renders the MIDI Effects row.
         await open_inspector_row(page, 'MIDI Effects');
-        await expect(inspector.getByText('MIDI FX')).toBeVisible({ timeout: 5000 });
         await expect(inspector.getByRole('button', { name: '+ ARP' })).toBeVisible();
     });
 });

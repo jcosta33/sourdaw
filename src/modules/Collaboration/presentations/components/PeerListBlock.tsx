@@ -1,36 +1,51 @@
 import { type ReactElement, useState } from 'react';
 
-import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
-import { CollaborationBlock } from './CollaborationBlock';
+import { type WirePerson } from './collaborationDisplayTypes';
 import { PeerPresenceRow } from './PeerPresenceRow';
 
-type PeerListItem = {
-    id: string;
+type RemovePeerPromptProps = {
     name: string;
-    color: string;
-    isConnected: boolean;
-    isHost: boolean;
-    syncHealth: 'converging' | 'diverged';
+    isRemoving: boolean;
+    onCancel: () => void;
+    onConfirm: () => void;
 };
 
+const RemovePeerPrompt = ({ name, isRemoving, onCancel, onConfirm }: RemovePeerPromptProps): ReactElement => (
+    <div className="mx-4 mt-2 rounded-[4px] border border-border-soft bg-recess/60 p-2.5 text-[11px] leading-[15px]">
+        <p className="text-pretty text-text-secondary">
+            Remove {name} from this session? Their past edits and their local copy of the project will remain.
+        </p>
+        <div className="mt-2 flex justify-end gap-1.5">
+            <Button variant="ghost" size="xs" onClick={onCancel} disabled={isRemoving}>
+                Cancel
+            </Button>
+            <Button variant="destructive" size="xs" onClick={onConfirm} disabled={isRemoving}>
+                Remove
+            </Button>
+        </div>
+    </div>
+);
+
 type PeerListBlockProps = {
-    peers: readonly PeerListItem[];
+    people: readonly WirePerson[];
     isHost: boolean;
     onRemovePeer: (peerId: string) => Promise<void>;
 };
 
-export const PeerListBlock = ({ peers, isHost, onRemovePeer }: PeerListBlockProps): ReactElement | null => {
+export const PeerListBlock = ({ people, isHost, onRemovePeer }: PeerListBlockProps): ReactElement | null => {
     const [peerPendingRemoval, setPeerPendingRemoval] = useState<{ id: string; name: string } | null>(null);
     const [isRemovingPeer, setIsRemovingPeer] = useState(false);
 
-    if (peers.length === 0) {
+    if (people.length === 0) {
         return null;
     }
 
-    const activePendingRemoval =
-        peerPendingRemoval && peers.some((peer) => peer.id === peerPendingRemoval.id) ? peerPendingRemoval : null;
+    let activePendingRemoval: { id: string; name: string } | null = null;
+    if (peerPendingRemoval && people.some((person) => !person.isLocal && person.id === peerPendingRemoval.id)) {
+        activePendingRemoval = peerPendingRemoval;
+    }
 
     const handleConfirmRemovePeer = async () => {
         if (!activePendingRemoval) {
@@ -45,51 +60,41 @@ export const PeerListBlock = ({ peers, isHost, onRemovePeer }: PeerListBlockProp
         }
     };
 
+    let removalPrompt: ReactElement | null = null;
+    if (activePendingRemoval) {
+        removalPrompt = (
+            <RemovePeerPrompt
+                name={activePendingRemoval.name}
+                isRemoving={isRemovingPeer}
+                onCancel={() => setPeerPendingRemoval(null)}
+                onConfirm={handleConfirmRemovePeer}
+            />
+        );
+    }
+
     return (
-        <CollaborationBlock title="Peers" description="Everyone currently connected to the shared session.">
-            <Stack gap={1} className="max-h-40 overflow-y-auto">
-                {peers.map((peer) => (
-                    <PeerPresenceRow
-                        key={peer.id}
-                        name={peer.name}
-                        color={peer.color}
-                        isConnected={peer.isConnected}
-                        isHost={peer.isHost}
-                        syncHealth={peer.syncHealth}
-                        onRemove={
-                            isHost && !peer.isHost
-                                ? () => setPeerPendingRemoval({ id: peer.id, name: peer.name })
-                                : undefined
-                        }
-                    />
-                ))}
-            </Stack>
-            {activePendingRemoval ? (
-                <Stack gap={1} className="mt-1.5 rounded-md border border-white/10 bg-black/30 p-2 text-[11px]">
-                    <p className="text-foreground/90">
-                        Remove {activePendingRemoval.name} from this session? Their past edits and their local copy of
-                        the project will remain.
-                    </p>
-                    <Row gap={1} justify="end">
-                        <Button
-                            variant="ghost"
-                            size="xs"
-                            onClick={() => setPeerPendingRemoval(null)}
-                            disabled={isRemovingPeer}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            variant="destructive"
-                            size="xs"
-                            onClick={handleConfirmRemovePeer}
-                            disabled={isRemovingPeer}
-                        >
-                            Remove
-                        </Button>
-                    </Row>
-                </Stack>
-            ) : null}
-        </CollaborationBlock>
+        <div>
+            <ul className="collab-wire" aria-label="People">
+                {people.map((person) => {
+                    let removeHandler: (() => void) | undefined;
+                    if (isHost && !person.isLocal && !person.isHost) {
+                        removeHandler = () => setPeerPendingRemoval({ id: person.id, name: person.name });
+                    }
+                    return (
+                        <PeerPresenceRow
+                            key={person.key}
+                            name={person.name}
+                            color={person.color}
+                            subtitle={person.subtitle}
+                            wireVariant={person.wireVariant}
+                            statusDot={person.statusDot}
+                            statusLabel={person.statusLabel}
+                            onRemove={removeHandler}
+                        />
+                    );
+                })}
+            </ul>
+            {removalPrompt}
+        </div>
     );
 };

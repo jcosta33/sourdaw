@@ -228,11 +228,6 @@
       "count": 1
     }
   },
-  "src/modules/CrdtDocument/presentations/views/BranchManagerDialog.tsx": {
-    "no-void": {
-      "count": 3
-    }
-  },
   "src/modules/CrdtDocument/repositories/__tests__/branchStateHarness.ts": {
     "no-restricted-syntax": {
       "count": 3
@@ -241,25 +236,6 @@
   "src/modules/Crumbs/presentations/components/PadGrid.tsx": {
     "@eslint-react/naming-convention-ref-name": {
       "count": 3
-    }
-  },
-  "src/modules/Crust/presentations/components/CrustGainStrip.tsx": {
-    "@eslint-react/exhaustive-deps": {
-      "count": 1
-    },
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 2
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "src/modules/Crust/presentations/components/CrustWaveformDisplay.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 6
-    },
-    "react-hooks/refs": {
-      "count": 1
     }
   },
   "src/modules/Crust/presentations/hooks/useCrustParameterGesture.ts": {
@@ -298,11 +274,6 @@
   },
   "src/modules/GrandBoule/presentations/components/StringVibrationView.tsx": {
     "react-hooks/refs": {
-      "count": 1
-    }
-  },
-  "src/modules/Levain/presentations/components/MicBlendSlider.tsx": {
-    "@eslint-react/no-array-index-key": {
       "count": 1
     }
   },
@@ -378,11 +349,6 @@
       "count": 1
     }
   },
-  "src/modules/Proof/presentations/components/ProofEqCurve.tsx": {
-    "@eslint-react/no-array-index-key": {
-      "count": 1
-    }
-  },
   "src/modules/SampleLibrary/repositories/libraryPersistence/persistSamples.ts": {
     "no-restricted-syntax": {
       "count": 2
@@ -416,11 +382,6 @@
   },
   "src/modules/TimelineEditor/presentations/views/ClipView.tsx": {
     "@eslint-react/use-state": {
-      "count": 1
-    }
-  },
-  "src/modules/TimelineEditor/presentations/views/Inspector/ClipInspector.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
       "count": 1
     }
   },

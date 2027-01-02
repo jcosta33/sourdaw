@@ -5,7 +5,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, session, type WebContents } 
 
 import { readGpuMemoryBudget, type NativeAddon, type NativeHost } from './native.js';
 import { PACKAGED_RUNTIME_MARKER } from './packagedRuntimeVersion.js';
-import { APP_ORIGIN, handleAppProtocol, resolveContentRoots } from './protocol.js';
+import { handleAppProtocol, resolveContentRoots } from './protocol.js';
 import { applyPermissionPolicy } from './security.js';
 
 import type {
@@ -83,9 +83,6 @@ const registerShellIpcChannels = (input: StartShellReadyInput): void => {
     registerPathChannels({
         ipcMain,
         isTrustedFrameUrl: isAllowedFrameUrl,
-        // The same root-absolute path the web build uses, made absolute so it
-        // also resolves from worker and worklet contexts.
-        samplesBaseUrl: `${APP_ORIGIN}/samples`,
         join,
     });
     registerSystemChannels({

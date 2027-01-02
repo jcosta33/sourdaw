@@ -398,7 +398,6 @@ const restoredMidiOwnerIdsByActionType: {
     elasticRemoveMarker: noOwnerIds,
     elasticToggleMarkerLock: noOwnerIds,
     elasticSetTool: noOwnerIds,
-    toggleNodeView: noOwnerIds,
     setClapAuxReturn: noOwnerIds,
     setControlSurface: noOwnerIds,
     addCvOutput: noOwnerIds,

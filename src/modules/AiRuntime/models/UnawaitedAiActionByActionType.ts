@@ -189,7 +189,6 @@ export const unawaitedAiActionByActionType: { readonly [Type in RuntimeActionTyp
     toggleControlRoomDim: false,
     toggleControlRoomMono: false,
     toggleLoopRecord: false,
-    toggleNodeView: false,
     togglePunchRecording: false,
     toggleScratchPad: false,
     toggleUndoTree: false,

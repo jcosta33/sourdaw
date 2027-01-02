@@ -1,0 +1,171 @@
+/* Branches modal dialog: lifted sheet, lineage rail graph, branch lanes, and footer form. */
+.branches-dialog-surface {
+    width: 640px;
+    max-width: calc(100vw - 2rem);
+    border-radius: 6px;
+    container-type: inline-size;
+    background: linear-gradient(180deg, var(--color-lift-top), var(--color-lift-bottom));
+    box-shadow:
+        var(--shadow-sheet-menu),
+        inset 0 0 0 1px var(--color-border-soft);
+    color: var(--color-text-primary);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+    --branches-rail-lit: var(--color-text-primary);
+    --branches-rail-rest: #7c766f;
+}
+
+:root.light .branches-dialog-surface {
+    box-shadow: var(--shadow-sheet-menu);
+    --branches-rail-rest: #71685f;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .branches-dialog-surface {
+        animation: branches-dialog-fade-in 120ms ease-out;
+    }
+}
+
+@keyframes branches-dialog-fade-in {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+.branches-header {
+    display: flex;
+    align-items: center;
+    height: 62px;
+    padding: 3px 16px 0 24px;
+}
+
+.branches-title {
+    flex: 1;
+    font-size: 20px;
+    font-weight: 300;
+    line-height: 26px;
+    color: var(--color-text-primary);
+}
+
+.branches-lanes {
+    position: relative;
+    padding: 0 24px;
+}
+
+.branches-lanes-scroll {
+    max-height: 336px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.branches-graph {
+    position: absolute;
+    left: 25px;
+    top: 0;
+    z-index: 1;
+    pointer-events: none;
+}
+
+.branches-lane {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    padding: 0 8px 0 177px;
+    border-radius: 4px;
+    gap: 6px;
+}
+
+.branches-lane-active {
+    background: var(--color-choice-fill);
+}
+
+.branches-lane-switchable {
+    cursor: pointer;
+}
+
+.branches-lane-switchable:hover {
+    background: var(--color-choice-fill-hover);
+}
+
+.branches-lane-switch::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: 4px;
+}
+
+.branches-lane-action {
+    position: relative;
+    z-index: 2;
+}
+
+.branches-lane-name {
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 18px;
+    color: var(--color-text-secondary);
+}
+
+.branches-lane-active .branches-lane-name {
+    color: var(--color-text-primary);
+}
+
+.branches-lane-meta {
+    font-size: 11px;
+    line-height: 15px;
+    color: var(--color-text-tertiary);
+}
+
+.branches-note {
+    padding: 12px 24px 18px;
+    font-size: 11px;
+    line-height: 15px;
+    color: var(--color-text-tertiary);
+    text-wrap: pretty;
+}
+
+.branches-hair {
+    height: 1px;
+    background: var(--color-border-soft);
+}
+
+.branches-footer {
+    padding: 16px 24px 20px;
+}
+
+@container (max-width: 580px) {
+    .branches-lane {
+        padding-left: 72px;
+    }
+
+    .branches-graph {
+        width: 72px;
+    }
+
+    .branches-lane-meta {
+        display: none;
+    }
+}
+
+@media (forced-colors: active) {
+    .branches-dialog-surface {
+        border: 1px solid CanvasText;
+        --branches-rail-lit: CanvasText;
+        --branches-rail-rest: GrayText;
+    }
+
+    .branches-lane-active {
+        outline: 1px solid Highlight;
+        outline-offset: -1px;
+    }
+
+    .branches-hair {
+        background: CanvasText;
+    }
+}

@@ -126,7 +126,7 @@ function AppliedChange({ line }: { line: AppliedLine }): ReactElement {
                 <span className="inline-flex h-[26px] shrink-0 items-center gap-[7px] text-text-primary">
                     <span
                         aria-hidden="true"
-                        className="size-[7px] rounded-full bg-(--color-lamp-line-play) forced-colors:bg-[CanvasText]"
+                        className="size-[7px] rounded-full bg-(--color-state-success) forced-colors:bg-[CanvasText]"
                     />
                     Applied
                 </span>

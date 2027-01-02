@@ -234,7 +234,6 @@ const sidechainInvalidationByActionType: SidechainInvalidationLookup = {
     toggleControlRoomDim: neverInvalidates,
     toggleControlRoomMono: neverInvalidates,
     toggleLoopRecord: neverInvalidates,
-    toggleNodeView: neverInvalidates,
     togglePunchRecording: neverInvalidates,
     toggleScratchPad: neverInvalidates,
     toggleUndoTree: neverInvalidates,

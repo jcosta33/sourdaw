@@ -46,6 +46,7 @@ describe('Loop Station playback replacement', () => {
     beforeEach(() => {
         vi.resetAllMocks();
         context.currentTime = 0;
+        context.baseLatency = 0.01;
     });
 
     it('refuses an unpublished replacement that cannot start without changing the current voice or preview', () => {
@@ -80,7 +81,7 @@ describe('Loop Station playback replacement', () => {
         const replacement = loop.prepareBufferReplacement(pcm());
 
         expect(gate.gain.value).toBe(0);
-        expect(candidate.start).toHaveBeenCalledExactlyOnceWith(0.21, 0);
+        expect(candidate.start).toHaveBeenCalledExactlyOnceWith(0.22, 0);
         replacement.cancel();
         replacement.cancel();
         expect(loop.isSounding()).toBe(true);
@@ -108,8 +109,8 @@ describe('Loop Station playback replacement', () => {
         loop.replaceBuffer(pcm());
 
         expect(() => replacement.commit()).toThrow('The scheduled replacement no longer owns this loop.');
-        expect(base.stop).toHaveBeenCalledExactlyOnceWith(0.21);
-        expect(successor.start).toHaveBeenCalledExactlyOnceWith(0.21, 0);
+        expect(base.stop).toHaveBeenCalledExactlyOnceWith(0.22);
+        expect(successor.start).toHaveBeenCalledExactlyOnceWith(0.22, 0);
         expect(successor.stop).not.toHaveBeenCalled();
         expect(gate.gain.setValueAtTime).not.toHaveBeenCalled();
         expect(candidate.stop).toHaveBeenCalledExactlyOnceWith();
@@ -140,9 +141,9 @@ describe('Loop Station playback replacement', () => {
 
         expect(() => replacement.commit()).toThrow('Candidate gain scheduling refused');
         replacement.cancel();
-        expect(gate.gain.setValueAtTime).toHaveBeenCalledExactlyOnceWith(1, 0.21);
-        expect(preview.silenceAt).toHaveBeenCalledExactlyOnceWith(210);
-        expect(preview.keepSoundingFrom).toHaveBeenCalledExactlyOnceWith(210);
+        expect(gate.gain.setValueAtTime).toHaveBeenCalledExactlyOnceWith(1, 0.22);
+        expect(preview.silenceAt).toHaveBeenCalledExactlyOnceWith(220);
+        expect(preview.keepSoundingFrom).toHaveBeenCalledExactlyOnceWith(220);
         expect(preview.dispose).not.toHaveBeenCalled();
         expect(base.stop).not.toHaveBeenCalled();
         expect(loop.isSounding()).toBe(true);
@@ -169,16 +170,16 @@ describe('Loop Station playback replacement', () => {
         });
         audio.context.currentTime = 0.115;
         const replacement = loop.prepareBufferReplacement(pcm());
-        expect(candidate.start).toHaveBeenCalledExactlyOnceWith(0.21, 0);
+        expect(candidate.start).toHaveBeenCalledExactlyOnceWith(0.22, 0);
         expect(base.stop).not.toHaveBeenCalled();
         expect(preview.silenceAt).not.toHaveBeenCalled();
 
         audio.context.currentTime = 0.215;
         replacement.commit();
         replacement.cancel();
-        expect(gate.gain.setValueAtTime).toHaveBeenCalledExactlyOnceWith(1, 0.31);
-        expect(preview.silenceAt).toHaveBeenCalledExactlyOnceWith(310);
-        expect(base.stop).toHaveBeenCalledExactlyOnceWith(0.31);
+        expect(gate.gain.setValueAtTime).toHaveBeenCalledExactlyOnceWith(1, 0.32);
+        expect(preview.silenceAt).toHaveBeenCalledExactlyOnceWith(320);
+        expect(base.stop).toHaveBeenCalledExactlyOnceWith(0.32);
         expect(candidate.start).toHaveBeenCalledTimes(1);
         expect(candidate.stop).not.toHaveBeenCalled();
         base.onended?.();
@@ -196,16 +197,16 @@ describe('Loop Station playback replacement', () => {
         });
         context.createBufferSource.mockReturnValueOnce(base).mockReturnValueOnce(layer);
         const loop = schedule({ trackId: 'track', buffer: pcm(), volume: 0.7 }, loopEngine);
-        expect(loop.startFrame).toBe(20);
-        expect(base.start).toHaveBeenCalledExactlyOnceWith(0.02, 0);
+        expect(loop.startFrame).toBe(30);
+        expect(base.start).toHaveBeenCalledExactlyOnceWith(0.03, 0);
         expect(loop.isSounding()).toBe(false);
 
         context.currentTime = 0.115;
         const replacement = pcm();
         loop.replaceBuffer(replacement);
         expect(layer.buffer).toBe(replacement);
-        expect(layer.start).toHaveBeenCalledExactlyOnceWith(0.22, 0);
-        expect(base.stop).toHaveBeenCalledExactlyOnceWith(0.22);
+        expect(layer.start).toHaveBeenCalledExactlyOnceWith(0.23, 0);
+        expect(base.stop).toHaveBeenCalledExactlyOnceWith(0.23);
         expect(base.disconnect).not.toHaveBeenCalled();
         expect(layer.connect).toHaveBeenCalledExactlyOnceWith(gain);
         expect(gain.connect).toHaveBeenCalledExactlyOnceWith(strip.gainNode);
@@ -238,9 +239,9 @@ describe('Loop Station playback replacement', () => {
         context.currentTime = 0.115;
         loop.replaceBuffer(pcm());
 
-        expect(preview.silenceAt).toHaveBeenCalledExactlyOnceWith(210);
-        expect(source1.stop).toHaveBeenCalledExactlyOnceWith(0.21);
-        expect(source2.start).toHaveBeenCalledExactlyOnceWith(0.21, 0);
+        expect(preview.silenceAt).toHaveBeenCalledExactlyOnceWith(220);
+        expect(source1.stop).toHaveBeenCalledExactlyOnceWith(0.22);
+        expect(source2.start).toHaveBeenCalledExactlyOnceWith(0.22, 0);
         expect(preview.silenceAt.mock.invocationCallOrder[0]).toBeLessThan(source2.start.mock.invocationCallOrder[0]!);
         expect(preview.dispose).not.toHaveBeenCalled();
         source1.onended?.();
@@ -265,6 +266,23 @@ describe('Loop Station playback replacement', () => {
         expect(base.stop).not.toHaveBeenCalled();
         expect(base.disconnect).not.toHaveBeenCalled();
         expect(loop.isSounding()).toBe(true);
+        loop.stop();
+    });
+
+    it('advances nextWrapFrame past context baseLatency when replacing a running loop', () => {
+        const base = source();
+        const layer = source();
+        context.createBufferSource.mockReturnValueOnce(base).mockReturnValueOnce(layer);
+        const loop = schedule({ trackId: 'track', buffer: pcm(), volume: 1 }, loopEngine);
+        expect(loop.startFrame).toBe(20);
+        expect(base.start).toHaveBeenCalledExactlyOnceWith(0.02, 0);
+
+        context.baseLatency = 0.05;
+        context.currentTime = 0.165;
+        loop.replaceBuffer(pcm());
+
+        expect(layer.start).toHaveBeenCalledExactlyOnceWith(0.32, 0);
+        expect(base.stop).toHaveBeenCalledExactlyOnceWith(0.32);
         loop.stop();
     });
 });

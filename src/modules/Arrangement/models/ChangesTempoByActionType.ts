@@ -382,7 +382,6 @@ export const changesTempoByActionType: { readonly [Type in AppActionType]: boole
     elasticRemoveMarker: false,
     elasticToggleMarkerLock: false,
     elasticSetTool: false,
-    toggleNodeView: false,
     setClapAuxReturn: false,
     setControlSurface: false,
     addCvOutput: false,

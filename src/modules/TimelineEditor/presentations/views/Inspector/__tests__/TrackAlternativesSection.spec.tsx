@@ -110,12 +110,12 @@ describe('TrackAlternativesSection', () => {
 
     it('marks only the active alternative as current and dims the others', () => {
         renderWithTooltip(<TrackAlternativesSection track={mockTrack} />);
-        const activeCard = screen.getByText('Alternative 1').closest('[aria-current]');
-        expect(activeCard).toHaveAttribute('aria-current', 'true');
-        expect(activeCard).toHaveClass('text-choice');
-        const idleCard = screen.getByText('Alternative 2').closest('.text-choice-idle');
-        expect(idleCard).not.toBeNull();
-        expect(idleCard).not.toHaveAttribute('aria-current');
+        const activeButton = screen.getByRole('button', { name: 'Switch to Alternative 1' });
+        expect(activeButton).toHaveAttribute('aria-current', 'true');
+        expect(activeButton.parentElement).toHaveClass('bg-choice-fill', 'text-choice');
+        const idleButton = screen.getByRole('button', { name: 'Switch to Alternative 2' });
+        expect(idleButton).not.toHaveAttribute('aria-current');
+        expect(idleButton.parentElement).toHaveClass('text-choice-idle');
     });
 
     it('should have interactive elements', () => {
@@ -202,11 +202,7 @@ describe('TrackAlternativesSection', () => {
     it('switches to a non-active alternative through the user dispatch wrapper', () => {
         renderWithTooltip(<TrackAlternativesSection track={mockTrack} />);
 
-        // ChoiceCard is an interactive div without a role; the card carrying the
-        // alternative's name is the click target.
-        const alt2Card = screen.getByText('Alternative 2').closest('.cursor-pointer');
-        expect(alt2Card).not.toBeNull();
-        fireEvent.click(alt2Card!);
+        fireEvent.click(screen.getByRole('button', { name: 'Switch to Alternative 2' }));
 
         expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'switchTrackAlternative',

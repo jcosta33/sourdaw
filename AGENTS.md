@@ -60,7 +60,7 @@ actions require authority, full information and a durable record.
 One change, one owned lane, one PR. Survey live claims and overlaps first. Use
 [`lane:open`](.agents/skills/delivery-orchestration/SKILL.md#a-claim), claim bound issues
 immediately and edit tracked files only in your lane.
-Stage only your changes. Use the [checkpoint commands](.agents/skills/delivery-orchestration/references/lane-operations.md#checkpoint-receipts).
+Stage only your changes. Use the [checkpoint commands](.agents/skills/delivery-orchestration/references/lane-operations.md#checkpoint-commands).
 Reserve the protected primary for trusted operations, their credentials and ignored review
 files, and safe fast-forward synchronization with `origin/main`. Keep loose files out.
 

@@ -205,7 +205,6 @@ const automationTransformLaneIdByActionType: AutomationLaneLookup = {
     toggleControlRoomDim: noAutomationLane,
     toggleControlRoomMono: noAutomationLane,
     toggleLoopRecord: noAutomationLane,
-    toggleNodeView: noAutomationLane,
     togglePunchRecording: noAutomationLane,
     toggleScratchPad: noAutomationLane,
     toggleUndoTree: noAutomationLane,

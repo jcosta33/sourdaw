@@ -184,7 +184,6 @@ describe('the Sidechain strip', () => {
         expect(reading(knob(name))).toBeLessThan(high);
     });
 
-    // The printed value rounds to 100 Hz from 1 kHz, which SC EQ steps through by 10 Hz.
     it.each([['SC EQ', 'scEqFreq', 1000, ['1.01 kHz', '1.02 kHz']]])(
         'says every key step of %s',
         (name, param, from, announcements) => {

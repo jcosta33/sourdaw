@@ -5,8 +5,9 @@ import { type GrandBouleVisualization } from '../components/GrandBouleVisualizat
 import { type EditorSection } from './grandBoulePanelModel';
 
 export function useGrandBoulePanelEditor() {
-    const [editorSection, setEditorSection] = useState<EditorSection>('performance');
+    const [editorSection, setEditorSection] = useState<EditorSection>('piano');
     const editorSectionId = useId();
+    const panelId = useId();
     const visualizationId = useId();
     const [openVisualizations, setOpenVisualizations] = useState<GrandBouleVisualization[]>([]);
     const [pianoPreviewHeld, setPianoPreviewHeld] = useState(false);
@@ -24,6 +25,7 @@ export function useGrandBoulePanelEditor() {
         editorSection,
         setEditorSection,
         editorSectionId,
+        panelId,
         visualizationId,
         openVisualizations,
         toggleVisualization,

@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
@@ -85,26 +87,26 @@ const STACK_INTERACTIONS = [
 ] as const;
 
 const VALUE_TEXTS = [
-    { name: 'Tune', text: '−2.0 st', spoken: '−2.0 st', overrides: { tune: -2 } },
-    { name: 'Tune', text: '0.0 st', spoken: '0.0 st', overrides: { tune: 0 } },
-    { name: 'Tune', text: '+2.0 st', spoken: '+2.0 st', overrides: { tune: 2 } },
-    { name: 'Voices', text: '3', spoken: '3', overrides: {} },
-    { name: 'Detune', text: '12.0 ct', spoken: '12.0 ct', overrides: {} },
-    { name: 'Spread', text: '40%', spoken: '40%', overrides: {} },
-    { name: 'Attack', text: '1 ms', spoken: '1 ms', overrides: { envelope: { ...ENVELOPE, attack: 0.001 } } },
-    { name: 'Hold', text: '30 ms', spoken: '30 ms', overrides: { envelope: { ...ENVELOPE, hold: 0.03 } } },
-    { name: 'Hold', text: '0 ms', spoken: '0 ms', overrides: {} },
-    { name: 'Decay', text: '0.15 s', spoken: '0.150 s', overrides: { envelope: { ...ENVELOPE, decay: 0.15 } } },
-    { name: 'Sustain', text: '25%', spoken: '25%', overrides: { envelope: { ...ENVELOPE, sustain: 0.25 } } },
-    { name: 'Release', text: '0.10 s', spoken: '0.100 s', overrides: {} },
-    { name: 'Cutoff', text: '9.4 kHz', spoken: '9400 Hz', overrides: { filterCutoff: 9400 } },
-    { name: 'Cutoff', text: '9.4 kHz', spoken: '9410 Hz', overrides: { filterCutoff: 9410 } },
-    { name: 'Cutoff', text: '850 Hz', spoken: '850 Hz', overrides: { filterCutoff: 850 } },
-    { name: 'Resonance', text: '1.4', spoken: '1.4', overrides: { filterResonance: 1.4 } },
-    { name: 'Gain', text: '80%', spoken: '80%', overrides: { masterGain: 0.8 } },
-    { name: 'Pan', text: 'C', spoken: 'C', overrides: { pan: 0 } },
-    { name: 'Pan', text: 'L12', spoken: 'L12', overrides: { pan: -0.12 } },
-    { name: 'Pan', text: 'R12', spoken: 'R12', overrides: { pan: 0.12 } },
+    { name: 'Tune', text: '−2.0 st', overrides: { tune: -2 } },
+    { name: 'Tune', text: '0.0 st', overrides: { tune: 0 } },
+    { name: 'Tune', text: '+2.0 st', overrides: { tune: 2 } },
+    { name: 'Voices', text: '3', overrides: {} },
+    { name: 'Detune', text: '12.0 ct', overrides: {} },
+    { name: 'Spread', text: '40%', overrides: {} },
+    { name: 'Attack', text: '1 ms', overrides: { envelope: { ...ENVELOPE, attack: 0.001 } } },
+    { name: 'Hold', text: '30 ms', overrides: { envelope: { ...ENVELOPE, hold: 0.03 } } },
+    { name: 'Hold', text: '0 ms', overrides: {} },
+    { name: 'Decay', text: '0.15 s', overrides: { envelope: { ...ENVELOPE, decay: 0.15 } } },
+    { name: 'Sustain', text: '25%', overrides: { envelope: { ...ENVELOPE, sustain: 0.25 } } },
+    { name: 'Release', text: '0.10 s', overrides: {} },
+    { name: 'Cutoff', text: '9.4 kHz', overrides: { filterCutoff: 9400 } },
+    { name: 'Cutoff', text: '9410 Hz', overrides: { filterCutoff: 9410 } },
+    { name: 'Cutoff', text: '850 Hz', overrides: { filterCutoff: 850 } },
+    { name: 'Resonance', text: '1.4', overrides: { filterResonance: 1.4 } },
+    { name: 'Gain', text: '80%', overrides: { masterGain: 0.8 } },
+    { name: 'Pan', text: 'C', overrides: { pan: 0 } },
+    { name: 'Pan', text: 'L12', overrides: { pan: -0.12 } },
+    { name: 'Pan', text: 'R12', overrides: { pan: 0.12 } },
 ] as const;
 
 type FineStep = {
@@ -114,7 +116,6 @@ type FineStep = {
     at: (value: number) => Partial<Props>;
     before: string;
     after: string;
-    printed: string;
 };
 
 const envelopeAt =
@@ -126,10 +127,10 @@ const stackAt =
 const tuneAt = (tune: number): Partial<Props> => ({ tune });
 const panAt = (pan: number): Partial<Props> => ({ pan });
 
-/** One Shift+arrow press, a tenth of a knob's step, with what the knob says before and after it. */
+/** One Shift+arrow press, a tenth of a knob's step, with what the knob displays and speaks before and after it. */
 const FINE_STEPS: ReadonlyArray<FineStep> = [
-    { name: 'Tune', from: 0, key: 'ArrowUp', at: tuneAt, before: '0.0 st', after: '+0.01 st', printed: '0.0 st' },
-    { name: 'Tune', from: 0, key: 'ArrowDown', at: tuneAt, before: '0.0 st', after: '−0.01 st', printed: '0.0 st' },
+    { name: 'Tune', from: 0, key: 'ArrowUp', at: tuneAt, before: '0.0 st', after: '+0.01 st' },
+    { name: 'Tune', from: 0, key: 'ArrowDown', at: tuneAt, before: '0.0 st', after: '−0.01 st' },
     {
         name: 'Detune',
         from: 3,
@@ -137,7 +138,6 @@ const FINE_STEPS: ReadonlyArray<FineStep> = [
         at: stackAt('detuneSpread'),
         before: '3.0 ct',
         after: '3.05 ct',
-        printed: '3.0 ct',
     },
     {
         name: 'Spread',
@@ -146,7 +146,6 @@ const FINE_STEPS: ReadonlyArray<FineStep> = [
         at: stackAt('stackSpread'),
         before: '40%',
         after: '40.1%',
-        printed: '40%',
     },
     {
         name: 'Attack',
@@ -155,26 +154,23 @@ const FINE_STEPS: ReadonlyArray<FineStep> = [
         at: envelopeAt('attack'),
         before: '30 ms',
         after: '30.1 ms',
-        printed: '30 ms',
     },
     {
         name: 'Attack',
         from: 0.5,
         key: 'ArrowUp',
         at: envelopeAt('attack'),
-        before: '0.500 s',
+        before: '0.50 s',
         after: '0.5001 s',
-        printed: '0.50 s',
     },
-    { name: 'Hold', from: 0, key: 'ArrowUp', at: envelopeAt('hold'), before: '0 ms', after: '0.1 ms', printed: '0 ms' },
+    { name: 'Hold', from: 0, key: 'ArrowUp', at: envelopeAt('hold'), before: '0 ms', after: '0.1 ms' },
     {
         name: 'Decay',
         from: 0.3,
         key: 'ArrowUp',
         at: envelopeAt('decay'),
-        before: '0.300 s',
+        before: '0.30 s',
         after: '0.3001 s',
-        printed: '0.30 s',
     },
     {
         name: 'Sustain',
@@ -183,7 +179,6 @@ const FINE_STEPS: ReadonlyArray<FineStep> = [
         at: envelopeAt('sustain'),
         before: '100%',
         after: '99.9%',
-        printed: '100%',
     },
     {
         name: 'Release',
@@ -192,25 +187,22 @@ const FINE_STEPS: ReadonlyArray<FineStep> = [
         at: envelopeAt('release'),
         before: '30 ms',
         after: '29.9 ms',
-        printed: '30 ms',
     },
     {
         name: 'Release',
         from: 2,
         key: 'ArrowUp',
         at: envelopeAt('release'),
-        before: '2.000 s',
+        before: '2.00 s',
         after: '2.0001 s',
-        printed: '2.00 s',
     },
     {
         name: 'Cutoff',
         from: 8000,
         key: 'ArrowUp',
         at: (filterCutoff) => ({ filterCutoff }),
-        before: '8000 Hz',
+        before: '8.0 kHz',
         after: '8001 Hz',
-        printed: '8.0 kHz',
     },
     {
         name: 'Resonance',
@@ -219,7 +211,6 @@ const FINE_STEPS: ReadonlyArray<FineStep> = [
         at: (filterResonance) => ({ filterResonance }),
         before: '1.0',
         after: '1.01',
-        printed: '1.0',
     },
     {
         name: 'Gain',
@@ -228,10 +219,9 @@ const FINE_STEPS: ReadonlyArray<FineStep> = [
         at: (masterGain) => ({ masterGain }),
         before: '80%',
         after: '80.1%',
-        printed: '80%',
     },
-    { name: 'Pan', from: 0, key: 'ArrowUp', at: panAt, before: 'C', after: 'R0.1', printed: 'C' },
-    { name: 'Pan', from: 0, key: 'ArrowDown', at: panAt, before: 'C', after: 'L0.1', printed: 'C' },
+    { name: 'Pan', from: 0, key: 'ArrowUp', at: panAt, before: 'C', after: 'R0.1' },
+    { name: 'Pan', from: 0, key: 'ArrowDown', at: panAt, before: 'C', after: 'L0.1' },
 ];
 
 /** Half of the knob's 150px sweep, up from the bottom of each range. */
@@ -261,16 +251,16 @@ describe('CrumbsControls — strip', () => {
         expect(names).toEqual(knobs);
     });
 
-    it.each(VALUE_TEXTS)('prints $name as $text and speaks it as $spoken', ({ name, text, spoken, overrides }) => {
+    it.each(VALUE_TEXTS)('prints and speaks $name identically as $text', ({ name, text, overrides }) => {
         render(<CrumbsControls {...defaultProps(overrides)} />);
 
-        expect(knob(name)).toHaveAttribute('aria-valuetext', spoken);
+        expect(knob(name)).toHaveAttribute('aria-valuetext', text);
         expect(knob(name).parentElement).toHaveTextContent(`${name}${text}`);
     });
 
     it.each(FINE_STEPS)(
-        'speaks $name as $after after Shift+$key from $before',
-        ({ name, from, key, at, before, after, printed }) => {
+        'prints and speaks $name as $after after Shift+$key from $before',
+        ({ name, from, key, at, before, after }) => {
             let edited = from;
             const onParamChange: Props['onParamChange'] = (_paramId, value) => {
                 edited = value;
@@ -282,6 +272,7 @@ describe('CrumbsControls — strip', () => {
                 <CrumbsControls {...defaultProps({ ...at(from), onParamChange, onStackChange })} />
             );
             expect(knob(name)).toHaveAttribute('aria-valuetext', before);
+            expect(knob(name).parentElement?.lastElementChild?.textContent).toBe(before);
 
             const control = knob(name);
             fireEvent.keyDown(control, { key, shiftKey: true });
@@ -289,21 +280,50 @@ describe('CrumbsControls — strip', () => {
             rerender(<CrumbsControls {...defaultProps(at(edited))} />);
 
             expect(knob(name)).toHaveAttribute('aria-valuetext', after);
-            expect(knob(name).parentElement).toHaveTextContent(`${name}${printed}`);
+            expect(knob(name).parentElement?.lastElementChild?.textContent).toBe(after);
         }
     );
 
-    it('leaves Voices at its whole count on a Shift arrow, so there is nothing new to speak', () => {
+    it('steps Voices by whole counts on Shift+ArrowUp and Shift+drag without emitting fractions', () => {
         const onStackChange = vi.fn();
-        render(<CrumbsControls {...defaultProps({ onStackChange })} />);
+        function ControlledVoices(): React.JSX.Element {
+            const [voiceStack, setVoiceStack] = useState(STACKED);
+            return (
+                <CrumbsControls
+                    {...defaultProps({
+                        voiceStack,
+                        onStackChange: (updates, isTransient) => {
+                            onStackChange(updates, isTransient);
+                            setVoiceStack((prev) => ({ ...prev, ...updates }));
+                        },
+                    })}
+                />
+            );
+        }
+        render(<ControlledVoices />);
 
         const voices = knob('Voices');
+        Object.assign(voices, { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() });
+
         fireEvent.keyDown(voices, { key: 'ArrowUp', shiftKey: true });
         fireEvent.keyUp(voices, { key: 'ArrowUp', shiftKey: true });
 
+        expect(voices).toHaveAttribute('aria-valuenow', '4');
+        expect(voices).toHaveAttribute('aria-valuetext', '4');
+        expect(voices.parentElement?.lastElementChild?.textContent).toBe('4');
+
+        fireEvent.pointerDown(voices, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(voices, { pointerId: 1, clientY: -20, shiftKey: true });
+        fireEvent.pointerUp(voices, { pointerId: 1 });
+
+        expect(voices).toHaveAttribute('aria-valuenow', '5');
+        expect(voices).toHaveAttribute('aria-valuetext', '5');
+        expect(voices.parentElement?.lastElementChild?.textContent).toBe('5');
         expect(onStackChange.mock.calls).toEqual([
-            [{ stackCount: 3 }, true],
-            [{ stackCount: 3 }, false],
+            [{ stackCount: 4 }, true],
+            [{ stackCount: 4 }, false],
+            [{ stackCount: 5 }, true],
+            [{ stackCount: 5 }, false],
         ]);
     });
 });

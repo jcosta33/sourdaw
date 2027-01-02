@@ -5,6 +5,7 @@ export { acceptAnswer } from './collaboration/acceptAnswer';
 export { removePeerFromSession } from './collaboration/removePeerFromSession';
 export { leaveSession } from './collaboration/leaveSession';
 export { leaveSessionForProjectSwitch } from './collaboration/leaveSessionForProjectSwitch';
+export { clearRemovedPeerRecoveries } from './collaboration/clearRemovedPeerRecoveries';
 export { broadcastPresence } from './collaboration/broadcastPresence';
 export { onPresence } from './collaboration/onPresence';
 export { getAssetTransfer } from './collaboration/getAssetTransfer';

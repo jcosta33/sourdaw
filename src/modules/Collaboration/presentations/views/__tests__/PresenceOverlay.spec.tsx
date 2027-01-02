@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { usePresence } from '../../hooks/usePresence';
 import { PresenceOverlay } from '../PresenceOverlay';
@@ -36,8 +36,8 @@ describe('PresenceOverlay', () => {
             },
         ]);
         render(<PresenceOverlay {...defaultProps} />);
-        // Alice's name appears on both the playhead marker and the cursor marker
-        expect(screen.getAllByText('Alice').length).toBe(2);
+        expect(screen.getByText('Alice plays here')).toBeInTheDocument();
+        expect(screen.getByText('Alice')).toBeInTheDocument();
     });
 
     it('renders only cursor marker when playhead beat is null', () => {
@@ -52,8 +52,8 @@ describe('PresenceOverlay', () => {
             },
         ]);
         render(<PresenceOverlay {...defaultProps} />);
-        // Bob has no playhead — only cursor marker
-        expect(screen.getAllByText('Bob').length).toBe(1);
+        expect(screen.getByText('Bob')).toBeInTheDocument();
+        expect(screen.queryByText('Bob plays here')).toBeNull();
     });
 
     it('renders only playhead marker when cursor beat is null', () => {
@@ -68,7 +68,8 @@ describe('PresenceOverlay', () => {
             },
         ]);
         render(<PresenceOverlay {...defaultProps} />);
-        expect(screen.getAllByText('Carol').length).toBe(1);
+        expect(screen.getByText('Carol plays here')).toBeInTheDocument();
+        expect(screen.queryByText('Carol')).toBeNull();
     });
 
     it('renders no markers for a peer with both playhead and cursor null', () => {
@@ -84,9 +85,10 @@ describe('PresenceOverlay', () => {
         ]);
         render(<PresenceOverlay {...defaultProps} />);
         expect(screen.queryByText('Dave')).toBeNull();
+        expect(screen.queryByText('Dave plays here')).toBeNull();
     });
 
-    it('positions cursor at beatToX(cursorBeat)', () => {
+    it('positions cursor flush at beatToX(cursorBeat)', () => {
         vi.mocked(usePresence).mockReturnValue([
             {
                 peerId: 'peer-5',
@@ -98,9 +100,8 @@ describe('PresenceOverlay', () => {
             },
         ]);
         render(<PresenceOverlay {...defaultProps} />);
-        // beatToX(15) = 150 → label positioned at left + offset = 152
         const label = screen.getByText('Eve');
-        expect(label.getAttribute('style')).toContain('left: 152px');
+        expect(label.style.left).toBe('150px');
     });
 
     it('places the focus dot at the visible row center and hides it when the row is absent', () => {
@@ -117,7 +118,7 @@ describe('PresenceOverlay', () => {
         const { container, rerender } = render(
             <PresenceOverlay {...defaultProps} trackIdToCenterY={(id) => (id === 'short-track' ? 53 : null)} />
         );
-        expect(container.querySelector('.rounded-full')).toHaveStyle({ top: '50px' });
+        expect(container.querySelector('.rounded-full')).toHaveStyle({ top: '49px' });
 
         rerender(<PresenceOverlay {...defaultProps} trackIdToCenterY={() => null} />);
 

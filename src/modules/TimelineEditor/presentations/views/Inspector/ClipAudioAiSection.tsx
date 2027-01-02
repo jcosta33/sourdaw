@@ -1,32 +1,32 @@
 import { type ReactElement, useState } from 'react';
 
-import { Sparkles, Volume2, VolumeX, Loader2, Music, BarChart3 } from 'lucide-react';
-
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
-import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { handleAiDenoiseClip } from '#/modules/AiGeneration/useCases';
 import { notifyAiChange } from '#/modules/AiRuntime/useCases';
 import {
-    polyphonicAudioToMidi,
-    insertPolyphonicMidiNotes,
-    detectDominantPitch,
-    summarizeFeatures,
     audioToMidi,
+    detectDominantPitch,
+    insertPolyphonicMidiNotes,
+    polyphonicAudioToMidi,
+    summarizeFeatures,
 } from '#/modules/AudioAnalysis/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
-import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { type Clip } from '../../../models/TrackViewTypes';
-import { ControlHeader } from '../../components/Inspector/ControlHeader';
+
+import { claimRemoveKey } from './claimRemoveKey';
+import { InspectorFoldRow } from './InspectorFoldRow';
 
 type ClipAudioAiSectionProps = {
     clip: Clip;
     trackId: string;
+};
+
+type ClipAnalyzeFoldRowProps = {
+    clip: Clip;
 };
 
 function formatClipAnalysisSummary(summary: NonNullable<ReturnType<typeof summarizeFeatures>>): string {
@@ -42,42 +42,72 @@ function formatClipAnalysisSummary(summary: NonNullable<ReturnType<typeof summar
     return `RMS: ${rms} | Brightness: ${brightness} | Tonality: ${tonality}`;
 }
 
-export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): ReactElement => {
+function formatPitchResult(pitch: NonNullable<ReturnType<typeof detectDominantPitch>>): string {
+    const hz = pitch.frequency.toFixed(1);
+    const clarityPct = (pitch.clarity * 100).toFixed(0);
+    return `Dominant: ${pitch.noteName} (${hz} Hz, ${clarityPct}% clarity)`;
+}
+
+function readDenoiseAbState(clip: Clip): { hasDenoised: boolean; abMode: 'original' | 'processed' } {
+    const matchesPair =
+        clip.audioBufferId === clip.originalAudioBufferId || clip.audioBufferId === clip.denoisedAudioBufferId;
+    const hasDenoised = Boolean(clip.originalAudioBufferId && clip.denoisedAudioBufferId && matchesPair);
+    const isProcessed = hasDenoised && clip.audioBufferId === clip.denoisedAudioBufferId;
+    return { hasDenoised, abMode: isProcessed ? 'processed' : 'original' };
+}
+
+function dispatchSwitchDenoiseMode(clip: Clip, target: 'original' | 'processed'): void {
+    const { hasDenoised } = readDenoiseAbState(clip);
+    if (!hasDenoised || !clip.audioBufferId || !clip.originalAudioBufferId || !clip.denoisedAudioBufferId) {
+        return;
+    }
+    const targetBufferId = target === 'processed' ? clip.denoisedAudioBufferId : clip.originalAudioBufferId;
+    void executeUserAppAction({
+        type: 'setClipDenoiseAudio',
+        payload: {
+            clipId: clip.id,
+            audioBufferId: targetBufferId,
+            originalAudioBufferId: clip.originalAudioBufferId,
+            denoisedAudioBufferId: clip.denoisedAudioBufferId,
+            expectedAudioBufferId: clip.audioBufferId,
+            expectedOriginalAudioBufferId: clip.originalAudioBufferId,
+            expectedDenoisedAudioBufferId: clip.denoisedAudioBufferId,
+        },
+    }).catch((error: unknown) => {
+        void error;
+        notifyUser('Failed to switch clip audio', 'error');
+    });
+}
+
+async function runBasicMidiConversion(clipId: string, trackId: string): Promise<void> {
+    const converted = await audioToMidi({ clipId, trackId });
+    if (converted) {
+        notifyAiChange('Audio converted to MIDI', ['New MIDI clip created from detected onsets']);
+        return;
+    }
+    notifyUser('Audio to MIDI conversion failed', 'error');
+}
+
+function readAnalysisSummary({
+    hasAnalyzed,
+    detectedNoteName,
+}: {
+    hasAnalyzed: boolean;
+    detectedNoteName: string | null;
+}): string {
+    if (!hasAnalyzed) {
+        return 'Not analyzed';
+    }
+    if (detectedNoteName !== null) {
+        return detectedNoteName;
+    }
+    return 'Analyzed';
+}
+
+function useClipAudioAiHandlers(clip: Clip, trackId: string) {
     const [denoiseStrength, setDenoiseStrength] = useState(70);
     const [isDenoising, setIsDenoising] = useState(false);
-    const [isAnalyzing, setIsAnalyzing] = useState(false);
     const [isConvertingPoly, setIsConvertingPoly] = useState(false);
-    const [analysisResult, setAnalysisResult] = useState<string | null>(null);
-    const [pitchResult, setPitchResult] = useState<string | null>(null);
-
-    const hasDenoised = Boolean(
-        clip.originalAudioBufferId &&
-        clip.denoisedAudioBufferId &&
-        (clip.audioBufferId === clip.originalAudioBufferId || clip.audioBufferId === clip.denoisedAudioBufferId)
-    );
-    const abMode: 'original' | 'processed' =
-        hasDenoised && clip.audioBufferId === clip.denoisedAudioBufferId ? 'processed' : 'original';
-
-    const switchDenoiseMode = (target: 'original' | 'processed'): void => {
-        if (!hasDenoised || !clip.audioBufferId || !clip.originalAudioBufferId || !clip.denoisedAudioBufferId) {
-            return;
-        }
-        const targetBufferId = target === 'processed' ? clip.denoisedAudioBufferId : clip.originalAudioBufferId;
-        void executeUserAppAction({
-            type: 'setClipDenoiseAudio',
-            payload: {
-                clipId: clip.id,
-                audioBufferId: targetBufferId,
-                originalAudioBufferId: clip.originalAudioBufferId,
-                denoisedAudioBufferId: clip.denoisedAudioBufferId,
-                expectedAudioBufferId: clip.audioBufferId,
-                expectedOriginalAudioBufferId: clip.originalAudioBufferId,
-                expectedDenoisedAudioBufferId: clip.denoisedAudioBufferId,
-            },
-        }).catch(() => {
-            notifyUser('Failed to switch clip audio', 'error');
-        });
-    };
 
     const handleDenoise = async (): Promise<void> => {
         if (!clip.audioBufferId) {
@@ -91,27 +121,11 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                 `Applied ${denoiseStrength}% noise reduction`,
                 'Toggle A/B to compare original and processed',
             ]);
-        } catch {
+        } catch (error) {
+            void error;
             notifyUser('Denoise failed', 'error');
         } finally {
             setIsDenoising(false);
-        }
-    };
-
-    const handleAnalyze = (): void => {
-        setIsAnalyzing(true);
-        try {
-            const bufferId = clip.audioBufferId ?? clip.id;
-            const summary = summarizeFeatures(bufferId);
-            const pitch = detectDominantPitch(bufferId);
-            setAnalysisResult(summary ? formatClipAnalysisSummary(summary) : null);
-            setPitchResult(
-                pitch
-                    ? `Dominant: ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz, ${(pitch.clarity * 100).toFixed(0)}% clarity)`
-                    : null
-            );
-        } finally {
-            setIsAnalyzing(false);
         }
     };
 
@@ -119,183 +133,214 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
         setIsConvertingPoly(true);
         try {
             const result = await polyphonicAudioToMidi({ clipId: clip.id });
-            if (result) {
-                const inserted = await insertPolyphonicMidiNotes(result.notes, result.sourceClip, trackId);
-                if (!inserted) {
-                    notifyUser('Polyphonic conversion failed', 'error');
-                    return;
-                }
-                notifyAiChange('Polyphonic MIDI conversion complete', [
-                    `Detected ${result.notes.length} polyphonic notes`,
-                    'New MIDI track and clip created',
-                ]);
-            } else {
+            if (!result) {
                 notifyUser('No notes detected in audio', 'warning');
+                return;
             }
+            const inserted = await insertPolyphonicMidiNotes(result.notes, result.sourceClip, trackId);
+            if (!inserted) {
+                notifyUser('Polyphonic conversion failed', 'error');
+                return;
+            }
+            notifyAiChange('Polyphonic MIDI conversion complete', [
+                `Detected ${result.notes.length} polyphonic notes`,
+                'New MIDI track and clip created',
+            ]);
         } catch (error) {
-            notifyUser(error instanceof Error ? error.message : 'Polyphonic conversion failed', 'error');
+            const message = error instanceof Error ? error.message : 'Polyphonic conversion failed';
+            notifyUser(message, 'error');
         } finally {
             setIsConvertingPoly(false);
         }
     };
 
-    return (
-        <section>
-            <DawHeaderBand
-                compact
-                placement="inPanel"
-                title="AI Actions"
-                startSlot={<Sparkles className="size-3 text-[var(--color-accent-lavender)]" aria-hidden="true" />}
-            />
-            <Stack gap={3}>
-                <Stack gap={2} className="bg-surface-raised/50 rounded-md p-2 border border-border/30">
-                    <Row justify="between">
-                        <span className="text-[10px] font-medium text-foreground/90">Denoise</span>
-                        {hasDenoised ? (
-                            <DawKeySlot>
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <Button
-                                            variant="segment"
-                                            size="icon-sm"
-                                            aria-pressed={abMode === 'original'}
-                                            onClick={() => switchDenoiseMode('original')}
-                                            aria-label="Listen to original audio"
-                                        >
-                                            <Volume2 className="size-3" />
-                                        </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>Original (A)</TooltipContent>
-                                </Tooltip>
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <Button
-                                            variant="segment"
-                                            size="icon-sm"
-                                            aria-pressed={abMode === 'processed'}
-                                            onClick={() => switchDenoiseMode('processed')}
-                                            aria-label="Listen to denoised audio"
-                                        >
-                                            <VolumeX className="size-3" />
-                                        </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>Denoised (B)</TooltipContent>
-                                </Tooltip>
-                            </DawKeySlot>
-                        ) : null}
-                    </Row>
-                    <Stack gap={1}>
-                        <ControlHeader label="Strength" value={`${denoiseStrength}%`} valueClassName="font-normal" />
-                        <Slider
-                            value={[denoiseStrength]}
-                            onValueChange={([value]) => setDenoiseStrength(value!)}
-                            min={10}
-                            max={100}
-                            step={5}
-                            aria-label="Denoise strength"
-                        />
-                    </Stack>
-                    <Button
-                        variant="default"
-                        size="xs"
-                        className="w-full h-6 bg-[var(--color-accent-lavender)]/(--label-tint-share) hover:bg-[var(--color-accent-lavender)]/(--label-tint-hover-share) text-[var(--color-accent-lavender)]"
-                        onClick={handleDenoise}
-                        disabled={isDenoising}
-                    >
-                        {isDenoising ? (
-                            <>
-                                <Loader2 className="size-3 mr-1 animate-spin" />
-                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Denoising…</span>
-                            </>
-                        ) : (
-                            <>
-                                <Sparkles className="size-3 mr-1" /> Apply Denoise
-                            </>
-                        )}
-                    </Button>
-                </Stack>
+    return {
+        denoiseStrength,
+        setDenoiseStrength,
+        isDenoising,
+        isConvertingPoly,
+        handleDenoise,
+        handleBasicMidi: () => {
+            void runBasicMidiConversion(clip.id, trackId);
+        },
+        handlePolyMidi,
+    };
+}
 
-                <Row align="stretch" gap={1}>
-                    <Button
-                        variant="ghost"
-                        size="xs"
-                        className="flex-1 h-6 text-[10px] text-[var(--color-accent-lavender)] hover:bg-[var(--color-accent-lavender)]/20"
-                        onClick={async () => {
-                            const converted = await audioToMidi({ clipId: clip.id, trackId });
-                            if (converted) {
-                                notifyAiChange('Audio converted to MIDI', [
-                                    'New MIDI clip created from detected onsets',
-                                ]);
-                            } else {
-                                notifyUser('Audio to MIDI conversion failed', 'error');
+type DenoiseSectionProps = {
+    clip: Clip;
+    denoiseStrength: number;
+    onStrengthChange: (value: number) => void;
+    isDenoising: boolean;
+    onApply: () => Promise<void>;
+};
+
+const DenoiseSection = ({
+    clip,
+    denoiseStrength,
+    onStrengthChange,
+    isDenoising,
+    onApply,
+}: DenoiseSectionProps): ReactElement => {
+    const { hasDenoised, abMode } = readDenoiseAbState(clip);
+
+    return (
+        <section className="flex flex-col gap-2">
+            <h3 className="text-xs leading-4 text-text-secondary">Denoise</h3>
+            <div className="flex items-center gap-2.5">
+                <div role="presentation" className="min-w-0 flex-1" onKeyDown={claimRemoveKey}>
+                    <Slider
+                        value={[denoiseStrength]}
+                        onValueChange={([value]) => {
+                            if (value !== undefined) {
+                                onStrengthChange(value);
                             }
                         }}
-                    >
-                        MIDI (Basic)
-                    </Button>
-                </Row>
-
-                <Stack gap={1.5} className="bg-surface-raised/50 rounded-md p-2 border border-border/30">
-                    <Row gap={1.5}>
-                        <Music className="size-3 text-[var(--color-accent-lavender)]" aria-hidden="true" />
-                        <span className="text-[10px] font-medium text-foreground/90">Polyphonic MIDI (AI)</span>
-                    </Row>
-                    <p className="text-[9px] text-muted-foreground leading-relaxed">
-                        Neural network detects chords, melodies, and pitch bends.
-                    </p>
-                    <Button
-                        variant="default"
-                        size="xs"
-                        className="w-full h-6 bg-[var(--color-accent-lavender)]/(--label-tint-share) hover:bg-[var(--color-accent-lavender)]/(--label-tint-hover-share) text-[var(--color-accent-lavender)]"
-                        onClick={handlePolyMidi}
-                        disabled={isConvertingPoly}
-                    >
-                        {isConvertingPoly ? (
-                            <>
-                                <Loader2 className="size-3 mr-1 animate-spin" />
-                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Converting…</span>
-                            </>
-                        ) : (
-                            <>
-                                <Music className="size-3 mr-1" /> Audio → MIDI (Poly)
-                            </>
-                        )}
-                    </Button>
-                </Stack>
-
-                <Stack gap={1.5} className="bg-surface-raised/50 rounded-md p-2 border border-border/30">
-                    <Row gap={1.5}>
-                        <BarChart3 className="size-3 text-[var(--color-accent-lavender)]" aria-hidden="true" />
-                        <span className="text-[10px] font-medium text-foreground/90">Audio Analysis</span>
-                    </Row>
-                    <Button
-                        variant="default"
-                        size="xs"
-                        className="w-full h-6 bg-[var(--color-accent-lavender)]/(--label-tint-share) hover:bg-[var(--color-accent-lavender)]/(--label-tint-hover-share) text-[var(--color-accent-lavender)]"
-                        onClick={handleAnalyze}
-                        disabled={isAnalyzing}
-                    >
-                        {isAnalyzing ? (
-                            <>
-                                <Loader2 className="size-3 mr-1 animate-spin" />
-                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Analyzing…</span>
-                            </>
-                        ) : (
-                            <>
-                                <BarChart3 className="size-3 mr-1" /> Analyze Clip
-                            </>
-                        )}
-                    </Button>
-                    {analysisResult ? (
-                        <p className="text-[9px] text-muted-foreground font-mono leading-relaxed">{analysisResult}</p>
-                    ) : null}
-                    {pitchResult ? (
-                        <p className="text-[9px] text-[var(--color-state-success)]/(--label-soft-share) font-mono">
-                            {pitchResult}
-                        </p>
-                    ) : null}
-                </Stack>
-            </Stack>
+                        min={10}
+                        max={100}
+                        step={5}
+                        aria-label="Denoise strength"
+                    />
+                </div>
+                <span className="w-8 shrink-0 text-right text-xs leading-4 tabular-nums text-text-primary">
+                    {denoiseStrength}%
+                </span>
+            </div>
+            <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                    <DawKeySlot fullWidth role="radiogroup" aria-label="Listen to">
+                        <Button
+                            variant="segment"
+                            size="sm"
+                            type="button"
+                            role="radio"
+                            aria-checked={abMode === 'original'}
+                            disabled={!hasDenoised}
+                            onClick={() => dispatchSwitchDenoiseMode(clip, 'original')}
+                        >
+                            Original
+                        </Button>
+                        <Button
+                            variant="segment"
+                            size="sm"
+                            type="button"
+                            role="radio"
+                            aria-checked={abMode === 'processed'}
+                            disabled={!hasDenoised}
+                            onClick={() => dispatchSwitchDenoiseMode(clip, 'processed')}
+                        >
+                            Denoised
+                        </Button>
+                    </DawKeySlot>
+                </div>
+                <Button
+                    variant="default"
+                    size="bar"
+                    lamp={false}
+                    type="button"
+                    onClick={onApply}
+                    disabled={isDenoising}
+                >
+                    {isDenoising ? 'Denoising…' : 'Apply'}
+                </Button>
+            </div>
         </section>
+    );
+};
+
+export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): ReactElement => {
+    const handlers = useClipAudioAiHandlers(clip, trackId);
+
+    return (
+        <div className="flex flex-col gap-4.5">
+            <DenoiseSection
+                clip={clip}
+                denoiseStrength={handlers.denoiseStrength}
+                onStrengthChange={handlers.setDenoiseStrength}
+                isDenoising={handlers.isDenoising}
+                onApply={handlers.handleDenoise}
+            />
+            <section className="flex flex-col gap-2">
+                <h3 className="text-xs leading-4 text-text-secondary">Make notes from audio</h3>
+                <div className="flex items-center gap-3">
+                    <Button
+                        variant="default"
+                        size="bar"
+                        grow
+                        lamp={false}
+                        type="button"
+                        onClick={handlers.handleBasicMidi}
+                    >
+                        One voice
+                    </Button>
+                    <Button
+                        variant="default"
+                        size="bar"
+                        grow
+                        lamp={false}
+                        type="button"
+                        onClick={handlers.handlePolyMidi}
+                        disabled={handlers.isConvertingPoly}
+                    >
+                        {handlers.isConvertingPoly ? 'Converting…' : 'Chords'}
+                    </Button>
+                </div>
+            </section>
+        </div>
+    );
+};
+
+export const ClipAnalyzeFoldRow = ({ clip }: ClipAnalyzeFoldRowProps): ReactElement => {
+    const [isAnalyzing, setIsAnalyzing] = useState(false);
+    const [hasAnalyzed, setHasAnalyzed] = useState(false);
+    const [detectedNoteName, setDetectedNoteName] = useState<string | null>(null);
+    const [analysisResult, setAnalysisResult] = useState<string | null>(null);
+    const [pitchResult, setPitchResult] = useState<string | null>(null);
+
+    const handleAnalyze = (): void => {
+        setIsAnalyzing(true);
+        try {
+            const bufferId = clip.audioBufferId ?? clip.id;
+            const summary = summarizeFeatures(bufferId);
+            const pitch = detectDominantPitch(bufferId);
+            let nextAnalysis: string | null = null;
+            if (summary !== null) {
+                nextAnalysis = formatClipAnalysisSummary(summary);
+            }
+            let nextPitch: string | null = null;
+            if (pitch !== null) {
+                nextPitch = formatPitchResult(pitch);
+            }
+            setHasAnalyzed(true);
+            setDetectedNoteName(pitch ? pitch.noteName : null);
+            setAnalysisResult(nextAnalysis);
+            setPitchResult(nextPitch);
+        } finally {
+            setIsAnalyzing(false);
+        }
+    };
+
+    return (
+        <InspectorFoldRow name="Analyze Clip" value={readAnalysisSummary({ hasAnalyzed, detectedNoteName })}>
+            <div className="flex flex-col gap-2">
+                <Button
+                    variant="default"
+                    size="bar"
+                    lamp={false}
+                    type="button"
+                    className="self-start"
+                    onClick={handleAnalyze}
+                    disabled={isAnalyzing}
+                >
+                    {isAnalyzing ? 'Analyzing…' : 'Analyze Clip'}
+                </Button>
+                {analysisResult ? (
+                    <p className="text-[11px] leading-[15px] text-text-tertiary tabular-nums">{analysisResult}</p>
+                ) : null}
+                {pitchResult ? (
+                    <p className="text-[11px] leading-[15px] text-text-secondary tabular-nums">{pitchResult}</p>
+                ) : null}
+            </div>
+        </InspectorFoldRow>
     );
 };

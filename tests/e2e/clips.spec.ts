@@ -1,5 +1,6 @@
 import { test, expect } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { expectNewMidiClip } from './helpers/timelineClips';
 
 test.describe('Clip Operations', () => {
     test.beforeEach(async ({ page }) => {
@@ -22,7 +23,7 @@ test.describe('Clip Operations', () => {
         await expect(addClipItem).toBeVisible();
         await addClipItem.click();
 
-        await expect(page.getByText(/New midi clip/i).first()).toBeVisible();
+        await expectNewMidiClip(page, 'MIDI 1');
         await canvas.click({ position: { x: 220, y: 30 } });
         const dockToggle = page.getByTestId('toggle-bottom-dock');
         if ((await dockToggle.getAttribute('aria-pressed')) !== 'true') {

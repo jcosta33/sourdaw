@@ -153,7 +153,7 @@ function writeIsolatedGitDir(
     mkdirSync(join(gitDir, 'refs', 'tags'), { recursive: true });
     const packed = Array.from(seeded, ([name, oid]) => `${oid} ${name}\n`).join('');
     writeFileSync(join(gitDir, 'packed-refs'), packed, { mode: 0o600 });
-    symlinkSync(objects, join(gitDir, 'objects'), 'dir');
+    symlinkSync(objects, join(gitDir, 'objects'), process.platform === 'win32' ? 'junction' : 'dir');
 }
 
 /**

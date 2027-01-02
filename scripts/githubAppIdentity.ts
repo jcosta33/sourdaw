@@ -3,7 +3,7 @@
  * modules; the JSON/GraphQL parsers and trusted-import closure check stay in this entry.
  */
 import { readFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 import { githubAuthorizationGitEnv } from './github-app/child-env.ts';
 import { spawnCapture } from './github-app/child-processes.ts';
@@ -97,8 +97,8 @@ export {
 export { resolvePrimaryRoot, assertTrustedExecutingBlob } from './github-app/trusted-source.ts';
 
 /**
- * Only an absent path at a readable revision means "no blob"; an unresolvable revision or a
- * failing git throws here, so it can never pass for a missing file.
+ * Invalid tree paths and absent blobs return undefined. An unresolvable revision or a failing
+ * blob read throws, so it cannot pass for a trusted file.
  */
 export function originMainBlob(
     repoRelativePath: string,
@@ -108,12 +108,24 @@ export function originMainBlob(
     revision: string = 'origin/main'
 ): string | undefined {
     spawnCapture(gitCommand, ['rev-parse', '--verify', '--quiet', `${revision}^{commit}`], { cwd, env });
+    const treePath = repoRelativePath.replaceAll(sep, '/');
+    if (
+        isAbsolute(repoRelativePath) ||
+        treePath === '.' ||
+        treePath === '..' ||
+        treePath.startsWith('./') ||
+        treePath.startsWith('../')
+    ) {
+        return undefined;
+    }
+
+    const expression = `${revision}:${treePath}`;
     try {
-        spawnCapture(gitCommand, ['cat-file', '-e', `${revision}:${repoRelativePath}`], { cwd, env });
+        spawnCapture(gitCommand, ['cat-file', '-e', expression], { cwd, env });
     } catch {
         return undefined;
     }
-    return spawnCapture(gitCommand, ['show', `${revision}:${repoRelativePath}`], { cwd, env, trim: false });
+    return spawnCapture(gitCommand, ['show', expression], { cwd, env, trim: false });
 }
 
 export type ImportSpecifierScanner = (source: string) => readonly string[];

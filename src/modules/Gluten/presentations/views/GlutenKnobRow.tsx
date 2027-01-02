@@ -6,7 +6,7 @@ import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch } from '../../models/GlutenPatch';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
 import { GlutenLampKey } from '../components/GlutenLampKey';
-import { formatSpokenMilliseconds, formatSpokenStep, formatValue } from '../helpers/formatGlutenValue';
+import { formatGlutenKnobValue } from '../helpers/formatGlutenValue';
 import { clampToRange, glutenAttackRange, glutenAttackStep } from '../helpers/glutenControlRanges';
 import { gateFor } from '../helpers/glutenPanelGates';
 
@@ -31,8 +31,7 @@ const TimeKnobs = ({ deviceId, patch }: KnobGroupProps): ReactElement => {
                 size="panel-lg"
                 name="Attack"
                 value={attack}
-                valueText={formatValue(attack, 'ms')}
-                spokenText={formatSpokenMilliseconds(attack)}
+                formatValue={(v, fineDecimals) => formatGlutenKnobValue(v, fineDecimals, 'ms')}
                 min={0.02}
                 max={250}
                 activeRange={attackRange}
@@ -47,8 +46,7 @@ const TimeKnobs = ({ deviceId, patch }: KnobGroupProps): ReactElement => {
                 size="panel-lg"
                 name="Release"
                 value={patch.release}
-                valueText={formatValue(patch.release, 'ms')}
-                spokenText={formatSpokenMilliseconds(patch.release)}
+                formatValue={(v, fineDecimals) => formatGlutenKnobValue(v, fineDecimals, 'ms')}
                 min={25}
                 max={5000}
                 step={1}
@@ -69,8 +67,7 @@ const AmountKnobs = ({ deviceId, patch }: KnobGroupProps): ReactElement => (
             size="panel"
             name="Amount"
             value={patch.amount}
-            valueText={formatValue(patch.amount / 100, 'mix')}
-            spokenText={formatSpokenStep(patch.amount, 0.1, '%')}
+            formatValue={(v, fineDecimals) => formatGlutenKnobValue(v, fineDecimals, '%')}
             min={0}
             max={100}
             step={1}
@@ -83,7 +80,7 @@ const AmountKnobs = ({ deviceId, patch }: KnobGroupProps): ReactElement => (
             size="panel"
             name="Range"
             value={patch.range}
-            valueText={formatValue(patch.range, 'dB-width')}
+            formatValue={(v, fineDecimals) => formatGlutenKnobValue(v, fineDecimals, 'dB-width')}
             min={0}
             max={60}
             step={1}
@@ -96,8 +93,7 @@ const AmountKnobs = ({ deviceId, patch }: KnobGroupProps): ReactElement => (
             size="panel"
             name="Makeup"
             value={patch.makeup}
-            valueText={formatValue(patch.makeup, 'dB')}
-            spokenText={formatSpokenStep(patch.makeup, 0.05, 'dB')}
+            formatValue={(v, fineDecimals) => formatGlutenKnobValue(v, fineDecimals, 'dB')}
             min={-12}
             max={24}
             step={0.5}
@@ -110,8 +106,7 @@ const AmountKnobs = ({ deviceId, patch }: KnobGroupProps): ReactElement => (
             size="panel"
             name="Mix"
             value={patch.mix}
-            valueText={formatValue(patch.mix, 'mix')}
-            spokenText={formatSpokenStep(patch.mix * 100, 0.1, '%')}
+            formatValue={(v, fineDecimals) => formatGlutenKnobValue(v, fineDecimals, 'mix')}
             min={0}
             max={1}
             step={0.01}

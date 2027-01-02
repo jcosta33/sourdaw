@@ -1,6 +1,8 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
+import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { type SampleRecord } from '../../models/LibraryTypes';
 import { defaultLibraryState, libraryStore } from '../../stores/libraryStore';
@@ -35,19 +37,7 @@ function project(sample: SampleRecord, width: number, height: number): Plotted |
 export const SpatialMapRenderer = ({ width, height, onSampleClick }: SpatialMapRendererProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const libState = useStore(libraryStore, defaultLibraryState);
-
-    // The accent-gold token is static for the app's lifetime; read it once on
-    // mount rather than on every redraw. getComputedStyle forces a style flush,
-    // so keeping it out of the per-samples draw effect avoids paying that cost
-    // each time the sample set changes.
-    const accentGoldRef = useRef<string>('#d4a017');
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        if (canvas) {
-            accentGoldRef.current =
-                getComputedStyle(canvas).getPropertyValue('--color-accent-gold').trim() || '#d4a017';
-        }
-    }, []);
+    const themeRevision = useThemeRevision();
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -60,14 +50,14 @@ export const SpatialMapRenderer = ({ width, height, onSampleClick }: SpatialMapR
         }
 
         ctx.clearRect(0, 0, width, height);
-        const accentGold = accentGoldRef.current;
+        const accentAmber = resolveToken('--color-accent-amber', '#c4aa5f');
 
         for (const sample of libState.samples) {
             const p = project(sample, width, height);
             if (!p) {
                 continue;
             }
-            ctx.fillStyle = p.favorite ? accentGold : 'rgba(255, 255, 255, 0.4)';
+            ctx.fillStyle = p.favorite ? accentAmber : 'rgba(255, 255, 255, 0.4)';
             ctx.beginPath();
             ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
             ctx.fill();
@@ -78,7 +68,7 @@ export const SpatialMapRenderer = ({ width, height, onSampleClick }: SpatialMapR
                 ctx.stroke();
             }
         }
-    }, [libState.samples, width, height]);
+    }, [libState.samples, width, height, themeRevision]);
 
     const handleClick = (e: React.MouseEvent): void => {
         const canvas = canvasRef.current;

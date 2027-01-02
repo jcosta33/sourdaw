@@ -15,7 +15,7 @@ import { BacteriaLevels } from './BacteriaLevels';
 const WIDEST = 1600;
 
 /** What stands right of the path: the strips, the divider and the levels, with the gaps between them. */
-const SIDE_WIDTH = 286;
+const SIDE_WIDTH = 298;
 const STRIP_HEIGHT = 36;
 
 /** The narrowest a key holds its lane's name at; Mid/side's names are the longer ones. */
@@ -87,7 +87,7 @@ const WideStage = ({ panel, width }: PathProps): ReactElement => {
     return (
         <div className="flex" style={{ width }}>
             <Path panel={panel} width={width - SIDE_WIDTH} />
-            <div className="relative ml-4 w-[152px] shrink-0" style={{ height: BOX_HEIGHT }}>
+            <div className="relative ml-4 w-[164px] shrink-0" style={{ height: BOX_HEIGHT }}>
                 {shown.map((band, index) => (
                     <div
                         key={BAND_COLOUR_CLASS_NAMES[index]}

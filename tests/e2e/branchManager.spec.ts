@@ -39,14 +39,15 @@ test.describe('Branch Manager (command-palette entry)', () => {
         await expect(branchDialog).toBeVisible();
 
         // Real branch-list content: the default project seeds a "Main" branch,
-        // rendered as its switch control and flagged as the current branch.
-        const mainBranch = branchDialog.getByRole('button', { name: /Switch to branch Main/i });
-        await expect(mainBranch).toBeVisible();
-        await expect(mainBranch).toHaveAttribute('aria-current', 'true');
+        // rendered as the active lane with "You hear this one" and aria-current.
+        const mainLane = branchDialog.locator('.branches-lane').filter({ hasText: 'Main' });
+        await expect(mainLane).toBeVisible();
+        await expect(mainLane).toHaveAttribute('aria-current', 'true');
+        await expect(mainLane.getByText('You hear this one')).toBeVisible();
 
-        // The fork affordance is part of the dialog body, not a bare wrapper.
+        // The create-branch affordance is part of the dialog body, not a bare wrapper.
         await expect(branchDialog.getByPlaceholder(/New branch name/i)).toBeVisible();
-        await expect(branchDialog.getByRole('button', { name: /Fork/i })).toBeVisible();
+        await expect(branchDialog.getByRole('button', { name: /Create branch/i })).toBeVisible();
 
         // Closing the dialog dismisses it, confirming the toggle round-trips.
         await branchDialog.getByRole('button', { name: /Close branch manager/i }).click();

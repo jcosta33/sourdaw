@@ -629,3 +629,9 @@ describe('stored restoreTrack routing patch arguments', () => {
         }
     });
 });
+
+describe('retired toggleNodeView command schema', () => {
+    it('rejects retired toggleNodeView arguments', () => {
+        expect(validateVersionedCommandArguments('toggleNodeView', {})).toBe(false);
+    });
+});

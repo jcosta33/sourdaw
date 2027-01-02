@@ -15,6 +15,7 @@ import {
     togglePianoRollScaleKey,
     withPianoRollOptions,
 } from './helpers/pianoRollToolbar';
+import { expectNewMidiClip } from './helpers/timelineClips';
 
 const ENTRY = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -40,7 +41,7 @@ async function openPianoRollOnNewClip(page: Page): Promise<void> {
     await expect(timeline).toBeVisible();
     await timeline.click({ button: 'right', position: { x: 300, y: 30 } });
     await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
-    await expect(page.getByText(/New midi clip/i).first()).toBeVisible();
+    await expectNewMidiClip(page, 'MIDI 1');
     await timeline.dblclick({ position: { x: 300, y: 30 } });
     await expect(page.getByLabel('Piano roll editor')).toBeVisible();
 }

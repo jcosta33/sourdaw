@@ -108,3 +108,43 @@ export function computeKnobKeyValue({
         bipolar,
     });
 }
+
+export function resolveKnobSteps({
+    min = 0,
+    max = 100,
+    step,
+    fineStep,
+}: {
+    min?: number;
+    max?: number;
+    step?: number;
+    fineStep?: number;
+}): { step: number; fineStep: number } {
+    const resolvedStep = step ?? Math.max(0.001, (max - min) / 200);
+    return {
+        step: resolvedStep,
+        fineStep: fineStep ?? resolvedStep / 10,
+    };
+}
+
+export function knobFineDecimals(fineStep: number): number {
+    if (!Number.isFinite(fineStep) || fineStep <= 0) {
+        return 0;
+    }
+    const [mantissa = '', expPart] = fineStep.toPrecision(12).split('e');
+    const exp = expPart ? Number(expPart) : 0;
+    const trimmed = mantissa.includes('.') ? mantissa.replace(/\.?0+$/, '') : mantissa;
+    const dotIndex = trimmed.indexOf('.');
+    const fracLength = dotIndex === -1 ? 0 : trimmed.length - dotIndex - 1;
+    return Math.max(0, fracLength - exp);
+}
+
+export function formatStepDecimals(value: number, printedDecimals: number, fineDecimals: number): string {
+    const maxDecimals = Math.max(printedDecimals, fineDecimals);
+    const stepped = Number(value.toFixed(maxDecimals));
+    let decimals = printedDecimals;
+    while (decimals < maxDecimals && Number(value.toFixed(decimals)) !== stepped) {
+        decimals += 1;
+    }
+    return value.toFixed(decimals);
+}

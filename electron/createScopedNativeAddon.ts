@@ -62,7 +62,7 @@ export const createScopedNativeAddon = ({
     }
     for (const [key, expected] of Object.entries(scope.paths)) {
         const actual: unknown = Reflect.get(receipt, key);
-        if (typeof actual !== 'string' || realpathSync(actual) !== realpathSync(expected)) {
+        if (typeof actual !== 'string' || realpathSync.native(actual) !== realpathSync.native(expected)) {
             throw new Error(`The native runtime scope receipt mismatches ${key}`);
         }
     }

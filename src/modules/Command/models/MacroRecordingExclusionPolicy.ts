@@ -382,7 +382,6 @@ export const macroRecordingExcludesActionType: { readonly [Type in AppActionType
     elasticRemoveMarker: false,
     elasticToggleMarkerLock: false,
     elasticSetTool: false,
-    toggleNodeView: false,
     setClapAuxReturn: true,
     setControlSurface: false,
     addCvOutput: false,

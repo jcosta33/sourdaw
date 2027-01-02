@@ -10,6 +10,7 @@ import {
     withPianoRollScaleWindow,
     withPianoRollZoomSlider,
 } from './helpers/pianoRollToolbar';
+import { expectNewMidiClip } from './helpers/timelineClips';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -34,7 +35,7 @@ async function openPianoRollOnNewClip(page: Page): Promise<void> {
     await expect(canvas).toBeVisible();
     await canvas.click({ button: 'right', position: { x: 300, y: 30 } });
     await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
-    await expect(page.getByText(/New midi clip/i).first()).toBeVisible();
+    await expectNewMidiClip(page, 'MIDI 1');
     await canvas.dblclick({ position: { x: 300, y: 30 } });
     await expect(page.getByLabel('Piano roll editor')).toBeVisible();
 }

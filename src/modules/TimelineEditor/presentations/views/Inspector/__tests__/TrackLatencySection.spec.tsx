@@ -22,10 +22,6 @@ vi.mock('#/components/daw/DawEmptyState', () => ({
     DawEmptyState: ({ title }: { title: string }) => <div data-testid="empty-state">{title}</div>,
 }));
 
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ title }: { title?: string }) => <div data-testid="header-band">{title}</div>,
-}));
-
 vi.mock('#/components/daw/DawReadoutRow', () => ({
     DawReadoutRow: ({ label, value }: { label: string; value: string }) => (
         <div data-testid="readout-row">
@@ -42,7 +38,7 @@ describe('TrackLatencySection', () => {
 
     it('should render without crashing', () => {
         render(<TrackLatencySection trackId="track-1" />);
-        expect(screen.getByTestId('header-band')).toHaveTextContent('Latency');
+        expect(screen.getByRole('button', { name: 'Latency 0.0 ms' })).toBeInTheDocument();
     });
 
     it('should show empty state when no latency exists', () => {

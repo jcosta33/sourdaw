@@ -446,7 +446,6 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     elasticRemoveMarker: replayRoute,
     elasticToggleMarkerLock: replayRoute,
     elasticSetTool: replayRoute,
-    toggleNodeView: replayRoute,
     setClapAuxReturn: replayRoute,
     setControlSurface: replayRoute,
     addCvOutput: replayRoute,
