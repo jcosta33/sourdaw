@@ -147,11 +147,12 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
                     const entries = [...activeWritables];
                     activeWritables.clear();
                     for (const entry of entries) {
-                        entry.release?.();
                         try {
                             await entry.writable.abort();
                         } catch (error) {
                             console.warn('WAV replacement cleanup failed to abort held writable:', error);
+                        } finally {
+                            entry.release?.();
                         }
                     }
                 });
