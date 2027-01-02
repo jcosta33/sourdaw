@@ -11,6 +11,7 @@ import {
     projectCrdtToStores,
     removeCrdtDoc,
 } from '#/modules/CrdtDocument/useCases';
+import { type AppAction } from '#/utils/handlerContract';
 
 import {
     synthesizeBassLineWav,
@@ -56,9 +57,18 @@ function buildAudioFiles(sampleRate: number): Readonly<Record<ScaleAudioAssetKey
     };
 }
 
+async function runCommand(action: AppAction): Promise<void> {
+    try {
+        await executeAppAction(action);
+    } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(`Scale project command "${action.type}" failed: ${detail}`, { cause: error });
+    }
+}
+
 async function applyPlanThroughCommands(plan: ScaleProjectPlan): Promise<void> {
     for (const bus of plan.buses) {
-        await executeAppAction({
+        await runCommand({
             type: 'createBus',
             payload: { busId: bus.id, name: bus.name, initialGain: bus.gain },
         });
@@ -67,7 +77,7 @@ async function applyPlanThroughCommands(plan: ScaleProjectPlan): Promise<void> {
             if (!deviceType) {
                 continue;
             }
-            await executeAppAction({
+            await runCommand({
                 type: 'addDevice',
                 payload: { trackId: bus.id, deviceType, deviceId: `${bus.id}-dev-${devIdx + 1}` },
             });
@@ -75,7 +85,7 @@ async function applyPlanThroughCommands(plan: ScaleProjectPlan): Promise<void> {
     }
 
     for (const track of plan.tracks) {
-        await executeAppAction({
+        await runCommand({
             type: 'addTrack',
             payload: { id: track.id, name: track.name, kind: track.kind, select: false, withoutDefaultDevice: true },
         });
@@ -83,11 +93,11 @@ async function applyPlanThroughCommands(plan: ScaleProjectPlan): Promise<void> {
         if (!liveTrack) {
             throw new Error(`Track ${track.id} was not committed by addTrack`);
         }
-        await executeAppAction({
+        await runCommand({
             type: 'setTrackGain',
             payload: { trackId: track.id, gain: track.gain, expectedGain: liveTrack.gain },
         });
-        await executeAppAction({
+        await runCommand({
             type: 'setTrackPan',
             payload: { trackId: track.id, pan: track.pan, expectedPan: liveTrack.pan },
         });
@@ -96,13 +106,13 @@ async function applyPlanThroughCommands(plan: ScaleProjectPlan): Promise<void> {
             if (!deviceType) {
                 continue;
             }
-            await executeAppAction({
+            await runCommand({
                 type: 'addDevice',
                 payload: { trackId: track.id, deviceType, deviceId: `${track.id}-dev-${devIdx + 1}` },
             });
         }
         for (const send of track.sends) {
-            await executeAppAction({
+            await runCommand({
                 type: 'addSend',
                 payload: {
                     trackId: track.id,
@@ -115,7 +125,7 @@ async function applyPlanThroughCommands(plan: ScaleProjectPlan): Promise<void> {
         }
         for (const clip of track.clips) {
             if (clip.type === 'audio') {
-                await executeAppAction({
+                await runCommand({
                     type: 'addClip',
                     payload: {
                         id: clip.id,
@@ -128,7 +138,7 @@ async function applyPlanThroughCommands(plan: ScaleProjectPlan): Promise<void> {
                     },
                 });
             } else {
-                await executeAppAction({
+                await runCommand({
                     type: 'addClip',
                     payload: {
                         id: clip.id,
@@ -139,7 +149,7 @@ async function applyPlanThroughCommands(plan: ScaleProjectPlan): Promise<void> {
                         type: 'midi',
                     },
                 });
-                await executeAppAction({
+                await runCommand({
                     type: 'addNotes',
                     payload: {
                         clipId: clip.id,
@@ -155,7 +165,7 @@ async function applyPlanThroughCommands(plan: ScaleProjectPlan): Promise<void> {
             }
         }
         for (const lane of track.automationLanes) {
-            await executeAppAction({
+            await runCommand({
                 type: 'addAutomationLane',
                 payload: {
                     trackId: track.id,
@@ -165,7 +175,7 @@ async function applyPlanThroughCommands(plan: ScaleProjectPlan): Promise<void> {
                 },
             });
             for (const point of lane.points) {
-                await executeAppAction({
+                await runCommand({
                     type: 'addAutomationPoint',
                     payload: {
                         laneId: lane.id,

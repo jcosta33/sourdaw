@@ -353,7 +353,10 @@ fn render_block_into_matches_render_in_blocks_bit_for_bit() {
     while offset < TOTAL_FRAMES {
         let end = (offset + BLOCK_FRAMES).min(TOTAL_FRAMES);
         renderer
-            .render_block_into(&mut actual_left[offset..end], &mut actual_right[offset..end])
+            .render_block_into(
+                &mut actual_left[offset..end],
+                &mut actual_right[offset..end],
+            )
             .expect("each slice is within the callback ceiling");
         offset = end;
     }

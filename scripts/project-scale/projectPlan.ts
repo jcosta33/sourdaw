@@ -269,7 +269,7 @@ export function createScaleProjectPlan({
             name: `${kind === 'audio' ? 'Audio' : 'Synth'} ${trackNumber}`,
             kind,
             gain: roundMetric(0.4 + prng.nextFloat() * 0.55),
-            pan: roundMetric((prng.nextFloat() * 2 - 1) * 35, 2),
+            pan: roundMetric((prng.nextFloat() * 2 - 1) * 0.75, 4),
             deviceTypes,
             sends,
             clips: buildClipsForTrack(index, kind, durationBeats, prng),
