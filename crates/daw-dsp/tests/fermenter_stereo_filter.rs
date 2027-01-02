@@ -429,6 +429,10 @@ fn mid_note_unison_activation_stays_finite_and_widens_cleanly() {
 
     let _ = render_blocks(&mut instance, WARMUP_BLOCKS);
     let mono_tail = render_blocks(&mut instance, 8);
+    assert!(
+        rms(&mono_tail.left) > 1e-3,
+        "pre-unison segment must be audible"
+    );
     assert_eq!(
         peak_abs_diff(&mono_tail),
         0.0,
@@ -469,5 +473,53 @@ fn mid_note_unison_activation_stays_finite_and_widens_cleanly() {
     assert!(
         left_db < -50.0 && right_db < -50.0,
         "mid-note unison >5kHz vs <1kHz too high (L={left_db:.2} dB, R={right_db:.2} dB)"
+    );
+}
+
+#[test]
+fn mid_note_filter_mode_change_updates_both_stereo_channels() {
+    let mut instance = FermenterInstance::new(SAMPLE_RATE, 8);
+    configure_bare_fermenter(&mut instance);
+    instance.set_param("engine", 0.0);
+    instance.set_param("osc_waveform", 1.0);
+    instance.set_param("unison_voices", 7.0);
+    instance.set_param("unison_detune", 20.0);
+    instance.set_param("unison_spread", 1.0);
+    instance.set_param("filter_model", 0.0);
+    instance.set_param("filter_mode", 0.0);
+    instance.set_param("cutoff", 1_500.0);
+    instance.set_param("resonance", 0.707);
+    instance.note_on(NOTE_A2, VELOCITY);
+
+    let _ = render_blocks(&mut instance, WARMUP_BLOCKS);
+    let lowpass = render_blocks(&mut instance, ANALYSIS_BLOCKS);
+
+    assert_all_finite(&lowpass.left, "lowpass left");
+    assert_all_finite(&lowpass.right, "lowpass right");
+    let lp_left_db = high_to_low_db(&lowpass.left, SAMPLE_RATE, 1_000.0, 5_000.0);
+    let lp_right_db = high_to_low_db(&lowpass.right, SAMPLE_RATE, 1_000.0, 5_000.0);
+    assert!(
+        lp_left_db < -40.0 && lp_right_db < -40.0,
+        "lowpass segment >5kHz vs <1kHz too high (L={lp_left_db:.2} dB, R={lp_right_db:.2} dB)"
+    );
+
+    instance.set_param("filter_mode", 1.0);
+    let _ = render_blocks(&mut instance, 16);
+    let highpass = render_blocks(&mut instance, ANALYSIS_BLOCKS);
+
+    assert_all_finite(&highpass.left, "highpass left");
+    assert_all_finite(&highpass.right, "highpass right");
+    let hp_left_rms = rms(&highpass.left);
+    let hp_right_rms = rms(&highpass.right);
+    assert!(
+        hp_left_rms > 1e-3 && hp_right_rms > 1e-3,
+        "highpass segment fell silent (L RMS={hp_left_rms:.6}, R RMS={hp_right_rms:.6})"
+    );
+    let hp_left_db = high_to_low_db(&highpass.left, SAMPLE_RATE, 1_000.0, 5_000.0);
+    let hp_right_db = high_to_low_db(&highpass.right, SAMPLE_RATE, 1_000.0, 5_000.0);
+    assert!(
+        hp_left_db > -15.0 && hp_right_db > -15.0,
+        "mid-note filter_mode=HP did not update both channels \
+         (L={hp_left_db:.2} dB, R={hp_right_db:.2} dB)"
     );
 }

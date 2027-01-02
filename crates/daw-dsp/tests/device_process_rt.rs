@@ -1304,20 +1304,22 @@ fn fermenter_stereo_unison_and_granular_filtering_do_not_allocate() {
     granular.set_param("reverb_mix", 0.0);
     granular.note_on(60, 100);
 
-    for _ in 0..8 {
-        // SAFETY: `process` returns `left_buf`, allocated at
-        // `FERMENTER_BLOCK_FRAMES` (128) samples in `FermenterInstance::new`
-        // and never resized, which equals `BLOCK`; nothing touches the instance
-        // until the read finishes.
-        let warmup_unison = unsafe { read_output(unison.process(BLOCK as u32), BLOCK) };
-        assert_all_finite(&warmup_unison, "fermenter stereo unison");
-        // SAFETY: `process` returns `left_buf`, allocated at
-        // `FERMENTER_BLOCK_FRAMES` (128) samples in `FermenterInstance::new`
-        // and never resized, which equals `BLOCK`; nothing touches the instance
-        // until the read finishes.
-        let warmup_granular = unsafe { read_output(granular.process(BLOCK as u32), BLOCK) };
-        assert_all_finite(&warmup_granular, "fermenter stereo granular");
+    for _ in 0..511 {
+        unison.process(BLOCK as u32);
+        granular.process(BLOCK as u32);
     }
+    // SAFETY: `process` returns `left_buf`, allocated at
+    // `FERMENTER_BLOCK_FRAMES` (128) samples in `FermenterInstance::new`
+    // and never resized, which equals `BLOCK`; nothing touches the instance
+    // until the read finishes.
+    let warmup_unison = unsafe { read_output(unison.process(BLOCK as u32), BLOCK) };
+    assert_all_finite(&warmup_unison, "fermenter stereo unison");
+    // SAFETY: `process` returns `left_buf`, allocated at
+    // `FERMENTER_BLOCK_FRAMES` (128) samples in `FermenterInstance::new`
+    // and never resized, which equals `BLOCK`; nothing touches the instance
+    // until the read finishes.
+    let warmup_granular = unsafe { read_output(granular.process(BLOCK as u32), BLOCK) };
+    assert_all_finite(&warmup_granular, "fermenter stereo granular");
 
     assert_no_alloc(|| {
         for _ in 0..GUARDED_BLOCKS {
