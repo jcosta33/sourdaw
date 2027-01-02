@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ISOLATED_ACCOUNT_UNIT_SPECS } from '../isolatedUnitSpecs';
 import { isV1UnitSpecPath, type AffectedUnitGraph } from '../prAffectedUnitGraph';
+import * as pathTriggers from '../prAffectedUnitPathTriggers.ts';
 import {
     AFFECTED_UNIT_PATH_TRIGGERS,
     AffectedUnitPlanFailure,
@@ -2203,7 +2204,7 @@ describe('affected unit path triggers', () => {
     const allTriggerSpecs = AFFECTED_UNIT_PATH_TRIGGERS.map((trigger) => trigger.spec);
 
     it('references only existing specs in the repo that satisfy isV1UnitSpecPath', () => {
-        expect(AFFECTED_UNIT_PATH_TRIGGERS).toHaveLength(7);
+        expect(AFFECTED_UNIT_PATH_TRIGGERS).toHaveLength(5);
         for (const trigger of AFFECTED_UNIT_PATH_TRIGGERS) {
             expect(existsSync(resolve(repoRoot, trigger.spec)), trigger.spec).toBe(true);
             expect(isV1UnitSpecPath(trigger.spec), trigger.spec).toBe(true);
@@ -2211,10 +2212,6 @@ describe('affected unit path triggers', () => {
     });
 
     const expectedTriggerCases: readonly { spec: string; triggerPaths: readonly string[] }[] = [
-        {
-            spec: 'scripts/__tests__/checkBarrelMockCoverage.spec.ts',
-            triggerPaths: ['src/modules/Sample/models/alpha.ts'],
-        },
         {
             spec: 'scripts/__tests__/checkReleaseInventory.spec.ts',
             triggerPaths: [
@@ -2244,10 +2241,6 @@ describe('affected unit path triggers', () => {
         {
             spec: 'scripts/__tests__/e2eLaunchOverlayBound.spec.ts',
             triggerPaths: ['tests/e2e/sample.spec.ts'],
-        },
-        {
-            spec: 'scripts/__tests__/savedProjectStatePaths.spec.ts',
-            triggerPaths: ['src/modules/Sample/models/alpha.ts'],
         },
     ];
 
@@ -2286,28 +2279,48 @@ describe('affected unit path triggers', () => {
         }
     );
 
-    it('keeps an uncovered src/ source partial even when path triggers match', async () => {
+    it('does not trigger removed src/ repository scanners and leaves an uncovered src/ source not-applicable', async () => {
         const uncoveredSource = 'src/modules/Sample/models/uncovered.ts';
+        expect(matchAffectedUnitPathTriggers(uncoveredSource)).toEqual([]);
         const { content } = await planFor([change(uncoveredSource)], {
-            unitSpecs: [...allTriggerSpecs, SPEC_A],
+            unitSpecs: [
+                'scripts/__tests__/checkBarrelMockCoverage.spec.ts',
+                'scripts/__tests__/savedProjectStatePaths.spec.ts',
+                ...allTriggerSpecs,
+                SPEC_A,
+            ],
             combined: [],
         });
-        expect(content.outcome).toBe('partial');
-        expect(content.selectedSpecs).toEqual([
-            'scripts/__tests__/checkBarrelMockCoverage.spec.ts',
-            'scripts/__tests__/savedProjectStatePaths.spec.ts',
-        ]);
-        expect(content.reasons).toContainEqual({ code: 'no-covering-spec', path: uncoveredSource });
-        expect(content.reasons).toContainEqual({
-            code: 'path-trigger',
-            path: uncoveredSource,
-            detail: 'scripts/__tests__/checkBarrelMockCoverage.spec.ts',
+        expect(content.outcome).toBe('not-applicable');
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.reasons).toEqual([{ code: 'no-covering-spec', path: uncoveredSource }]);
+    });
+
+    it('keeps an uncovered src/ source partial even when path triggers match', async () => {
+        const uncoveredSource = 'src/modules/Sample/models/uncovered.ts';
+        const matchedSpec = 'scripts/__tests__/checkReleaseInventory.spec.ts';
+        const triggerSpy = vi.spyOn(pathTriggers, 'matchAffectedUnitPathTriggers').mockImplementation((path) => {
+            if (path === uncoveredSource) {
+                return [{ spec: matchedSpec, prefixes: ['src/'], reason: 'test fixture trigger' }];
+            }
+            return [];
         });
-        expect(content.reasons).toContainEqual({
-            code: 'path-trigger',
-            path: uncoveredSource,
-            detail: 'scripts/__tests__/savedProjectStatePaths.spec.ts',
-        });
+        try {
+            const { content } = await planFor([change(uncoveredSource)], {
+                unitSpecs: [...allTriggerSpecs, SPEC_A],
+                combined: [],
+            });
+            expect(content.outcome).toBe('partial');
+            expect(content.selectedSpecs).toEqual([matchedSpec]);
+            expect(content.reasons).toContainEqual({ code: 'no-covering-spec', path: uncoveredSource });
+            expect(content.reasons).toContainEqual({
+                code: 'path-trigger',
+                path: uncoveredSource,
+                detail: matchedSpec,
+            });
+        } finally {
+            triggerSpy.mockRestore();
+        }
     });
 
     it('selects all four E2E census specs for tests/e2e/ changes without coverage gaps', async () => {
