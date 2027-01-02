@@ -423,7 +423,9 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
                 beforeStyle.pointerEvents !== 'none'
             ) {
                 if (getComputedStyle(element).position === 'static') {
-                    hitAreasOutsideScrollport.push(`${describeElement(element)} (unanchored ::before on static button)`);
+                    hitAreasOutsideScrollport.push(
+                        `${describeElement(element)} (unanchored ::before on static button)`
+                    );
                 } else {
                     const leftInset = parsePxInset(beforeStyle.left);
                     const rightInset = parsePxInset(beforeStyle.right);
@@ -527,20 +529,22 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
             const style = getComputedStyle(element);
             const hasElementBox = element.clientWidth > 0 && element.clientHeight > 0;
 
-            let widthOverflow: ClippingMeasurement | null =
-                hasElementBox && style.overflowX !== 'visible' && element.scrollWidth > element.clientWidth + 1
-                    ? { text, property: 'width', scroll: element.scrollWidth, client: element.clientWidth }
-                    : null;
-            let heightOverflow: ClippingMeasurement | null =
-                hasElementBox && style.overflowY !== 'visible' && element.scrollHeight > element.clientHeight + 1
-                    ? { text, property: 'height', scroll: element.scrollHeight, client: element.clientHeight }
-                    : null;
+            let widthOverflow: ClippingMeasurement | null = null;
+            if (hasElementBox && style.overflowX !== 'visible' && element.scrollWidth > element.clientWidth + 1) {
+                widthOverflow = { text, property: 'width', scroll: element.scrollWidth, client: element.clientWidth };
+            }
+            let heightOverflow: ClippingMeasurement | null = null;
+            if (hasElementBox && style.overflowY !== 'visible' && element.scrollHeight > element.clientHeight + 1) {
+                heightOverflow = {
+                    text,
+                    property: 'height',
+                    scroll: element.scrollHeight,
+                    client: element.clientHeight,
+                };
+            }
 
             let boundsElement: Element | null = element;
-            while (
-                boundsElement !== null &&
-                (boundsElement.clientWidth <= 0 || boundsElement.clientHeight <= 0)
-            ) {
+            while (boundsElement !== null && (boundsElement.clientWidth <= 0 || boundsElement.clientHeight <= 0)) {
                 if (boundsElement === fidelity) {
                     boundsElement = null;
                     break;
@@ -737,9 +741,7 @@ function assertGeometry(
         assertButtonsInside(dither, `${context} Dither`);
     }
     expect.soft(measurement.rowsInsideFidelity, `${context}: the settings stay inside the section`).toBe(true);
-    expect
-        .soft(measurement.elementsOutsideFidelity, `${context}: every element stays inside the section`)
-        .toEqual([]);
+    expect.soft(measurement.elementsOutsideFidelity, `${context}: every element stays inside the section`).toEqual([]);
     expect
         .soft(measurement.hitAreasOutsideScrollport, `${context}: button hit areas stay inside the scrollport`)
         .toEqual([]);
