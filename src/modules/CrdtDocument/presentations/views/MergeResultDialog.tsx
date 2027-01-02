@@ -37,9 +37,9 @@ export const MergeResultDialog = ({ result, onClose }: MergeResultDialogProps): 
                     frame="none"
                     aria-modal="true"
                     aria-label="Merge Failed"
-                    className="w-full max-w-sm sm:max-w-sm"
+                    className="flex w-full max-w-sm flex-col sm:max-w-sm"
                 >
-                    <DawUtilityPanel className="w-full">
+                    <DawUtilityPanel className="min-h-0 w-full overflow-auto">
                         <DawHeaderBand
                             className="px-4 py-3"
                             startSlot={<AlertTriangle className="size-3.5 text-[var(--color-state-warning)]" />}
@@ -76,9 +76,9 @@ export const MergeResultDialog = ({ result, onClose }: MergeResultDialogProps): 
                 frame="none"
                 aria-modal="true"
                 aria-label="Merge Complete"
-                className="w-full max-w-sm sm:max-w-sm"
+                className="flex w-full max-w-sm flex-col sm:max-w-sm"
             >
-                <DawUtilityPanel className="w-full">
+                <DawUtilityPanel className="min-h-0 w-full overflow-auto">
                     <DawHeaderBand
                         className="px-4 py-3"
                         startSlot={<CheckCircle2 className="size-3.5 text-[var(--color-state-success)]" />}

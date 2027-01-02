@@ -63,13 +63,7 @@ const readBox = (element: Element): DOMRect => {
     return new DOMRect();
 };
 
-const ToastOverDialog = ({
-    open,
-    secondOpen = false,
-}: {
-    open: boolean;
-    secondOpen?: boolean;
-}) => (
+const ToastOverDialog = ({ open, secondOpen = false }: { open: boolean; secondOpen?: boolean }) => (
     <>
         <NotificationToast />
         <Dialog open={open}>
@@ -99,7 +93,10 @@ const settle = async (): Promise<void> => {
     await act(async () => {});
 };
 
-const emitNotice = (message = 'Export completed with warnings', level: NotifyPayload['level'] = 'warning'): HTMLElement => {
+const emitNotice = (
+    message = 'Export completed with warnings',
+    level: NotifyPayload['level'] = 'warning'
+): HTMLElement => {
     const handler = notifyHandlerRef.current;
     if (!handler) {
         throw new Error('Notification handler was not registered');

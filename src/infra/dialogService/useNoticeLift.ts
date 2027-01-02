@@ -1,11 +1,6 @@
 import { type CSSProperties, type RefObject, useLayoutEffect, useState } from 'react';
 
-import {
-    findNoticePlacement,
-    isSameNoticePlacement,
-    type NoticePlacement,
-    noticePlacementStyle,
-} from './noticeLift';
+import { findNoticePlacement, isSameNoticePlacement, type NoticePlacement, noticePlacementStyle } from './noticeLift';
 import { DIALOG_CONTENT_SELECTOR } from './useModalDialogOpen';
 
 const NOTICE_CLEARANCE_ATTR = 'data-notice-top-clearance';
