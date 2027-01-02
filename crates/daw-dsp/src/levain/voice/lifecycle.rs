@@ -19,6 +19,8 @@ impl LevainVoice {
             active: false,
             note: 0,
             channel: 0,
+            generation: 0,
+            release_start_sample: 0,
             held: false,
             velocity: 0,
             age: 0,
@@ -124,6 +126,8 @@ impl LevainVoice {
         self.active = true;
         self.note = note;
         self.channel = channel;
+        self.generation = 0;
+        self.release_start_sample = 0;
         self.held = true;
         self.velocity = velocity;
         self.age = 0;

@@ -2327,6 +2327,151 @@ fn levain_note_lifecycle_does_not_allocate_on_slurs_and_note_offs() {
     );
 }
 
+#[test]
+fn levain_sustain_lift_and_fallback_release_do_not_allocate() {
+    use daw_dsp::levain::LevainInstance;
+
+    // Part A: Sample-backed Levain (channel isolation, retrigger isolation,
+    // deferred queue overflow > 128, release triggers, and staggered lift).
+    let mut instance = LevainInstance::new(SAMPLE_RATE, 256);
+    spread_levain_mics(&mut instance);
+    instance.begin_sample_bank("violin-1");
+    let sample_id = instance
+        .add_sample(levain_rt_sample(), LEVAIN_RT_FRAMES, 1, SAMPLE_RATE)
+        .expect("test sample should fit the bank");
+    stage_two_mic_levain_zones(&mut instance, sample_id);
+    for mic_id in 0..LEVAIN_RT_MICS as u8 {
+        instance.add_zone(
+            LEVAIN_RT_MICS + u32::from(mic_id),
+            sample_id,
+            0,
+            69,
+            0.0,
+            0,
+            127,
+            0,
+            127,
+            0,
+            1,
+            mic_id,
+            true,
+            1,
+            0,
+            LEVAIN_RT_FRAMES,
+            0,
+            0.0,
+            0.005,
+            0.1,
+            1.0,
+            0.3,
+        );
+    }
+    assert!(instance.build_zone_map(1, LEVAIN_RT_MICS));
+    assert!(instance.commit_sample_bank());
+    instance.set_param("legato_enabled", 0.0);
+    instance.handle_cc(1, 127);
+
+    instance.note_on(60, 100);
+    // SAFETY: `process` returns `left_buf`, allocated at
+    // `LEVAIN_BLOCK_FRAMES` (4096) samples in `LevainInstance::new` and never
+    // resized; `BLOCK` (128) is within it and nothing touches the instance
+    // until the read finishes.
+    let warmup = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
+    assert_all_finite(&warmup, "levain sustain lift sample warmup");
+    assert!(
+        peak(&warmup) > 1e-6,
+        "levain sample warmup must sound before entering assert_no_alloc"
+    );
+    instance.note_off(60);
+
+    assert_no_alloc(|| {
+        instance.handle_cc(64, 127);
+        instance.note_on_with_channel(60, 100, 0);
+        instance.note_on_with_channel(60, 100, 1);
+        instance.process(BLOCK as u32);
+        instance.note_off_on_channel(60, 0);
+        instance.note_off_on_channel(60, 1);
+
+        for i in 0..140_u16 {
+            let note = 24 + (i % 72) as u8;
+            let channel = (i / 72) as u8;
+            instance.note_on_with_channel(note, 90, channel);
+            instance.note_off_on_channel(note, channel);
+        }
+
+        instance.note_on_with_channel(60, 110, 0);
+        for _ in 0..GUARDED_BLOCKS {
+            instance.process(BLOCK as u32);
+        }
+
+        instance.handle_cc(64, 0);
+        for _ in 0..GUARDED_BLOCKS {
+            instance.process(BLOCK as u32);
+        }
+    });
+
+    // SAFETY: `process` returns `left_buf` (4096 samples); `BLOCK` (128) is
+    // within it and nothing touches the instance until the read finishes.
+    let out = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
+    // SAFETY: `get_right_ptr` is `right_buf` (4096 samples), filled by the
+    // `process` call above.
+    let right = unsafe { read_output(instance.get_right_ptr(), BLOCK) };
+    assert_all_finite(&out, "levain sustain lift sample left");
+    assert_all_finite(&right, "levain sustain lift sample right");
+    assert!(
+        peak(&out) > 1e-6 && peak(&right) > 1e-6,
+        "retriggered sample voice must remain audible after deferred/staggered releases drain"
+    );
+
+    // Part B: Fallback-backed Levain (channel isolation, retrigger isolation,
+    // pedal lift, and staggered release).
+    let mut fallback = LevainInstance::new(SAMPLE_RATE, 16);
+    fallback.clear_zones();
+    fallback.handle_cc(64, 127);
+    fallback.note_on_with_channel(60, 100, 0);
+    fallback.note_on_with_channel(64, 100, 1);
+
+    // SAFETY: `process` returns `left_buf` (4096 samples); `BLOCK` (128) is
+    // within it and nothing touches the instance until the read finishes.
+    let fb_warmup = unsafe { read_output(fallback.process(BLOCK as u32), BLOCK) };
+    assert_all_finite(&fb_warmup, "levain fallback sustain warmup");
+    assert!(
+        peak(&fb_warmup) > 1e-6,
+        "levain fallback warmup must sound before entering assert_no_alloc"
+    );
+
+    assert_no_alloc(|| {
+        fallback.note_off_on_channel(60, 0);
+        fallback.note_off_on_channel(64, 1);
+        fallback.note_on_with_channel(60, 100, 0);
+        fallback.handle_cc(64, 0);
+        for _ in 0..GUARDED_BLOCKS {
+            fallback.process(BLOCK as u32);
+        }
+    });
+
+    // SAFETY: `process` returns `left_buf` (4096 samples); `BLOCK` (128) is
+    // within it and nothing touches the instance until the read finishes.
+    let fb_sounding = unsafe { read_output(fallback.process(BLOCK as u32), BLOCK) };
+    assert_all_finite(&fb_sounding, "levain fallback sustain retrigger");
+    assert!(
+        peak(&fb_sounding) > 1e-6,
+        "retriggered fallback voice must remain audible after pedal lift"
+    );
+
+    assert_no_alloc(|| {
+        fallback.note_off_on_channel(60, 0);
+        for _ in 0..GUARDED_BLOCKS {
+            fallback.process(BLOCK as u32);
+        }
+    });
+
+    // SAFETY: `process` returns `left_buf` (4096 samples); `BLOCK` (128) is
+    // within it and nothing touches the instance until the read finishes.
+    let fb_tail = unsafe { read_output(fallback.process(BLOCK as u32), BLOCK) };
+    assert_all_finite(&fb_tail, "levain fallback sustain release tail");
+}
+
 /// Committing a staged bank runs in the worklet's message handler, on the
 /// render thread. It must neither allocate nor free: the displaced bank moves
 /// to the retired slot and `release_retired_bank` frees it later. The guard

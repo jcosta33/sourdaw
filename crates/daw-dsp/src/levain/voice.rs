@@ -137,6 +137,11 @@ pub struct LevainVoice {
     /// expression address (audit MD-2). Under MPE each note owns its own
     /// member channel, so two voices at one pitch are told apart by it.
     pub channel: u8,
+    /// Monotonic note-on generation identifying this specific sounding voice
+    /// instance (0 for decorative release-trigger voices).
+    pub generation: u64,
+    /// `ReleaseTracker` sample counter recorded when this voice triggered.
+    pub release_start_sample: u64,
     /// True from trigger until release. A voice whose release tail is still
     /// audible stays `active` but is no longer `held`, so a same-pitch
     /// retrigger cannot bend the note the player already let go.
@@ -275,6 +280,13 @@ pub struct LevainVoice {
 // Voice pool
 // ---------------------------------------------------------------------------
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReleaseMatch {
+    pub released: bool,
+    pub started: bool,
+    pub start_sample: u64,
+}
+
 pub struct VoicePool {
     pub voices: Vec<LevainVoice>,
 }
@@ -332,6 +344,43 @@ impl VoicePool {
             }
             voice.release();
         }
+    }
+
+    /// Release every held voice matching `note`, `generation`, and optional
+    /// `channel`. Returns whether any matched, whether any had started
+    /// sounding, and the first started voice's release start timestamp.
+    pub fn release_voice_generation(
+        &mut self,
+        note: u8,
+        channel: Option<u8>,
+        generation: u64,
+    ) -> ReleaseMatch {
+        let mut result = ReleaseMatch::default();
+        for voice in self.voices.iter_mut() {
+            if !voice.active
+                || !voice.held
+                || voice.note != note
+                || voice.generation != generation
+                || channel.is_some_and(|target| voice.channel != target)
+            {
+                continue;
+            }
+            let started = !voice.attack_is_pending();
+            result.released = true;
+            result.started |= started;
+            if started && result.start_sample == 0 {
+                result.start_sample = voice.release_start_sample;
+            }
+            voice.release();
+        }
+        result
+    }
+
+    /// Returns `true` if any active voice is currently holding `note`.
+    pub fn has_held_note(&self, note: u8) -> bool {
+        self.voices
+            .iter()
+            .any(|voice| voice.active && voice.held && voice.note == note)
     }
 
     /// Push a new Attack/Release macro scaling to every voice — sounding ones
