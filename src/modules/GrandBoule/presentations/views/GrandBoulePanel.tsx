@@ -5,9 +5,10 @@ import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { GrandBouleControls } from '../components/GrandBouleControls';
 import { GrandBouleStringsScreen } from '../components/GrandBouleStringsScreen';
 
+import { GrandBouleControllerTab } from './GrandBouleControllerTab';
 import { GrandBoulePanelHeader } from './GrandBoulePanelHeader';
 import { type EditorSection } from './grandBoulePanelModel';
-import { GrandBouleCalibrationSection, GrandBoulePerNoteSection } from './GrandBoulePanelSections';
+import { GrandBoulePerNoteSection } from './GrandBoulePanelSections';
 import { GrandBoulePianoLeftColumn } from './GrandBoulePianoLeftColumn';
 import { GrandBoulePianoRightColumn } from './GrandBoulePianoRightColumn';
 import { useGrandBoulePanel } from './useGrandBoulePanel';
@@ -68,7 +69,7 @@ export const GrandBoulePanel = ({ deviceId }: { deviceId: string }): ReactElemen
                 aria-labelledby={getDawTabId(panel.editorSectionId, 'controller')}
                 hidden={panel.editorSection !== 'controller'}
             >
-                <GrandBouleCalibrationSection panel={panel} />
+                <GrandBouleControllerTab panel={panel} />
             </div>
             <div
                 id={tabPanelId(panel.panelId, panel.editorSection, 'per-note')}
