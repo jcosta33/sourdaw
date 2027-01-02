@@ -454,11 +454,7 @@ describe('minimoog-lead.dsp ladder filter cutoff frequency mapping', () => {
             return Math.ceil((seconds * sampleRate) / blockSize) * blockSize;
         }
 
-        function measureSampleStats(
-            samples: Float32Array,
-            startSample = 0,
-            endSample = samples.length
-        ): SampleStats {
+        function measureSampleStats(samples: Float32Array, startSample = 0, endSample = samples.length): SampleStats {
             const from = Math.max(0, startSample);
             const to = Math.min(samples.length, endSample);
             let nonFiniteCount = 0;
@@ -569,243 +565,206 @@ describe('minimoog-lead.dsp ladder filter cutoff frequency mapping', () => {
         const sampleRates = [44_100, 48_000, 96_000];
 
         for (const sampleRate of sampleRates) {
-            it(
-                `${sampleRate} Hz: 30s held note at resonance 25 remains bounded without runaway`,
-                async () => {
-                    const lowResOutput = await renderMinimoog(
-                        generator,
-                        sampleRate,
-                        { ...ISSUE_BASE_SETTINGS, resonance: 0.707 },
-                        1.0
-                    );
-                    const lowResStats = measureSampleStats(lowResOutput);
-                    expect(lowResStats.nonFiniteCount).toBe(0);
+            it(`${sampleRate} Hz: 30s held note at resonance 25 remains bounded without runaway`, async () => {
+                const lowResOutput = await renderMinimoog(
+                    generator,
+                    sampleRate,
+                    { ...ISSUE_BASE_SETTINGS, resonance: 0.707 },
+                    1.0
+                );
+                const lowResStats = measureSampleStats(lowResOutput);
+                expect(lowResStats.nonFiniteCount).toBe(0);
 
-                    const output = await renderMinimoog(generator, sampleRate, ISSUE_BASE_SETTINGS, 30.0);
-                    const fullStats = measureSampleStats(output);
-                    expect(fullStats.nonFiniteCount).toBe(0);
-                    expect(fullStats.peak).toBeLessThan(0.5);
+                const output = await renderMinimoog(generator, sampleRate, ISSUE_BASE_SETTINGS, 30.0);
+                const fullStats = measureSampleStats(output);
+                expect(fullStats.nonFiniteCount).toBe(0);
+                expect(fullStats.peak).toBeLessThan(0.5);
 
-                    const steady1to2sStats = measureSampleStats(
-                        output,
-                        Math.floor(1 * sampleRate),
-                        Math.floor(2 * sampleRate)
-                    );
-                    const last5sStats = measureSampleStats(output, Math.floor(25 * sampleRate), output.length);
-                    expect(last5sStats.peak).toBeLessThanOrEqual(steady1to2sStats.peak * 1.05);
-                    expect(fullStats.peak).toBeGreaterThanOrEqual(lowResStats.peak * 3);
-                },
-                60_000
-            );
+                const steady1to2sStats = measureSampleStats(
+                    output,
+                    Math.floor(1 * sampleRate),
+                    Math.floor(2 * sampleRate)
+                );
+                const last5sStats = measureSampleStats(output, Math.floor(25 * sampleRate), output.length);
+                expect(last5sStats.peak).toBeLessThanOrEqual(steady1to2sStats.peak * 1.05);
+                expect(fullStats.peak).toBeGreaterThanOrEqual(lowResStats.peak * 3);
+            }, 60_000);
         }
 
-        it(
-            '48000 Hz: peak grows monotonically through 25 and hard-clamps past 25',
-            async () => {
-                const sampleRate = 48_000;
-                const resonanceValues = [0.707, 12.8535, 18, 22, 25, 30];
-                const peaks: number[] = [];
+        it('48000 Hz: peak grows monotonically through 25 and hard-clamps past 25', async () => {
+            const sampleRate = 48_000;
+            const resonanceValues = [0.707, 12.8535, 18, 22, 25, 30];
+            const peaks: number[] = [];
 
-                for (const resonance of resonanceValues) {
+            for (const resonance of resonanceValues) {
+                const output = await renderMinimoog(generator, sampleRate, { ...ISSUE_BASE_SETTINGS, resonance }, 2.0);
+                const stats = measureSampleStats(output);
+                expect(stats.nonFiniteCount).toBe(0);
+                peaks.push(stats.peak);
+            }
+
+            for (let i = 1; i <= 4; i++) {
+                const prev = peaks[i - 1];
+                const curr = peaks[i];
+                if (prev === undefined || curr === undefined) {
+                    throw new Error('Expected peak measurement for every resonance step');
+                }
+                expect(curr).toBeGreaterThan(prev);
+            }
+
+            const peakAt25 = peaks[4];
+            const peakAt30 = peaks[5];
+            if (peakAt25 === undefined || peakAt30 === undefined) {
+                throw new Error('Expected peak measurements at resonance 25 and 30');
+            }
+            expect(peakAt30).toBeCloseTo(peakAt25, 5);
+        }, 60_000);
+
+        for (const sampleRate of sampleRates) {
+            it(`${sampleRate} Hz: worst-case single voice stays below full scale across 80, 440, and 12000 Hz`, async () => {
+                for (const freq of [80, 440, 12_000]) {
                     const output = await renderMinimoog(
                         generator,
                         sampleRate,
-                        { ...ISSUE_BASE_SETTINGS, resonance },
+                        { ...WORST_CASE_BASE_SETTINGS, freq, cutoff: freq },
                         2.0
                     );
                     const stats = measureSampleStats(output);
                     expect(stats.nonFiniteCount).toBe(0);
-                    peaks.push(stats.peak);
+                    expect(stats.peak).toBeLessThan(1.0);
                 }
-
-                for (let i = 1; i <= 4; i++) {
-                    const prev = peaks[i - 1];
-                    const curr = peaks[i];
-                    if (prev === undefined || curr === undefined) {
-                        throw new Error('Expected peak measurement for every resonance step');
-                    }
-                    expect(curr).toBeGreaterThan(prev);
-                }
-
-                const peakAt25 = peaks[4];
-                const peakAt30 = peaks[5];
-                if (peakAt25 === undefined || peakAt30 === undefined) {
-                    throw new Error('Expected peak measurements at resonance 25 and 30');
-                }
-                expect(peakAt30).toBeCloseTo(peakAt25, 5);
-            },
-            60_000
-        );
-
-        for (const sampleRate of sampleRates) {
-            it(
-                `${sampleRate} Hz: worst-case single voice stays below full scale across 80, 440, and 12000 Hz`,
-                async () => {
-                    for (const freq of [80, 440, 12_000]) {
-                        const output = await renderMinimoog(
-                            generator,
-                            sampleRate,
-                            { ...WORST_CASE_BASE_SETTINGS, freq, cutoff: freq },
-                            2.0
-                        );
-                        const stats = measureSampleStats(output);
-                        expect(stats.nonFiniteCount).toBe(0);
-                        expect(stats.peak).toBeLessThan(1.0);
-                    }
-                },
-                60_000
-            );
+            }, 60_000);
         }
 
-        it(
-            '48000 Hz: envelope-swept cutoff landing on note pitch stays bounded',
-            async () => {
+        it('48000 Hz: envelope-swept cutoff landing on note pitch stays bounded', async () => {
+            const output = await renderMinimoog(
+                generator,
+                48_000,
+                {
+                    freq: 440,
+                    cutoff: 120,
+                    env_amount: 0.5,
+                    sustain: 0.3762,
+                    attack: 0.05,
+                    decay: 0.25,
+                    release: 0.3,
+                    osc3: 0.3,
+                    detune: 0,
+                    lfo_depth: 0,
+                    glide: 0.001,
+                    gain: 82 / 127,
+                    resonance: 25,
+                    gate: 1,
+                },
+                10.0
+            );
+            const stats = measureSampleStats(output);
+            expect(stats.nonFiniteCount).toBe(0);
+            expect(stats.peak).toBeLessThan(0.5);
+        }, 60_000);
+
+        for (const sampleRate of sampleRates) {
+            it(`${sampleRate} Hz: note retrigger after release stays bounded`, async () => {
+                const retriggerCases = [
+                    { release: 0.3, nextFreq: 523.25 },
+                    { release: 0.01, nextFreq: 440 },
+                ];
+
+                for (const { release, nextFreq } of retriggerCases) {
+                    const { output, note2StartSample } = await renderNoteRetrigger(
+                        sampleRate,
+                        ISSUE_BASE_SETTINGS,
+                        release,
+                        nextFreq
+                    );
+                    const fullStats = measureSampleStats(output);
+                    expect(fullStats.nonFiniteCount).toBe(0);
+
+                    const first10msEnd = note2StartSample + Math.floor(0.01 * sampleRate);
+                    const note2First10ms = measureSampleStats(output, note2StartSample, first10msEnd);
+                    const note2Full = measureSampleStats(output, note2StartSample, output.length);
+                    expect(note2First10ms.peak).toBeLessThan(0.6);
+                    expect(note2Full.peak).toBeLessThan(0.6);
+                }
+            }, 60_000);
+        }
+
+        it('48000 Hz: resonant peak at 440 Hz grows relative to 110 Hz fundamental across resonance range', async () => {
+            const sampleRate = 48_000;
+            const startSample = Math.floor(0.5 * sampleRate);
+            const endSample = Math.floor(1.0 * sampleRate);
+            const ratios: number[] = [];
+
+            for (const resonance of [0.707, 4, 12.8535, 18, 25]) {
                 const output = await renderMinimoog(
                     generator,
-                    48_000,
-                    {
-                        freq: 440,
-                        cutoff: 120,
-                        env_amount: 0.5,
-                        sustain: 0.3762,
-                        attack: 0.05,
-                        decay: 0.25,
-                        release: 0.3,
-                        osc3: 0.3,
-                        detune: 0,
-                        lfo_depth: 0,
-                        glide: 0.001,
-                        gain: 82 / 127,
-                        resonance: 25,
-                        gate: 1,
-                    },
-                    10.0
+                    sampleRate,
+                    { ...ISSUE_BASE_SETTINGS, freq: 110, cutoff: 440, resonance },
+                    1.0
                 );
                 const stats = measureSampleStats(output);
                 expect(stats.nonFiniteCount).toBe(0);
-                expect(stats.peak).toBeLessThan(0.5);
-            },
-            60_000
-        );
+
+                const f0 = computeSinusoidalAmplitude(output, sampleRate, 110, startSample, endSample);
+                const h4 = computeSinusoidalAmplitude(output, sampleRate, 440, startSample, endSample);
+                expect(f0).toBeGreaterThan(0);
+                ratios.push(h4 / f0);
+            }
+
+            for (let i = 1; i < ratios.length; i++) {
+                const prev = ratios[i - 1];
+                const curr = ratios[i];
+                if (prev === undefined || curr === undefined) {
+                    throw new Error('Expected harmonic ratio for every resonance step');
+                }
+                expect(curr).toBeGreaterThan(prev);
+            }
+
+            const ratioAt25 = ratios[ratios.length - 1];
+            if (ratioAt25 === undefined) {
+                throw new Error('Expected harmonic ratio at resonance 25');
+            }
+            expect(ratioAt25).toBeGreaterThan(1);
+        }, 60_000);
 
         for (const sampleRate of sampleRates) {
-            it(
-                `${sampleRate} Hz: note retrigger after release stays bounded`,
-                async () => {
-                    const retriggerCases = [
-                        { release: 0.3, nextFreq: 523.25 },
-                        { release: 0.01, nextFreq: 440 },
-                    ];
+            it(`${sampleRate} Hz: worst-case LFO sweep at resonance 25 stays below full scale`, async () => {
+                const sweepCases = [
+                    { freq: 1800, lfoRate: 0.1 },
+                    { freq: 1800, lfoRate: 1 },
+                    { freq: 8000, lfoRate: 1 },
+                    { freq: 12_000, lfoRate: 1 },
+                ];
 
-                    for (const { release, nextFreq } of retriggerCases) {
-                        const { output, note2StartSample } = await renderNoteRetrigger(
-                            sampleRate,
-                            ISSUE_BASE_SETTINGS,
-                            release,
-                            nextFreq
-                        );
-                        const fullStats = measureSampleStats(output);
-                        expect(fullStats.nonFiniteCount).toBe(0);
-
-                        const first10msEnd = note2StartSample + Math.floor(0.01 * sampleRate);
-                        const note2First10ms = measureSampleStats(output, note2StartSample, first10msEnd);
-                        const note2Full = measureSampleStats(output, note2StartSample, output.length);
-                        expect(note2First10ms.peak).toBeLessThan(0.6);
-                        expect(note2Full.peak).toBeLessThan(0.6);
-                    }
-                },
-                60_000
-            );
-        }
-
-        it(
-            '48000 Hz: resonant peak at 440 Hz grows relative to 110 Hz fundamental across resonance range',
-            async () => {
-                const sampleRate = 48_000;
-                const startSample = Math.floor(0.5 * sampleRate);
-                const endSample = Math.floor(1.0 * sampleRate);
-                const ratios: number[] = [];
-
-                for (const resonance of [0.707, 4, 12.8535, 18, 25]) {
+                for (const { freq, lfoRate } of sweepCases) {
                     const output = await renderMinimoog(
                         generator,
                         sampleRate,
-                        { ...ISSUE_BASE_SETTINGS, freq: 110, cutoff: 440, resonance },
-                        1.0
+                        {
+                            ...WORST_CASE_BASE_SETTINGS,
+                            freq,
+                            cutoff: freq,
+                            lfo_depth: 1,
+                            lfo_rate: lfoRate,
+                        },
+                        3.0
                     );
                     const stats = measureSampleStats(output);
                     expect(stats.nonFiniteCount).toBe(0);
-
-                    const f0 = computeSinusoidalAmplitude(output, sampleRate, 110, startSample, endSample);
-                    const h4 = computeSinusoidalAmplitude(output, sampleRate, 440, startSample, endSample);
-                    expect(f0).toBeGreaterThan(0);
-                    ratios.push(h4 / f0);
-                }
-
-                for (let i = 1; i < ratios.length; i++) {
-                    const prev = ratios[i - 1];
-                    const curr = ratios[i];
-                    if (prev === undefined || curr === undefined) {
-                        throw new Error('Expected harmonic ratio for every resonance step');
-                    }
-                    expect(curr).toBeGreaterThan(prev);
-                }
-
-                const ratioAt25 = ratios[ratios.length - 1];
-                if (ratioAt25 === undefined) {
-                    throw new Error('Expected harmonic ratio at resonance 25');
-                }
-                expect(ratioAt25).toBeGreaterThan(1);
-            },
-            60_000
-        );
-
-        for (const sampleRate of sampleRates) {
-            it(
-                `${sampleRate} Hz: worst-case LFO sweep at resonance 25 stays below full scale`,
-                async () => {
-                    const sweepCases = [
-                        { freq: 1800, lfoRate: 0.1 },
-                        { freq: 1800, lfoRate: 1 },
-                        { freq: 8000, lfoRate: 1 },
-                        { freq: 12_000, lfoRate: 1 },
-                    ];
-
-                    for (const { freq, lfoRate } of sweepCases) {
-                        const output = await renderMinimoog(
-                            generator,
-                            sampleRate,
-                            {
-                                ...WORST_CASE_BASE_SETTINGS,
-                                freq,
-                                cutoff: freq,
-                                lfo_depth: 1,
-                                lfo_rate: lfoRate,
-                            },
-                            3.0
-                        );
-                        const stats = measureSampleStats(output);
-                        expect(stats.nonFiniteCount).toBe(0);
-                        expect(stats.peak).toBeLessThan(1.0);
-                    }
-                },
-                60_000
-            );
-
-            it(
-                `${sampleRate} Hz: dynamic cutoff steps at resonance 25 stay below full scale`,
-                async () => {
-                    const { output } = await renderPhases(sampleRate, [
-                        { settings: { ...WORST_CASE_BASE_SETTINGS, freq: 440, cutoff: 18_000 }, durationS: 1 },
-                        { settings: { cutoff: 440 }, durationS: 1 },
-                        { settings: { cutoff: 18_000 }, durationS: 1 },
-                    ]);
-                    const stats = measureSampleStats(output);
-                    expect(stats.nonFiniteCount).toBe(0);
                     expect(stats.peak).toBeLessThan(1.0);
-                },
-                60_000
-            );
+                }
+            }, 60_000);
+
+            it(`${sampleRate} Hz: dynamic cutoff steps at resonance 25 stay below full scale`, async () => {
+                const { output } = await renderPhases(sampleRate, [
+                    { settings: { ...WORST_CASE_BASE_SETTINGS, freq: 440, cutoff: 18_000 }, durationS: 1 },
+                    { settings: { cutoff: 440 }, durationS: 1 },
+                    { settings: { cutoff: 18_000 }, durationS: 1 },
+                ]);
+                const stats = measureSampleStats(output);
+                expect(stats.nonFiniteCount).toBe(0);
+                expect(stats.peak).toBeLessThan(1.0);
+            }, 60_000);
         }
     });
 });
