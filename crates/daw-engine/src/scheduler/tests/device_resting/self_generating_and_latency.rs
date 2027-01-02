@@ -1,4 +1,5 @@
 use super::*;
+
 use crate::offline::OfflineRenderer;
 use crate::plugin_slot::TransportState;
 use crate::scheduler::devices::builtin_type::BuiltinEffectType;
@@ -279,25 +280,16 @@ fn latency_lines_keep_advancing_while_resting() {
     let ((knead_act_l, knead_act_r), _) = build_knead_only(false);
     assert_eq!(knead_rest_l, knead_act_l);
     assert_eq!(knead_rest_r, knead_act_r);
-    assert!(knead_rest_l[impulse_at as usize + knead_latency..]
-        .iter()
-        .any(|s| *s != 0.0));
-    assert!(
-        effect_by_id(&knead_renderer.scheduler().effects, 42)
-            .rest_gate
-            .rested_blocks
-            > 0
-    );
+    let knead_tail = &knead_rest_l[impulse_at as usize + knead_latency..];
+    assert!(knead_tail.iter().any(|s| *s != 0.0));
+    let knead_gate = &effect_by_id(&knead_renderer.scheduler().effects, 42).rest_gate;
+    assert!(knead_gate.rested_blocks > 0);
 
     // Proof bypassed after entering rest: dry_delay line stays aligned.
     let ((bypass_rest_l, bypass_rest_r), bypass_renderer) = build(true, true);
     let ((bypass_act_l, bypass_act_r), _) = build(false, true);
     assert_eq!(bypass_rest_l, bypass_act_l);
     assert_eq!(bypass_rest_r, bypass_act_r);
-    assert!(
-        effect_by_id(&bypass_renderer.scheduler().effects, 40)
-            .rest_gate
-            .rested_blocks
-            > 0
-    );
+    let bypass_gate = &effect_by_id(&bypass_renderer.scheduler().effects, 40).rest_gate;
+    assert!(bypass_gate.rested_blocks > 0);
 }

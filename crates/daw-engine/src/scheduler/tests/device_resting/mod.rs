@@ -1,5 +1,6 @@
 //! Tests for desktop audio engine device silence resting and export parity.
 
+mod dynamics_parity;
 mod instruments_and_tails;
 mod parity_and_alloc_guards;
 mod self_generating_and_latency;

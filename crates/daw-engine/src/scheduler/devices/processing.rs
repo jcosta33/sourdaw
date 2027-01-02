@@ -115,11 +115,25 @@ impl PluginCore {
                 false
             }
             Self::Fermenter(body) => {
-                body.process_with_resting(left, right, frames, events, diagnostics, resting_enabled);
+                body.process_with_resting(
+                    left,
+                    right,
+                    frames,
+                    events,
+                    diagnostics,
+                    resting_enabled,
+                );
                 true
             }
             Self::GrandBoule(body) => {
-                body.process_with_resting(left, right, frames, events, diagnostics, resting_enabled);
+                body.process_with_resting(
+                    left,
+                    right,
+                    frames,
+                    events,
+                    diagnostics,
+                    resting_enabled,
+                );
                 true
             }
             Self::Gluten(body) => {

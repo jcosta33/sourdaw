@@ -228,8 +228,9 @@ impl GrandBouleBody {
                     self.rested_runs += 1;
                 }
             } else {
+                let run_frames = run_end - rendered;
                 self.settle_frames_remaining =
-                    self.settle_frames_remaining.saturating_sub(run_end - rendered);
+                    self.settle_frames_remaining.saturating_sub(run_frames);
                 self.render_run(&mut left[rendered..run_end], &mut right[rendered..run_end]);
             }
             rendered = run_end;

@@ -58,6 +58,7 @@ pub struct GlutenBody {
     vca_release_ms: f32,
     fet_release_ms: f32,
     diode_release_ms: f32,
+    auto_release: bool,
     topology: u8,
     blend_topology: u8,
     blend_amount: f32,
@@ -70,9 +71,10 @@ impl GlutenBody {
     pub(in crate::scheduler::devices) fn new(sample_rate: f32) -> Self {
         Self {
             engine: GlutenEngine::new(sample_rate),
-            vca_release_ms: 800.0,
-            fet_release_ms: 250.0,
-            diode_release_ms: 800.0,
+            vca_release_ms: 300.0,
+            fet_release_ms: 300.0,
+            diode_release_ms: 400.0,
+            auto_release: true,
             topology: 0,
             blend_topology: 1,
             blend_amount: 0.0,
@@ -85,7 +87,14 @@ impl GlutenBody {
             1 => (0.0, true),
             2 => (self.fet_release_ms, false),
             3 => (self.diode_release_ms, false),
-            _ => (self.vca_release_ms.max(800.0), false),
+            _ => {
+                let release_ms = if self.auto_release {
+                    self.vca_release_ms.max(619.0)
+                } else {
+                    self.vca_release_ms
+                };
+                (release_ms, false)
+            }
         }
     }
 
@@ -96,9 +105,9 @@ impl GlutenBody {
             active_release_ms = active_release_ms.max(blend_release_ms);
             opto_active |= blend_opto;
         }
-        let mut seconds = (active_release_ms.max(800.0) * 0.001 * 5.5 + 0.5).max(2.5);
+        let mut seconds = (active_release_ms * 0.001 * 18.0 + 0.25).max(1.0);
         if opto_active {
-            seconds = seconds.max(11.5);
+            seconds = seconds.max(36.5);
         }
         (sample_rate.max(1.0) * seconds).ceil() as usize
     }
@@ -145,13 +154,14 @@ impl GlutenBody {
     pub(in crate::scheduler::devices) fn set_param(&mut self, name: &str, value: f32) {
         if value.is_finite() {
             match name {
-                "release" | "release_ms" => {
+                "release" => {
                     let clamped = value.clamp(25.0, 5000.0);
                     self.vca_release_ms = clamped;
                     self.fet_release_ms = clamped;
                 }
+                "auto_release" => self.auto_release = value > 0.5,
                 "recovery" => {
-                    self.diode_release_ms = match value.round().clamp(1.0, 5.0) as u8 {
+                    self.diode_release_ms = match (value as u8).clamp(1, 5) {
                         1 => 50.0,
                         2 => 100.0,
                         3 => 400.0,
@@ -185,8 +195,12 @@ impl GlutenBody {
                     3 => {
                         self.topology = 0;
                         self.vca_release_ms = 800.0;
+                        self.auto_release = false;
                     }
-                    _ => self.topology = 0,
+                    _ => {
+                        self.topology = 0;
+                        self.auto_release = true;
+                    }
                 },
                 _ => {}
             }

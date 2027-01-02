@@ -134,15 +134,13 @@ impl PluginCore {
             Self::Gluten(body) => EffectRestPolicy::QuietHoldover {
                 holdover_frames: body.quiet_holdover_frames(rate),
             },
-            Self::Crust(_) => EffectRestPolicy::QuietHoldover {
-                holdover_frames: (rate * 2.0).ceil() as usize,
+            Self::Crust(body) => EffectRestPolicy::QuietHoldover {
+                holdover_frames: body.quiet_holdover_frames(rate),
             },
             Self::Knead(engine) => EffectRestPolicy::QuietHoldover {
                 holdover_frames: engine.latency_samples() as usize + (rate * 0.25).ceil() as usize,
             },
-            Self::Grinder(_) => EffectRestPolicy::QuietHoldover {
-                holdover_frames: rate.ceil() as usize,
-            },
+            Self::Grinder(body) => body.rest_policy(rate),
             Self::Proof(body) => EffectRestPolicy::QuietHoldover {
                 holdover_frames: body.quiet_holdover_frames(rate),
             },

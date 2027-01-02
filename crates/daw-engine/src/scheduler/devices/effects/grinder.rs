@@ -2,6 +2,7 @@
 
 use crate::scheduler::devices::builtin_type::BuiltinEffectType;
 use crate::scheduler::devices::patch::precedence_first;
+use crate::scheduler::devices::resting::EffectRestPolicy;
 use crate::timeline::BuiltinParamName;
 use crate::timeline::DeviceParam;
 use daw_dsp::grinder::engine::GrinderEngine;
@@ -87,6 +88,8 @@ pub(in crate::scheduler::devices) const GRINDER_PATCH_PRECEDENCE: &[&str] = &["n
 /// still travels the registry, so this body declares nothing.
 pub struct GrinderBody {
     engine: GrinderEngine,
+    gate_enabled: bool,
+    gate_release_ms: f32,
 }
 
 impl GrinderBody {
@@ -96,6 +99,24 @@ impl GrinderBody {
     pub(in crate::scheduler::devices) fn new(sample_rate: f32) -> Self {
         Self {
             engine: GrinderEngine::new(sample_rate),
+            gate_enabled: false,
+            gate_release_ms: 90.0,
+        }
+    }
+
+    pub(in crate::scheduler::devices) fn rest_policy(&self, sample_rate: f32) -> EffectRestPolicy {
+        let rate = sample_rate.max(1.0);
+        if !self.gate_enabled {
+            return EffectRestPolicy::QuietHoldover {
+                holdover_frames: rate.ceil() as usize,
+            };
+        }
+        if self.gate_release_ms > 5000.0 {
+            return EffectRestPolicy::AlwaysActive;
+        }
+        let secs = (self.gate_release_ms.max(5.0) * 0.001 * 18.0 + 0.05).max(1.0);
+        EffectRestPolicy::QuietHoldover {
+            holdover_frames: (rate * secs).ceil() as usize,
         }
     }
 
@@ -133,6 +154,9 @@ impl GrinderBody {
 
     /// Restore one constructor default the prepared model update names.
     pub(in crate::scheduler) fn restore_parameter_default(&mut self, name: &str) {
+        if name == "gateRelease" {
+            self.gate_release_ms = 90.0;
+        }
         self.engine.restore_parameter_default(name);
     }
 
@@ -179,6 +203,13 @@ impl GrinderBody {
     /// parameters and is forwarded like any other; the device's bypass is the
     /// graph's own [`GraphCommand::SetBypass`], as it is for every other body.
     pub(in crate::scheduler::devices) fn set_param(&mut self, name: &str, value: f32) {
+        if value.is_finite() {
+            match name {
+                "gateEnabled" => self.gate_enabled = value > 0.5,
+                "gateRelease" => self.gate_release_ms = value.max(5.0),
+                _ => {}
+            }
+        }
         self.engine.set_param(name, value);
     }
 

@@ -1,4 +1,5 @@
 use super::*;
+
 use crate::scheduler::devices::registry::PluginCore;
 use crate::scheduler::tests::support::*;
 use crate::timeline::TimelineTrack;
@@ -160,10 +161,7 @@ fn effects_finish_full_tails_before_resting() {
         PluginCore::StockDelay(body) => body.rested_blocks,
         _ => unreachable!(),
     };
-    assert!(
-        delay_rested > 0,
-        "StockDelay must rest after full ring + biquad decay"
-    );
+    assert!(delay_rested > 0, "StockDelay must rest after full ring + biquad decay");
 
     // DutchOven (mod_depth = 0.0).
     let mut harness = Harness::new(32);
@@ -212,7 +210,7 @@ fn effects_finish_full_tails_before_resting() {
     assert!(oven.rest_gate.is_resting());
     assert!(oven.rest_gate.rested_blocks > 0);
 
-    // Gluten: loud burst -> silent input -> stays awake during release window -> rests after 4.9s holdover.
+    // Gluten: loud burst -> silent input -> stays awake during release -> rests after 2.05s.
     let mut harness = Harness::new(32);
     let burst: Vec<f32> = (0..512)
         .map(|i| 0.8 * (std::f32::consts::TAU * 220.0 * i as f32 / RATE).sin())
@@ -224,7 +222,12 @@ fn effects_finish_full_tails_before_resting() {
         22,
         PluginCore::gluten_with_patch(
             RATE,
-            &patch(&[("threshold", -30.0), ("ratio", 8.0), ("release", 200.0)]),
+            &patch(&[
+                ("threshold", -30.0),
+                ("ratio", 8.0),
+                ("auto_release", 0.0),
+                ("release", 100.0),
+            ]),
         ),
         0,
     );
@@ -239,7 +242,7 @@ fn effects_finish_full_tails_before_resting() {
     assert!(!gluten_mid.rest_gate.is_resting());
     assert_eq!(gluten_mid.rest_gate.rested_blocks, 0);
 
-    for _ in 0..450 {
+    for _ in 0..150 {
         harness.render(BLOCK);
     }
     let gluten_end = effect_by_id(&harness.scheduler.effects, 22);

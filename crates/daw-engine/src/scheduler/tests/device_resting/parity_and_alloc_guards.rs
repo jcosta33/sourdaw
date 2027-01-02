@@ -1,4 +1,7 @@
 use super::*;
+
+#[cfg(debug_assertions)]
+use assert_no_alloc::assert_no_alloc;
 use crate::midi::note_store::MidiNoteStore;
 use crate::offline::OfflineRenderer;
 use crate::plugin_slot::TransportState;
@@ -10,8 +13,6 @@ use crate::timeline::ClipPlayback;
 use crate::timeline::DeviceParam;
 use crate::timeline::TimelineClip;
 use crate::timeline::TimelineTrack;
-#[cfg(debug_assertions)]
-use assert_no_alloc::assert_no_alloc;
 
 #[test]
 fn offline_render_export_parity_between_resting_and_forced_active() {
@@ -19,7 +20,7 @@ fn offline_render_export_parity_between_resting_and_forced_active() {
         let mut renderer = OfflineRenderer::new(RATE, 128);
         renderer.set_device_resting_enabled(resting_enabled);
 
-        // Track 1: Fermenter -> StockGain -> StockEq -> StockFilter -> StockDelay -> TransientShaper
+        // Track 1: Fermenter -> StockGain -> StockEq -> StockFilter -> StockDelay -> TS
         renderer
             .push(GraphCommand::AddTrack(TimelineTrack::new(1)))
             .unwrap();
@@ -107,7 +108,12 @@ fn offline_render_export_parity_between_resting_and_forced_active() {
                 203,
                 PluginCore::gluten_with_patch(
                     RATE,
-                    &patch(&[("threshold", -20.0), ("ratio", 4.0), ("release", 100.0)]),
+                    &patch(&[
+                        ("threshold", -20.0),
+                        ("ratio", 4.0),
+                        ("auto_release", 0.0),
+                        ("release", 100.0),
+                    ]),
                 ),
             ),
         ]
@@ -319,7 +325,10 @@ fn resting_and_waking_perform_zero_rt_allocations() {
         (17, PluginCore::transient_shaper_with_patch(RATE, &[]).unwrap()),
         (
             18,
-            PluginCore::gluten_with_patch(RATE, &patch(&[("release", 100.0)])),
+            PluginCore::gluten_with_patch(
+                RATE,
+                &patch(&[("auto_release", 0.0), ("release", 100.0)]),
+            ),
         ),
         (
             19,
@@ -389,13 +398,14 @@ fn resting_and_waking_perform_zero_rt_allocations() {
         });
     }
 
-    assert!(effect_by_id(&harness.scheduler.effects, 17).rest_gate.rested_blocks > 0);
-    assert!(effect_by_id(&harness.scheduler.effects, 18).rest_gate.rested_blocks > 0);
-    assert!(effect_by_id(&harness.scheduler.effects, 19).rest_gate.rested_blocks > 0);
-    assert!(effect_by_id(&harness.scheduler.effects, 20).rest_gate.rested_blocks > 0);
-    assert!(effect_by_id(&harness.scheduler.effects, 21).rest_gate.rested_blocks > 0);
+    let effects = &harness.scheduler.effects;
+    assert!(effect_by_id(effects, 17).rest_gate.rested_blocks > 0);
+    assert!(effect_by_id(effects, 18).rest_gate.rested_blocks > 0);
+    assert!(effect_by_id(effects, 19).rest_gate.rested_blocks > 0);
+    assert!(effect_by_id(effects, 20).rest_gate.rested_blocks > 0);
+    assert!(effect_by_id(effects, 21).rest_gate.rested_blocks > 0);
     assert!(matches!(
-        &effect_by_id(&harness.scheduler.effects, 10).instance,
+        &effect_by_id(effects, 10).instance,
         PluginCore::Fermenter(b) if b.rested_runs > 0
     ));
 

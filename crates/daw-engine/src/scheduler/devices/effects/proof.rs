@@ -206,13 +206,13 @@ impl ProofBody {
         Self {
             chain: ProofChain::new(f64::from(sample_rate)),
             order: PROOF_DEFAULT_ORDER,
-            release_ms: [250.0; 9],
+            release_ms: [100.0; 9],
         }
     }
 
     pub(in crate::scheduler::devices) fn quiet_holdover_frames(&self, sample_rate: f32) -> usize {
-        let max_release_ms = self.release_ms.iter().copied().fold(400.0_f32, f32::max);
-        let holdover_secs = max_release_ms * 0.001 * 5.5 + 0.5;
+        let max_release_ms = self.release_ms.iter().copied().fold(0.0_f32, f32::max);
+        let holdover_secs = max_release_ms * 0.001 * 18.0 + 0.25;
         self.latency_samples() as usize + (sample_rate.max(1.0) * holdover_secs).ceil() as usize
     }
 
@@ -257,9 +257,10 @@ impl ProofBody {
             return true;
         }
         let applied = self.chain.set_param(name, value);
-        if applied {
+        if applied && value.is_finite() {
             if let Some(slot) = proof_release_slot(name) {
-                self.release_ms[slot] = value.clamp(10.0, 2000.0);
+                let max_ms = if slot == 0 { 500.0 } else { 2000.0 };
+                self.release_ms[slot] = value.clamp(10.0, max_ms);
             }
         }
         applied
