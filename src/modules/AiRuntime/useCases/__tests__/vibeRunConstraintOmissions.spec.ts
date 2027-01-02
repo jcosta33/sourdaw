@@ -531,7 +531,7 @@ describe('vibe run partial constraint omissions', () => {
 
         for (const id of [DRUMS_ID, BASS_ID, VOCAL_ID, GUITAR_ID]) {
             const batch = storedPlan.batches.find((candidate) => candidate.targetIds.includes(id));
-            expect([...(batch?.objective.descriptors ?? [])].toSorted()).toEqual(['dark', 'punchy']);
+            expect(batch?.objective.descriptors.toSorted()).toEqual(['dark', 'punchy']);
         }
 
         expect(planned.lines.join('\n')).toContain(
