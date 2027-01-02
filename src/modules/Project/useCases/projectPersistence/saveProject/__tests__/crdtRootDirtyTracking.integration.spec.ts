@@ -376,7 +376,18 @@ describe('CRDT root dirty tracking integration', () => {
         expect(projectStore.value?.dirty).toBe(true);
 
         markClean();
-        yeastStore.set({ processors: [], uiLevel: 2 });
+        yeastStore.set({
+            processors: [
+                {
+                    id: 'proc-1',
+                    type: 'arpeggiator',
+                    name: 'Arpeggiator',
+                    bypassed: false,
+                    params: { mode: 0, rate_denom: 8 },
+                },
+            ],
+            uiLevel: 1,
+        });
         flushAutomergeStorageWrites();
         expect(projectStore.value?.dirty).toBe(true);
 
@@ -578,7 +589,11 @@ describe('CRDT root dirty tracking integration', () => {
     });
 
     it('preserves browser-only unsaved dirty state across reopened tabs while keeping clean saves clean', async () => {
+        localStorage.clear();
+        installMultiDatabaseIndexedDb();
+
         expect(await newProject('Browser Song')).toBe(true);
+        expect(await saveProject()).toBe(true);
         const projectId = projectStore.value!.projectId!;
         expect(projectStore.value?.dirty).toBe(false);
         await expect(savedProjectWitness.checkUnsavedChangesAgainstCleanWitness(projectId)).resolves.toBe('clean');
@@ -613,6 +628,7 @@ describe('CRDT root dirty tracking integration', () => {
         stopActiveAutoSave();
 
         projectStore.set({ ...projectStore.value!, dirty: false, loading: true, initialized: false });
+        await new Promise((resolve) => requestAnimationFrame(resolve));
         flushAutomergeStorageWrites();
 
         expect(await loadProject({ transaction: runProjectLoadTransaction() })).toBe(true);
@@ -626,6 +642,7 @@ describe('CRDT root dirty tracking integration', () => {
         stopActiveAutoSave();
 
         projectStore.set({ ...projectStore.value!, dirty: false, loading: true, initialized: false });
+        await new Promise((resolve) => requestAnimationFrame(resolve));
         flushAutomergeStorageWrites();
 
         expect(await loadProject({ transaction: runProjectLoadTransaction() })).toBe(true);

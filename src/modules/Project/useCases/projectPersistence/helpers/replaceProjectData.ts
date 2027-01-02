@@ -319,6 +319,10 @@ function restorePreviousAudioGraph(context: ReplacementContext): void {
     settleProjectSwitchPluginTeardown('refused');
 }
 
+function captureCleanWitnessIfClean(): string | null {
+    return projectStore.value?.dirty === false ? savedProjectWitness.captureCleanProjectWitness() : null;
+}
+
 export async function replaceProjectData({
     afterCommit,
     context,
@@ -556,7 +560,7 @@ export async function replaceProjectData({
     // Playback has stopped, the old graph is gone, and CRDT authority now owns
     // the incoming project. Remaining operations cannot become an abort.
     const { degraded: commitDegraded } = await commitHydratedProjectStores(context, data, preparedAudio);
-    const cleanWitness = !projectStore.value?.dirty ? savedProjectWitness.captureCleanProjectWitness() : null;
+    const cleanWitness = captureCleanWitnessIfClean();
 
     const { degraded, durable } = await settleCommittedProjectPersistence({
         context,

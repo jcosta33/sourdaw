@@ -1,6 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
 import { batchStoreUpdates } from '#/infra/store/createStore';
-import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { migrateTrimmedClipPassTakes } from '#/modules/Arrangement/useCases';
 import {
     clearRuntimeCachedAudioBuffers,
@@ -35,8 +34,8 @@ import { getDurableProjectOwnerId } from '../getDurableProjectOwnerId';
 import { reportProjectLoadFailure } from '../reportProjectLoadFailure';
 
 import { setAutoSaveHandle } from './helpers/autoSaveHandle';
-import { clearProjectLoadingState } from './helpers/clearProjectLoadingState';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
+import { finishLoadedProjectDirtyState } from './helpers/finishLoadedProjectDirtyState';
 import {
     type IncomingProjectSourceResult,
     loadIncomingProjectSource,
@@ -48,7 +47,6 @@ import { prepareBrowserAudioWithFolderFallback } from './helpers/prepareBrowserA
 import { type OutgoingProjectDisposition } from './helpers/replaceCrdtProjectWithTransportStopped';
 import { resetModuleStoresToDefault } from './helpers/resetModuleStoresToDefault';
 import { runProjectLoadTransaction, type ProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
-import { savedProjectWitness } from './helpers/savedProjectWitness';
 import { settleBootFolderLink } from './helpers/settleBootFolderLink';
 import { stopActiveAutoSave } from './helpers/stopActiveAutoSave';
 import { verifyAudioBufferReferences } from './helpers/verifyAudioBufferReferences';
@@ -384,6 +382,19 @@ function resolveMediaActivationDirectory(
     return undefined;
 }
 
+async function activateLoadedOriginalMedia(
+    activeDirectory: PreparedProjectDirectoryRead | undefined,
+    browserFallbackDirectory: PreparedProjectDirectoryRead | undefined,
+    isTransactionCurrent: () => boolean
+): Promise<boolean> {
+    const mediaDir = resolveMediaActivationDirectory(activeDirectory, browserFallbackDirectory);
+    if (!mediaDir) {
+        return true;
+    }
+    await projectOriginalMediaPort.activate(mediaDir.projectId, [...mediaDir.media.keys()], isTransactionCurrent);
+    return isTransactionCurrent();
+}
+
 export async function loadProject({
     directory: providedDirectory,
     transaction: providedTransaction,
@@ -533,17 +544,16 @@ export async function loadProject({
             return false;
         }
 
-        flushAutomergeStorageWrites();
-        const dirtyResolution = await savedProjectWitness.resolveLoadedDirtyState({
-            projectId: projectStore.value?.projectId,
-            hasDirectorySource: Boolean(activeDirectory || browserFallbackDirectory),
-            initialMarkDirtyAfterLoad: sourceOutcome.markDirtyAfterLoad === true,
-            isCurrent: isTransactionCurrent,
-        });
-        if (dirtyResolution.aborted) {
+        if (
+            !(await finishLoadedProjectDirtyState({
+                activeDirectory,
+                browserFallbackDirectory,
+                initialMarkDirtyAfterLoad: sourceOutcome.markDirtyAfterLoad,
+                isCurrent: isTransactionCurrent,
+            }))
+        ) {
             return false;
         }
-        clearProjectLoadingState(dirtyResolution.markDirtyAfterLoad);
 
         const durableOwnerId = getDurableProjectOwnerId();
         if (!isTransactionCurrent() || (!durableOwnerId && (!activeDirectory || directoryDurable))) {
@@ -560,13 +570,8 @@ export async function loadProject({
             }
         }
 
-        const mediaDir = resolveMediaActivationDirectory(activeDirectory, browserFallbackDirectory);
-        if (mediaDir) {
-            const mediaKeys = [...mediaDir.media.keys()];
-            await projectOriginalMediaPort.activate(mediaDir.projectId, mediaKeys, isTransactionCurrent);
-            if (!isTransactionCurrent()) {
-                return false;
-            }
+        if (!(await activateLoadedOriginalMedia(activeDirectory, browserFallbackDirectory, isTransactionCurrent))) {
+            return false;
         }
 
         // Legacy chord migration writes to CRDT persistence, and autosave
