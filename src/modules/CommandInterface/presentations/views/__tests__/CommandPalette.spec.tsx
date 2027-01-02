@@ -445,8 +445,9 @@ describe('CommandPalette', () => {
         const input = screen.getByRole('combobox');
         fireEvent.change(input, { target: { value: 'Quantize Notes' } });
 
-        const option = screen.getByRole('option', { name: /Quantize Notes/ });
-        expect(option).toHaveAccessibleName(/Select a MIDI clip first/);
+        const option = screen.getByRole('option', { name: 'Quantize Notes' });
+        expect(option).toHaveAccessibleName('Quantize Notes');
+        expect(option).toHaveAccessibleDescription(/Select a MIDI clip first\./);
         expect(option).toHaveAttribute('aria-disabled', 'true');
         expect(option).toHaveClass('whitespace-normal');
         expect(option).not.toHaveClass('whitespace-nowrap');
@@ -455,6 +456,35 @@ describe('CommandPalette', () => {
 
         expect(executeUserAppAction).not.toHaveBeenCalled();
         expect(input).toBeInTheDocument();
+    });
+
+    it('exposes exact option names via aria-labelledby and metadata via aria-describedby', () => {
+        const addAudioTrack = searchCommands('Add Audio Track').find(
+            (candidate) => candidate.label === 'Add Audio Track'
+        );
+        if (!addAudioTrack || !addAudioTrack.shortcut) {
+            throw new Error('Expected registered Add Audio Track command with shortcut');
+        }
+        render(<CommandPalette />);
+        const input = screen.getByRole('combobox');
+
+        fireEvent.change(input, { target: { value: 'Add Audio Track' } });
+        const enabledOption = screen.getByRole('option', { name: 'Add Audio Track' });
+        expect(enabledOption).toHaveAccessibleName('Add Audio Track');
+        expect(enabledOption).toHaveAccessibleDescription(`${addAudioTrack.description} ${addAudioTrack.shortcut}`);
+
+        fireEvent.change(input, { target: { value: 'Quantize Notes' } });
+        const unavailableOption = screen.getByRole('option', { name: 'Quantize Notes' });
+        expect(unavailableOption).toHaveAccessibleName('Quantize Notes');
+        expect(unavailableOption).toHaveAccessibleDescription(/Select a MIDI clip first\./);
+        expect(unavailableOption).not.toHaveAccessibleDescription(
+            /Quantize MIDI notes in the selected clip to the grid/
+        );
+
+        fireEvent.change(input, { target: { value: 'make a beat' } });
+        const askAgentOption = screen.getByRole('option', { name: 'Ask the agent' });
+        expect(askAgentOption).toHaveAccessibleName('Ask the agent');
+        expect(askAgentOption).toHaveAccessibleDescription('Sends “make a beat” as a request');
     });
 
     it('pulls focus back to the input when something outside the open palette takes it', async () => {

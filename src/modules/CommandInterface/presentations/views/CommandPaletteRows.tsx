@@ -23,8 +23,6 @@ export type CommandPaletteGroup = {
     items: CommandPaletteItem[];
 };
 
-const ASK_AGENT_DESCRIPTION_ID = 'command-palette-ask-agent-description';
-
 function SearchIcon(): ReactElement {
     return (
         <svg
@@ -89,31 +87,41 @@ type ResolvedOptionDisplay = {
     description: string;
     shortcut: string;
     inapplicabilityReason: string | null;
-    ariaLabel: string | undefined;
-    ariaDescribedBy: string | undefined;
+    labelId: string;
     descriptionId: string | undefined;
+    shortcutId: string | undefined;
+    ariaDescribedBy: string | undefined;
 };
 
 function resolveOptionDisplay(item: CommandPaletteItem): ResolvedOptionDisplay {
-    if (item.kind === 'command') {
-        return {
-            label: item.command.label,
-            description: item.command.description,
-            shortcut: item.command.shortcut ?? '',
-            inapplicabilityReason: item.inapplicabilityReason,
-            ariaLabel: undefined,
-            ariaDescribedBy: undefined,
-            descriptionId: undefined,
-        };
-    }
+    const base =
+        item.kind === 'command'
+            ? {
+                  label: item.command.label,
+                  description: item.command.description,
+                  shortcut: item.command.shortcut ?? '',
+                  inapplicabilityReason: item.inapplicabilityReason,
+              }
+            : {
+                  label: 'Ask the agent',
+                  description: `Sends “${item.query}” as a request`,
+                  shortcut: '',
+                  inapplicabilityReason: null,
+              };
+
+    const labelId = `${item.id}-label`;
+    const descriptionText = base.inapplicabilityReason ?? base.description;
+    const descriptionId = descriptionText.length > 0 ? `${item.id}-description` : undefined;
+    const shortcutId = base.shortcut.length > 0 ? `${item.id}-shortcut` : undefined;
+    const describedByIds = [descriptionId, shortcutId].filter((id): id is string => id !== undefined);
+    const ariaDescribedBy = describedByIds.length > 0 ? describedByIds.join(' ') : undefined;
+
     return {
-        label: 'Ask the agent',
-        description: `Sends “${item.query}” as a request`,
-        shortcut: '',
-        inapplicabilityReason: null,
-        ariaLabel: 'Ask the agent',
-        ariaDescribedBy: ASK_AGENT_DESCRIPTION_ID,
-        descriptionId: ASK_AGENT_DESCRIPTION_ID,
+        ...base,
+        labelId,
+        descriptionId,
+        shortcutId,
+        ariaDescribedBy,
     };
 }
 
@@ -192,7 +200,9 @@ function CommandOptionColumns({
 }): ReactElement {
     return (
         <>
-            <span className="min-w-0 truncate">{display.label}</span>
+            <span id={display.labelId} className="min-w-0 truncate">
+                {display.label}
+            </span>
             {display.inapplicabilityReason === null ? (
                 <span
                     id={display.descriptionId}
@@ -201,11 +211,15 @@ function CommandOptionColumns({
                     {display.description}
                 </span>
             ) : (
-                <span className="min-w-0 text-xs leading-4 text-text-tertiary max-[639px]:col-start-1 max-[639px]:row-start-2">
+                <span
+                    id={display.descriptionId}
+                    className="min-w-0 text-xs leading-4 text-text-tertiary max-[639px]:col-start-1 max-[639px]:row-start-2"
+                >
                     {display.inapplicabilityReason}
                 </span>
             )}
             <span
+                id={display.shortcutId}
                 className={cn(
                     'shrink-0 tracking-[0.04em] whitespace-nowrap max-[639px]:col-start-2 max-[639px]:row-start-1',
                     toneClass
@@ -259,7 +273,7 @@ function CommandOptionRow({
                 role="option"
                 aria-selected={isSelected}
                 aria-disabled={isDisabled}
-                aria-label={display.ariaLabel}
+                aria-labelledby={display.labelId}
                 aria-describedby={display.ariaDescribedBy}
                 onClick={() => onSelect(item)}
                 // Real pointer motion may select an option; filtering-induced

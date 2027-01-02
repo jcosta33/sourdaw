@@ -244,7 +244,7 @@ test('factory 1176 preset controls and worklet parameters survive a fresh-realm 
     await name.press('Enter');
     await page.keyboard.press(`${MODIFIER}+k`);
     await page.getByPlaceholder('Type a command...', { exact: true }).fill('Save Project');
-    await page.getByRole('option', { name: /^Save ProjectSave project to local storage/ }).click();
+    await page.getByRole('option', { name: 'Save Project', exact: true }).click();
     await expect(page.getByTitle('Unsaved changes')).toHaveCount(0);
     const saved = await readPresetState(page, trackId);
     const context = page.context();
