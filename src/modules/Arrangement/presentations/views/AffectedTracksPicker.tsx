@@ -81,7 +81,7 @@ export const AffectedTracksPicker = ({
             <DialogContent
                 ref={sheetRef}
                 aria-modal="true"
-                className="daw-sheet-focus w-[320px] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-[320px]"
+                className="daw-sheet-focus w-[320px] grid-rows-[auto_minmax(3rem,1fr)_auto] overflow-y-auto sm:max-w-[320px]"
                 // Opened on a checkbox, one Space press would change which tracks the layer reaches.
                 onOpenAutoFocus={(event) => {
                     event.preventDefault();

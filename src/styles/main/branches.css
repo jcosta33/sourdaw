@@ -59,7 +59,7 @@
 
 .branches-lanes {
     position: relative;
-    min-height: 0;
+    min-height: 56px;
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 0 24px;

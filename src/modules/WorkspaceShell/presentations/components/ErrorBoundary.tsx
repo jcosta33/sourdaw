@@ -131,7 +131,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 <DialogContent
                     aria-modal="true"
                     showCloseButton={false}
-                    className="w-full max-w-sm grid-rows-[auto_minmax(0,1fr)_auto] gap-4 sm:max-w-sm"
+                    className="w-full max-w-sm grid-rows-[auto_minmax(3rem,1fr)_auto] gap-4 overflow-y-auto sm:max-w-sm"
                     onCloseAutoFocus={(event) => {
                         if (focusReturnGuard.suppress) {
                             event.preventDefault();
