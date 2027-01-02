@@ -10,6 +10,7 @@ import {
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
+
 import {
     type FactoryPresetMock,
     arrangementMocks,
@@ -25,7 +26,6 @@ import {
     mockRoute,
     setupInstrumentsTabMocks,
 } from '../../../../__tests__/InstrumentsTabTestFixtures';
-
 import { InstrumentsTab } from '../InstrumentsTab';
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
