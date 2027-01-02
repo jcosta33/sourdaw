@@ -45,7 +45,9 @@ impl OutputBackend for FakeMultiDeviceOutputBackend {
         request: DeviceOpenRequest,
     ) -> Result<Self::Open, OutputOpenByIdError> {
         match device_id {
-            "out-default" => Self::open_default_output(request).map_err(OutputOpenByIdError::Failed),
+            "out-default" => {
+                Self::open_default_output(request).map_err(OutputOpenByIdError::Failed)
+            }
             "out-usb" => Ok(FakeOpenOutput(NegotiatedOutput {
                 sample_rate: 48_000.0,
                 channels: 2,
@@ -272,27 +274,23 @@ fn device_enumeration_sorts_default_first_and_deduplicates_sample_rates() {
 #[test]
 fn opening_a_non_default_output_device_by_id_succeeds_without_fallback() {
     let cell = OnceLock::new();
-    let (_open, negotiated) = super::super::stream::open_negotiated_output::<
-        FakeMultiDeviceOutputBackend,
-    >(
-        DeviceOpenRequest {
-            force_default_period: false,
-            requested_buffer_frames: Some(256),
-            exclusive: false,
-            requested_output_device: Some(RequestedAudioDevice {
-                id: "out-usb".to_string(),
-                name: Some("USB Interface Out".to_string()),
-            }),
-        },
-        &cell,
-    )
-    .expect("non-default output device opens");
+    let (_open, negotiated) =
+        super::super::stream::open_negotiated_output::<FakeMultiDeviceOutputBackend>(
+            DeviceOpenRequest {
+                force_default_period: false,
+                requested_buffer_frames: Some(256),
+                exclusive: false,
+                requested_output_device: Some(RequestedAudioDevice {
+                    id: "out-usb".to_string(),
+                    name: Some("USB Interface Out".to_string()),
+                }),
+            },
+            &cell,
+        )
+        .expect("non-default output device opens");
 
     assert_eq!(negotiated.device_id.as_deref(), Some("out-usb"));
-    assert_eq!(
-        negotiated.device_name.as_deref(),
-        Some("USB Interface Out")
-    );
+    assert_eq!(negotiated.device_name.as_deref(), Some("USB Interface Out"));
     assert_eq!(negotiated.fallback_notice, None);
 }
 
@@ -311,21 +309,20 @@ fn missing_or_refusing_output_device_falls_back_to_default_with_notice() {
         ),
     ] {
         let cell = OnceLock::new();
-        let (_open, negotiated) = super::super::stream::open_negotiated_output::<
-            FakeMultiDeviceOutputBackend,
-        >(
-            DeviceOpenRequest {
-                force_default_period: false,
-                requested_buffer_frames: Some(256),
-                exclusive: false,
-                requested_output_device: Some(RequestedAudioDevice {
-                    id: id.to_string(),
-                    name: name.map(ToString::to_string),
-                }),
-            },
-            &cell,
-        )
-        .expect("fallback opens default output");
+        let (_open, negotiated) =
+            super::super::stream::open_negotiated_output::<FakeMultiDeviceOutputBackend>(
+                DeviceOpenRequest {
+                    force_default_period: false,
+                    requested_buffer_frames: Some(256),
+                    exclusive: false,
+                    requested_output_device: Some(RequestedAudioDevice {
+                        id: id.to_string(),
+                        name: name.map(ToString::to_string),
+                    }),
+                },
+                &cell,
+            )
+            .expect("fallback opens default output");
 
         assert_eq!(negotiated.device_id.as_deref(), Some("out-default"));
         assert_eq!(negotiated.device_name.as_deref(), Some("Built-in Output"));

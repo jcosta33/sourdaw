@@ -475,8 +475,8 @@ pub(crate) type PlatformStream =
 pub(crate) type PlatformInputStream =
     <<PlatformInputBackend as InputBackend>::Open as OpenInput>::Stream;
 
-pub(crate) fn enumerate_audio_devices_with<O: OutputBackend, I: InputBackend>() -> AudioDeviceInventory
-{
+pub(crate) fn enumerate_audio_devices_with<O: OutputBackend, I: InputBackend>(
+) -> AudioDeviceInventory {
     AudioDeviceInventory {
         outputs: O::enumerate_outputs(),
         inputs: I::enumerate_inputs(),

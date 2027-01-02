@@ -304,7 +304,7 @@ pub(super) async fn drain_for_reconfigure(
         {
             return ReconfigureDrain::RefusedWhileRecording;
         }
-        if !apply_preference(slot.as_deref()) {
+        if !apply_preference(slot.as_ref()) {
             return ReconfigureDrain::Unchanged;
         }
         let Some(handle) = slot.take() else {

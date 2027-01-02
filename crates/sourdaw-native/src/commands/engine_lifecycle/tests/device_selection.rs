@@ -331,7 +331,6 @@ fn separate_input_and_output_devices_warn_and_allow_while_matching_devices_clear
 #[test]
 fn audio_device_status_surfaces_granted_devices_fallback_notice_and_clock_warning() {
     let state = AppState::default();
-    let crumbs = CrumbsState::default();
     let _commands = fill_slot_with_capture_engine(&state);
 
     let fallback = OutputDeviceFallbackNotice {
