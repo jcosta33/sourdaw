@@ -7,6 +7,7 @@ import { readWav, writeWav } from '../../scripts/listening/readWav';
 import { expect, test } from './e2eTest';
 import { launch_new_project, open_timeline_clips, setupWorkspace } from './e2eUtils';
 import { installFilePickerCapture } from './exportFilePickerCapture';
+import { openBottomDock } from './helpers/bottomDock';
 
 const SAMPLE_RATE = 48_000;
 const SOURCE_FRAMES = 24_000;
@@ -87,10 +88,7 @@ async function prepareMixer(page: Page): Promise<{
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
     await expect(tracks.getByText('Bus 1', { exact: true }).first()).toBeVisible();
 
-    const dock = page.getByRole('button', { name: 'Toggle bottom dock', exact: true });
-    if ((await dock.getAttribute('aria-pressed')) !== 'true') {
-        await dock.click();
-    }
+    await openBottomDock(page);
     await page.getByRole('tablist', { name: 'Bottom dock' }).getByRole('tab', { name: 'Mixer', exact: true }).click();
     const mixer = page.getByRole('region', { name: 'Mixer panel' });
     await expect(mixer).toBeVisible();
