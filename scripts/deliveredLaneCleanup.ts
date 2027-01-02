@@ -3,8 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { type DeliveredLane, type PullRequestSnapshot } from './delivery/contracts.ts';
 import { hasNestedWorktree, isCustomCleanupPath, readCustomLaneId } from './customLanePath.ts';
-import { trustedDeliveryGitEnv } from './deliveryGit.ts';
-import { AUTHOR_LOCK_REASON, spawnCapture } from './githubAppIdentity.ts';
+import { AUTHOR_LOCK_REASON, githubAuthorizationGitEnv, spawnCapture } from './githubAppIdentity.ts';
 import { disposableIgnored, listIgnored } from './lane-removal/disposable.ts';
 import { parseWorktrees } from './lane-removal/targets.ts';
 import { laneIdentity, runningOperation, sameLaneIdentity, worktreeCheckoutViolation } from './laneOperationProbe.ts';
@@ -18,7 +17,7 @@ function gitPort(root: string) {
         capture: (_command: string, args: string[], options?: { preserveStdout?: true }): string => {
             return spawnCapture('git', args, {
                 cwd: root,
-                env: trustedDeliveryGitEnv(),
+                env: githubAuthorizationGitEnv(),
                 trim: options?.preserveStdout !== true,
             });
         },

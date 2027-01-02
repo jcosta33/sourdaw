@@ -12019,11 +12019,10 @@ describe('delivery author authentication', () => {
                         detached: false, directory: { dev: 1, ino: 1, birthtimeMs: 1 },
                     };
                 };
+                const cleanups: { locked: boolean; previous: string | undefined; head: string }[] = [];
                 dependencies.cleanupAfterDelivery = (_root, lane) => {
+                    cleanups.push({ locked, previous: events.at(-1), head: lane.head });
                     events.push('cleaned');
-                    expect(locked).toBe(false);
-                    expect(lane.head).toBe(headSha);
-                    expect(events.at(-1)).toBe('released');
                     if (scenario === 'cleanup failed') {
                         throw new Error('private diagnostic');
                     }
@@ -12041,6 +12040,7 @@ describe('delivery author authentication', () => {
                 const fresh = scenario !== 'already merged' && scenario !== 'failed';
                 expect(events.filter((event) => event === 'cleaned')).toHaveLength(fresh ? 1 : 0);
                 expect(events.filter((event) => event === 'prepared')).toHaveLength(fresh ? 1 : 0);
+                expect(cleanups).toEqual(fresh ? [{ locked: false, previous: 'released', head: headSha }] : []);
                 if (fresh) {
                     expect(events.indexOf('prepared')).toBeLessThan(events.indexOf('released'));
                     expect(events.indexOf('released')).toBeLessThan(events.indexOf('cleaned'));
@@ -16965,18 +16965,8 @@ describe('delivery while main moves', () => {
     }, 30_000);
 });
 
-describe('delivered cleanup Git binding', () => {
-    it('uses the trusted Git capture with the primary root and token-free environment', () => {
-        const source = readFileSync(join(import.meta.dirname, '../deliveredLaneCleanup.ts'), 'utf8');
-        expect(source).toContain("spawnCapture('git', args, {");
-        expect(source).toContain('cwd: root');
-        expect(source).toContain('env: trustedDeliveryGitEnv()');
-        expect(source).toContain('trim: options?.preserveStdout !== true');
-    });
-});
-
 describe('delivered local lane cleanup', () => {
-    it.each(['clean', 'dirty', 'ignored', 'changed lock', 'assume unchanged', 'skip worktree', 'detached operation'] as const)(
+    it.each(['clean', 'dirty', 'ignored', 'changed lock', 'assume unchanged', 'skip worktree', 'detached operation', 'ambient Git config'] as const)(
         'preserves unrelated work and handles a %s lane',
         (state) => {
             const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-delivered-lane-')));
@@ -16997,6 +16987,11 @@ describe('delivered local lane cleanup', () => {
                 git('worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, lane);
                 git('worktree', 'add', '-b', 'fix/other', other, head);
                 git('worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, other);
+                if (state === 'ambient Git config') {
+                    vi.stubEnv('GIT_CONFIG_COUNT', '1');
+                    vi.stubEnv('GIT_CONFIG_KEY_0', 'credential.helper');
+                    vi.stubEnv('GIT_CONFIG_VALUE_0', 'fixture-helper');
+                }
                 const expected = prepareDeliveredLane(root, pullRequest({
                     headRefName: 'fix/example', headRefOid: head, isCrossRepository: false,
                 }));
@@ -17024,8 +17019,9 @@ describe('delivered local lane cleanup', () => {
                     git('worktree', 'unlock', lane);
                     git('worktree', 'lock', '--reason', 'foreign', lane);
                 }
-                if (state === 'clean') {
+                if (state === 'clean' || state === 'ambient Git config') {
                     removeDeliveredLane(root, expected);
+                    vi.unstubAllEnvs();
                     expect(existsSync(lane)).toBe(false);
                     expect(git('for-each-ref', '--format=%(refname)', 'refs/heads/fix/example')).toBe('');
                 } else {
@@ -17036,6 +17032,7 @@ describe('delivered local lane cleanup', () => {
                 expect(existsSync(other)).toBe(true);
                 expect(git('rev-parse', 'refs/heads/fix/other')).toBe(head);
             } finally {
+                vi.unstubAllEnvs();
                 rmSync(root, { recursive: true, force: true });
             }
         },
