@@ -363,11 +363,7 @@ describe('checkTrustedSnapshotClosure', () => {
 
     it('fails closed when a trusted command imports a missing local target', () => {
         withTrustedClosuresFixture((tempRoot) => {
-            appendFileSync(
-                join(tempRoot, 'scripts/publish-lane/ports.ts'),
-                "\nimport '../doesNotExist.ts';\n",
-                'utf8'
-            );
+            appendFileSync(join(tempRoot, 'scripts/publish-lane/ports.ts'), "\nimport '../doesNotExist.ts';\n", 'utf8');
 
             const message = expectClosureFailure(tempRoot);
             expect(message).toContain('lane:publish');
