@@ -142,10 +142,7 @@ fn changing_preferred_sample_rate_updates_preference_retires_engine_and_detaches
         }
     );
     assert_eq!(
-        *state
-            .preferred_sample_rate
-            .lock()
-            .expect("preference lock"),
+        *state.preferred_sample_rate.lock().expect("preference lock"),
         Some(96_000)
     );
     assert!(!slot_holds_an_engine(&state));
@@ -203,7 +200,9 @@ fn changing_preferred_sample_rate_drains_and_retires_dormant_plugins() {
     assert!(state.plugins.lock().expect("plugins lock").is_empty());
     assert!(!observed.processing_gate().wants_processing());
     assert!(observed
-        .with_control(std::time::Duration::from_millis(50), |_| Ok::<(), String>(()))
+        .with_control(std::time::Duration::from_millis(50), |_| Ok::<(), String>(
+            ()
+        ))
         .is_err());
     assert_eq!(retired_runtime_count(&state), 1);
 
@@ -277,10 +276,7 @@ fn unchanged_stopped_and_zero_sample_rate_reconfigures_behave_predictably() {
         }
     );
     assert_eq!(
-        *state
-            .preferred_sample_rate
-            .lock()
-            .expect("preference lock"),
+        *state.preferred_sample_rate.lock().expect("preference lock"),
         Some(44_100)
     );
 
@@ -314,10 +310,7 @@ fn unchanged_stopped_and_zero_sample_rate_reconfigures_behave_predictably() {
         }
     );
     assert_eq!(
-        *state
-            .preferred_sample_rate
-            .lock()
-            .expect("preference lock"),
+        *state.preferred_sample_rate.lock().expect("preference lock"),
         Some(44_100)
     );
     assert!(slot_holds_an_engine(&state));
@@ -335,10 +328,7 @@ fn sample_rate_reconfigure_is_refused_while_recording() {
         ReconfigureSampleRateOutcome::RefusedWhileRecording
     );
     assert_eq!(
-        *state
-            .preferred_sample_rate
-            .lock()
-            .expect("preference lock"),
+        *state.preferred_sample_rate.lock().expect("preference lock"),
         None
     );
     assert!(slot_holds_an_engine(&state));
@@ -358,10 +348,7 @@ fn sample_rate_reconfigure_is_refused_while_recording() {
         ReconfigureSampleRateOutcome::RefusedWhileRecording
     );
     assert_eq!(
-        *state
-            .preferred_sample_rate
-            .lock()
-            .expect("preference lock"),
+        *state.preferred_sample_rate.lock().expect("preference lock"),
         None
     );
     assert!(slot_holds_an_engine(&state));
@@ -389,10 +376,7 @@ fn sample_rate_reconfigure_is_refused_while_recording() {
         ReconfigureSampleRateOutcome::RefusedWhileRecording
     );
     assert_eq!(
-        *state
-            .preferred_sample_rate
-            .lock()
-            .expect("preference lock"),
+        *state.preferred_sample_rate.lock().expect("preference lock"),
         None
     );
     assert!(slot_holds_an_engine(&state));
@@ -542,12 +526,8 @@ fn engine_restart_reprepares_graph_and_reattaches_crumbs_at_new_sample_rate() {
         ],
     });
 
-    let first_apply = block_on_test(apply_graph_commands(
-        rebuild_batch.clone(),
-        &state,
-        &crumbs,
-    ))
-    .expect("first batch applies");
+    let first_apply = block_on_test(apply_graph_commands(rebuild_batch.clone(), &state, &crumbs))
+        .expect("first batch applies");
     assert_eq!(first_apply["application"], "applied");
 
     let reconfigured = reconfigure(Some(96_000), &state, &crumbs);
@@ -665,7 +645,9 @@ fn timeline_clip_preserves_pitch_and_musical_position_across_sample_rates() {
         .expect("offline render succeeds");
 
         let left: Vec<f32> = bytes
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .map(|frame| f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]))
             .collect();
         let expected_start = (0.25 * f64::from(engine_rate)).round() as usize;
@@ -695,8 +677,10 @@ fn timeline_clip_preserves_pitch_and_musical_position_across_sample_rates() {
 
         let window_start = expected_start + (0.02 * f64::from(engine_rate)) as usize;
         let window_end = expected_start + (0.22 * f64::from(engine_rate)) as usize;
-        let measured_hz =
-            measure_positive_zero_crossing_hz(&left[window_start..window_end], f64::from(engine_rate));
+        let measured_hz = measure_positive_zero_crossing_hz(
+            &left[window_start..window_end],
+            f64::from(engine_rate),
+        );
         assert!(
             (measured_hz - 440.0).abs() <= 2.0,
             "expected 440 Hz ± 2 Hz at {engine_rate} Hz, got {measured_hz:.3} Hz"
@@ -760,7 +744,9 @@ fn timeline_clip_preserves_pitch_and_musical_position_across_sample_rates() {
     ))
     .expect("reverse offline render succeeds");
     let left: Vec<f32> = bytes
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .map(|frame| f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]))
         .collect();
     let expected_start = (0.25 * 44_100.0_f64).round() as usize;
@@ -846,7 +832,9 @@ fn timeline_clip_preserves_pitch_and_musical_position_across_sample_rates() {
     ))
     .expect("offset offline render succeeds");
     let offset_left: Vec<f32> = offset_bytes
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .map(|frame| f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]))
         .collect();
     let offset_start = (0.10 * 96_000.0_f64).round() as usize;

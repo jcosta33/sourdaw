@@ -101,12 +101,10 @@ where
                 ))
             })?
             .clone();
-        let preferred_sample_rate = *state.preferred_sample_rate.lock().map_err(|error| {
-            Err(GraphRefusal::lock_poisoned(
-                "preferred_sample_rate",
-                &error,
-            ))
-        })?;
+        let preferred_sample_rate = *state
+            .preferred_sample_rate
+            .lock()
+            .map_err(|error| Err(GraphRefusal::lock_poisoned("preferred_sample_rate", &error)))?;
         if let Err(failure) = start_into_empty_slot(&state.engine, || {
             open_engine(daw_engine::EngineOpenOptions {
                 requested_buffer_frames,
