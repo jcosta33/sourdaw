@@ -93,21 +93,27 @@ type ResolvedOptionDisplay = {
     ariaDescribedBy: string | undefined;
 };
 
+function resolveBaseOptionDisplay(
+    item: CommandPaletteItem
+): Omit<ResolvedOptionDisplay, 'labelId' | 'descriptionId' | 'shortcutId' | 'ariaDescribedBy'> {
+    if (item.kind === 'command') {
+        return {
+            label: item.command.label,
+            description: item.command.description,
+            shortcut: item.command.shortcut ?? '',
+            inapplicabilityReason: item.inapplicabilityReason,
+        };
+    }
+    return {
+        label: 'Ask the agent',
+        description: `Sends “${item.query}” as a request`,
+        shortcut: '',
+        inapplicabilityReason: null,
+    };
+}
+
 function resolveOptionDisplay(item: CommandPaletteItem): ResolvedOptionDisplay {
-    const base =
-        item.kind === 'command'
-            ? {
-                  label: item.command.label,
-                  description: item.command.description,
-                  shortcut: item.command.shortcut ?? '',
-                  inapplicabilityReason: item.inapplicabilityReason,
-              }
-            : {
-                  label: 'Ask the agent',
-                  description: `Sends “${item.query}” as a request`,
-                  shortcut: '',
-                  inapplicabilityReason: null,
-              };
+    const base = resolveBaseOptionDisplay(item);
 
     const labelId = `${item.id}-label`;
     const descriptionText = base.inapplicabilityReason ?? base.description;
