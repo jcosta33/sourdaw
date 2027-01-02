@@ -67,11 +67,7 @@ export type BlackKeyDef = {
 /** The name a key announces: its pitch and octave, then its MIDI number. */
 export function keyAriaLabel(midiNote: number): string {
     const pitchName = formatMidiNoteName(midiNote);
-    if (pitchName === null) {
-        return `MIDI ${midiNote}`;
-    }
-    const spokenPitchName = pitchName.includes('-') ? pitchName.replace('-', ' minus ') : pitchName;
-    return `${spokenPitchName} (MIDI ${midiNote})`;
+    return pitchName === null ? `MIDI ${midiNote}` : `${pitchName.replace('-', ' minus ')} (MIDI ${midiNote})`;
 }
 
 /** Target MIDI note for roving-tabindex navigation within the keybed, or null for other keys. */

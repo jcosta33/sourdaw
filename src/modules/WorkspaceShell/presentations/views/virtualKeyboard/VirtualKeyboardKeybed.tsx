@@ -148,19 +148,28 @@ function heldKeyColorStyle(color: string | null): CSSProperties & { '--track-col
     return { '--track-color': color };
 }
 
-export const VirtualKeyboardKeybed = ({
-    pressedNotes,
-    octave,
-    layoutMap,
-    trackColor,
-    handlers,
+type KeybedKeyboardArgs = {
+    onKeyNoteOn: (activationKey: string, midiNote: number) => void;
+    onKeyNoteOff: (activationKey: string) => void;
+    onKeyBlur: () => void;
+    scrollRef: RefObject<HTMLDivElement | null>;
+};
+
+type KeybedKeyboard = {
+    focusedNote: number;
+    handleKeyFocus: (midiNote: number, event: ReactFocusEvent<HTMLDivElement>) => void;
+    handleKeyDown: (midiNote: number, event: ReactKeyboardEvent<HTMLDivElement>) => void;
+    handleKeyUp: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
+    handleKeyBlur: () => void;
+};
+
+const useKeybedKeyboard = ({
     onKeyNoteOn,
     onKeyNoteOff,
     onKeyBlur,
     scrollRef,
-}: VirtualKeyboardKeybedProps): ReactElement => {
+}: KeybedKeyboardArgs): KeybedKeyboard => {
     const [focusedNote, setFocusedNote] = useState<number>(MIDDLE_C_MIDI_NOTE);
-    const letters = computerKeyLetters(octave, layoutMap);
 
     const moveFocusTo = (nextMidiNote: number): void => {
         const target = scrollRef.current?.querySelector<HTMLElement>(`[data-midi-note="${nextMidiNote}"]`);
@@ -181,7 +190,7 @@ export const VirtualKeyboardKeybed = ({
     };
 
     const handleKeyDown = (midiNote: number, event: ReactKeyboardEvent<HTMLDivElement>): void => {
-        if (event.metaKey || event.ctrlKey || event.altKey) {
+        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.getModifierState('AltGraph')) {
             return;
         }
         const nextMidiNote = keybedNavigationTarget(midiNote, event.key);
@@ -212,6 +221,28 @@ export const VirtualKeyboardKeybed = ({
     const handleKeyBlur = (): void => {
         onKeyBlur();
     };
+
+    return { focusedNote, handleKeyFocus, handleKeyDown, handleKeyUp, handleKeyBlur };
+};
+
+export const VirtualKeyboardKeybed = ({
+    pressedNotes,
+    octave,
+    layoutMap,
+    trackColor,
+    handlers,
+    onKeyNoteOn,
+    onKeyNoteOff,
+    onKeyBlur,
+    scrollRef,
+}: VirtualKeyboardKeybedProps): ReactElement => {
+    const { focusedNote, handleKeyFocus, handleKeyDown, handleKeyUp, handleKeyBlur } = useKeybedKeyboard({
+        onKeyNoteOn,
+        onKeyNoteOff,
+        onKeyBlur,
+        scrollRef,
+    });
+    const letters = computerKeyLetters(octave, layoutMap);
 
     return (
         <div className="virtual-keyboard-bed min-w-0 flex-1" style={heldKeyColorStyle(trackColor)}>

@@ -112,19 +112,28 @@
 
 .virtual-keyboard-white:focus-visible {
     z-index: 1;
-    outline: 2px solid var(--color-virtual-key-ink);
+    outline: 2px solid var(--color-virtual-key-held-ink);
     outline-offset: -3px;
 }
 
 .virtual-keyboard-black:focus-visible {
     z-index: 20;
-    outline: 2px solid var(--color-virtual-key-black-ink);
+    outline: 2px solid var(--color-virtual-key-held-ink);
     outline-offset: -2px;
 }
 
-.virtual-keyboard-white[aria-pressed='true']:focus-visible,
-.virtual-keyboard-black[aria-pressed='true']:focus-visible {
-    outline: 2px solid var(--color-virtual-key-held-ink);
+.virtual-keyboard-white:focus-visible::after,
+.virtual-keyboard-black:focus-visible::after {
+    content: '';
+    position: absolute;
+    inset: 3px;
+    border: 2px solid var(--color-virtual-key-held-mix);
+    border-radius: 1px;
+    pointer-events: none;
+}
+
+.virtual-keyboard-black:focus-visible::after {
+    inset: 2px;
 }
 
 /* A key that is up takes a quiet shade under the pointer. A white one moves the way a held one does, lighter
@@ -154,6 +163,7 @@
 .virtual-keyboard-letter,
 .virtual-keyboard-name {
     position: absolute;
+    z-index: 1;
     text-align: center;
     pointer-events: none;
 }
@@ -269,6 +279,11 @@
         background: Highlight;
         box-shadow: none;
         outline-color: Canvas;
+    }
+
+    .virtual-keyboard-white:focus-visible::after,
+    .virtual-keyboard-black:focus-visible::after {
+        content: none;
     }
 
     .virtual-keyboard-white:focus-visible,

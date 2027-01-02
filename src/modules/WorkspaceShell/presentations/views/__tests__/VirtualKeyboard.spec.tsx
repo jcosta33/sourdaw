@@ -1961,10 +1961,7 @@ describe('VirtualKeyboard', () => {
         beforeEach(() => {
             bubbleKeydowns.length = 0;
             bubbleKeyups.length = 0;
-            originalScrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(
-                HTMLElement.prototype,
-                'scrollIntoView'
-            );
+            originalScrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
             window.addEventListener('keydown', recordBubbleKeydown);
             window.addEventListener('keyup', recordBubbleKeyup);
         });
@@ -2000,10 +1997,8 @@ describe('VirtualKeyboard', () => {
             const e4 = keyByMidi(64);
 
             expect(c4).toHaveAttribute('tabindex', '0');
-            for (const key of keys) {
-                if (key !== c4) {
-                    expect(key).toHaveAttribute('tabindex', '-1');
-                }
+            for (const key of keys.filter((key) => key !== c4)) {
+                expect(key).toHaveAttribute('tabindex', '-1');
             }
 
             act(() => {
@@ -2022,6 +2017,15 @@ describe('VirtualKeyboard', () => {
             expect(e4).toHaveFocus();
             expect(e4).toHaveAttribute('tabindex', '0');
             expect(cs4).toHaveAttribute('tabindex', '-1');
+
+            const octaveDown = screen.getByLabelText(/Octave down/i);
+            act(() => {
+                octaveDown.focus();
+            });
+            expect(e4).toHaveAttribute('tabindex', '0');
+            for (const key of keys.filter((key) => key !== e4)) {
+                expect(key).toHaveAttribute('tabindex', '-1');
+            }
         });
 
         it('traverses white and black keys in semitone order with ArrowRight and ArrowLeft and consumes navigation keys', () => {
@@ -2146,6 +2150,35 @@ describe('VirtualKeyboard', () => {
             expect(c4).toHaveAttribute('aria-pressed', 'false');
         });
 
+        it.each([
+            ['Enter', { key: 'Enter', code: 'Enter' }],
+            ['Space', { key: ' ', code: 'Space' }],
+        ])('plays, releases, and releases on blur a focused black key with %s', (_label, keyInit) => {
+            render(<VirtualKeyboard />);
+            const cs4 = keyByMidi(61);
+            act(() => {
+                cs4.focus();
+            });
+
+            expect(fireEvent.keyDown(cs4, keyInit)).toBe(false);
+            expect(onMock).toHaveBeenCalledExactlyOnceWith(0, 61, 100);
+            expect(cs4).toHaveAttribute('aria-pressed', 'true');
+
+            expect(fireEvent.keyUp(cs4, keyInit)).toBe(false);
+            expect(offMock).toHaveBeenCalledExactlyOnceWith(0, 61);
+            expect(cs4).toHaveAttribute('aria-pressed', 'false');
+
+            onMock.mockClear();
+            offMock.mockClear();
+            fireEvent.keyDown(cs4, keyInit);
+            expect(onMock).toHaveBeenCalledExactlyOnceWith(0, 61, 100);
+            expect(cs4).toHaveAttribute('aria-pressed', 'true');
+
+            fireEvent.blur(cs4);
+            expect(offMock).toHaveBeenCalledExactlyOnceWith(0, 61);
+            expect(cs4).toHaveAttribute('aria-pressed', 'false');
+        });
+
         it('releases C4 on blur without starting or releasing C#4 when pressing ArrowRight while holding Space', () => {
             render(<VirtualKeyboard />);
             const c4 = keyByMidi(60);
@@ -2162,6 +2195,9 @@ describe('VirtualKeyboard', () => {
             fireEvent.keyDown(c4, { key: 'ArrowRight', code: 'ArrowRight' });
             expect(cs4).toHaveFocus();
             expect(offMock).toHaveBeenCalledExactlyOnceWith(0, 60);
+            expect(onMock).not.toHaveBeenCalled();
+
+            fireEvent.keyDown(cs4, { key: ' ', code: 'Space', repeat: true });
             expect(onMock).not.toHaveBeenCalled();
 
             offMock.mockClear();
@@ -2218,6 +2254,7 @@ describe('VirtualKeyboard', () => {
             act(() => {
                 c4.focus();
             });
+            fireEvent.keyDown(c4, { code: 'KeyA', key: 'a' });
             fireEvent.keyDown(c4, { key: ' ', code: 'Space' });
             offMock.mockClear();
 
@@ -2252,30 +2289,33 @@ describe('VirtualKeyboard', () => {
         });
 
         it.each([
-            ['Meta', { metaKey: true }],
-            ['Ctrl', { ctrlKey: true }],
-            ['Alt', { altKey: true }],
-        ])('does not consume %s-modified Enter, Space, or ArrowRight as keybed playback or navigation', (_mod, modInit) => {
-            render(<VirtualKeyboard />);
-            const c4 = keyByMidi(60);
-            act(() => {
-                c4.focus();
-            });
+            ['Meta', { metaKey: true }, 3],
+            ['Ctrl', { ctrlKey: true }, 3],
+            ['Alt', { altKey: true }, 0],
+            ['Shift', { shiftKey: true }, 0],
+            ['AltGraph', { modifierAltGraph: true }, 0],
+        ])(
+            'does not consume %s-modified Enter, Space, or ArrowRight as keybed playback or navigation',
+            (_mod, modInit, expectedBubbleCount) => {
+                render(<VirtualKeyboard />);
+                const c4 = keyByMidi(60);
+                act(() => {
+                    c4.focus();
+                });
 
-            for (const keyInit of [
-                { key: 'Enter', code: 'Enter' },
-                { key: ' ', code: 'Space' },
-                { key: 'ArrowRight', code: 'ArrowRight' },
-            ]) {
-                expect(fireEvent.keyDown(c4, { ...keyInit, ...modInit })).toBe(true);
-            }
+                for (const keyInit of [
+                    { key: 'Enter', code: 'Enter' },
+                    { key: ' ', code: 'Space' },
+                    { key: 'ArrowRight', code: 'ArrowRight' },
+                ]) {
+                    expect(fireEvent.keyDown(c4, { ...keyInit, ...modInit })).toBe(true);
+                }
 
-            expect(onMock).not.toHaveBeenCalled();
-            expect(c4).toHaveFocus();
-            if ('metaKey' in modInit || 'ctrlKey' in modInit) {
-                expect(bubbleKeydowns).toHaveLength(3);
+                expect(onMock).not.toHaveBeenCalled();
+                expect(c4).toHaveFocus();
+                expect(bubbleKeydowns).toHaveLength(expectedBubbleCount);
             }
-        });
+        );
 
         it('scrolls the target key into view on white-key, black-key, repeated-boundary, and direct focus', () => {
             const scrollCalls: Array<{ target: HTMLElement; arg: unknown }> = [];
@@ -2338,7 +2378,12 @@ describe('VirtualKeyboard', () => {
 
         it('ships focus-visible outline rules for white and black keys in normal and forced-colors modes', () => {
             const rules = stylesheetRules();
-            const hasOutline = (selector: string, conditionalQuery = ''): boolean =>
+            const hasDeclaration = (
+                selector: string,
+                property: string,
+                predicate: (value: string) => boolean,
+                conditionalQuery = ''
+            ): boolean =>
                 rules.some(
                     (rule) =>
                         rule.conditional.join() === conditionalQuery &&
@@ -2346,17 +2391,26 @@ describe('VirtualKeyboard', () => {
                             .split(',')
                             .map((part) => part.trim())
                             .includes(selector) &&
-                        rule.declarations.some(
-                            (decl) => decl.property === 'outline' && decl.value !== 'none'
-                        )
+                        rule.declarations.some((decl) => decl.property === property && predicate(decl.value))
                 );
+
+            const hasOutline = (selector: string, conditionalQuery = ''): boolean =>
+                hasDeclaration(selector, 'outline', (value) => value !== 'none', conditionalQuery);
+
+            const hasBorder = (selector: string, conditionalQuery = ''): boolean =>
+                hasDeclaration(selector, 'border', (value) => value !== 'none', conditionalQuery);
 
             expect(hasOutline('.virtual-keyboard-white:focus-visible')).toBe(true);
             expect(hasOutline('.virtual-keyboard-black:focus-visible')).toBe(true);
-            expect(hasOutline(".virtual-keyboard-white[aria-pressed='true']:focus-visible")).toBe(true);
-            expect(hasOutline(".virtual-keyboard-black[aria-pressed='true']:focus-visible")).toBe(true);
+            expect(hasBorder('.virtual-keyboard-white:focus-visible::after')).toBe(true);
+            expect(hasBorder('.virtual-keyboard-black:focus-visible::after')).toBe(true);
 
             const forcedColors = '@media (forced-colors: active)';
+            const hasForcedNone = (selector: string): boolean =>
+                hasDeclaration(selector, 'content', (value) => value === 'none', forcedColors);
+
+            expect(hasForcedNone('.virtual-keyboard-white:focus-visible::after')).toBe(true);
+            expect(hasForcedNone('.virtual-keyboard-black:focus-visible::after')).toBe(true);
             expect(hasOutline('.virtual-keyboard-white:focus-visible', forcedColors)).toBe(true);
             expect(hasOutline('.virtual-keyboard-black:focus-visible', forcedColors)).toBe(true);
             expect(hasOutline(".virtual-keyboard-white[aria-pressed='true']:focus-visible", forcedColors)).toBe(true);

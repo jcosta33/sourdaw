@@ -36,15 +36,14 @@ type KeyboardInputContext = {
  * silence them. Scoped to keyboard-held notes: a note held by the mouse is unaffected.
  */
 const releaseKeyboardHeldNotes = (context: KeyboardInputContext): void => {
-    const heldNotes = [...context.heldKeyNotesRef.current.values()];
-    const heldKeybedNotes = new Set(context.heldKeybedNotesRef.current.values());
+    const heldNotes = new Set([
+        ...context.heldKeyNotesRef.current.values(),
+        ...context.heldKeybedNotesRef.current.values(),
+    ]);
     context.heldKeysRef.current.clear();
     context.heldKeyNotesRef.current.clear();
     context.heldKeybedNotesRef.current.clear();
     for (const midiNote of heldNotes) {
-        context.keyboardInputRef.current.triggerNoteOff(midiNote);
-    }
-    for (const midiNote of heldKeybedNotes) {
         context.keyboardInputRef.current.triggerNoteOff(midiNote);
     }
 };
@@ -145,6 +144,48 @@ export type VirtualKeyboardInput = {
     releaseKeybedNotes: () => void;
 };
 
+type KeybedNoteControls = Pick<
+    VirtualKeyboardInput,
+    'triggerKeybedNoteOn' | 'triggerKeybedNoteOff' | 'releaseKeybedNotes'
+>;
+
+const createKeybedNoteControls = (
+    heldKeybedNotesRef: RefObject<Map<string, number>>,
+    keyboardInputRef: RefObject<KeyboardInputSnapshot>
+): KeybedNoteControls => ({
+    triggerKeybedNoteOn: (activationKey: string, midiNote: number) => {
+        if (projectStore.value?.loading === true || heldKeybedNotesRef.current.has(activationKey)) {
+            return;
+        }
+        heldKeybedNotesRef.current.set(activationKey, midiNote);
+        resumeVirtualKeyboardEngine();
+        keyboardInputRef.current.triggerNoteOn(midiNote);
+    },
+    triggerKeybedNoteOff: (activationKey: string) => {
+        const heldNote = heldKeybedNotesRef.current.get(activationKey);
+        if (heldNote === undefined) {
+            return;
+        }
+        heldKeybedNotesRef.current.delete(activationKey);
+        for (const remainingNote of heldKeybedNotesRef.current.values()) {
+            if (remainingNote === heldNote) {
+                return;
+            }
+        }
+        keyboardInputRef.current.triggerNoteOff(heldNote);
+    },
+    releaseKeybedNotes: () => {
+        if (heldKeybedNotesRef.current.size === 0) {
+            return;
+        }
+        const heldNotes = new Set(heldKeybedNotesRef.current.values());
+        heldKeybedNotesRef.current.clear();
+        for (const midiNote of heldNotes) {
+            keyboardInputRef.current.triggerNoteOff(midiNote);
+        }
+    },
+});
+
 export const useVirtualKeyboardInput = ({
     octave,
     onClose,
@@ -200,36 +241,6 @@ export const useVirtualKeyboardInput = ({
             heldKeyNotesRef.current.clear();
             heldKeybedNotesRef.current.clear();
         },
-        triggerKeybedNoteOn: (activationKey: string, midiNote: number) => {
-            if (projectStore.value?.loading === true || heldKeybedNotesRef.current.has(activationKey)) {
-                return;
-            }
-            heldKeybedNotesRef.current.set(activationKey, midiNote);
-            resumeVirtualKeyboardEngine();
-            keyboardInputRef.current.triggerNoteOn(midiNote);
-        },
-        triggerKeybedNoteOff: (activationKey: string) => {
-            const heldNote = heldKeybedNotesRef.current.get(activationKey);
-            if (heldNote === undefined) {
-                return;
-            }
-            heldKeybedNotesRef.current.delete(activationKey);
-            for (const remainingNote of heldKeybedNotesRef.current.values()) {
-                if (remainingNote === heldNote) {
-                    return;
-                }
-            }
-            keyboardInputRef.current.triggerNoteOff(heldNote);
-        },
-        releaseKeybedNotes: () => {
-            if (heldKeybedNotesRef.current.size === 0) {
-                return;
-            }
-            const heldNotes = new Set(heldKeybedNotesRef.current.values());
-            heldKeybedNotesRef.current.clear();
-            for (const midiNote of heldNotes) {
-                keyboardInputRef.current.triggerNoteOff(midiNote);
-            }
-        },
+        ...createKeybedNoteControls(heldKeybedNotesRef, keyboardInputRef),
     };
 };
