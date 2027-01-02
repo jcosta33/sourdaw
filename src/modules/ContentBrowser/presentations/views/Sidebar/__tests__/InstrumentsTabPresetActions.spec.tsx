@@ -29,6 +29,27 @@ import {
 
 import { InstrumentsTab } from '../InstrumentsTab';
 
+vi.mock('#/modules/Arrangement/useCases', () => ({
+    getFactoryPresets: arrangementMocks.getFactoryPresets,
+    getUserPresets: arrangementMocks.getUserPresets,
+    saveCurrentAsPreset: arrangementMocks.saveCurrentAsPreset,
+    deleteUserPreset: arrangementMocks.deleteUserPreset,
+    compileLoadPresetActions: arrangementMocks.compileLoadPresetActions,
+    executeAddDeviceAction: vi.fn(),
+}));
+
+vi.mock('#/modules/Command/useCases', () => ({
+    getExecutableAppActionEffect: vi.fn(() => null),
+    executeAppAction: vi.fn(),
+    executeUserAppAction: commandMocks.executeUserAppAction,
+    executeAppActionBatch: commandMocks.executeAppActionBatch,
+    pushUndoEntry: vi.fn(),
+}));
+
+vi.mock('#/modules/Toaster/useCases', () => ({
+    compileToasterTrackStackActions: toasterMocks.compileToasterTrackStackActions,
+}));
+
 describe('InstrumentsTab', () => {
     setupInstrumentsTabMocks();
 
