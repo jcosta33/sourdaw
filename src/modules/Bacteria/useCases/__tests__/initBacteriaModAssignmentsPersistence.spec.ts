@@ -17,11 +17,8 @@ const mocks = vi.hoisted(() => ({
     ),
 }));
 
-// `hydrateBacteriaPatchFromProject`'s real implementation pulls in the
-// `Arrangement` stores barrel, which reaches `pushUndoEntry` through modules
-// this spec never exercises (Automation, ElasticAudio), and ElasticAudio reaches
-// `executeUserAppAction`; the barrel-mock coverage check needs both named here
-// even though no test calls them.
+// `hydrateBacteriaPatchFromProject` reaches `pushUndoEntry` and
+// `executeUserAppAction` through unexercised modules; both are stubbed below.
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     isAppActionConflictError: vi.fn(() => false),
