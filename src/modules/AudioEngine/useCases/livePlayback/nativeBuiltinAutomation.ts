@@ -37,6 +37,7 @@
 
 import { type Device, type Track } from '#/modules/Arrangement/stores';
 
+import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import { type OfflineDeviceAutomationLaw } from '../../repositories/offlineScheduler/automationScheduling';
 import {
     type OfflineDeviceParameterAutomatablePredicate,
@@ -46,6 +47,7 @@ import {
 import { engineParameterAdmissionRegistry } from '../engineParameterAdmissionRegistry';
 import { type StripAutomationWritesEntry } from '../offlineRender/projectStripAutomationWrites';
 
+import { isCrumbsChainDevice } from './isCrumbsChainDevice';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
 
 /** The declared descriptor law, as the composition-root seam or an export's capture carries it. */
@@ -75,6 +77,12 @@ function builtinResolvesParameter(input: {
     if (engineParameterAdmissionRegistry.resolveAutomation(device)?.[parameterId] === undefined) {
         return false;
     }
+    if (isCrumbsChainDevice(deviceType)) {
+        if (getAudioDeviceRuntimeSink().nativeBuiltinParameterName({ deviceType, paramId: parameterId }) === null) {
+            return false;
+        }
+        return isAutomatable({ deviceType, paramId: parameterId });
+    }
     if (!nativeBuiltinBody(deviceType)?.addressesParameter(parameterId)) {
         return false;
     }
@@ -96,7 +104,20 @@ export function nativeBuiltinAutomation(input: {
             return entry;
         }
         const device = devices.get(entry.target.deviceId);
-        const body = device === undefined ? null : nativeBuiltinBody(device.type);
+        if (device === undefined) {
+            return entry;
+        }
+        if (isCrumbsChainDevice(device.type)) {
+            const nativeName = getAudioDeviceRuntimeSink().nativeBuiltinParameterName({
+                deviceType: device.type,
+                paramId: entry.target.parameterId,
+            });
+            if (nativeName === null) {
+                return entry;
+            }
+            return { ...entry, target: { ...entry.target, parameterId: nativeName } };
+        }
+        const body = nativeBuiltinBody(device.type);
         if (!body) {
             return entry;
         }

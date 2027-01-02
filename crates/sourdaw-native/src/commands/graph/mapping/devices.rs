@@ -279,18 +279,29 @@ pub(in crate::commands::graph) fn write_device_parameter(
     let write = normalized_proof_step.as_ref().unwrap_or(write);
     // The address a stamp carries is decided by what the device is, not
     // by the name it was written under: a built-in's parameters are the
-    // vocabulary its own body answers to, and a hosted plugin's are the
-    // plugin's own numeric ids, which only the plugin can resolve.
-    let param = match device.builtin() {
-        None => DeviceParamTarget::Hosted {
+    // vocabulary its own body answers to, a spliced Crumbs sampler maps its
+    // descriptor parameter names to the slot's numeric parameter ids, and a
+    // hosted plugin's are the plugin's own numeric ids, which only the plugin
+    // can resolve.
+    let param = match device.origin() {
+        DeviceOrigin::Hosted => DeviceParamTarget::Hosted {
             id: hosted_parameter_id(parameter_id)?,
         },
-        Some(BuiltinEffectType::StockFilter) if parameter_id == "filter_type" => {
+        DeviceOrigin::Crumbs => {
+            let crumbs_param = daw_dsp::crumbs::types::parse_crumbs_param(parameter_id)
+                .ok_or_else(|| GraphRefusal::NoNativeAddress {
+                    parameter_id: parameter_id.clone(),
+                })?;
+            DeviceParamTarget::Hosted {
+                id: crate::host::native_bridge::crumbs_param_to_id(crumbs_param),
+            }
+        }
+        DeviceOrigin::Builtin(BuiltinEffectType::StockFilter) if parameter_id == "filter_type" => {
             return Err(GraphRefusal::NoNativeAddress {
                 parameter_id: parameter_id.clone(),
             });
         }
-        Some(builtin) => DeviceParamTarget::Builtin(
+        DeviceOrigin::Builtin(builtin) => DeviceParamTarget::Builtin(
             builtin_parameter(builtin, parameter_id, device_id).map_err(|_| {
                 GraphRefusal::NoNativeAddress {
                     parameter_id: parameter_id.clone(),

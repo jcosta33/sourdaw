@@ -1,3 +1,4 @@
+import { getCrumbsEngineParameterName } from '#/modules/Crumbs/useCases';
 import { getLevainEngineParameterName } from '#/modules/Levain/useCases';
 import { type NativeDspDeviceType, resolveNativeDspDeviceType } from '#/utils/nativeDspDeviceTypes';
 
@@ -37,7 +38,9 @@ const NATIVE_BUILTIN_PARAMETER_NAMES: Record<NativeDspDeviceType, EngineParamete
     // `writeNativeBuiltinParameters`, so Levain imports AudioEngine and its own
     // vocabulary has to arrive from here.
     levain: getLevainEngineParameterName,
-    'builtin-crumbs': null,
+    // Crumbs splices its engine-owned slot rather than building a native body,
+    // so its parameter vocabulary reaches the sink from here just like Levain's.
+    'builtin-crumbs': getCrumbsEngineParameterName,
     'grand-boule': null,
     gluten: null,
     crust: null,

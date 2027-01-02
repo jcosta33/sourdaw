@@ -1,5 +1,6 @@
 import { bacteriaModAssignmentsProjectionPort } from '#/modules/Arrangement/ports';
 import { deviceFactoryPresetSources, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
+import { nativeCrumbsParamWriter } from '#/modules/AudioEngine/ports';
 import {
     applyRuntimeGrinderPreset,
     builtinSynthVoice,
@@ -18,7 +19,13 @@ import {
     resolveNativeBacteriaModAssignments,
 } from '#/modules/Bacteria/useCases';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
-import { markCrumbsEngineAttached, panicCrumbs, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
+import {
+    markCrumbsEngineAttached,
+    panicCrumbs,
+    readCrumbsAutomationParameterValues,
+    retractEveryCrumbsEngineAttachment,
+    writeNativeCrumbsParam,
+} from '#/modules/Crumbs/useCases';
 import { crustParameterPersistencePort } from '#/modules/Crust/useCases';
 import {
     applyFermenterRuntimeParam,
@@ -214,11 +221,13 @@ export function registerDeviceEnginePorts(): void {
     nativeBodyVocabularyRegistry.configure(productionPorts.nativeBodyVocabularies);
     engineParameterAdmissionRegistry.configure(productionPorts.engineParameterAdmissions, {
         fermenter: readFermenterAutomationParameterValues,
+        'builtin-crumbs': readCrumbsAutomationParameterValues,
     });
     automationDeviceBaseValuePort.configure(
         (device, paramId) => engineParameterAdmissionRegistry.resolveAutomation(device)?.[paramId]
     );
     deviceRuntimeParameterWriters.configure(productionPorts.runtimeParameterWriters);
+    nativeCrumbsParamWriter.configure(writeNativeCrumbsParam);
     deviceFactoryPresetSources.configure(productionPorts.factoryPresetSources);
     liveMidiProcessor.configure(productionPorts.liveMidiProcessor);
     notePanicParticipants.configure(productionPorts.notePanicParticipants);

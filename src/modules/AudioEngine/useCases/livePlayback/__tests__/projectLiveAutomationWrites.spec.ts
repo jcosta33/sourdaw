@@ -921,16 +921,23 @@ describe('projectLiveAutomationWrites — native built-in device lanes', () => {
         parameterValues: { filterCutoff: 0.4 },
     };
 
-    // Crumbs stays bodiless: `BuiltinEffectType::from_name` names no
-    // `builtin-crumbs` arm, so the engine has no body it could ever carry this
-    // device with — its streaming runtime is reached through its own registry
-    // instead.
     const crumbs: Device = {
         id: 'crumbs-1',
         name: 'Crumbs',
         type: 'builtin-crumbs',
         bypassed: false,
-        parameterValues: { inputGain: 0.4 },
+        parameterValues: { filterCutoff: 1200 },
+    };
+
+    // Flanger stays bodiless: `BuiltinEffectType::from_name` names no
+    // `builtin-flanger` arm, so the engine has no body it could ever carry this
+    // device with.
+    const flanger: Device = {
+        id: 'flanger-1',
+        name: 'Flanger',
+        type: 'builtin-flanger',
+        bypassed: false,
+        parameterValues: { rate: 0.4 },
     };
 
     /** Accepts every parameter, so admission turns on the device rather than the id. */
@@ -941,36 +948,79 @@ describe('projectLiveAutomationWrites — native built-in device lanes', () => {
     };
 
     function projectBothLanes(): ReturnType<typeof projectLiveAutomationWrites> {
-        const track = createTrack({ devices: [fermenter, crumbs] });
+        const track = createTrack({ devices: [fermenter, crumbs, flanger] });
         return projectLiveAutomationWrites({
             ...baseInput,
             // The engine is carrying nothing on this strip: what separates the
-            // two lanes is only whether the engine has a body to carry.
+            // lanes is only whether the engine has a native automation route.
             carriedDeviceEntries: () => [],
             deviceParameterLaw: permissiveLaw,
             stripTracks: [track],
             lanes: [
                 lane({ trackId: track.id, parameterId: 'fermenter-1:filterCutoff', points: [point(0, 0.3, 'step')] }),
-                lane({ trackId: track.id, parameterId: 'crumbs-1:inputGain', points: [point(0, 0.3, 'step')] }),
+                lane({
+                    trackId: track.id,
+                    parameterId: 'crumbs-1:filterCutoff',
+                    minValue: 20,
+                    maxValue: 20000,
+                    points: [point(0, 800, 'step')],
+                }),
+                lane({ trackId: track.id, parameterId: 'flanger-1:rate', points: [point(0, 0.3, 'step')] }),
             ],
             regionStartSeconds: 0,
             regionEndSeconds: 4,
         });
     }
 
-    it('does not exclude an uncarried lane on a device the engine builds a body for', () => {
-        expect(projectBothLanes().exclusions.map((exclusion) => exclusion.subjectId)).not.toContain(
-            'lane-track-1-fermenter-1:filterCutoff'
-        );
+    it('does not exclude an uncarried lane on a device the engine builds a body or carries a sampler for', () => {
+        const excludedSubjects = projectBothLanes().exclusions.map((exclusion) => exclusion.subjectId);
+        expect(excludedSubjects).not.toContain('lane-track-1-fermenter-1:filterCutoff');
+        expect(excludedSubjects).not.toContain('lane-track-1-crumbs-1:filterCutoff');
     });
 
     it('still excludes a lane on a device the engine builds no body for', () => {
         expect(projectBothLanes().exclusions).toEqual([
             {
                 stripId: 'track-1',
-                subjectId: 'lane-track-1-crumbs-1:inputGain',
+                subjectId: 'lane-track-1-flanger-1:rate',
                 reason: 'device parameter automation has no native body yet (#3124)',
             },
         ]);
+    });
+
+    it('projects carried builtin-crumbs automation writes without exclusion', () => {
+        const track = createTrack({ devices: [crumbs] });
+        const result = projectLiveAutomationWrites({
+            ...baseInput,
+            carriedDeviceEntries: () => [{ deviceId: crumbs.id, deviceType: crumbs.type }],
+            deviceParameterLaw: permissiveLaw,
+            stripTracks: [track],
+            lanes: [
+                lane({
+                    trackId: track.id,
+                    parameterId: 'crumbs-1:filterCutoff',
+                    minValue: 20,
+                    maxValue: 20000,
+                    points: [point(0, 800, 'step')],
+                }),
+            ],
+            regionStartSeconds: 0,
+            regionEndSeconds: 4,
+        });
+
+        expect(result.exclusions).toEqual([]);
+        expect(result.entries).toEqual(
+            expect.arrayContaining([
+                {
+                    target: {
+                        kind: 'device-parameter',
+                        trackId: track.id,
+                        deviceId: crumbs.id,
+                        parameterId: 'filterCutoff',
+                    },
+                    writes: [{ shape: 'step', value: 800, time: 0 }],
+                },
+            ])
+        );
     });
 });

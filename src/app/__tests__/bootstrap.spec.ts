@@ -1974,6 +1974,12 @@ describe('bootstrap', () => {
                 'master_gain'
             );
             expect(getLevainEngineParameterNameMock).toHaveBeenCalledWith({ paramId: 'masterGain' });
+            expect(
+                getSink().nativeBuiltinParameterName({ deviceType: 'builtin-crumbs', paramId: 'filterCutoff' })
+            ).toBe('filterCutoff');
+            expect(
+                getSink().nativeBuiltinParameterName({ deviceType: 'builtin-crumbs', paramId: 'filterType' })
+            ).toBeNull();
             expect(getSink().nativeBuiltinParameterName({ deviceType: 'fermenter', paramId: 'oscEngine' })).toBeNull();
         });
 

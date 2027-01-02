@@ -64,6 +64,7 @@ import { offlineDeviceParameterLawState } from '../../repositories/offlineSchedu
 import { offlinePpqEndpointProjectorState } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { type StripAutomationDeviceEntry } from '../offlineRender/projectStripAutomationWrites';
 
+import { isCrumbsChainDevice } from './isCrumbsChainDevice';
 import { isDeviceCarriedByNativeSession } from './isDeviceCarriedByNativeSession';
 import { isNativeGlutenAutomationLeaf } from './isNativeGlutenAutomationLeaf';
 import { isNativeHostedTouchHeld } from './isNativeHostedTouchHeld';
@@ -94,7 +95,7 @@ function carriedHostedDevices(track: Track): readonly StripAutomationDeviceEntry
 function carriedBuiltinDevices(track: Track): readonly StripAutomationDeviceEntry[] {
     return track.devices.flatMap((device) => {
         if (
-            nativeBuiltinBody(device.type) !== null &&
+            (nativeBuiltinBody(device.type) !== null || isCrumbsChainDevice(device.type)) &&
             isDeviceCarriedByNativeSession(track.id, device.id, 'signal-path')
         ) {
             return [{ deviceId: device.id, deviceType: device.type }];
