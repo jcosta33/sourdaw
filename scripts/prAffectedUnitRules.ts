@@ -1,18 +1,16 @@
 import { basename } from 'node:path';
 
-import {
-    BASE_UNIT_SPEC_COST_MS,
-    MAX_SELECTED_UNIT_ESTIMATED_MS,
-    MAX_SELECTED_UNIT_SPECS,
-    compareText,
-    sortAffectedUnitReasons,
-    type AffectedUnitReason,
-} from './prAffectedUnitContract.ts';
+import { compareText, sortAffectedUnitReasons, type AffectedUnitReason } from './prAffectedUnitContract.ts';
 import { EXISTING_RUNNER_EXCLUDED_UNIT_SPECS, isV1UnitSpecPath, V1_UNIT_SPEC_ROOT } from './prAffectedUnitGraph.ts';
-import { prUnitTestDurationsMs } from './prUnitTestDurations.ts';
 import { isDocumentation } from './prValidationScope.ts';
 import { canonicalChangedRecords, normalizeDiffSummary, type ChangedRecord } from './prValidationScopeCheckout.ts';
 import { specFilePattern } from './vitestCollectionPatterns.ts';
+
+export {
+    estimateAffectedUnitCostMs,
+    estimateAffectedUnitSpecCostMs,
+    partitionAffectedUnitShards,
+} from './prAffectedUnitShards.ts';
 
 const ROOT_VITE_CONFIG_FILES = new Set([
     'vite.config.ts',
@@ -66,6 +64,7 @@ export const SELECTOR_INPUT_PATHS: ReadonlySet<string> = new Set([
     'scripts/prAffectedUnitContract.ts',
     'scripts/prAffectedUnitRules.ts',
     'scripts/prAffectedUnitManifest.ts',
+    'scripts/prAffectedUnitShards.ts',
     'scripts/prManifestDigest.ts',
     'scripts/prValidationScope.ts',
     'scripts/prValidationScopeCheckout.ts',
@@ -504,66 +503,4 @@ export function classifyAffectedUnitChanges(
         changedSources: [...changedSources].sort(compareText),
         outsideV1Reasons: sortAffectedUnitReasons(outsideV1Reasons),
     };
-}
-
-export function estimateAffectedUnitCostMs(selectedSpecs: readonly string[]): number {
-    let total = 0;
-    for (const spec of selectedSpecs) {
-        total += prUnitTestDurationsMs.get(spec) ?? BASE_UNIT_SPEC_COST_MS;
-    }
-    return total;
-}
-
-export function budgetLimitReasons(affectedSpecs: readonly string[]): AffectedUnitReason[] {
-    const reasons: AffectedUnitReason[] = [];
-    if (affectedSpecs.length > MAX_SELECTED_UNIT_SPECS) {
-        reasons.push({
-            code: 'budget-spec-count',
-            detail: `affectedCount ${affectedSpecs.length} exceeds ${MAX_SELECTED_UNIT_SPECS}`,
-        });
-    }
-    const estimatedMs = estimateAffectedUnitCostMs(affectedSpecs);
-    if (estimatedMs > MAX_SELECTED_UNIT_ESTIMATED_MS) {
-        reasons.push({
-            code: 'budget-estimated-cost',
-            detail: `affectedMs ${estimatedMs} exceeds ${MAX_SELECTED_UNIT_ESTIMATED_MS}`,
-        });
-    }
-    return reasons;
-}
-
-export function boundAffectedUnitSelection(
-    affectedSpecs: readonly string[],
-    changedSpecs: readonly string[] = []
-): {
-    selectedSpecs: string[];
-    affectedCount: number;
-    reasons: AffectedUnitReason[];
-} {
-    const complete = [...new Set(affectedSpecs)].sort(compareText);
-    const reasons = budgetLimitReasons(complete);
-    if (reasons.length === 0) {
-        return { selectedSpecs: complete, affectedCount: complete.length, reasons };
-    }
-
-    const changed = new Set(changedSpecs);
-    const prioritized = [
-        ...complete.filter((spec) => changed.has(spec)),
-        ...complete.filter((spec) => !changed.has(spec)),
-    ];
-
-    const selectedSpecs: string[] = [];
-    let estimatedMs = 0;
-    for (const spec of prioritized) {
-        const specCost = estimateAffectedUnitCostMs([spec]);
-        if (
-            selectedSpecs.length + 1 > MAX_SELECTED_UNIT_SPECS ||
-            estimatedMs + specCost > MAX_SELECTED_UNIT_ESTIMATED_MS
-        ) {
-            continue;
-        }
-        selectedSpecs.push(spec);
-        estimatedMs += specCost;
-    }
-    return { selectedSpecs: selectedSpecs.sort(compareText), affectedCount: complete.length, reasons };
 }
