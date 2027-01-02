@@ -1,4 +1,6 @@
-import '../../../__tests__/libraryBrowserMocks';
+import './libraryBrowserMocks';
+
+import { LibraryBrowser } from '../LibraryBrowser';
 
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, beforeEach, it, expect } from 'vitest';
@@ -10,8 +12,7 @@ import {
     render,
     createLibraryState,
     resetLibraryBrowserFixtures,
-} from '../../../__tests__/libraryBrowserFixtures';
-import { LibraryBrowser } from '../LibraryBrowser';
+} from './libraryBrowserFixtures';
 
 describe('LibraryBrowser', () => {
     beforeEach(resetLibraryBrowserFixtures);

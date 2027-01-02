@@ -1,4 +1,6 @@
-import '../../../__tests__/libraryBrowserMocks';
+import './libraryBrowserMocks';
+
+import { LibraryBrowser } from '../LibraryBrowser';
 
 import { useLayoutEffect } from 'react';
 
@@ -10,8 +12,7 @@ import {
     render,
     createLibraryState,
     resetLibraryBrowserFixtures,
-} from '../../../__tests__/libraryBrowserFixtures';
-import { LibraryBrowser } from '../LibraryBrowser';
+} from './libraryBrowserFixtures';
 
 function LayoutStopProbe({ onLayout }: { onLayout: () => void }): null {
     useLayoutEffect(() => {

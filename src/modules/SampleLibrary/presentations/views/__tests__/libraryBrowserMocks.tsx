@@ -1,7 +1,7 @@
 import { vi, type Mock } from 'vitest';
 
-import { type LibraryBrowser } from '../presentations/views/LibraryBrowser';
-import { type LibraryState } from '../stores/libraryStore';
+import { type LibraryBrowser } from '../LibraryBrowser';
+import { type LibraryState } from '../../../stores/libraryStore';
 
 type Preview = React.ComponentProps<typeof LibraryBrowser>['preview'];
 
@@ -35,7 +35,7 @@ type LibraryBrowserMocks = {
     >;
 };
 
-export const mocks = vi.hoisted((): LibraryBrowserMocks => ({
+const mocks = vi.hoisted((): LibraryBrowserMocks => ({
     libraryState: undefined,
     cueAvailability: 'stereo',
     executeUserAppAction: vi.fn().mockResolvedValue(undefined),
@@ -85,23 +85,25 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: mocks.notifyUser,
 }));
 
-vi.mock('../useCases/isNativeSampleLibraryRuntimeAvailable', () => ({
+vi.mock('../../../useCases/isNativeSampleLibraryRuntimeAvailable', () => ({
     isNativeSampleLibraryRuntimeAvailable: mocks.isNativeSampleLibraryRuntimeAvailable,
 }));
 
-vi.mock('../useCases/readNativeLibrarySampleFile', () => ({
+vi.mock('../../../useCases/readNativeLibrarySampleFile', () => ({
     readNativeLibrarySampleFile: mocks.readNativeLibrarySampleFile,
 }));
 
-vi.mock('../useCases/ensureFactorySampleBuffer', () => ({
+vi.mock('../../../useCases/ensureFactorySampleBuffer', () => ({
     ensureFactorySampleBuffer: mocks.ensureFactorySampleBuffer,
 }));
 
-vi.mock('../useCases/projectSpatialMap', () => ({
+vi.mock('../../../useCases/projectSpatialMap', () => ({
     projectSpatialMap: mocks.projectSpatialMap,
 }));
 
 // Canvas-based renderer — irrelevant to these assertions and not jsdom-safe.
-vi.mock('../presentations/views/SpatialMapRenderer', () => ({
+vi.mock('../SpatialMapRenderer', () => ({
     SpatialMapRenderer: () => <div data-testid="spatial-map-renderer" />,
 }));
+
+export { mocks };

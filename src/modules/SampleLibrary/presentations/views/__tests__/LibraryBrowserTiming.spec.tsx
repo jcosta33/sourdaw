@@ -1,4 +1,7 @@
-import '../../../__tests__/libraryBrowserMocks';
+import './libraryBrowserMocks';
+
+import { toBpm } from '../../../models/LibraryTypes';
+import { LibraryBrowser } from '../LibraryBrowser';
 
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { describe, beforeEach, it, expect, vi } from 'vitest';
@@ -8,9 +11,7 @@ import {
     render,
     createLibraryState,
     resetLibraryBrowserFixtures,
-} from '../../../__tests__/libraryBrowserFixtures';
-import { toBpm } from '../../../models/LibraryTypes';
-import { LibraryBrowser } from '../LibraryBrowser';
+} from './libraryBrowserFixtures';
 
 const toggleSync = () => fireEvent.click(screen.getByRole('button', { name: 'Sync to project tempo' }));
 const sourceBpmFigure = () => screen.getByRole('button', { name: /^Source BPM .*, type to change$/ });

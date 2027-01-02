@@ -1,9 +1,9 @@
 import { render as renderTestingLibrary } from '@testing-library/react';
 import { vi } from 'vitest';
 
-import { LibrarySourceBpmDraftsProvider } from '../presentations/views/LibrarySourceBpmDrafts';
-import { embeddingStore } from '../stores/embeddingStore';
-import { setSearchQuery, type LibraryState } from '../stores/libraryStore';
+import { embeddingStore } from '../../../stores/embeddingStore';
+import { setSearchQuery, type LibraryState } from '../../../stores/libraryStore';
+import { LibrarySourceBpmDraftsProvider } from '../LibrarySourceBpmDrafts';
 
 import { mocks } from './libraryBrowserMocks';
 
