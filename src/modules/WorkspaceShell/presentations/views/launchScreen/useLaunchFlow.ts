@@ -85,6 +85,7 @@ type LoadLaunchProjectInput = {
     key: string;
     name: string;
     projectId?: string;
+    ownerToken: number;
     isMounted: () => boolean;
     setRecentProjects: Dispatch<SetStateAction<RecentProject[]>>;
     setView: Dispatch<SetStateAction<LaunchView>>;
@@ -178,6 +179,7 @@ async function runLaunchProjectLoad({
     key,
     name,
     projectId,
+    ownerToken,
     isMounted,
     setRecentProjects,
     setView,
@@ -218,12 +220,60 @@ async function runLaunchProjectLoad({
             returnAfterFailedOpen({ key, name, setRecentProjects, setView, onFailed });
         }
     } finally {
-        if (!committed) {
-            setPluginSafeStartPolicy({ mode: 'normal' });
-        }
-        disarmPluginSafeStartForNextSwitch();
+        disarmPluginSafeStartForNextSwitch({ ownerToken, resetToNormal: !committed });
         void endSafeStartProjectOpen();
         onSettled();
+    }
+}
+
+async function runLaunchNewProject({
+    openWithoutPlugins,
+    setLoadingName,
+    setView,
+}: {
+    openWithoutPlugins: boolean;
+    setLoadingName: Dispatch<SetStateAction<string>>;
+    setView: Dispatch<SetStateAction<LaunchView>>;
+}): Promise<void> {
+    const ownerToken = setPluginSafeStartPolicy(openWithoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
+    setLoadingName('New Project');
+    setView('loading');
+    let created = false;
+    try {
+        created = await newProject();
+        if (!created) {
+            notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
+            setView('home');
+        }
+    } finally {
+        disarmPluginSafeStartForNextSwitch({ ownerToken, resetToNormal: !created });
+    }
+}
+
+async function runLaunchTemplate({
+    template,
+    openWithoutPlugins,
+    setLoadingName,
+    setView,
+}: {
+    template: LaunchTemplate;
+    openWithoutPlugins: boolean;
+    setLoadingName: Dispatch<SetStateAction<string>>;
+    setView: Dispatch<SetStateAction<LaunchView>>;
+}): Promise<void> {
+    const ownerToken = setPluginSafeStartPolicy(openWithoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
+    setLoadingName(template.name);
+    setView('loading');
+    await new Promise<void>((resolve) => setTimeout(resolve, 80));
+    let created = false;
+    try {
+        created = await createFromTemplate(template.id);
+        if (!created) {
+            notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
+            setView('home');
+        }
+    } finally {
+        disarmPluginSafeStartForNextSwitch({ ownerToken, resetToNormal: !created });
     }
 }
 
@@ -246,27 +296,6 @@ const useLaunchProjectActions = ({
         };
     }, []);
 
-    const startNewProject = (): void => {
-        setPluginSafeStartPolicy(openWithoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
-        setLoadingName('New Project');
-        setView('loading');
-        void (async () => {
-            let created = false;
-            try {
-                created = await newProject();
-                if (!created) {
-                    notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
-                    setView('home');
-                }
-            } finally {
-                if (!created) {
-                    setPluginSafeStartPolicy({ mode: 'normal' });
-                }
-                disarmPluginSafeStartForNextSwitch();
-            }
-        })();
-    };
-
     const openProjectByKey = (
         key: string,
         name: string,
@@ -278,7 +307,7 @@ const useLaunchProjectActions = ({
         }
         openingRef.current = true;
         const withoutPlugins = explicitWithoutPlugins || openWithoutPlugins;
-        setPluginSafeStartPolicy(withoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
+        const ownerToken = setPluginSafeStartPolicy(withoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
         setOpeningKey(key);
         setLoadingName(name);
         setView('loading');
@@ -286,6 +315,7 @@ const useLaunchProjectActions = ({
             key,
             name,
             projectId,
+            ownerToken,
             isMounted: () => mountedRef.current,
             setRecentProjects,
             setView,
@@ -299,30 +329,8 @@ const useLaunchProjectActions = ({
         });
     };
 
-    const startFromTemplate = (template: LaunchTemplate): void => {
-        setPluginSafeStartPolicy(openWithoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
-        setLoadingName(template.name);
-        setView('loading');
-        void (async () => {
-            await new Promise<void>((resolve) => setTimeout(resolve, 80));
-            let created = false;
-            try {
-                created = await createFromTemplate(template.id);
-                if (!created) {
-                    notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
-                    setView('home');
-                }
-            } finally {
-                if (!created) {
-                    setPluginSafeStartPolicy({ mode: 'normal' });
-                }
-                disarmPluginSafeStartForNextSwitch();
-            }
-        })();
-    };
-
     const handleNewProject = (): void => {
-        leaveThen(startNewProject);
+        leaveThen(() => void runLaunchNewProject({ openWithoutPlugins, setLoadingName, setView }));
     };
 
     const handleRecentProjectSelect = (entry: RecentProject, options?: { withoutPlugins?: boolean }): void => {
@@ -338,7 +346,7 @@ const useLaunchProjectActions = ({
         if (!template) {
             return;
         }
-        leaveThen(() => startFromTemplate(template));
+        leaveThen(() => void runLaunchTemplate({ template, openWithoutPlugins, setLoadingName, setView }));
     };
 
     return { handleNewProject, handleRecentProjectSelect, handleStoredProjectSelect, handleTemplateSelect };
@@ -361,9 +369,10 @@ const createLaunchDropHandler = ({
         event.preventDefault();
         event.stopPropagation();
         setIsDragOver(false);
+        let ownerToken: number | undefined;
         // The import says when it starts, so a drop it turns down never leaves this view.
         const showLoading = async (): Promise<void> => {
-            setPluginSafeStartPolicy(openWithoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
+            ownerToken = setPluginSafeStartPolicy(openWithoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
             setLoadingName('Importing files…');
             setView('loading');
             // Long enough for the wait to be painted before the import takes the main thread.
@@ -392,10 +401,9 @@ const createLaunchDropHandler = ({
                     notifyUser(`Failed to import "${fileName}"`, 'error');
                 }
             } finally {
-                if (!committed) {
-                    setPluginSafeStartPolicy({ mode: 'normal' });
+                if (ownerToken !== undefined) {
+                    disarmPluginSafeStartForNextSwitch({ ownerToken, resetToNormal: !committed });
                 }
-                disarmPluginSafeStartForNextSwitch();
             }
         })();
     };
@@ -424,7 +432,7 @@ const createLaunchDawImportHandler = ({
         }
         // The picker may stay open without resolving, so the feedback stays scoped to the button.
         setImportingDawProject(true);
-        setPluginSafeStartPolicy(openWithoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
+        const ownerToken = setPluginSafeStartPolicy(openWithoutPlugins ? { mode: 'skip-all' } : { mode: 'normal' });
         void (async () => {
             let ok = false;
             try {
@@ -436,10 +444,7 @@ const createLaunchDawImportHandler = ({
                 setView('loading');
                 setRecentProjects(getRecentProjects().slice(0, RECENT_PROJECTS_LIMIT));
             } finally {
-                if (!ok) {
-                    setPluginSafeStartPolicy({ mode: 'normal' });
-                }
-                disarmPluginSafeStartForNextSwitch();
+                disarmPluginSafeStartForNextSwitch({ ownerToken, resetToNormal: !ok });
                 setImportingDawProject(false);
             }
         })();

@@ -13,7 +13,7 @@ export async function openBootProjectWithSafeStart(input: {
     projectName?: string;
     shouldContinue: () => boolean;
 }): Promise<void> {
-    setPluginSafeStartPolicy(input.policy);
+    const ownerToken = setPluginSafeStartPolicy(input.policy);
     await beginSafeStartProjectOpen({
         projectId: input.projectId,
         projectName: input.projectName,
@@ -21,20 +21,13 @@ export async function openBootProjectWithSafeStart(input: {
     try {
         const loaded = await loadProject({ shouldContinue: input.shouldContinue });
         if (!input.shouldContinue()) {
-            setPluginSafeStartPolicy({ mode: 'normal' });
-            disarmPluginSafeStartForNextSwitch();
+            disarmPluginSafeStartForNextSwitch({ ownerToken, resetToNormal: true });
             return;
         }
-        if (loaded) {
-            disarmPluginSafeStartForNextSwitch();
-        } else {
-            setPluginSafeStartPolicy({ mode: 'normal' });
-            disarmPluginSafeStartForNextSwitch();
-        }
+        disarmPluginSafeStartForNextSwitch({ ownerToken, resetToNormal: !loaded });
         ensureTrackStrips();
     } catch (error) {
-        setPluginSafeStartPolicy({ mode: 'normal' });
-        disarmPluginSafeStartForNextSwitch();
+        disarmPluginSafeStartForNextSwitch({ ownerToken, resetToNormal: true });
         throw error;
     } finally {
         void endSafeStartProjectOpen();

@@ -229,11 +229,12 @@ describe('safe-start plugin policy and crash markers', () => {
     });
 
     it('keeps an armed safe-start policy across its own project switch and resets on the next un-armed switch', () => {
-        setPluginSafeStartPolicy({ mode: 'skip-all' });
+        const token = setPluginSafeStartPolicy({ mode: 'skip-all' });
         expect(pluginSafeStartStore.value).toEqual({
             policy: { mode: 'skip-all' },
             allowedInstanceIds: [],
             armedForNextSwitch: true,
+            ownerToken: token,
         });
 
         settleProjectSwitchPluginTeardown('refused');
@@ -241,6 +242,7 @@ describe('safe-start plugin policy and crash markers', () => {
             policy: { mode: 'skip-all' },
             allowedInstanceIds: [],
             armedForNextSwitch: true,
+            ownerToken: token,
         });
 
         settleProjectSwitchPluginTeardown('switched');
@@ -248,23 +250,65 @@ describe('safe-start plugin policy and crash markers', () => {
             policy: { mode: 'skip-all' },
             allowedInstanceIds: [],
             armedForNextSwitch: false,
+            ownerToken: token,
         });
 
         settleProjectSwitchPluginTeardown('switched');
-        expect(pluginSafeStartStore.value).toEqual(defaultPluginSafeStartState);
+        expect(pluginSafeStartStore.value).toEqual({
+            ...defaultPluginSafeStartState,
+            ownerToken: token,
+        });
     });
 
     it('disarmPluginSafeStartForNextSwitch keeps the active policy for the booted project and resets on the next switch', () => {
-        setPluginSafeStartPolicy({ mode: 'skip-all' });
+        const token = setPluginSafeStartPolicy({ mode: 'skip-all' });
 
-        disarmPluginSafeStartForNextSwitch();
+        disarmPluginSafeStartForNextSwitch({ ownerToken: token });
         expect(pluginSafeStartStore.value).toEqual({
             policy: { mode: 'skip-all' },
             allowedInstanceIds: [],
             armedForNextSwitch: false,
+            ownerToken: token,
         });
 
         settleProjectSwitchPluginTeardown('switched');
-        expect(pluginSafeStartStore.value).toEqual(defaultPluginSafeStartState);
+        expect(pluginSafeStartStore.value).toEqual({
+            ...defaultPluginSafeStartState,
+            ownerToken: token,
+        });
+    });
+
+    it('ignores stale ownerToken disarm or reset calls after a superseding policy is armed', () => {
+        const firstToken = setPluginSafeStartPolicy({ mode: 'skip-all' });
+        const secondToken = setPluginSafeStartPolicy({
+            mode: 'skip-plugins',
+            skippedPluginIds: [PLUGIN_A.id],
+            skippedPluginNames: [PLUGIN_A.name],
+        });
+        expect(secondToken).toBeGreaterThan(firstToken);
+
+        disarmPluginSafeStartForNextSwitch({ ownerToken: firstToken, resetToNormal: true });
+        expect(pluginSafeStartStore.value).toEqual({
+            policy: {
+                mode: 'skip-plugins',
+                skippedPluginIds: [PLUGIN_A.id],
+                skippedPluginNames: [PLUGIN_A.name],
+            },
+            allowedInstanceIds: [],
+            armedForNextSwitch: true,
+            ownerToken: secondToken,
+        });
+
+        disarmPluginSafeStartForNextSwitch({ ownerToken: secondToken });
+        expect(pluginSafeStartStore.value).toEqual({
+            policy: {
+                mode: 'skip-plugins',
+                skippedPluginIds: [PLUGIN_A.id],
+                skippedPluginNames: [PLUGIN_A.name],
+            },
+            allowedInstanceIds: [],
+            armedForNextSwitch: false,
+            ownerToken: secondToken,
+        });
     });
 });

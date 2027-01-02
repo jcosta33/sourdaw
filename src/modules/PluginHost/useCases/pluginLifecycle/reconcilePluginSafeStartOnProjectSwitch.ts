@@ -14,5 +14,8 @@ export function reconcilePluginSafeStartOnProjectSwitch(): void {
         });
         return;
     }
-    pluginSafeStartStore.set(defaultPluginSafeStartState);
+    pluginSafeStartStore.set({
+        ...defaultPluginSafeStartState,
+        ownerToken: current.ownerToken,
+    });
 }
