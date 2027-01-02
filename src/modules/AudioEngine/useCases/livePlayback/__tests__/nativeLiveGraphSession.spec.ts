@@ -2204,7 +2204,9 @@ describe('startNativeLiveGraphSession', () => {
             },
         ]);
         expect(detectorRolls()).toHaveLength(1);
-        expect(mocks.applyGraphCommands.mock.calls[2]?.[0]).toMatchObject({ batch: { commands: vst3DetectorCommands() } });
+        expect(mocks.applyGraphCommands.mock.calls[2]?.[0]).toMatchObject({
+            batch: { commands: vst3DetectorCommands() },
+        });
         expect(mocks.applyGraphCommands.mock.calls[3]?.[0]).toMatchObject({ batch: { commands: detectorRolls() } });
         expect(nativeClapDetectorStatusStore.value).toEqual({ routeId: VST3_DETECTOR_ROUTE.id, state: 'connected' });
     });
