@@ -12054,7 +12054,13 @@ describe('delivery author authentication', () => {
                     expect(events.at(-1)).toBe('released');
                     events.push('cleanup');
                     if (scenario === 'cleanup failure') {
-                        throw new Error('local removal refused');
+                        const error = new Error();
+                        Object.defineProperty(error, 'message', {
+                            get: () => {
+                                throw new Error('private diagnostic');
+                            },
+                        });
+                        throw error;
                     }
                 };
                 dependencies.reportCleanupFailure = (message) => events.push(message);
@@ -12077,7 +12083,7 @@ describe('delivery author authentication', () => {
                     }
                     if (scenario === 'cleanup failure') {
                         expect(events.at(-1)).toBe(
-                            'Delivery completed; local cleanup remains pending: local removal refused'
+                            'Delivery completed; local cleanup remains pending: removal failed'
                         );
                     }
                 }

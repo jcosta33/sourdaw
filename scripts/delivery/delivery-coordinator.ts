@@ -28,7 +28,6 @@ import {
     spawnRun,
 } from '../githubAppIdentity.ts';
 import { captureDeliveredLane, removeDeliveredLane } from '../lane-removal/removal.ts';
-import { sanitizeFailureReason } from '../laneRemovalOwnership.ts';
 import { fail, PR_STATE } from '../prContract.ts';
 import { type PullRequestRemoteMutationBoundary, withPullRequestMutationLock } from '../pullRequestMutationLock.ts';
 import { shellPort as trackerIssueShellPort } from '../reconcileTrackerIssue.ts';
@@ -196,8 +195,8 @@ function prepareLocalCleanup(
     }
     try {
         return { kind: 'bound', remove: dependencies.prepareCleanup(primaryRoot, snapshot) };
-    } catch (error) {
-        return { kind: 'pending', reason: sanitizeFailureReason(error) };
+    } catch {
+        return { kind: 'pending', reason: 'could not bind the delivered lane' };
     }
 }
 
@@ -254,10 +253,8 @@ function finishLocalDelivery(
     if (result.kind === 'bound') {
         try {
             result.remove();
-        } catch (error) {
-            dependencies.reportCleanupFailure?.(
-                `Delivery completed; local cleanup remains pending: ${sanitizeFailureReason(error)}`
-            );
+        } catch {
+            dependencies.reportCleanupFailure?.('Delivery completed; local cleanup remains pending: removal failed');
         }
     } else if (result.kind === 'pending') {
         dependencies.reportCleanupFailure?.(`Delivery completed; local cleanup remains pending: ${result.reason}`);
