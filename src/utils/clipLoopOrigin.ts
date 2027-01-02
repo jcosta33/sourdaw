@@ -110,6 +110,56 @@ export function resolveClipBeatOrigin(clip: ClipAudibleWindowInput | undefined |
     return Math.min(0, window.startBeat) || 0;
 }
 
+export type ClipSongGridOriginInput = Readonly<{
+    startBeat: number;
+    endBeat?: number;
+    midiOffsetBeats?: number;
+    loopEnabled?: boolean;
+    loopLength?: number;
+    loopOriginBeat?: number;
+}>;
+
+/**
+ * Song-beat offset added to a clip-relative beat to land on the song grid:
+ * the first pass's origin in playback coordinates.
+ */
+export function resolveClipSongGridOrigin(clip: ClipSongGridOriginInput | undefined | null): number {
+    if (!clip || !Number.isFinite(clip.startBeat)) {
+        return 0;
+    }
+    const midiOffsetBeats =
+        clip.midiOffsetBeats !== undefined && Number.isFinite(clip.midiOffsetBeats) ? clip.midiOffsetBeats : 0;
+    if (clip.loopEnabled === true && clip.endBeat !== undefined && Number.isFinite(clip.endBeat)) {
+        const window = resolveClipAudibleWindow({
+            startBeat: clip.startBeat,
+            endBeat: clip.endBeat,
+            midiOffsetBeats,
+            loopEnabled: true,
+            loopLength: clip.loopLength,
+            loopOriginBeat: clip.loopOriginBeat,
+        });
+        const advanceBeats = resolveClipLoopOriginAdvance({
+            startBeat: clip.startBeat,
+            loopOriginBeat: clip.loopOriginBeat,
+            loopEnabled: true,
+        });
+        if (window !== undefined && advanceBeats !== 0) {
+            const anchorGeometry = resolveClipLoopAnchorGeometry({
+                clipStartBeat: clip.startBeat,
+                midiOffsetBeats,
+                loopLengthBeats: window.windowLengthBeats,
+                loopAdvanceBeats: advanceBeats,
+            });
+            const windowOrigin =
+                anchorGeometry.headOnSeam && anchorGeometry.remainderBeats > 0
+                    ? anchorGeometry.entryOffsetBeat
+                    : window.startBeat;
+            return anchorGeometry.firstPassStartBeat - windowOrigin || 0;
+        }
+    }
+    return clip.startBeat - midiOffsetBeats || 0;
+}
+
 /**
  * The source-anchored start the occurrence index and comping resolvers stamp:
  * the anchor's start while the loop is on, the clip's own start otherwise —

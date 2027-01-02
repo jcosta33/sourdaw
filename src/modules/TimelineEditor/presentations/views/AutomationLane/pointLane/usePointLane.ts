@@ -4,7 +4,7 @@ import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
 
-import { resolveClipBeatOriginForTracks } from '../../../helpers/audibleNoteWindow';
+import { resolveClipBeatOriginForTracks, resolveClipSongGridOriginForTracks } from '../../../helpers/audibleNoteWindow';
 import { POINT_LANE_LEAD } from '../../../helpers/pianoRollConstants';
 import { type LaneCanvasHandle, useLaneCanvas } from '../../../hooks/useLaneCanvas';
 import {
@@ -51,6 +51,7 @@ const clipScrolledLead = (scroller: HTMLElement): void => {
 export const usePointLane = ({ clipId, scrollRef, beatWidth, midValue }: PointLaneOptions): PointLane => {
     const trackState = useStore<NotePropertyTrackState>(trackStore, DEFAULT_NOTE_PROPERTY_TRACK_STATE);
     const originBeat = resolveClipBeatOriginForTracks(clipId, trackState.tracks);
+    const gridOriginBeat = resolveClipSongGridOriginForTracks(clipId, trackState.tracks);
     // This paint runs on mount and on every scroll, so the clip is in place before and after the first one.
     const paintGround = (target: LaneCanvasTarget): void => {
         if (target.scrollElement) {
@@ -59,7 +60,7 @@ export const usePointLane = ({ clipId, scrollRef, beatWidth, midValue }: PointLa
         const surface = prepareLaneCanvas({ ...target, lead: POINT_LANE_LEAD });
         if (surface) {
             const midY = laneYForValue(midValue, surface.height, POINT_LANE_BOTTOM_PAD);
-            drawLaneGround({ ...surface, beatWidth, midY, originBeat });
+            drawLaneGround({ ...surface, beatWidth, midY, originBeat, gridOriginBeat });
         }
     };
     // Without a clip the lane shows a notice in place of its container.

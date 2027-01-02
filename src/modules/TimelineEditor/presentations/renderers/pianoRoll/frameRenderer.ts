@@ -3,6 +3,7 @@ import { midiStore } from '#/modules/MIDI/stores';
 import { createAttachedCanvas } from '#/utils/UI/createAttachedCanvas';
 
 import { type MidiNote } from '../../../models/MidiNoteViewTypes';
+import { resolveClipSongGridOriginForTracks } from '../../helpers/audibleNoteWindow';
 import { drawPianoRollLasso } from '../../helpers/drawPianoRollLasso';
 import { getDefaultNoteVelocity } from '../../helpers/getDefaultNoteVelocity';
 import {
@@ -198,6 +199,7 @@ type FrameSnapshot = PitchGrid & {
     openedIds: string[];
     audibleWindow: PianoRollClipWindow | undefined;
     originBeat: number;
+    gridOriginBeat: number;
     dpr: number;
     viewportWidth: number;
     targetW: number;
@@ -220,6 +222,7 @@ function buildFrameSnapshot(state: PianoRollFrameState, deps: PianoRollRendererD
     if (audibleWindow !== undefined && Number.isFinite(audibleWindow.startBeat)) {
         originBeat = Math.min(0, audibleWindow.startBeat) || 0;
     }
+    const gridOriginBeat = resolveClipSongGridOriginForTracks(props.clipId, tracks ?? []);
     const dpr = window.devicePixelRatio || 1;
     const grid = buildPitchGrid(props.scaleType, props.scaleRoot, props.isFolded, props.rowHeight);
     const scrollEl = deps.scrollRef.current;
@@ -242,6 +245,7 @@ function buildFrameSnapshot(state: PianoRollFrameState, deps: PianoRollRendererD
         openedIds,
         audibleWindow,
         originBeat,
+        gridOriginBeat,
         dpr,
         visiblePitches: grid.visiblePitches,
         pitchToRow: grid.pitchToRow,
@@ -279,7 +283,7 @@ function resolveGridDirty(
 ): GridDirtyState {
     const marginDevicePx = Math.round(snapshot.targetW * GRID_CACHE_MARGIN_RATIO);
     const cacheDeviceWidth = snapshot.targetW + marginDevicePx * 2;
-    const gridKey = `${snapshot.props.rowHeight}|${snapshot.props.beatWidth}|${snapshot.props.gridSnap}|${snapshot.props.scaleType}|${snapshot.props.scaleRoot}|${snapshot.props.isFolded}|${snapshot.targetW}|${snapshot.targetH}|${snapshot.dpr}|${snapshot.props.themeRevision}|${snapshot.originBeat}`;
+    const gridKey = `${snapshot.props.rowHeight}|${snapshot.props.beatWidth}|${snapshot.props.gridSnap}|${snapshot.props.scaleType}|${snapshot.props.scaleRoot}|${snapshot.props.isFolded}|${snapshot.targetW}|${snapshot.targetH}|${snapshot.dpr}|${snapshot.props.themeRevision}|${snapshot.originBeat}|${snapshot.gridOriginBeat}`;
     const cachedWindowStart = cache.gridWindowStartRef.current;
     const gridDirty =
         gridKey !== cache.gridCacheKeyRef.current ||
@@ -405,6 +409,7 @@ function rebuildGridCache(state: PianoRollFrameState, snapshot: FrameSnapshot, d
         rowHeight: snapshot.props.rowHeight,
         dpr: snapshot.dpr,
         originBeat: snapshot.originBeat,
+        gridOriginBeat: snapshot.gridOriginBeat,
     });
     gCtx.restore();
     cache.gridCacheKeyRef.current = dirty.gridKey;
@@ -586,6 +591,7 @@ export function renderPianoRollFrame(state: PianoRollFrameState, deps: PianoRoll
         scrollDevicePx: snapshot.scrollDevicePx,
         beatWidth: snapshot.props.beatWidth,
         originBeat: snapshot.originBeat,
+        gridOriginBeat: snapshot.gridOriginBeat,
     });
     paintFrame({ ctx, snapshot, state, deps, dirty });
 }

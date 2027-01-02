@@ -1,4 +1,4 @@
-import { type AppAction, type AppActionType } from '#/utils/handlerContract';
+import { type AppAction, type AppActionType, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type MidiNotesSnapshot } from '../../events/midiAppActions';
 import { type MidiNote } from '../../models/MidiNote';
@@ -24,6 +24,7 @@ import { midiFxNotesProjectionByActionType, noNotesProjection } from './midiFxNo
 import { projectArpeggiateNotes } from './projectArpeggiateNotes';
 import { projectMidiNoteWrite } from './projectMidiNoteWrite';
 import { projectShortMidiOverlapRemoval } from './projectShortMidiOverlapRemoval';
+import { resolveMidiClipSongGridOriginForBatch } from './resolveMidiClipSongGridOrigin';
 import { sessionLauncherNotesProjectionByActionType } from './sessionLauncherNotesProjectionByActionType';
 import { yeastNotesProjectionByActionType } from './yeastNotesProjectionByActionType';
 
@@ -88,7 +89,11 @@ function projectTransposeNotes(action: ActionOf<'transposeNotes'>, notesByClipId
     });
 }
 
-function projectQuantizeNotes(action: ActionOf<'quantizeNotes'>, notesByClipId: Record<string, MidiNote[]>): void {
+function projectQuantizeNotes(
+    action: ActionOf<'quantizeNotes'>,
+    notesByClipId: Record<string, MidiNote[]>,
+    context?: HandlerValidationContext
+): void {
     const notes = notesByClipId[action.payload.clipId];
     if (!notes) {
         return;
@@ -99,6 +104,7 @@ function projectQuantizeNotes(action: ActionOf<'quantizeNotes'>, notesByClipId: 
         strength: action.payload.strength,
         swing: action.payload.swing,
         noteIds: action.payload.noteIds,
+        gridOriginBeat: resolveMidiClipSongGridOriginForBatch(action.payload.clipId, context),
     });
 }
 
@@ -212,7 +218,11 @@ function projectRestoreClip(action: ActionOf<'restoreClip'>, notesByClipId: Reco
 
 // Every action type states how it changes the notes buckets: a new action does not compile until it does.
 const notesProjectionByActionType: {
-    readonly [Type in AppActionType]: (action: ActionOf<Type>, notesByClipId: Record<string, MidiNote[]>) => void;
+    readonly [Type in AppActionType]: (
+        action: ActionOf<Type>,
+        notesByClipId: Record<string, MidiNote[]>,
+        context?: HandlerValidationContext
+    ) => void;
 } = {
     importStemSet: noNotesProjection,
     discardImportedStemSet: noNotesProjection,
@@ -615,8 +625,12 @@ const notesProjectionByActionType: {
     removeOverdubControllers: projectRemoveOverdubControllers,
 };
 
-function lookup<Type extends AppActionType>(action: ActionOf<Type>, notesByClipId: Record<string, MidiNote[]>): void {
-    notesProjectionByActionType[action.type](action, notesByClipId);
+function lookup<Type extends AppActionType>(
+    action: ActionOf<Type>,
+    notesByClipId: Record<string, MidiNote[]>,
+    context: HandlerValidationContext
+): void {
+    notesProjectionByActionType[action.type](action, notesByClipId, context);
 }
 
 /**
@@ -630,8 +644,11 @@ export function projectMidiNotesByClipIdThroughRestores(actions: readonly AppAct
         notesByClipId[clipId] = notes.map((note) => structuredClone(note));
     }
 
-    for (const action of actions) {
-        lookup(action, notesByClipId);
+    for (let actionIndex = 0; actionIndex < actions.length; actionIndex += 1) {
+        const action = actions[actionIndex];
+        if (action) {
+            lookup(action, notesByClipId, { actions, actionIndex });
+        }
     }
 
     return notesByClipId;

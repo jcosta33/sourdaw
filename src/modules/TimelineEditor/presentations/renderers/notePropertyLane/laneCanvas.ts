@@ -59,6 +59,7 @@ type LaneGroundInput = LaneCanvas & {
     /** Lane-local y of the reference line. */
     midY: number;
     originBeat?: number;
+    gridOriginBeat?: number;
 };
 
 /** The ground of every lane: its colour, the bar and beat lines of the grid and one reference line. */
@@ -71,6 +72,7 @@ export const drawLaneGround = ({
     beatWidth,
     midY,
     originBeat = 0,
+    gridOriginBeat = 0,
 }: LaneGroundInput): void => {
     const barLine = resolveToken('--color-piano-roll-line-bar', 'rgba(255, 240, 218, 0.24)');
     const beatLine = resolveToken('--color-piano-roll-line-beat', 'rgba(255, 240, 218, 0.09)');
@@ -79,12 +81,17 @@ export const drawLaneGround = ({
     ctx.fillStyle = resolveToken('--color-piano-roll-lane', '#0a0908');
     ctx.fillRect(scrollPx, 0, viewportWidth, height);
 
-    const firstBeat = Math.floor(scrollPx / beatWidth + originBeat);
-    const lastBeat = Math.ceil((scrollPx + viewportWidth) / beatWidth + originBeat);
-    for (let beat = firstBeat; beat <= lastBeat; beat++) {
-        const isBar = ((beat % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR === 0;
+    const songOrigin = Number.isFinite(gridOriginBeat) ? gridOriginBeat : 0;
+    const firstSongBeat = Math.floor(scrollPx / beatWidth + originBeat + songOrigin);
+    const lastSongBeat = Math.ceil((scrollPx + viewportWidth) / beatWidth + originBeat + songOrigin);
+    for (let songBeat = firstSongBeat; songBeat <= lastSongBeat; songBeat++) {
+        const lineX = Math.round(beatToPianoRollX(songBeat - songOrigin, beatWidth, originBeat));
+        if (lineX < 0) {
+            continue;
+        }
+        const isBar = ((songBeat % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR === 0;
         ctx.fillStyle = isBar ? barLine : beatLine;
-        ctx.fillRect(Math.round(beatToPianoRollX(beat, beatWidth, originBeat)), 0, lineWidth, height);
+        ctx.fillRect(lineX, 0, lineWidth, height);
     }
 
     ctx.fillStyle = beatLine;

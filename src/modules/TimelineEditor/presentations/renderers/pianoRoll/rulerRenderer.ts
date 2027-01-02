@@ -20,6 +20,7 @@ type DrawBeatRulerInput = {
     /** Device pixels per CSS pixel. */
     dpr: number;
     originBeat?: number;
+    gridOriginBeat?: number;
 };
 
 /**
@@ -27,7 +28,7 @@ type DrawBeatRulerInput = {
  * caller has already translated the context to content coordinates.
  */
 export function drawBeatRuler(input: DrawBeatRulerInput): void {
-    const { ctx, startPx, widthPx, beatWidth, dpr, originBeat = 0 } = input;
+    const { ctx, startPx, widthPx, beatWidth, dpr, originBeat = 0, gridOriginBeat = 0 } = input;
     // The canvas holds whole device pixels, so its height is not always the ruler's nominal one.
     const height = toDevicePixel(RULER_HEIGHT, dpr);
     const lineWidth = resolveTimeLineWidth(dpr);
@@ -41,11 +42,15 @@ export function drawBeatRuler(input: DrawBeatRulerInput): void {
 
     // Starting at a bar line keeps a number that reaches into the slice from its left,
     // without ruling bars before the view's beat origin.
-    const minBeat = Math.floor(originBeat / BEATS_PER_BAR) * BEATS_PER_BAR || 0;
-    const firstBeat = Math.max(minBeat, Math.floor((startPx / beatWidth + originBeat) / BEATS_PER_BAR) * BEATS_PER_BAR);
-    const lastBeat = Math.ceil((startPx + widthPx) / beatWidth + originBeat);
+    const songOrigin = Number.isFinite(gridOriginBeat) ? gridOriginBeat : 0;
+    const minBeat = Math.floor((originBeat + songOrigin) / BEATS_PER_BAR) * BEATS_PER_BAR || 0;
+    const firstBeat = Math.max(
+        minBeat,
+        Math.floor((startPx / beatWidth + originBeat + songOrigin) / BEATS_PER_BAR) * BEATS_PER_BAR
+    );
+    const lastBeat = Math.ceil((startPx + widthPx) / beatWidth + originBeat + songOrigin);
     for (let beat = firstBeat; beat <= lastBeat; beat++) {
-        const x = toDevicePixel(beatToPianoRollX(beat, beatWidth, originBeat), dpr);
+        const x = toDevicePixel(beatToPianoRollX(beat - songOrigin, beatWidth, originBeat), dpr);
         const barNumber = Math.floor(beat / BEATS_PER_BAR) + 1;
         const beatInBar = ((beat % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR;
 
@@ -77,6 +82,7 @@ type PaintRulerInput = {
     scrollDevicePx: number;
     beatWidth: number;
     originBeat?: number;
+    gridOriginBeat?: number;
 };
 
 /** Repainted only for a new grid or a new horizontal offset: nothing else moves on the ruler. */
@@ -105,6 +111,7 @@ export function paintRuler(input: PaintRulerInput): void {
         beatWidth: input.beatWidth,
         dpr,
         originBeat: input.originBeat,
+        gridOriginBeat: input.gridOriginBeat,
     });
     paintedScrollRef.current = scrollDevicePx;
 }

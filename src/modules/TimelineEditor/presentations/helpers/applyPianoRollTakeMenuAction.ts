@@ -1,3 +1,4 @@
+import { trackStore } from '#/modules/Arrangement/stores';
 import { copyPianoRollNotes, getCopiedPianoRollNotes } from '#/modules/Arrangement/useCases';
 import {
     getMidiClipNotesSnapshot,
@@ -11,6 +12,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type MidiNote } from '../../models/MidiNoteViewTypes';
 
+import { resolveClipSongGridOriginForTracks } from './audibleNoteWindow';
 import { baseRowAction, executeRows, rowAction, type RowAction, type BaseRowAction } from './pianoRollTakeRowActions';
 
 type PianoRollTakeNotes = ReturnType<typeof projectPianoRollTakeNotes>;
@@ -240,12 +242,16 @@ export async function transformPianoRollTakeNotes(
         }
         return executeChangedRows(actions, label);
     }
+    const resolvedTransform =
+        transform.kind === 'quantize'
+            ? { ...transform, gridOriginBeat: resolveClipSongGridOriginForTracks(clipId, trackStore.value?.tracks ?? []) }
+            : transform;
     const selected = uniqueOccurrences(projection, selectedNoteIds);
     const localNotes = selected.map(({ owner }) => ({
         ...owner.row,
         startBeat: owner.row.startBeat - owner.sourceEntryBeat,
     }));
-    const transformed = projectMidiNoteMenuTransform(localNotes, transform);
+    const transformed = projectMidiNoteMenuTransform(localNotes, resolvedTransform);
     const actions: (RowAction | BaseRowAction)[] = [];
     for (const [index, { owner }] of selected.entries()) {
         const output = transformed[index];
@@ -255,7 +261,7 @@ export async function transformPianoRollTakeNotes(
         actions.push(rowAction(owner, editedSourceRow(owner, output)));
     }
     const baseRows = uniqueBaseRows(projection, selectedNoteIds);
-    const transformedBase = projectMidiNoteMenuTransform(baseRows, transform);
+    const transformedBase = projectMidiNoteMenuTransform(baseRows, resolvedTransform);
     for (const [index, row] of baseRows.entries()) {
         const output = transformedBase[index];
         if (!output) {

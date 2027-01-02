@@ -9,6 +9,7 @@ import { playheadPositionRef } from '#/modules/Transport/stores';
 import { ROW_HEIGHT } from '../../helpers/pianoRollConstants';
 import { createPianoRollPointedSignal } from '../../helpers/pianoRollPointedSignal';
 import { drawActiveNotes } from '../../renderers/pianoRoll/noteRenderer';
+import { cellStartAtPointer, snapToGrid } from '../pianoRollInteractions/interactionModel';
 import { usePianoRollInteractions } from '../usePianoRollInteractions';
 
 const mocks = vi.hoisted(() => {
@@ -2982,6 +2983,33 @@ describe('usePianoRollInteractions', () => {
 
             expect(mocks.removeMidiNote).toHaveBeenCalledWith('clip-3', 'over');
             expect(mocks.removeMidiNote).not.toHaveBeenCalledWith('clip-2', 'under');
+        });
+    });
+
+    describe('song-grid snapping with gridOriginBeat (#11425)', () => {
+        it('snaps absolute beats to the song grid in cellStartAtPointer and snapToGrid', () => {
+            expect(cellStartAtPointer(0.25, 0.65, 5.37)).toBeCloseTo(0.63, 10);
+            expect(snapToGrid(0.25, 0.65, 5.37)).toBeCloseTo(0.63, 10);
+        });
+
+        it('stamps a note onto the song grid beat when gridOriginBeat is 5.37', () => {
+            const { canvas } = renderRoll({
+                notes: [],
+                gridSnap: 0.25,
+                gridOriginBeat: 5.37,
+            });
+
+            // 0.65 * 40 = 26px (0.02 beats past song beat 6 -> clipBeat 0.63).
+            fireEvent.mouseDown(canvas, { clientX: 26, clientY: yForPitch(70) });
+            fireEvent.mouseUp(canvas, { clientX: 26, clientY: yForPitch(70) });
+
+            expect(mocks.addMidiNote).toHaveBeenCalledWith(
+                'clip-1',
+                70,
+                expect.closeTo(0.63, 10),
+                0.25,
+                PREFERRED_DEFAULT_VELOCITY
+            );
         });
     });
 });

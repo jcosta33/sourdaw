@@ -12,6 +12,7 @@ import { handleInvertNotes } from '../handleInvertNotes';
 import { handleQuantizeNoteLengths } from '../handleQuantizeNoteLengths';
 import { handleQuantizeNotes } from '../handleQuantizeNotes';
 import { handleRemoveShortMidiOverlaps } from '../handleRemoveShortMidiOverlaps';
+import { handleRestoreMidiClipNotes } from '../handleRestoreMidiClipNotes';
 import { handleRetrogradeNotes } from '../handleRetrogradeNotes';
 import { handleScaleAllVelocities } from '../handleScaleAllVelocities';
 import { handleSetAllVelocities } from '../handleSetAllVelocities';
@@ -300,6 +301,51 @@ describe.each(SIMPLE_CASES)('$type saved session entries', (candidate) => {
         for (const [reason, forged] of Object.entries(simpleRefusals(candidate, entry))) {
             expect(candidate.validate(forged), reason).toBe(false);
         }
+    });
+});
+
+describe('quantizeNotes song grid origin (#11425)', () => {
+    it('describes, executes, undoes/redoes, and validates quantizeNotes for an off-grid clip at startBeat 5.37', () => {
+        const offGridClipId = 'clip-offgrid';
+        addClip({
+            id: offGridClipId,
+            trackId: TRACK_ID,
+            startBeat: 5.37,
+            endBeat: 9.37,
+            name: 'Off-grid',
+            type: 'midi',
+        });
+        const before: MidiClipNoteSnapshot[] = [
+            { id: 'n-late', pitch: 60, startBeat: 0.65, duration: 0.5, velocity: 100, channel: 0 },
+        ];
+        midiStore.set({
+            probabilitySeed: 1,
+            notesByClipId: { [offGridClipId]: structuredClone(before) },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        const action: Extract<AppAction, { type: 'quantizeNotes' }> = {
+            type: 'quantizeNotes',
+            payload: { clipId: offGridClipId, gridSize: 0.25, strength: 1, swing: 0 },
+        };
+
+        const entry = describedEntry(handleQuantizeNotes, action);
+        const pair = restorePair(entry);
+        expect(pair.inverse.expectedNotes[0]?.startBeat).toBeCloseTo(0.63, 10);
+        expect(validateWith(handleQuantizeNotes, entry)).toBe(true);
+
+        expect(handleQuantizeNotes.execute(action)).toEqual({ status: 'written' });
+        expect(midiStore.value?.notesByClipId[offGridClipId]?.[0]?.startBeat).toBeCloseTo(0.63, 10);
+
+        expect(handleRestoreMidiClipNotes.execute(requireRestore(entry.inverseAction, 'inverse'))).toEqual({
+            status: 'written',
+        });
+        expect(midiStore.value?.notesByClipId[offGridClipId]).toEqual(before);
+
+        expect(handleRestoreMidiClipNotes.execute(requireRestore(entry.redoAction, 'redo'))).toEqual({
+            status: 'written',
+        });
+        expect(midiStore.value?.notesByClipId[offGridClipId]?.[0]?.startBeat).toBeCloseTo(0.63, 10);
     });
 });
 

@@ -123,4 +123,16 @@ describe('drawBeatRuler', () => {
             ['1', 104, 13],
         ]);
     });
+
+    it('labels song beats and bars at clip coordinates when gridOriginBeat is 5.37', () => {
+        const ctx = createCanvasStub();
+        const fillText = vi.spyOn(ctx, 'fillText');
+
+        drawBeatRuler({ ctx, startPx: 0, widthPx: 200, beatWidth: 48, dpr: 1, gridOriginBeat: 5.37 });
+
+        // Song beat 6 (clipBeat 0.63 -> 30.24px -> 30px) is bar 2 beat 3 ('2.3').
+        // Song beat 8 (clipBeat 2.63 -> 126.24px -> 126px) is bar 3 ('3').
+        expect(fillText).toHaveBeenCalledWith('2.3', 34, 13);
+        expect(fillText).toHaveBeenCalledWith('3', 130, 13);
+    });
 });

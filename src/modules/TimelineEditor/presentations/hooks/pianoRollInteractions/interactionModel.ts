@@ -16,7 +16,7 @@ import { quantizeMidiNoteToScale } from '#/utils/Music/MusicalScale';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type MidiNote } from '../../../models/MidiNoteViewTypes';
-import { resolveClipBeatOriginForTracks } from '../../helpers/audibleNoteWindow';
+import { resolveClipBeatOriginForTracks, resolveClipSongGridOriginForTracks } from '../../helpers/audibleNoteWindow';
 import { editPianoRollTakeNote, insertPianoRollTakeNote } from '../../helpers/editPianoRollTakeNote';
 import {
     type DragState,
@@ -68,6 +68,7 @@ export type PianoRollInteractionArgs = {
     /** A9: which clip receives newly drawn notes */
     focusedClipId?: string;
     originBeat?: number;
+    gridOriginBeat?: number;
     beatWidth: number;
     rowHeight: number;
     gridSnap: number;
@@ -238,6 +239,16 @@ export function resolveInteractionClipFloor(
     return resolveClipBeatOriginForTracks(ownerClipId, trackStore.value?.tracks ?? []);
 }
 
+export function resolveInteractionSongGridOrigin(
+    args: Pick<PianoRollInteractionArgs, 'clipId' | 'gridOriginBeat'>,
+    ownerClipId: string
+): number {
+    if (ownerClipId === args.clipId && args.gridOriginBeat !== undefined) {
+        return args.gridOriginBeat;
+    }
+    return resolveClipSongGridOriginForTracks(ownerClipId, trackStore.value?.tracks ?? []);
+}
+
 /**
  * Whole-clip note snapshot for undo closures: complete note objects — id and
  * every optional performance field — detached from the store array. Undo must
@@ -356,11 +367,12 @@ export function dropStampIfRulerHeldPointer(
     }
 }
 
-export function snapToGrid(gridSnap: number, value: number): number {
+export function snapToGrid(gridSnap: number, value: number, gridOriginBeat = 0): number {
     if (gridSnap <= 0) {
         return value;
     }
-    return Math.round(value / gridSnap) * gridSnap || 0;
+    const origin = Number.isFinite(gridOriginBeat) ? gridOriginBeat : 0;
+    return Math.round((value + origin) / gridSnap) * gridSnap - origin || 0;
 }
 
 /**
@@ -370,11 +382,12 @@ export function snapToGrid(gridSnap: number, value: number): number {
  * note in the next cell. The epsilon keeps a pointer exactly on a grid
  * line (0.3 / 0.1 is 2.9999999999999996) in the cell that starts there.
  */
-export function cellStartAtPointer(gridSnap: number, value: number): number {
+export function cellStartAtPointer(gridSnap: number, value: number, gridOriginBeat = 0): number {
     if (gridSnap <= 0) {
         return value;
     }
-    return Math.floor(value / gridSnap + 1e-9) * gridSnap || 0;
+    const origin = Number.isFinite(gridOriginBeat) ? gridOriginBeat : 0;
+    return Math.floor((value + origin) / gridSnap + 1e-9) * gridSnap - origin || 0;
 }
 
 /**

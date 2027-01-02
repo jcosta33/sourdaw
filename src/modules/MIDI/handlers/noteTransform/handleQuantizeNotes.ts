@@ -4,6 +4,10 @@ import { type AppAction, type HandlerNoopContext, type HandlerValidationContext 
 import { type MidiNote } from '../../models/MidiNote';
 import { quantizeMidiNotes } from '../../transformers/quantizeMidiNotes';
 import { quantizeNotes } from '../../useCases/midiNoteTransforms/quantizeNotes';
+import {
+    resolveMidiClipSongGridOrigin,
+    resolveMidiClipSongGridOriginForBatch,
+} from '../../useCases/midiNoteTransforms/resolveMidiClipSongGridOrigin';
 import { getWritableMidiClipReplayGuardForBatch } from '../getWritableMidiClipReplayGuard';
 
 import { isMidiNoteTransformSessionEntry } from './isMidiNoteTransformSessionEntry';
@@ -11,13 +15,18 @@ import { prepareMidiNoteTransformUndo } from './prepareMidiNoteTransformUndo';
 
 type QuantizeNotesAction = Extract<AppAction, { type: 'quantizeNotes' }>;
 
-function transformQuantizeNotes(action: QuantizeNotesAction, notes: readonly MidiNote[]): MidiNote[] {
+function transformQuantizeNotes(
+    action: QuantizeNotesAction,
+    notes: readonly MidiNote[],
+    gridOriginBeat: number
+): MidiNote[] {
     return quantizeMidiNotes({
         notes,
         gridSize: action.payload.gridSize,
         strength: action.payload.strength,
         swing: action.payload.swing,
         noteIds: action.payload.noteIds,
+        gridOriginBeat,
     });
 }
 
@@ -48,11 +57,12 @@ function findQuantizeNotesRefusal(action: QuantizeNotesAction, context?: Handler
 function prepareQuantizeNotes(action: QuantizeNotesAction, context?: HandlerValidationContext | HandlerNoopContext) {
     const label =
         action.payload.noteIds && action.payload.noteIds.length > 0 ? 'Quantize selected notes' : 'Quantize notes';
+    const gridOriginBeat = resolveMidiClipSongGridOriginForBatch(action.payload.clipId, context);
     return prepareMidiNoteTransformUndo({
         context,
         clipId: action.payload.clipId,
         label,
-        transform: (notes) => transformQuantizeNotes(action, notes),
+        transform: (notes) => transformQuantizeNotes(action, notes, gridOriginBeat),
     });
 }
 
@@ -91,10 +101,11 @@ export const handleQuantizeNotes = createHandler<'quantizeNotes'>({
         if (action.type !== 'quantizeNotes') {
             return false;
         }
+        const gridOriginBeat = resolveMidiClipSongGridOrigin(action.payload.clipId);
         return isMidiNoteTransformSessionEntry({
             entry,
             clipId: action.payload.clipId,
-            transform: (notes) => transformQuantizeNotes(action, notes),
+            transform: (notes) => transformQuantizeNotes(action, notes, gridOriginBeat),
         });
     },
     canReportConflict: true,
