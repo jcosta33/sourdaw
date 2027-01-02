@@ -57,25 +57,21 @@ function get_route_values(value: unknown): unknown[] | null {
     return record.routes;
 }
 
+const ROUTE_STRING_FIELDS = ['id', 'sourceTrackId', 'targetTrackId', 'targetDeviceId', 'targetParameterId'] as const;
+
+function has_valid_route_tap(record: Record<string, unknown>): boolean {
+    return !Object.hasOwn(record, 'tap') || record.tap === undefined || isSidechainTapPoint(record.tap);
+}
+
 function is_valid_sidechain_route(value: unknown): value is SidechainRoute {
-    return (
-        value !== null &&
-        typeof value === 'object' &&
-        'id' in value &&
-        typeof value.id === 'string' &&
-        'sourceTrackId' in value &&
-        typeof value.sourceTrackId === 'string' &&
-        'targetTrackId' in value &&
-        typeof value.targetTrackId === 'string' &&
-        'targetDeviceId' in value &&
-        typeof value.targetDeviceId === 'string' &&
-        'targetParameterId' in value &&
-        typeof value.targetParameterId === 'string' &&
-        'gain' in value &&
-        typeof value.gain === 'number' &&
-        Number.isFinite(value.gain) &&
-        (!('tap' in value) || value.tap === undefined || isSidechainTapPoint(value.tap))
-    );
+    const record = get_record(value);
+    if (!record) {
+        return false;
+    }
+    if (!ROUTE_STRING_FIELDS.every((field) => typeof record[field] === 'string')) {
+        return false;
+    }
+    return typeof record.gain === 'number' && Number.isFinite(record.gain) && has_valid_route_tap(record);
 }
 
 function normalize_sidechain_route(route: SidechainRoute): SidechainRoute {

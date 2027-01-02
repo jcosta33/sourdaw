@@ -1,4 +1,4 @@
-import { getTrackEligibility, trackStore } from '#/modules/Arrangement/stores';
+import { getTrackEligibility, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { wireSidechainRoute } from '#/modules/AudioEngine/useCases';
 import { wouldCreateRoutingCycle } from '#/utils/routingCycle';
 
@@ -18,27 +18,41 @@ export type AddSidechainRouteOptions = {
     tap?: SidechainTapPoint;
 };
 
+function resolveAddSidechainOptions(targetParameterIdOrOptions: string | AddSidechainRouteOptions): {
+    targetParameterId: string;
+    tap: SidechainTapPoint;
+} {
+    if (typeof targetParameterIdOrOptions === 'string') {
+        return { targetParameterId: targetParameterIdOrOptions, tap: DEFAULT_SIDECHAIN_TAP };
+    }
+    return {
+        targetParameterId: targetParameterIdOrOptions.targetParameterId ?? 'threshold',
+        tap: targetParameterIdOrOptions.tap ?? DEFAULT_SIDECHAIN_TAP,
+    };
+}
+
+function areSidechainEndpointsEligible(
+    tracks: readonly Track[] | undefined,
+    sourceTrackId: string,
+    targetTrackId: string
+): boolean {
+    const sourceTrack = tracks?.find((track) => track.id === sourceTrackId);
+    const targetTrack = tracks?.find((track) => track.id === targetTrackId);
+    if (!sourceTrack || !getTrackEligibility(sourceTrack.kind).acceptsRoutingEndpoint) {
+        return false;
+    }
+    return Boolean(targetTrack && getTrackEligibility(targetTrack.kind).acceptsRoutingEndpoint);
+}
+
 export function addSidechainRoute(
     sourceTrackId: string,
     targetTrackId: string,
     targetDeviceId: string,
     targetParameterIdOrOptions: string | AddSidechainRouteOptions = 'threshold'
 ): boolean {
-    let targetParameterId: string;
-    let tap = DEFAULT_SIDECHAIN_TAP;
-    if (typeof targetParameterIdOrOptions === 'string') {
-        targetParameterId = targetParameterIdOrOptions;
-    } else {
-        targetParameterId = targetParameterIdOrOptions.targetParameterId ?? 'threshold';
-        tap = targetParameterIdOrOptions.tap ?? DEFAULT_SIDECHAIN_TAP;
-    }
+    const { targetParameterId, tap } = resolveAddSidechainOptions(targetParameterIdOrOptions);
     const tracks = trackStore.value?.tracks;
-    const sourceTrack = tracks?.find((track) => track.id === sourceTrackId);
-    const targetTrack = tracks?.find((track) => track.id === targetTrackId);
-    if (!sourceTrack || !getTrackEligibility(sourceTrack.kind).acceptsRoutingEndpoint) {
-        return false;
-    }
-    if (!targetTrack || !getTrackEligibility(targetTrack.kind).acceptsRoutingEndpoint) {
+    if (!areSidechainEndpointsEligible(tracks, sourceTrackId, targetTrackId)) {
         return false;
     }
 
