@@ -174,6 +174,14 @@ function readClip(clipId: string): Clip | undefined {
     return trackStore.value?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === clipId);
 }
 
+function readTracks(): Track[] {
+    const tracks = trackStore.value?.tracks;
+    if (!tracks) {
+        throw new Error('Expected trackStore to be initialized');
+    }
+    return tracks;
+}
+
 async function pressShortcutAndAwait(desc: KeyDescriptor): Promise<void> {
     const index = actionHarness.opens.length;
     const handled = handleKeydown(desc);
@@ -291,7 +299,7 @@ describe('time-range keyboard shortcut write protection and dispatch integration
             marqueeSelection: { startBeat: 4, endBeat: 8, trackIds: ['track-1'] },
         });
         flushAutomergeStorageWrites();
-        const beforeTracks = structuredClone(trackStore.value!.tracks);
+        const beforeTracks = structuredClone(readTracks());
 
         await pressShortcutAndAwait(INSERT_SILENCE_KEY);
 
@@ -318,7 +326,7 @@ describe('time-range keyboard shortcut write protection and dispatch integration
             marqueeSelection: { startBeat: 4, endBeat: 8, trackIds: ['track-1'] },
         });
         flushAutomergeStorageWrites();
-        const beforeTracks = structuredClone(trackStore.value!.tracks);
+        const beforeTracks = structuredClone(readTracks());
 
         await pressShortcutAndAwait(INSERT_SILENCE_KEY);
 
@@ -349,7 +357,7 @@ describe('time-range keyboard shortcut write protection and dispatch integration
             marqueeSelection: { startBeat: 4, endBeat: 8, trackIds: ['track-open'] },
         });
         flushAutomergeStorageWrites();
-        const beforeTracks = structuredClone(trackStore.value!.tracks);
+        const beforeTracks = structuredClone(readTracks());
 
         await pressShortcutAndAwait(INSERT_SILENCE_KEY);
 
@@ -436,17 +444,22 @@ describe('time-range keyboard shortcut write protection and dispatch integration
     ])(
         'refuses $shortcutName when protected by $caseName, moving or splitting nothing',
         async ({ desc, buildTracks, expectedFragment }) => {
+            const tracks = buildTracks();
+            const firstTrack = tracks[0];
+            if (!firstTrack) {
+                throw new Error('Expected at least one track');
+            }
             trackStore.set({
-                tracks: buildTracks(),
+                tracks,
                 selectedTrackId: 'track-1',
                 ghostClips: [],
             });
             clipSelectionStore.set({
                 ...defaultClipSelectionState,
-                marqueeSelection: { startBeat: 4, endBeat: 8, trackIds: [trackStore.value!.tracks[0]!.id] },
+                marqueeSelection: { startBeat: 4, endBeat: 8, trackIds: [firstTrack.id] },
             });
             flushAutomergeStorageWrites();
-            const beforeTracks = structuredClone(trackStore.value!.tracks);
+            const beforeTracks = structuredClone(readTracks());
 
             await pressShortcutAndAwait(desc);
 
@@ -482,30 +495,27 @@ describe('time-range keyboard shortcut write protection and dispatch integration
                 ],
                 expectedFragment: 'Track "Frozen Selected" is frozen',
             },
-        ])(
-            'refuses mod+Backspace when marquee targets $label',
-            async ({ buildTracks, expectedFragment }) => {
-                trackStore.set({
-                    tracks: buildTracks(),
-                    selectedTrackId: 'track-selected',
-                    ghostClips: [],
-                });
-                clipSelectionStore.set({
-                    ...defaultClipSelectionState,
-                    marqueeSelection: { startBeat: 4, endBeat: 8, trackIds: ['track-selected'] },
-                });
-                flushAutomergeStorageWrites();
-                const beforeTracks = structuredClone(trackStore.value!.tracks);
+        ])('refuses mod+Backspace when marquee targets $label', async ({ buildTracks, expectedFragment }) => {
+            trackStore.set({
+                tracks: buildTracks(),
+                selectedTrackId: 'track-selected',
+                ghostClips: [],
+            });
+            clipSelectionStore.set({
+                ...defaultClipSelectionState,
+                marqueeSelection: { startBeat: 4, endBeat: 8, trackIds: ['track-selected'] },
+            });
+            flushAutomergeStorageWrites();
+            const beforeTracks = structuredClone(readTracks());
 
-                await pressShortcutAndAwait(DELETE_TIME_RANGE_KEY);
+            await pressShortcutAndAwait(DELETE_TIME_RANGE_KEY);
 
-                expect(trackStore.value?.tracks).toEqual(beforeTracks);
-                expect(undoDepth()).toBe(0);
-                expect(notifications).toHaveLength(1);
-                expect(notifications[0]?.level).toBe('warning');
-                expect(notifications[0]?.message).toContain(expectedFragment);
-            }
-        );
+            expect(trackStore.value?.tracks).toEqual(beforeTracks);
+            expect(undoDepth()).toBe(0);
+            expect(notifications).toHaveLength(1);
+            expect(notifications[0]?.level).toBe('warning');
+            expect(notifications[0]?.message).toContain(expectedFragment);
+        });
 
         it('succeeds on mod+Backspace when a locked clip sits on an unselected track while global mod+shift+i refuses', async () => {
             const openClip = createClip('open-span', 'track-open', 0, 12, { name: 'Open Span' });
@@ -526,7 +536,7 @@ describe('time-range keyboard shortcut write protection and dispatch integration
                 marqueeSelection: { startBeat: 4, endBeat: 8, trackIds: ['track-open'] },
             });
             flushAutomergeStorageWrites();
-            const beforeTracks = structuredClone(trackStore.value!.tracks);
+            const beforeTracks = structuredClone(readTracks());
 
             await pressShortcutAndAwait(INSERT_SILENCE_KEY);
 
@@ -565,7 +575,7 @@ describe('time-range keyboard shortcut write protection and dispatch integration
         });
         macroStore.set({ macros: [], recording: true, currentRecording: [] });
         flushAutomergeStorageWrites();
-        const beforeTracks = structuredClone(trackStore.value!.tracks);
+        const beforeTracks = structuredClone(readTracks());
 
         await pressShortcutAndAwait(INSERT_SILENCE_KEY);
 
@@ -576,7 +586,7 @@ describe('time-range keyboard shortcut write protection and dispatch integration
             [8, 14],
         ]);
         expect(afterClips.every((clip) => clip.audioBufferId === 'buf-insert-test')).toBe(true);
-        const afterTracks = structuredClone(trackStore.value!.tracks);
+        const afterTracks = structuredClone(readTracks());
 
         expect(macroStore.value?.currentRecording).toEqual([
             { type: 'insertTime', payload: { atBeat: 4, durationBeats: 4 } },
@@ -611,7 +621,7 @@ describe('time-range keyboard shortcut write protection and dispatch integration
         });
         macroStore.set({ macros: [], recording: true, currentRecording: [] });
         flushAutomergeStorageWrites();
-        const beforeTracks = structuredClone(trackStore.value!.tracks);
+        const beforeTracks = structuredClone(readTracks());
 
         await pressShortcutAndAwait(DUPLICATE_TIME_RANGE_KEY);
 
@@ -623,7 +633,7 @@ describe('time-range keyboard shortcut write protection and dispatch integration
             [8, 12],
         ]);
         expect(afterClips.every((clip) => clip.audioBufferId === 'buf-dup-test')).toBe(true);
-        const afterTracks = structuredClone(trackStore.value!.tracks);
+        const afterTracks = structuredClone(readTracks());
 
         expect(macroStore.value?.currentRecording).toEqual([
             expect.objectContaining({
