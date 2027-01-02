@@ -6,7 +6,7 @@ import { searchSamples } from '#/modules/SampleLibrary/useCases';
 
 import { type BrowserSearchTab } from './buildSearchSections';
 
-function isCrossKindSearchActive({
+export function isCrossKindSearchActive({
     shownView,
     isLibraryFolders,
     stackLength,
