@@ -23,10 +23,7 @@ import { ensureTrackStrips, isTransportIdle } from '#/modules/Transport/useCases
 import { readCommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { projectOriginalMediaPort } from '../../ports/projectOriginalMediaPort';
-import {
-    projectDirectoryBinding,
-    type ProjectDirectoryBinding,
-} from '../../repositories/project/projectDirectoryBinding';
+import { type ProjectDirectoryBinding } from '../../repositories/project/projectDirectoryBinding';
 import { setOpenProjectAudioArrivesFromSession } from '../../stores/projectAudioArrival';
 import { type ProjectLoadFailureState } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
@@ -45,22 +42,23 @@ import { markProjectDurabilityPending } from './helpers/markProjectDurabilityPen
 import { migrateLoadedLegacyVcaGroups } from './helpers/migrateLoadedLegacyVcaGroups';
 import { prepareBrowserAudioWithFolderFallback } from './helpers/prepareBrowserAudioWithFolderFallback';
 import { type OutgoingProjectDisposition } from './helpers/replaceCrdtProjectWithTransportStopped';
+import { resolveBootDirectory } from './helpers/resolveBootDirectory';
 import { resetModuleStoresToDefault } from './helpers/resetModuleStoresToDefault';
 import { runProjectLoadTransaction, type ProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { settleBootFolderLink } from './helpers/settleBootFolderLink';
 import { stopActiveAutoSave } from './helpers/stopActiveAutoSave';
 import { verifyAudioBufferReferences } from './helpers/verifyAudioBufferReferences';
 import { migrateActiveProjectIdentity } from './migrateActiveProjectIdentity';
-import { prepareProjectDirectoryRead, type PreparedProjectDirectoryRead } from './projectDirectoryRead';
+import { type PreparedProjectDirectoryRead } from './projectDirectoryRead';
 import { readProjectIdentityTransitionDependencies } from './readProjectIdentityTransitionDependencies';
 import { whenProjectIdentityTransitionDependenciesConfigured } from './whenProjectIdentityTransitionDependenciesConfigured';
-
-const { loadProjectDirectoryBinding } = projectDirectoryBinding;
 
 type LoadProjectInput = {
     directory?: PreparedProjectDirectoryRead;
     transaction?: ProjectLoadTransaction;
     explicit?: boolean;
+    bootDirectoryMode?: 'default' | 'browser-copy';
+    bootDirectoryPermissionMode?: 'read' | 'readwrite';
     /** `discard` when the user chose to leave the outgoing project without saving. */
     outgoingProject?: OutgoingProjectDisposition;
     shouldProceed?: () => boolean;
@@ -135,20 +133,6 @@ function publishPostSwitchFailure(directory: PreparedProjectDirectoryRead | unde
         return;
     }
     reportProjectLoadFailure(buildPostSwitchFailure(directory));
-}
-
-async function resolveBootDirectory(
-    canActivate: () => boolean
-): Promise<{ binding: ProjectDirectoryBinding | null; directory: PreparedProjectDirectoryRead | undefined }> {
-    if (typeof window.showDirectoryPicker !== 'function') {
-        return { binding: null, directory: undefined };
-    }
-    const binding = await loadProjectDirectoryBinding('last');
-    if (!binding || !canActivate()) {
-        return { binding: null, directory: undefined };
-    }
-    const directory = await prepareProjectDirectoryRead(binding, canActivate);
-    return { binding, directory };
 }
 
 type HydrateLoadedProjectInput = {
@@ -399,6 +383,8 @@ export async function loadProject({
     directory: providedDirectory,
     transaction: providedTransaction,
     explicit = false,
+    bootDirectoryMode = 'default',
+    bootDirectoryPermissionMode,
     outgoingProject,
     shouldProceed,
     shouldContinue = () => true,
@@ -422,10 +408,18 @@ export async function loadProject({
     let directory = providedDirectory;
     let bootBinding: ProjectDirectoryBinding | null = null;
     try {
-        if (!directory && !explicit) {
-            const resolved = await resolveBootDirectory(canActivate);
-            bootBinding = resolved.binding;
-            directory = resolved.directory;
+        if (!directory && !explicit && bootDirectoryMode !== 'browser-copy') {
+            const resolved = await resolveBootDirectory({
+                canActivate,
+                ...(bootDirectoryPermissionMode ? { permissionMode: bootDirectoryPermissionMode } : {}),
+            });
+            if (resolved.status === 'aborted' || resolved.status === 'failed') {
+                return false;
+            }
+            if (resolved.status === 'ready') {
+                bootBinding = resolved.binding;
+                directory = resolved.directory;
+            }
         }
     } catch (error) {
         if (!canActivate()) {

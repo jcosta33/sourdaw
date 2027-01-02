@@ -28,6 +28,12 @@ type ProjectLoadFailureOverlayProps = {
     recoveringBackup?: boolean;
     recoveryError?: string | null;
     onRecoverFromBackup?: () => void;
+    canReconnectFolder?: boolean;
+    canOpenBrowserCopy?: boolean;
+    reconnectingFolder?: boolean;
+    openingBrowserCopy?: boolean;
+    onReconnectFolder?: () => void;
+    onOpenBrowserCopy?: () => void;
 };
 
 function formatRecoveryNote(backup: RecoveryBackupSummary): string {
@@ -37,7 +43,26 @@ function formatRecoveryNote(backup: RecoveryBackupSummary): string {
     return `Your saved projects were not modified. A verified backup from ${timestamp} (${size}, ${location}) is available.`;
 }
 
-function resolveFailureNote(canRecover: boolean, recoveryBackup: RecoveryBackupSummary | null): string {
+function resolveFailureNote({
+    showReconnectFolder,
+    showOpenBrowserCopy,
+    canRecover,
+    recoveryBackup,
+}: {
+    showReconnectFolder: boolean;
+    showOpenBrowserCopy: boolean;
+    canRecover: boolean;
+    recoveryBackup: RecoveryBackupSummary | null;
+}): string {
+    if (showReconnectFolder && showOpenBrowserCopy) {
+        return 'Your saved projects were not modified. Reconnect the folder to reopen it, or open the copy kept in this browser.';
+    }
+    if (showReconnectFolder) {
+        return 'Your saved projects were not modified. Reconnect the folder to reopen this project.';
+    }
+    if (showOpenBrowserCopy) {
+        return 'Your saved projects were not modified. You can open the copy kept in this browser while the folder is unavailable.';
+    }
     if (canRecover && recoveryBackup !== null) {
         return formatRecoveryNote(recoveryBackup);
     }
@@ -61,49 +86,104 @@ function keepFocusInside(event: ReactKeyboardEvent<HTMLDivElement>): void {
 }
 
 type ProjectLoadFailureActionsProps = {
+    showReconnectFolder: boolean;
+    showOpenBrowserCopy: boolean;
     canRecover: boolean;
+    reconnectingFolder: boolean;
+    openingBrowserCopy: boolean;
     recoveringBackup: boolean;
     recoveryError: string | null;
+    onReconnectFolder?: () => void;
+    onOpenBrowserCopy?: () => void;
     onRecoverFromBackup?: () => void;
     onReload: () => void;
     reloadRef: RefObject<HTMLButtonElement | null>;
 };
 
 const ProjectLoadFailureActions = ({
+    showReconnectFolder,
+    showOpenBrowserCopy,
     canRecover,
+    reconnectingFolder,
+    openingBrowserCopy,
     recoveringBackup,
     recoveryError,
+    onReconnectFolder,
+    onOpenBrowserCopy,
     onRecoverFromBackup,
     onReload,
     reloadRef,
-}: ProjectLoadFailureActionsProps): ReactElement => (
-    <>
-        {canRecover && onRecoverFromBackup ? (
+}: ProjectLoadFailureActionsProps): ReactElement => {
+    const busy = recoveringBackup || reconnectingFolder || openingBrowserCopy;
+    const hasPrimaryRecoveryAction = showReconnectFolder || showOpenBrowserCopy || canRecover;
+
+    return (
+        <>
+            {showReconnectFolder && onReconnectFolder ? (
+                <Button
+                    variant="primary"
+                    size="lg"
+                    type="button"
+                    aria-disabled={busy}
+                    aria-busy={reconnectingFolder}
+                    onClick={() => {
+                        if (!busy) {
+                            onReconnectFolder();
+                        }
+                    }}
+                >
+                    Reconnect folder
+                </Button>
+            ) : null}
+            {showOpenBrowserCopy && onOpenBrowserCopy ? (
+                <Button
+                    variant={showReconnectFolder ? 'default' : 'primary'}
+                    size="lg"
+                    type="button"
+                    aria-disabled={busy}
+                    aria-busy={openingBrowserCopy}
+                    onClick={() => {
+                        if (!busy) {
+                            onOpenBrowserCopy();
+                        }
+                    }}
+                >
+                    Open browser copy
+                </Button>
+            ) : null}
+            {canRecover && onRecoverFromBackup ? (
+                <Button
+                    variant={showReconnectFolder || showOpenBrowserCopy ? 'default' : 'primary'}
+                    size="lg"
+                    type="button"
+                    aria-disabled={busy}
+                    aria-busy={recoveringBackup}
+                    onClick={() => {
+                        if (!busy) {
+                            onRecoverFromBackup();
+                        }
+                    }}
+                >
+                    Open Newest Backup as Copy
+                </Button>
+            ) : null}
             <Button
-                variant="primary"
+                variant={hasPrimaryRecoveryAction ? 'default' : 'primary'}
                 size="lg"
+                ref={reloadRef}
                 type="button"
-                aria-disabled={recoveringBackup}
-                aria-busy={recoveringBackup}
-                onClick={() => {
-                    if (!recoveringBackup) {
-                        onRecoverFromBackup();
-                    }
-                }}
+                onClick={onReload}
             >
-                Open Newest Backup as Copy
+                Reload
             </Button>
-        ) : null}
-        <Button variant={canRecover ? 'default' : 'primary'} size="lg" ref={reloadRef} type="button" onClick={onReload}>
-            Reload
-        </Button>
-        {recoveryError ? (
-            <p role="alert" className="basis-full text-center text-caption text-state-danger">
-                {recoveryError}
-            </p>
-        ) : null}
-    </>
-);
+            {recoveryError ? (
+                <p role="alert" className="basis-full text-center text-caption text-state-danger">
+                    {recoveryError}
+                </p>
+            ) : null}
+        </>
+    );
+};
 
 /**
  * Shown when a project open destroyed the previous session and could not put a
@@ -125,6 +205,12 @@ export const ProjectLoadFailureOverlay = ({
     recoveringBackup = false,
     recoveryError = null,
     onRecoverFromBackup,
+    canReconnectFolder = false,
+    canOpenBrowserCopy = false,
+    reconnectingFolder = false,
+    openingBrowserCopy = false,
+    onReconnectFolder,
+    onOpenBrowserCopy,
 }: ProjectLoadFailureOverlayProps): ReactElement => {
     const reloadRef = useRef<HTMLButtonElement>(null);
     useModalSurface(true);
@@ -137,8 +223,15 @@ export const ProjectLoadFailureOverlay = ({
         reloadRef.current?.focus();
     }, []);
 
+    const showReconnectFolder = canReconnectFolder && onReconnectFolder !== undefined;
+    const showOpenBrowserCopy = canOpenBrowserCopy && onOpenBrowserCopy !== undefined;
     const canRecover = recoveryBackup !== null && onRecoverFromBackup !== undefined;
-    const note = resolveFailureNote(canRecover, recoveryBackup);
+    const note = resolveFailureNote({
+        showReconnectFolder,
+        showOpenBrowserCopy,
+        canRecover,
+        recoveryBackup,
+    });
 
     return (
         <Stack
@@ -158,9 +251,15 @@ export const ProjectLoadFailureOverlay = ({
                 titleStrip={titleStrip}
                 actions={
                     <ProjectLoadFailureActions
+                        showReconnectFolder={showReconnectFolder}
+                        showOpenBrowserCopy={showOpenBrowserCopy}
                         canRecover={canRecover}
+                        reconnectingFolder={reconnectingFolder}
+                        openingBrowserCopy={openingBrowserCopy}
                         recoveringBackup={recoveringBackup}
                         recoveryError={recoveryError}
+                        onReconnectFolder={onReconnectFolder}
+                        onOpenBrowserCopy={onOpenBrowserCopy}
                         onRecoverFromBackup={onRecoverFromBackup}
                         onReload={onReload}
                         reloadRef={reloadRef}

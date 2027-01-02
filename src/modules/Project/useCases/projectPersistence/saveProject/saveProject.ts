@@ -17,6 +17,7 @@ import { getRecentProjects } from '../../recentProjects/helpers';
 import { exportProjectFile } from '../fileIO/exportProjectFile';
 import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
 import { staleJoinIdentityCleanup } from '../helpers/clearStaleJoinIdentity';
+import { pausedProjectDirectoryWrites } from '../helpers/pausedProjectDirectoryWrites';
 import { savedProjectWitness } from '../helpers/savedProjectWitness';
 import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
 import { migrateActiveProjectIdentity } from '../migrateActiveProjectIdentity';
@@ -102,6 +103,25 @@ function applyLockedSnapshotResult(
             });
         }
         return false;
+    }
+
+    if (folderOutcome === 'folder-writes-paused') {
+        projectStore.set({
+            ...latest,
+            dirty: !context.everyPluginCaptured || pluginStateEditCount.read() !== context.pluginEditsAtCapture,
+            identityPersistencePending: false,
+        });
+        unsavedClosedTakes.markSavedThrough(context.settledTakesAtSnapshot);
+        if (canNotifyFolderFailure(context.outgoing, context.isCurrent)) {
+            folderSaveFailureNotice.reportFolderWritesPaused({
+                projectId: context.projectId,
+                sessionIdentity: context.sessionIdentity,
+                folderName: pausedProjectDirectoryWrites.getPausedFolderName(context.projectId),
+                explicitUserSave: context.explicitUserSave,
+                downloadCopy: exportProjectFile,
+            });
+        }
+        return true;
     }
 
     folderSaveFailureNotice.clear(context.sessionIdentity);
@@ -337,6 +357,9 @@ function requestProjectFolderSelection(forceFolderSelection = false): Promise<Fi
     }
     const project = projectStore.value;
     if (!project) {
+        return null;
+    }
+    if (!forceFolderSelection && project.projectId && pausedProjectDirectoryWrites.isPaused(project.projectId)) {
         return null;
     }
     const existing = resolveExistingFolderSelection(project.projectId, forceFolderSelection);

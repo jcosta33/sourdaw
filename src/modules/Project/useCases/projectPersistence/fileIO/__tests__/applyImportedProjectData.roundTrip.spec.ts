@@ -225,6 +225,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     isNewerDocumentVersionError: vi.fn(() => false),
     prepareExternalProjectDocument: vi.fn(),
     compareStoredProjectWithExternal: vi.fn(),
+    inspectStoredProjectCopy: vi.fn(() => Promise.resolve({ status: 'unavailable' as const })),
     mutateCrdtDoc: vi.fn(),
     persistCrdtProject,
     beginBranchSession: vi.fn(),

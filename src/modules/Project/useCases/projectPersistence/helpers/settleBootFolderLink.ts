@@ -9,6 +9,9 @@ import { pinnedProjectBackups } from '../../projectBackups/pinnedProjectBackups'
 import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
 import { type PreparedProjectDirectoryRead } from '../projectDirectoryRead';
 
+import { pausedProjectDirectoryWrites } from './pausedProjectDirectoryWrites';
+import { pendingStartupFolderBinding } from './pendingStartupFolderBinding';
+
 const { detachProjectDirectoryLinks, forgetProjectDirectoryRootForSession, rememberProjectDirectoryRoot } =
     projectDirectoryBinding;
 
@@ -90,6 +93,8 @@ export async function settleBootFolderLink({
         // The durable bookmark already owns this folder; a later Save uses it
         // instead of asking for the folder again.
         rememberProjectDirectoryRoot(bootBinding.projectId, bootBinding.root);
+        pausedProjectDirectoryWrites.resume(bootBinding.projectId);
+        pendingStartupFolderBinding.clear();
     }
 
     if (preservedBrowserBackupId) {

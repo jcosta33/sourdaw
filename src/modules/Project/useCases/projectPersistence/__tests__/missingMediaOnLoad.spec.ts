@@ -125,6 +125,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     compareStoredProjectWithExternal: vi.fn(() => {
         throw new Error('Unexpected directory comparison in this fixture');
     }),
+    inspectStoredProjectCopy: vi.fn(() => Promise.resolve({ status: 'unavailable' as const })),
     inspectCheckpointRootMedia: vi.fn(() => {
         throw new Error('Unexpected backup media inspection in this fixture');
     }),

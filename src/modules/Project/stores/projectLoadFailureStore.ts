@@ -17,6 +17,14 @@ import { createStore } from '#/infra/store/createStore';
  *
  * Transient and session-scoped: never persisted, never projected into the CRDT.
  */
+export type ProjectStartupFolderFailureReason = 'permission-needed' | 'folder-missing' | 'folder-damaged';
+
+export type ProjectStartupFolderFailure = {
+    reason: ProjectStartupFolderFailureReason;
+    folderName: string;
+    hasUsableBrowserCopy: boolean;
+};
+
 export type ProjectLoadFailureState = {
     /** What the user is told. */
     message: string;
@@ -24,6 +32,8 @@ export type ProjectLoadFailureState = {
     projectName: string;
     /** Canonical ID of the failed project, when known, for automatic backup recovery. */
     projectId?: string;
+    /** Set when startup could not reopen the project's remembered folder. */
+    startupFolder?: ProjectStartupFolderFailure;
 };
 
 export const projectLoadFailureStore = createStore<ProjectLoadFailureState | null>({
