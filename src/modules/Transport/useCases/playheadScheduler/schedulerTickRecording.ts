@@ -272,6 +272,10 @@ function createAudioPunchAdmission(
         captureClock.bind(recClip.id);
     }
     const captureAnchor = audioCaptureAnchorFor({ runtime, tick, recClip, nativeEntry, mixLatencySeconds });
+    const alreadyNotifiedPrearmFailure = punchAudioPrearm.wasAlreadyNotifiedFailure(
+        track.id,
+        track.inputId ?? null
+    );
     return {
         trackId: track.id,
         inputId: track.inputId,
@@ -281,6 +285,7 @@ function createAudioPunchAdmission(
         captureClock,
         captureAnchor,
         recordingStopsAtAdmission: recordingLifecycle.recordingStopCount,
+        alreadyNotifiedPrearmFailure,
     };
 }
 
@@ -312,7 +317,7 @@ function handleAudioAdmissionFailed(punchSession: PunchSession, admission: Audio
         if (!ownsAudioCapture(punchSession.captureClocks, admission.captureClock)) {
             return;
         }
-        if (!stoppedByMusician) {
+        if (!stoppedByMusician && !admission.alreadyNotifiedPrearmFailure) {
             notifyUser('Punch-in recording failed to start — the take was discarded.', 'error');
         }
         retireUnstartedPunchCapture(admission.recClip);

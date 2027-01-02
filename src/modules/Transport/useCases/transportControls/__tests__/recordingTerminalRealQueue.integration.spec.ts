@@ -114,6 +114,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     cacheAudioBuffer: mocks.cacheAudioBuffer,
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: mocks.stopAudioRecording,
+    prepareAudioRecording: vi.fn(() => Promise.resolve(true)),
+    armPreparedAudioRecordingStart: vi.fn(() => true),
+    releasePreparedAudioRecording: vi.fn(),
 }));
 vi.mock('../startPlayback', () => ({ startPlayback: mocks.startPlayback }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));

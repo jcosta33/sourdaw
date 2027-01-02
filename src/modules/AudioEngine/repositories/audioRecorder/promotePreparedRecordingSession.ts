@@ -84,7 +84,10 @@ function dispatchPreparedActivationStart(input: {
     }
 }
 
-function createSessionFromPrepared(input: PromotePreparedInput, initialStatus: 'starting' | 'recording'): {
+function createSessionFromPrepared(
+    input: PromotePreparedInput,
+    initialStatus: 'starting' | 'recording'
+): {
     session: RecordingSession;
     recordingNode: AudioWorkletNode;
     recordingWorker: Worker;

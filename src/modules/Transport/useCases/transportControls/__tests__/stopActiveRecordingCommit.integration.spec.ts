@@ -151,6 +151,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getMixLatencySeconds: mocks.getMixLatencySeconds,
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: mocks.stopAudioRecording,
+    prepareAudioRecording: vi.fn(() => Promise.resolve(true)),
+    armPreparedAudioRecordingStart: vi.fn(() => true),
+    releasePreparedAudioRecording: vi.fn(),
 }));
 vi.mock('../startPlayback', () => ({
     startPlayback: async (onRoll?: (contextSeconds: number, beat: number) => void) => {

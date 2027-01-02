@@ -36,6 +36,7 @@ export type PunchAudioTrackAdmission = {
         latencySeconds: number;
     } | null;
     recordingStopsAtAdmission: number;
+    alreadyNotifiedPrearmFailure?: boolean;
 };
 
 function ownsAudioCapture(
@@ -206,6 +207,41 @@ function buildRecordedPunchedClip(
     return recordedClip;
 }
 
+function computePunchedTimingContext(input: {
+    changes: readonly TempoChange[];
+    tempo: number;
+    admission: PunchAudioTrackAdmission;
+    recClip: RecordingClip;
+    occurrence: { songSeconds: number; contextSeconds: number };
+    bufferDuration: number;
+    sampleZeroContextSeconds: number;
+    partial?: PartialInfo;
+}): {
+    finalizedClip: RecordingClip;
+    effectiveChanges: readonly TempoChange[];
+    effectiveTempo: number;
+    mediaOriginSeconds: number;
+    lastGoodEndBeat: number;
+    endBeat: number | undefined;
+} {
+    const { recClip, admission, occurrence, changes, tempo, bufferDuration, sampleZeroContextSeconds, partial } = input;
+    const liveClip = trackStore.value?.tracks.flatMap((time) => time.clips).find((clip) => clip.id === recClip.id);
+    const finalizedClip = liveClip ?? recClip;
+    const tempoSnapshot = admission.captureClock.relocation?.tempoSnapshot;
+    const effectiveChanges = tempoSnapshot?.changes ?? changes;
+    const effectiveTempo = tempoSnapshot?.defaultTempo ?? tempo;
+    const mediaOriginSeconds =
+        occurrence.songSeconds + sampleZeroContextSeconds - occurrence.contextSeconds - admission.latencySeconds;
+    const lastGoodEndBeat = beatAtSecondsFromAnchor(
+        effectiveChanges,
+        0,
+        mediaOriginSeconds + bufferDuration,
+        effectiveTempo
+    );
+    const endBeat = resolvePunchedEndBeat(finalizedClip, lastGoodEndBeat, partial);
+    return { finalizedClip, effectiveChanges, effectiveTempo, mediaOriginSeconds, lastGoodEndBeat, endBeat };
+}
+
 function finalizePunchedAudioClip(input: {
     changes: readonly TempoChange[];
     tempo: number;
@@ -230,8 +266,6 @@ function finalizePunchedAudioClip(input: {
         takeHold,
         partial,
     } = input;
-    const liveClip = trackStore.value?.tracks.flatMap((time) => time.clips).find((clip) => clip.id === recClip.id);
-    const finalizedClip = liveClip ?? recClip;
     const occurrence = admission.captureClock.relocation ?? admission.captureAnchor;
     function ownsCapture(): boolean {
         return ownsAudioCapture(captureClocks, admission.captureClock);
@@ -240,18 +274,17 @@ function finalizePunchedAudioClip(input: {
         commitUndatedPunchTake({ recClip, bufferId, buffer, changes, tempo, ownsCapture, takeHold, partial });
         return;
     }
-    const tempoSnapshot = admission.captureClock.relocation?.tempoSnapshot;
-    const effectiveChanges = tempoSnapshot?.changes ?? changes;
-    const effectiveTempo = tempoSnapshot?.defaultTempo ?? tempo;
-    const mediaOriginSeconds =
-        occurrence.songSeconds + sampleZeroContextSeconds - occurrence.contextSeconds - admission.latencySeconds;
-    const lastGoodEndBeat = beatAtSecondsFromAnchor(
-        effectiveChanges,
-        0,
-        mediaOriginSeconds + buffer.duration,
-        effectiveTempo
-    );
-    const endBeat = resolvePunchedEndBeat(finalizedClip, lastGoodEndBeat, partial);
+    const { finalizedClip, effectiveChanges, effectiveTempo, mediaOriginSeconds, lastGoodEndBeat, endBeat } =
+        computePunchedTimingContext({
+            changes,
+            tempo,
+            admission,
+            recClip,
+            occurrence,
+            bufferDuration: buffer.duration,
+            sampleZeroContextSeconds,
+            partial,
+        });
     const startBeat = resolvePunchedStartBeat({
         effectiveChanges,
         effectiveTempo,

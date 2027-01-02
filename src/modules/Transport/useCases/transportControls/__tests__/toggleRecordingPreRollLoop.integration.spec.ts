@@ -122,6 +122,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     cacheAudioBuffer: mocks.cacheAudioBuffer,
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: vi.fn(() => Promise.resolve()),
+    prepareAudioRecording: vi.fn(() => Promise.resolve(true)),
+    armPreparedAudioRecordingStart: vi.fn(() => true),
+    releasePreparedAudioRecording: vi.fn(),
     getCompensationDelay: () => 0,
 }));
 vi.mock('../startPlayback', () => ({

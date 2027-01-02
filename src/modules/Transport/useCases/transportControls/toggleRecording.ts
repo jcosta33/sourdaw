@@ -347,10 +347,9 @@ async function settleActualRecordingStart(input: {
 
     if (countInStartFrame !== undefined) {
         const started = await finishRecordingStart();
-        for (let index = 0; index < captureOwners.length; index++) {
-            const owner = captureOwners[index];
+        for (const [index, owner] of captureOwners.entries()) {
             const startPromise = recordingStarts[index];
-            if (owner && startPromise) {
+            if (startPromise !== undefined) {
                 settleCountInTrackStartInBackground({
                     owner,
                     startPromise,

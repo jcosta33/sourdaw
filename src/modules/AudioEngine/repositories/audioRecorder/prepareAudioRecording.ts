@@ -28,9 +28,7 @@ type PrepareAudioRecording = (
 ) => Promise<boolean>;
 
 type WorkerPrepMessage =
-    | { type: 'ready' }
-    | { type: 'partial'; reason?: string; message?: string }
-    | { type: 'error'; message: string };
+    { type: 'ready' } | { type: 'partial'; reason?: string; message?: string } | { type: 'error'; message: string };
 
 function isPreparedSessionOwned(prepared: PreparedRecordingSession, trackId: string): boolean {
     const inMap = preparedSessions.get(trackId) === prepared;

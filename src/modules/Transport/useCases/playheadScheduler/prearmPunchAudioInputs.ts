@@ -12,6 +12,7 @@ import { secondsBetweenBeats } from '../../models/TempoMap';
 import { transportStore } from '../../stores/transportStore';
 import { isPunchRegionArmed } from '../transportControls/isPunchRegionArmed';
 import { isTakeTargetTrack } from '../transportControls/isTakeTargetTrack';
+import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
 import { opensPunchIn } from './opensPunchIn';
 import { schedulerSession } from './schedulerSession';
@@ -60,6 +61,7 @@ function startTrackPreparation(trackId: string, inputId: string | null, generati
         return;
     }
     const attempt = Symbol('punch-prepare-attempt');
+    const stopsAtPrepare = recordingLifecycle.recordingStopCount;
     preparedTrackInputs.set(trackId, inputId);
     preparedAttemptTokens.set(trackId, attempt);
     void Promise.resolve(prepareAudioRecording(trackId, inputId)).then(
@@ -83,7 +85,9 @@ function startTrackPreparation(trackId: string, inputId: string | null, generati
             preparedAttemptTokens.delete(trackId);
             failedTrackInputs.set(trackId, inputId);
             logger.error(new Error(`Punch-in audio input failed to prepare on track ${trackId}`, { cause: error }));
-            notifyUser('Punch-in audio input failed to prepare. Check the selected audio input.', 'error');
+            if (recordingLifecycle.recordingStopCount === stopsAtPrepare) {
+                notifyUser('Punch-in audio input failed to prepare. Check the selected audio input.', 'error');
+            }
         }
     );
 }
@@ -107,10 +111,7 @@ function isPunchInAhead(current: SchedulerTickContext['current'], punchScanBeat:
     );
 }
 
-function releaseStaleArmedTracks(
-    armedAudioTracks: ReturnType<typeof readArmedAudioTracks>,
-    generation: number
-): void {
+function releaseStaleArmedTracks(armedAudioTracks: ReturnType<typeof readArmedAudioTracks>, generation: number): void {
     for (const track of armedAudioTracks) {
         if (!armedTrackIds.has(track.id)) {
             continue;
@@ -123,10 +124,7 @@ function releaseStaleArmedTracks(
     }
 }
 
-function armTracksInLookahead(
-    armedAudioTracks: ReturnType<typeof readArmedAudioTracks>,
-    startFrame: number
-): void {
+function armTracksInLookahead(armedAudioTracks: ReturnType<typeof readArmedAudioTracks>, startFrame: number): void {
     for (const track of armedAudioTracks) {
         if (!preparedTrackInputs.has(track.id)) {
             continue;
@@ -224,9 +222,14 @@ function prepareNextLoopPass(): void {
     }
 }
 
+function wasAlreadyNotifiedFailure(trackId: string, inputId: string | null): boolean {
+    return failedTrackInputs.get(trackId) === (inputId ?? null);
+}
+
 export const punchAudioPrearm = {
     reconcile,
     consumeTrack,
     prepareNextLoopPass,
+    wasAlreadyNotifiedFailure,
     clear,
 };
