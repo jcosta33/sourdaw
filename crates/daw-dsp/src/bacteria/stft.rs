@@ -96,7 +96,9 @@ impl StftProcessor {
     }
 
     pub fn with_hop_phase_offset(fft_size: usize, hop_phase_offset: usize) -> Self {
-        let fft_size = fft_size.clamp(HOP_DIVISOR, MAX_FFT_SIZE).next_power_of_two();
+        let fft_size = fft_size
+            .clamp(HOP_DIVISOR, MAX_FFT_SIZE)
+            .next_power_of_two();
         let hop_size = fft_size / HOP_DIVISOR;
         let offset = hop_phase_offset % hop_size;
         let half = fft_size / 2 + 1;
@@ -694,8 +696,7 @@ mod tests {
             }
             let x = if n < freeze_at {
                 let t = n as f32 / 48_000.0;
-                let harm = (2.0 * PI * 220.0 * t).sin() * 0.4
-                    + (2.0 * PI * 660.0 * t).sin() * 0.25;
+                let harm = (2.0 * PI * 220.0 * t).sin() * 0.4 + (2.0 * PI * 660.0 * t).sin() * 0.25;
                 let transient = if n % 1700 < 16 { 0.35 } else { 0.0 };
                 harm + transient
             } else {
@@ -797,17 +798,16 @@ mod tests {
                 "offset {offset}: first hop fired at wrong sample"
             );
             assert!(!rendered.is_empty());
-            let (arrival, amplitude) = rendered
-                .iter()
-                .enumerate()
-                .skip(IMPULSE_AT)
-                .fold((0usize, 0.0_f32), |(best_i, best_v), (i, &v)| {
+            let (arrival, amplitude) = rendered.iter().enumerate().skip(IMPULSE_AT).fold(
+                (0usize, 0.0_f32),
+                |(best_i, best_v), (i, &v)| {
                     if v.abs() > best_v.abs() {
                         (i, v)
                     } else {
                         (best_i, best_v)
                     }
-                });
+                },
+            );
             assert_eq!(
                 arrival - IMPULSE_AT,
                 FFT_SIZE,
@@ -825,17 +825,16 @@ mod tests {
                 .map(|index| stft.process_sample(if index == IMPULSE_AT { 1.0 } else { 0.0 }))
                 .collect();
             assert!(!post_reset.is_empty());
-            let (reset_arrival, reset_amp) = post_reset
-                .iter()
-                .enumerate()
-                .skip(IMPULSE_AT)
-                .fold((0usize, 0.0_f32), |(best_i, best_v), (i, &v)| {
+            let (reset_arrival, reset_amp) = post_reset.iter().enumerate().skip(IMPULSE_AT).fold(
+                (0usize, 0.0_f32),
+                |(best_i, best_v), (i, &v)| {
                     if v.abs() > best_v.abs() {
                         (i, v)
                     } else {
                         (best_i, best_v)
                     }
-                });
+                },
+            );
             assert_eq!(reset_arrival - IMPULSE_AT, FFT_SIZE);
             assert!((reset_amp - 1.0).abs() < 0.01);
         }
