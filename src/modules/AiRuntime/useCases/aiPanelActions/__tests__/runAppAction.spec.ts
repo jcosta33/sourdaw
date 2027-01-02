@@ -38,7 +38,8 @@ function create_unknown_internal_replay_action(): RunAppActionInput {
     return action;
 }
 
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     commitRedoInverseCapture: vi.fn(),

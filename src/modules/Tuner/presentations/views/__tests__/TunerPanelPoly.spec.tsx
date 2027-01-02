@@ -18,9 +18,11 @@ const { resolveEligibleDeviceWriteTarget } = vi.hoisted(() => ({
         vi.fn<(deviceId: string) => { status: 'eligible'; trackId: string; deviceId: string }>(),
 }));
 
-vi.mock('#/modules/Arrangement/stores', async () => {
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     const { createStore } = await import('#/infra/store/createStore');
     return {
+        ...actual,
         trackStore: createStore<{ tracks: [] }>({ initialData: { tracks: [] } }),
         resolveEligibleClipWriteTarget: vi.fn<
             typeof import('#/modules/Arrangement/stores').resolveEligibleClipWriteTarget

@@ -25,7 +25,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     renderOffline: mocks.renderOffline,
 }));
 
-vi.mock('#/modules/CrdtDocument/useCases', () => ({
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
     captureProjectRevision: mocks.captureProjectRevision,
     captureProjectRootIdentity: vi.fn(() => 'fixture-root'),
     getCrdtDoc: vi.fn(),
