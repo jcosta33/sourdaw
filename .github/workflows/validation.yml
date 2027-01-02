@@ -926,7 +926,29 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
+        id: boundaries-checkout
+        timeout-minutes: 4
+        continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: http.lowSpeedLimit
+          GIT_CONFIG_VALUE_0: "1000"
+          GIT_CONFIG_KEY_1: http.lowSpeedTime
+          GIT_CONFIG_VALUE_1: "60"
+        with:
+          persist-credentials: false
+
+      - name: Retry stalled checkout
+        if: steps.boundaries-checkout.outcome == 'failure'
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: http.lowSpeedLimit
+          GIT_CONFIG_VALUE_0: "1000"
+          GIT_CONFIG_KEY_1: http.lowSpeedTime
+          GIT_CONFIG_VALUE_1: "60"
         with:
           persist-credentials: false
 
@@ -964,7 +986,29 @@ jobs:
       outcome: ${{ steps.plan.outputs.outcome }}
     steps:
       - name: Checkout
+        id: affected-unit-checkout
+        timeout-minutes: 4
+        continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: http.lowSpeedLimit
+          GIT_CONFIG_VALUE_0: "1000"
+          GIT_CONFIG_KEY_1: http.lowSpeedTime
+          GIT_CONFIG_VALUE_1: "60"
+        with:
+          persist-credentials: false
+
+      - name: Retry stalled checkout
+        if: steps.affected-unit-checkout.outcome == 'failure'
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: http.lowSpeedLimit
+          GIT_CONFIG_VALUE_0: "1000"
+          GIT_CONFIG_KEY_1: http.lowSpeedTime
+          GIT_CONFIG_VALUE_1: "60"
         with:
           persist-credentials: false
 
@@ -1022,7 +1066,27 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout
+        id: rust-checkout
+        timeout-minutes: 4
+        continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: http.lowSpeedLimit
+          GIT_CONFIG_VALUE_0: "1000"
+          GIT_CONFIG_KEY_1: http.lowSpeedTime
+          GIT_CONFIG_VALUE_1: "60"
+
+      - name: Retry stalled checkout
+        if: steps.rust-checkout.outcome == 'failure'
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: http.lowSpeedLimit
+          GIT_CONFIG_VALUE_0: "1000"
+          GIT_CONFIG_KEY_1: http.lowSpeedTime
+          GIT_CONFIG_VALUE_1: "60"
 
       # Verify the selected native pnpm before exposing its executable.
       # Keep setup ahead of Node's pnpm store cache; use npm/pnpm acquisition
@@ -1113,7 +1177,29 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout
+        id: native-linux-checkout
+        timeout-minutes: 4
+        continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: http.lowSpeedLimit
+          GIT_CONFIG_VALUE_0: "1000"
+          GIT_CONFIG_KEY_1: http.lowSpeedTime
+          GIT_CONFIG_VALUE_1: "60"
+        with:
+          persist-credentials: false
+
+      - name: Retry stalled checkout
+        if: steps.native-linux-checkout.outcome == 'failure'
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: http.lowSpeedLimit
+          GIT_CONFIG_VALUE_0: "1000"
+          GIT_CONFIG_KEY_1: http.lowSpeedTime
+          GIT_CONFIG_VALUE_1: "60"
         with:
           persist-credentials: false
 
@@ -1288,7 +1374,35 @@ jobs:
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - name: Checkout trusted scanner
+        id: trusted-scanner-checkout
+        timeout-minutes: 1
+        continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: http.lowSpeedLimit
+          GIT_CONFIG_VALUE_0: "1000"
+          GIT_CONFIG_KEY_1: http.lowSpeedTime
+          GIT_CONFIG_VALUE_1: "60"
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted-scanner
+          persist-credentials: false
+          sparse-checkout: |
+            /.gitleaks.toml
+            /.gitleaksignore
+          sparse-checkout-cone-mode: false
+
+      - name: Retry stalled trusted scanner checkout
+        if: steps.trusted-scanner-checkout.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: http.lowSpeedLimit
+          GIT_CONFIG_VALUE_0: "1000"
+          GIT_CONFIG_KEY_1: http.lowSpeedTime
+          GIT_CONFIG_VALUE_1: "60"
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           path: trusted-scanner
@@ -1327,8 +1441,9 @@ jobs:
       # The retry re-enters the pinned action as a fresh step, which removes
       # stale locks from a canceled attempt and reinitializes an unusable
       # workspace. A failed retry is blocking; every later step keeps the
-      # default success() condition. The 18-minute job budget covers 4 + 4
-      # minutes for both checkout attempts and 4 + 4 minutes for both base
+      # default success() condition. The 18-minute job budget covers 1 + 1
+      # minutes for both trusted-scanner checkout attempts, 4 + 4 minutes for
+      # both scan-target checkout attempts, and 4 + 4 minutes for both base
       # fetch attempts.
       - name: Retry stalled scan target checkout
         if: steps.scan-target-checkout.outcome == 'failure'
@@ -1607,7 +1722,29 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
+        id: checkpoint-checkout
+        timeout-minutes: 2
+        continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: http.lowSpeedLimit
+          GIT_CONFIG_VALUE_0: "1000"
+          GIT_CONFIG_KEY_1: http.lowSpeedTime
+          GIT_CONFIG_VALUE_1: "60"
+        with:
+          persist-credentials: false
+
+      - name: Retry stalled checkout
+        if: steps.checkpoint-checkout.outcome == 'failure'
+        timeout-minutes: 2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: http.lowSpeedLimit
+          GIT_CONFIG_VALUE_0: "1000"
+          GIT_CONFIG_KEY_1: http.lowSpeedTime
+          GIT_CONFIG_VALUE_1: "60"
         with:
           persist-credentials: false
 
