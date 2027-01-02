@@ -198,7 +198,8 @@ function installAudioContextShims(saved: SavedGlobal[]): void {
 
     // Pure Node runtimes without AudioWorkletNode must stay on the OfflineAudioContext fallback path;
     // test environments that install an incomplete AudioContext get the stub.
-    if (Reflect.get(globalThis, 'AudioContext') !== undefined) {
+    const existingAudioContext: unknown = Reflect.get(globalThis, 'AudioContext');
+    if (existingAudioContext !== undefined) {
         saveAndSetGlobal(saved, 'AudioContext', StubAudioContext);
     }
 }
