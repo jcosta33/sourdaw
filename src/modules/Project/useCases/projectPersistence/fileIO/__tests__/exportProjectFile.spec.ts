@@ -30,7 +30,7 @@ const NOT_READY = 'Project not exported — it is still loading. Try again in a 
 const LOAD_FAILED = 'Project not exported — it did not load completely. Reload and try again.';
 const NEEDS_REPAIR = 'Project not exported — the project needs repair first.';
 const OPENED_ELSEWHERE = 'Project not exported — another project or branch was opened before the file was ready.';
-const TOO_LARGE = 'Project not exported — it holds too much audio for one project file.';
+const TOO_LARGE = 'Project not exported — it holds too much audio for one project file. Save to a project folder instead.';
 const FAILED = 'Failed to export project';
 
 const successMessage = (fileName: string): string => `Project exported to "${fileName}". ${SETLIST_SENTENCE}`;
@@ -654,6 +654,193 @@ describe('exportProjectFile', () => {
             cause: tooLarge,
         });
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(TOO_LARGE, 'error');
+    });
+
+    it('reports project total size, browser 2 GiB limit, largest recording, and folder option on in-memory download limit', async () => {
+        const track: Track = {
+            id: 'track-main',
+            name: 'Guitars',
+            kind: 'audio',
+            muted: false,
+            soloed: false,
+            armed: false,
+            gain: 0.8,
+            pan: 0,
+            color: '#fff',
+            clips: [
+                {
+                    id: 'clip-small',
+                    trackId: 'track-main',
+                    name: 'Click',
+                    startBeat: 0,
+                    endBeat: 4,
+                    type: 'audio',
+                    audioBufferId: 'buf-small',
+                    fadeInBeats: 0,
+                    fadeOutBeats: 0,
+                    gain: 1,
+                    color: '#fff',
+                    locked: false,
+                    muted: false,
+                },
+                {
+                    id: 'clip-large',
+                    trackId: 'track-main',
+                    name: 'Guitar Lead',
+                    startBeat: 0,
+                    endBeat: 120,
+                    type: 'audio',
+                    audioBufferId: 'buf-large',
+                    fadeInBeats: 0,
+                    fadeOutBeats: 0,
+                    gain: 1,
+                    color: '#fff',
+                    locked: false,
+                    muted: false,
+                },
+            ],
+            devices: [],
+            sends: [],
+            midiFx: [],
+            frozen: false,
+            freezeState: { status: 'unfrozen' },
+            parentId: null,
+            collapsed: false,
+            inputMonitoring: 'auto',
+            hidden: false,
+            disabled: false,
+            height: 80,
+            outputId: 'master',
+            automationMode: 'read',
+            groupId: null,
+            soloSafe: false,
+            notes: '',
+            inputId: null,
+            activeAlternativeId: 'alt',
+            alternatives: [{ id: 'alt', name: 'Alternative 1', clips: [] }],
+            vcaGroupId: null,
+            midiOutputTrackId: null,
+            followChordTrack: false,
+        };
+        trackStoreMock.value = { tracks: [track] };
+        // Put the smaller buffer first to ensure selection picks largest by bytes, not order.
+        audioRuntime.exportBuffers.mockResolvedValueOnce({
+            'buf-small': {
+                sampleRate: 48_000,
+                numberOfChannels: 1,
+                length: 48_000 * 10,
+                readChannelSlice: () => new Float32Array(0),
+            },
+            'buf-large': {
+                sampleRate: 48_000,
+                numberOfChannels: 2,
+                length: 48_000 * 25 * 60,
+                readChannelSlice: () => new Float32Array(0),
+            },
+            'buf-medium': {
+                sampleRate: 48_000,
+                numberOfChannels: 2,
+                length: 48_000 * 60,
+                readChannelSlice: () => new Float32Array(0),
+            },
+        });
+        const limitBytes = 2 * 1024 * 1024 * 1024;
+        vi.mocked(downloadProjectFile).mockRejectedValueOnce(
+            new ProjectFileTooLargeError('exceeds 2 GiB', {
+                reason: 'in-memory-download',
+                limitBytes,
+            })
+        );
+
+        await expect(exportProjectFile()).resolves.toBe('refused');
+
+        expect(notifyUser).toHaveBeenCalledTimes(1);
+        const [message, level] = vi.mocked(notifyUser).mock.calls[0]!;
+        expect(level).toBe('error');
+        expect(message).toContain('2 GiB');
+        expect(message).toContain('Guitar Lead');
+        expect(message).toContain('25 min');
+        expect(message).toContain('549.3 MiB');
+        expect(message).toContain('573.1 MiB');
+        expect(message).not.toContain('Click');
+        expect(message).toContain('Save to a project folder instead.');
+    });
+
+    it.each([
+        Object.assign(new Error('No space left on device'), { code: 'ENOSPC' }),
+        Object.assign(new Error('The quota has been exceeded'), { name: 'QuotaExceededError' }),
+    ])('reports total size, largest recording, and folder option on storage space error (%s)', async (diskError) => {
+        const track: Track = {
+            id: 'track-rec',
+            name: 'Vocals',
+            kind: 'audio',
+            muted: false,
+            soloed: false,
+            armed: false,
+            gain: 0.8,
+            pan: 0,
+            color: '#fff',
+            clips: [
+                {
+                    id: 'clip-vocal',
+                    trackId: 'track-rec',
+                    name: 'Chorus Vocal',
+                    startBeat: 0,
+                    endBeat: 16,
+                    type: 'audio',
+                    audioBufferId: 'buf-vocal',
+                    fadeInBeats: 0,
+                    fadeOutBeats: 0,
+                    gain: 1,
+                    color: '#fff',
+                    locked: false,
+                    muted: false,
+                },
+            ],
+            devices: [],
+            sends: [],
+            midiFx: [],
+            frozen: false,
+            freezeState: { status: 'unfrozen' },
+            parentId: null,
+            collapsed: false,
+            inputMonitoring: 'auto',
+            hidden: false,
+            disabled: false,
+            height: 80,
+            outputId: 'master',
+            automationMode: 'read',
+            groupId: null,
+            soloSafe: false,
+            notes: '',
+            inputId: null,
+            activeAlternativeId: 'alt',
+            alternatives: [{ id: 'alt', name: 'Alternative 1', clips: [] }],
+            vcaGroupId: null,
+            midiOutputTrackId: null,
+            followChordTrack: false,
+        };
+        trackStoreMock.value = { tracks: [track] };
+        audioRuntime.exportBuffers.mockResolvedValueOnce({
+            'buf-vocal': {
+                sampleRate: 48_000,
+                numberOfChannels: 1,
+                length: 48_000 * 45,
+                readChannelSlice: () => new Float32Array(0),
+            },
+        });
+        vi.mocked(downloadProjectFile).mockRejectedValueOnce(diskError);
+
+        await expect(exportProjectFile()).resolves.toBe('refused');
+
+        expect(notifyUser).toHaveBeenCalledTimes(1);
+        const [message, level] = vi.mocked(notifyUser).mock.calls[0]!;
+        expect(level).toBe('error');
+        expect(message).toContain('disk or storage space');
+        expect(message).toContain('Chorus Vocal');
+        expect(message).toContain('8.2 MiB');
+        expect(message).toContain('45 s');
+        expect(message).toContain('Save to a project folder instead.');
     });
 
     it('warns in the singular when one other branch exists', async () => {

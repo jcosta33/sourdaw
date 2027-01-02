@@ -8,6 +8,8 @@ import { PROJECT_FILE_EXTENSION } from '../../models/ProjectData';
 import { ProjectFileTooLargeError } from '../../models/ProjectFileTooLargeError';
 import { saveProjectToFile } from '../nativeProjectFiles/saveProjectToFile';
 
+export const MAX_IN_MEMORY_EXPORT_BYTES = MAX_GUARDED_ZIP_BYTES;
+
 type WindowWithFilePicker = Window & {
     showSaveFilePicker: (opts: {
         suggestedName?: string;
@@ -107,9 +109,14 @@ async function writeToAnchorFallback(input: {
         await writeBundle((chunk) => {
             checkContinue();
             accumulatedBytes += chunk.byteLength;
-            if (accumulatedBytes > MAX_GUARDED_ZIP_BYTES) {
+            if (accumulatedBytes > MAX_IN_MEMORY_EXPORT_BYTES) {
                 throw new ProjectFileTooLargeError(
-                    `Project export exceeds maximum archive size (${String(MAX_GUARDED_ZIP_BYTES)} bytes)`
+                    `Project export exceeds maximum archive size (${String(MAX_IN_MEMORY_EXPORT_BYTES)} bytes)`,
+                    {
+                        reason: 'in-memory-download',
+                        limitBytes: MAX_IN_MEMORY_EXPORT_BYTES,
+                        actualBytes: accumulatedBytes,
+                    }
                 );
             }
             parts.push(chunk);
@@ -133,7 +140,7 @@ async function writeToAnchorFallback(input: {
  * Streams through the native export transaction on desktop, or directly to disk
  * via `showSaveFilePicker` on web. When the picker is unavailable or fails to
  * open, the anchor fallback buffers binary `Blob` parts up to
- * {@link MAX_GUARDED_ZIP_BYTES}.
+ * {@link MAX_IN_MEMORY_EXPORT_BYTES}.
  */
 export async function downloadProjectFile({
     projectName,

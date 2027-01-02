@@ -5,14 +5,17 @@ const beginEntry = vi.hoisted(() =>
         throw new Error('ZIP entry count exceeds 10000');
     })
 );
-
-vi.mock('#/infra/archive/createStreamingStoreZipWriter', () => ({
-    createStreamingStoreZipWriter: vi.fn(() => ({
+const createStreamingStoreZipWriterMock = vi.hoisted(() =>
+    vi.fn(() => ({
         beginEntry,
         write: vi.fn(async () => undefined),
         endEntry: vi.fn(async () => undefined),
         finish: vi.fn(async () => undefined),
-    })),
+    }))
+);
+
+vi.mock('#/infra/archive/createStreamingStoreZipWriter', () => ({
+    createStreamingStoreZipWriter: createStreamingStoreZipWriterMock,
 }));
 
 import { deriveDeterministicProjectId, type ProjectData } from '../../../models/ProjectData';
@@ -59,7 +62,8 @@ function createEmptySnapshot(projectId: string): ProjectData {
 }
 
 describe('writePortableProjectBundle size limits', () => {
-    it('maps the ZIP entry-count limit to a project-file-too-large error', async () => {
+    it('maps the ZIP entry-count limit to a project-file-too-large error with entry-count-limit reason', async () => {
+        beginEntry.mockRejectedValueOnce(new Error('ZIP entry count exceeds 10000'));
         const projectId = deriveDeterministicProjectId('bundle-entry-count');
 
         await expect(
@@ -73,8 +77,67 @@ describe('writePortableProjectBundle size limits', () => {
                 rootDocumentBytes: null,
                 sink: () => undefined,
             })
-        ).rejects.toBeInstanceOf(ProjectFileTooLargeError);
+        ).rejects.toMatchObject({
+            name: 'ProjectFileTooLargeError',
+            reason: 'entry-count-limit',
+        });
 
         expect(beginEntry).toHaveBeenCalledTimes(1);
+    });
+
+    it('lifts streaming ZIP writer limits to Number.MAX_SAFE_INTEGER by default', async () => {
+        createStreamingStoreZipWriterMock.mockClear();
+        beginEntry.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined);
+        const projectId = deriveDeterministicProjectId('bundle-unbounded-zip64');
+
+        await writePortableProjectBundle({
+            projectId,
+            snapshot: createEmptySnapshot(projectId),
+            audioBuffers: {},
+            missingBufferIds: [],
+            originalMedia: new Map(),
+            unavailableOriginals: [],
+            rootDocumentBytes: null,
+            sink: () => undefined,
+        });
+
+        expect(createStreamingStoreZipWriterMock).toHaveBeenCalledWith(
+            expect.objectContaining({
+                maxArchiveBytes: Number.MAX_SAFE_INTEGER,
+                maxEntryBytes: Number.MAX_SAFE_INTEGER,
+            })
+        );
+    });
+
+    it('maps a >4 GiB single-recording WAV limit to single-recording-wav-limit with 0xffffffff limitBytes', async () => {
+        const projectId = deriveDeterministicProjectId('bundle-wav-limit');
+        let caught: unknown;
+        try {
+            await writePortableProjectBundle({
+                projectId,
+                snapshot: createEmptySnapshot(projectId),
+                audioBuffers: {
+                    hugeTake: {
+                        sampleRate: 48_000,
+                        numberOfChannels: 1,
+                        length: 1_100_000_000,
+                        readChannelSlice: () => new Float32Array(0),
+                    },
+                },
+                missingBufferIds: [],
+                originalMedia: new Map(),
+                unavailableOriginals: [],
+                rootDocumentBytes: null,
+                sink: () => undefined,
+            });
+        } catch (error) {
+            caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(ProjectFileTooLargeError);
+        expect(caught).toMatchObject({
+            reason: 'single-recording-wav-limit',
+            limitBytes: 0xffffffff,
+        });
     });
 });

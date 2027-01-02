@@ -8,7 +8,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { isCanonicalProjectId } from '../../../models/ProjectData';
+import { isCanonicalProjectId, type ProjectData } from '../../../models/ProjectData';
 import { isProjectFileTooLargeError } from '../../../models/ProjectFileTooLargeError';
 import { projectOriginalMediaPort, type CapturedProjectOriginals } from '../../../ports/projectOriginalMediaPort';
 import {
@@ -23,15 +23,15 @@ import { captureExternalPluginStates } from '../saveProject/captureExternalPlugi
 import { pluginStateEditCount } from '../saveProject/pluginStateEditCount';
 
 import { captureProjectSnapshot, type ProjectSnapshot } from './captureProjectSnapshot';
+import { formatProjectExportTooLargeMessage } from './formatProjectExportTooLargeMessage';
 
-type ExportRefusal = 'load-failed' | 'not-ready' | 'needs-repair' | 'project-changed' | 'too-large' | 'failed';
+type ExportRefusal = 'load-failed' | 'not-ready' | 'needs-repair' | 'project-changed' | 'failed';
 
 const REFUSAL_MESSAGES: Record<ExportRefusal, string> = {
     'load-failed': 'Project not exported — it did not load completely. Reload and try again.',
     'not-ready': 'Project not exported — it is still loading. Try again in a moment.',
     'needs-repair': 'Project not exported — the project needs repair first.',
     'project-changed': 'Project not exported — another project or branch was opened before the file was ready.',
-    'too-large': 'Project not exported — it holds too much audio for one project file.',
     failed: 'Failed to export project',
 };
 
@@ -388,9 +388,26 @@ function finalizeWrittenExport(input: {
     return 'written';
 }
 
+function isStorageSpaceError(error: unknown): boolean {
+    if (!(error instanceof Error)) {
+        return false;
+    }
+    if (error.name === 'QuotaExceededError') {
+        return true;
+    }
+    if ('code' in error && error.code === 'ENOSPC') {
+        return true;
+    }
+    return /\bENOSPC\b|no space left on device|quota exceeded/i.test(error.message);
+}
+
 export async function exportProjectFile(): Promise<ExportProjectFileOutcome> {
     const selection = captureOpenSelection();
     let releaseAudioReads: (() => void) | undefined;
+    let snapshotData: ProjectData | undefined;
+    let exportedAudioBuffers: CapturedAudioBuffers | undefined;
+    let exportedOriginalMedia: ReadonlyMap<string, Blob> | undefined;
+    let exportedRootDocumentBytes: Uint8Array | null | undefined;
     try {
         const start = await prepareProjectExport(selection, (release) => {
             releaseAudioReads = release;
@@ -398,6 +415,8 @@ export async function exportProjectFile(): Promise<ExportProjectFileOutcome> {
         if ('outcome' in start) {
             return start.outcome;
         }
+        snapshotData = start.snapshot.data;
+        exportedRootDocumentBytes = start.rootDocumentBytes;
 
         const capturedAudio = await start.audioExport.exportBuffers();
         const refusedAfterAudio = readExportRefusal(selection);
@@ -405,12 +424,14 @@ export async function exportProjectFile(): Promise<ExportProjectFileOutcome> {
             return reportRefusal(refusedAfterAudio);
         }
         const { audioBuffers, missingBufferIds } = resolveCapturedAudioForExport(start.snapshot, capturedAudio);
+        exportedAudioBuffers = audioBuffers;
 
         const originals = await captureOriginalMediaForExport(selection, start.projectId, start.originalHashes);
         const refusedAfterOriginals = readExportRefusal(selection);
         if (refusedAfterOriginals) {
             return reportRefusal(refusedAfterOriginals);
         }
+        exportedOriginalMedia = originals.media;
 
         const outcome = await downloadProjectExport({
             selection,
@@ -443,7 +464,22 @@ export async function exportProjectFile(): Promise<ExportProjectFileOutcome> {
             return reportRefusal(refusal);
         }
         logger.error(new Error('Project export failed', { cause: error }));
-        return reportRefusal(isProjectFileTooLargeError(error) ? 'too-large' : 'failed');
+        const isDiskSpaceError = isStorageSpaceError(error);
+        if (isProjectFileTooLargeError(error) || isDiskSpaceError) {
+            notifyUser(
+                formatProjectExportTooLargeMessage({
+                    error,
+                    isDiskSpaceError,
+                    snapshot: snapshotData,
+                    audioBuffers: exportedAudioBuffers,
+                    originalMedia: exportedOriginalMedia,
+                    rootDocumentBytes: exportedRootDocumentBytes,
+                }),
+                'error'
+            );
+            return 'refused';
+        }
+        return reportRefusal('failed');
     } finally {
         releaseAudioReads?.();
     }

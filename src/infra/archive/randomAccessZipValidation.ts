@@ -1,5 +1,7 @@
 import { strFromU8 } from 'fflate';
 
+import { parseZip64ExtraField, ZIP64_SENTINEL_16, ZIP64_SENTINEL_32 } from './zip64';
+
 export const MAX_GUARDED_ZIP_BYTES = 2 * 1024 * 1024 * 1024;
 export const MAX_ENTRIES = 10_000;
 export const MAX_ENTRY_UNCOMPRESSED_BYTES = 512 * 1024 * 1024;
@@ -103,11 +105,62 @@ function parseEntryFlagsAndCompression(view: DataView, offset: number): { flags:
     return { flags, compression };
 }
 
+function resolveCentralEntrySizes(input: {
+    centralBytes: Uint8Array;
+    view: DataView;
+    offset: number;
+    nameLength: number;
+    extraLength: number;
+}): { compressedSize: number; uncompressedSize: number; localHeaderOffset: number } {
+    const { centralBytes, view, offset, nameLength, extraLength } = input;
+    const rawCompressedSize = view.getUint32(offset + 20, true);
+    const rawUncompressedSize = view.getUint32(offset + 24, true);
+    const rawDiskStart = view.getUint16(offset + 34, true);
+    const rawLocalHeaderOffset = view.getUint32(offset + 42, true);
+
+    const needsUncompressed = rawUncompressedSize === ZIP64_SENTINEL_32;
+    const needsCompressed = rawCompressedSize === ZIP64_SENTINEL_32;
+    const needsOffset = rawLocalHeaderOffset === ZIP64_SENTINEL_32;
+    const needsDisk = rawDiskStart === ZIP64_SENTINEL_16;
+
+    if (!needsUncompressed && !needsCompressed && !needsOffset && !needsDisk) {
+        if (rawDiskStart !== 0) {
+            throw new Error('Multi-disk ZIP entries are not supported');
+        }
+        return {
+            compressedSize: rawCompressedSize,
+            uncompressedSize: rawUncompressedSize,
+            localHeaderOffset: rawLocalHeaderOffset,
+        };
+    }
+
+    const extraStart = offset + CENTRAL_ENTRY_BYTES + nameLength;
+    const extraBytes = centralBytes.subarray(extraStart, extraStart + extraLength);
+    const zip64 = parseZip64ExtraField(extraBytes, {
+        uncompressedSize: needsUncompressed,
+        compressedSize: needsCompressed,
+        localHeaderOffset: needsOffset,
+        diskStart: needsDisk,
+    });
+    const diskStart = needsDisk ? (zip64.diskStart ?? 0) : rawDiskStart;
+    if (diskStart !== 0) {
+        throw new Error('Multi-disk ZIP entries are not supported');
+    }
+    const compressedSize = needsCompressed ? zip64.compressedSize : rawCompressedSize;
+    const uncompressedSize = needsUncompressed ? zip64.uncompressedSize : rawUncompressedSize;
+    const localHeaderOffset = needsOffset ? zip64.localHeaderOffset : rawLocalHeaderOffset;
+    if (compressedSize === undefined || uncompressedSize === undefined || localHeaderOffset === undefined) {
+        throw new Error('Missing ZIP64 extra field');
+    }
+    return { compressedSize, uncompressedSize, localHeaderOffset };
+}
+
 function parseSingleCentralDirectoryEntry(
     centralBytes: Uint8Array,
     view: DataView,
     offset: number,
-    centralOffset: number
+    centralOffset: number,
+    maxEntryBytes: number
 ): { entry: RandomAccessZipEntry; nextOffset: number } {
     if (offset + CENTRAL_ENTRY_BYTES > centralBytes.byteLength) {
         throw new Error('ZIP central directory entry extends beyond bounds');
@@ -117,11 +170,6 @@ function parseSingleCentralDirectoryEntry(
     }
     const { flags, compression } = parseEntryFlagsAndCompression(view, offset);
     const crc32 = view.getUint32(offset + 16, true);
-    const compressedSize = view.getUint32(offset + 20, true);
-    const uncompressedSize = view.getUint32(offset + 24, true);
-    if (compressedSize !== uncompressedSize) {
-        throw new Error('ZIP STORE entry compressed and uncompressed sizes disagree');
-    }
     const nameLength = view.getUint16(offset + 28, true);
     const extraLength = view.getUint16(offset + 30, true);
     const commentLength = view.getUint16(offset + 32, true);
@@ -129,16 +177,25 @@ function parseSingleCentralDirectoryEntry(
     if (offset + recordBytes > centralBytes.byteLength) {
         throw new Error('ZIP central directory entry extends beyond bounds');
     }
+    const { compressedSize, uncompressedSize, localHeaderOffset } = resolveCentralEntrySizes({
+        centralBytes,
+        view,
+        offset,
+        nameLength,
+        extraLength,
+    });
+    if (compressedSize !== uncompressedSize) {
+        throw new Error('ZIP STORE entry compressed and uncompressed sizes disagree');
+    }
     const nameBytes = centralBytes.slice(offset + CENTRAL_ENTRY_BYTES, offset + CENTRAL_ENTRY_BYTES + nameLength);
     const path = strFromU8(nameBytes, (flags & UTF8_FLAG) === 0);
     validatePath(path);
     if (!path.endsWith('/') && NESTED_ARCHIVE_EXTENSION.test(path)) {
         throw new Error(`Nested archive entries are not allowed: ${path}`);
     }
-    if (uncompressedSize > MAX_ENTRY_UNCOMPRESSED_BYTES) {
+    if (uncompressedSize > maxEntryBytes) {
         throw new Error(`ZIP entry exceeds uncompressed byte limit: ${path}`);
     }
-    const localHeaderOffset = view.getUint32(offset + 42, true);
     if (localHeaderOffset >= centralOffset || localHeaderOffset + LOCAL_ENTRY_BYTES > centralOffset) {
         throw new Error(`ZIP local header extends beyond central directory offset: ${path}`);
     }
@@ -162,7 +219,7 @@ function buildNonOverlappingBounds(
         const nextLimit = sorted[index + 1]?.localHeaderOffset ?? centralOffset;
         const minEnd =
             current.localHeaderOffset + LOCAL_ENTRY_BYTES + current.nameBytes.byteLength + current.compressedSize;
-        if (minEnd > nextLimit) {
+        if (!Number.isSafeInteger(minEnd) || minEnd > nextLimit) {
             throw new Error(`ZIP entry ranges overlap or exceed central directory offset: ${current.path}`);
         }
         maxDataEndByPath.set(current.path, nextLimit);
@@ -173,8 +230,18 @@ function buildNonOverlappingBounds(
 export function parseCentralDirectory(
     centralBytes: Uint8Array,
     entryCount: number,
-    centralOffset: number
+    centralOffset: number,
+    options: { maxArchiveBytes?: number; maxEntryBytes?: number } = {}
 ): { entries: Map<string, RandomAccessZipEntry>; entryOrder: string[]; maxDataEndByPath: Map<string, number> } {
+    const maxArchiveBytes = options.maxArchiveBytes ?? MAX_GUARDED_ZIP_BYTES;
+    const maxEntryBytes = options.maxEntryBytes ?? MAX_ENTRY_UNCOMPRESSED_BYTES;
+    if (!Number.isSafeInteger(maxArchiveBytes) || maxArchiveBytes < 1) {
+        throw new Error(`Invalid maxArchiveBytes: ${String(maxArchiveBytes)}`);
+    }
+    if (!Number.isSafeInteger(maxEntryBytes) || maxEntryBytes < 1) {
+        throw new Error(`Invalid maxEntryBytes: ${String(maxEntryBytes)}`);
+    }
+
     const view = new DataView(centralBytes.buffer, centralBytes.byteOffset, centralBytes.byteLength);
     const entries = new Map<string, RandomAccessZipEntry>();
     const entryOrder: string[] = [];
@@ -182,12 +249,18 @@ export function parseCentralDirectory(
     let totalUncompressed = 0;
 
     for (let index = 0; index < entryCount; index += 1) {
-        const { entry, nextOffset } = parseSingleCentralDirectoryEntry(centralBytes, view, offset, centralOffset);
+        const { entry, nextOffset } = parseSingleCentralDirectoryEntry(
+            centralBytes,
+            view,
+            offset,
+            centralOffset,
+            maxEntryBytes
+        );
         if (entries.has(entry.path)) {
             throw new Error(`Duplicate ZIP entry path: ${entry.path}`);
         }
         totalUncompressed += entry.uncompressedSize;
-        if (totalUncompressed > MAX_GUARDED_ZIP_BYTES) {
+        if (!Number.isSafeInteger(totalUncompressed) || totalUncompressed > maxArchiveBytes) {
             throw new Error('ZIP total uncompressed bytes exceed the archive limit');
         }
         entries.set(entry.path, entry);

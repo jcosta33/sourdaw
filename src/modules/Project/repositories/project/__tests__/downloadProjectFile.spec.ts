@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { desktopSaveDialog, isDesktopRuntime } from '#/utils/desktopBridge';
 
 import { saveProjectToFile } from '../../nativeProjectFiles/saveProjectToFile';
-import { downloadProjectFile } from '../downloadProjectFile';
+import { downloadProjectFile, MAX_IN_MEMORY_EXPORT_BYTES } from '../downloadProjectFile';
 
 import type { PortableBundleByteSink } from '../../../models/PortableProjectBundle';
 
@@ -352,20 +352,60 @@ describe('downloadProjectFile', () => {
         expect(writable.close).not.toHaveBeenCalled();
     });
 
-    it('rejects the web anchor fallback when streamed bytes exceed MAX_GUARDED_ZIP_BYTES', async () => {
+    it('rejects the web anchor fallback when streamed bytes exceed MAX_IN_MEMORY_EXPORT_BYTES with structured details', async () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(false);
-        const hugeFakeChunk = { byteLength: 2 * 1024 * 1024 * 1024 + 1 } as Uint8Array<ArrayBuffer>;
+        const oversizedBytes = MAX_IN_MEMORY_EXPORT_BYTES + 1;
+        const hugeFakeChunk = { byteLength: oversizedBytes } as Uint8Array<ArrayBuffer>;
 
-        await expect(
-            downloadProjectFile({
+        let caught: unknown;
+        try {
+            await downloadProjectFile({
                 projectName: 'Huge Project',
                 shouldWrite: () => true,
                 writeBundle: async (sink) => {
                     await sink(hugeFakeChunk);
                 },
-            })
-        ).rejects.toThrow(/exceeds maximum archive size/i);
+            });
+        } catch (error) {
+            caught = error;
+        }
 
+        expect(caught).toMatchObject({
+            name: 'ProjectFileTooLargeError',
+            reason: 'in-memory-download',
+            limitBytes: MAX_IN_MEMORY_EXPORT_BYTES,
+            actualBytes: oversizedBytes,
+        });
         expect(URL.createObjectURL).not.toHaveBeenCalled();
+    });
+
+    it('streams chunks exceeding 2 GiB through showSaveFilePicker without throwing', async () => {
+        vi.mocked(isDesktopRuntime).mockReturnValue(false);
+        const mockWritable = { write: vi.fn(), close: vi.fn(), abort: vi.fn() };
+        vi.stubGlobal(
+            'showSaveFilePicker',
+            vi.fn().mockResolvedValue({
+                name: 'streaming-3g.sourdaw',
+                createWritable: vi.fn().mockResolvedValue(mockWritable),
+            })
+        );
+
+        const chunkA = { byteLength: 1024 * 1024 * 1024 } as Uint8Array<ArrayBuffer>;
+        const chunkB = { byteLength: 1024 * 1024 * 1024 } as Uint8Array<ArrayBuffer>;
+        const chunkC = { byteLength: 512 * 1024 * 1024 } as Uint8Array<ArrayBuffer>;
+
+        const outcome = await downloadProjectFile({
+            projectName: 'Streaming 2.5 GiB Project',
+            shouldWrite: () => true,
+            writeBundle: async (sink) => {
+                await sink(chunkA);
+                await sink(chunkB);
+                await sink(chunkC);
+            },
+        });
+
+        expect(outcome).toEqual({ status: 'written', fileName: 'streaming-3g.sourdaw' });
+        expect(mockWritable.write).toHaveBeenCalledTimes(3);
+        expect(mockWritable.close).toHaveBeenCalledOnce();
     });
 });
