@@ -44,12 +44,20 @@ function setCrdtPersistenceAuthority(authority: CrdtPersistenceAuthority): void 
  * The epoch is the caller's: the same value has to reach the durable reset
  * marker, and an epoch minted in here would be invisible to it.
  */
-function beginPersistenceReplacement({ epoch, old }: { epoch: string; old: CrdtPersistenceAuthority | null }): void {
+function beginPersistenceReplacement({
+    epoch,
+    old,
+    rootLineage = DEFAULT_CRDT_ROOT_LINEAGE,
+}: {
+    epoch: string;
+    old: CrdtPersistenceAuthority | null;
+    rootLineage?: string;
+}): void {
     beginPersistenceGeneration();
     persistenceState.replacementCount += 1;
     persistenceState.persistedBaseDocIds.add(DOC_PREFIX_ROOT);
-    persistenceState.activeRootLineage = DEFAULT_CRDT_ROOT_LINEAGE;
-    persistenceState.nextRootLineage = DEFAULT_CRDT_ROOT_LINEAGE;
+    persistenceState.activeRootLineage = rootLineage;
+    persistenceState.nextRootLineage = rootLineage;
     // A project reset intentionally publishes a new epoch, but it still reads
     // and claims the current durable revision before replacing the bundle. A
     // concurrent realm can therefore never be cleared by an unseen reset.

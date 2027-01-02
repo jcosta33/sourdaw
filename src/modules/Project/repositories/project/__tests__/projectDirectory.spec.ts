@@ -973,3 +973,102 @@ describe('project directory reopen PCM', () => {
         expect(isProjectVersionTooNewError(reopenError)).toBe(true);
     });
 });
+
+describe('project directory branches', () => {
+    const projectId = '00000000-0000-4000-8000-000000000001';
+
+    it('writes and verifies branches while keeping generations without branches readable', async () => {
+        const directory = new MemoryDirectory();
+        const withoutBranches = await write(directory, projectId, 'without-branches');
+        expect('branches' in withoutBranches).toBe(false);
+        const readWithoutBranches = await projectDirectory.read(directory, projectId);
+        expect('branches' in readWithoutBranches).toBe(false);
+        expect(readWithoutBranches.branches).toBeUndefined();
+
+        const serializedBranches = JSON.stringify({
+            activeBranchId: 'dub',
+            branches: [
+                {
+                    branchId: 'main',
+                    name: 'Main',
+                    rootDocId: 'branch_main',
+                    sourceBranchId: null,
+                    createdAt: 1,
+                    createdFromHeads: [],
+                    note: '',
+                },
+                {
+                    branchId: 'dub',
+                    name: 'Dub',
+                    rootDocId: 'branch_dub',
+                    sourceBranchId: 'main',
+                    createdAt: 2,
+                    createdFromHeads: [],
+                    note: '',
+                },
+            ],
+        });
+        const withBranches = await projectDirectory.write({
+            directory,
+            projectId,
+            document: new TextEncoder().encode('with-branches'),
+            snapshot: JSON.stringify({ name: 'with-branches' }),
+            branches: serializedBranches,
+            media: new Map(),
+            unavailableOriginals: [],
+            pcm: new Map(),
+            isCurrent: () => true,
+        });
+        expect(withBranches.branches?.path).toMatch(/^branches\.[a-f0-9]{64}\.json$/);
+        expect(directory.files.has(withBranches.branches!.path)).toBe(true);
+
+        const readWithBranches = await projectDirectory.read(directory, projectId);
+        expect(readWithBranches.branches).toBe(serializedBranches);
+        expect(readWithBranches.manifest.branches).toEqual(withBranches.branches);
+    });
+
+    it('falls back to manifest.previous.json when branches content is tampered or manifest.branches is invalid', async () => {
+        const directory = new MemoryDirectory();
+        const previous = await projectDirectory.write({
+            directory,
+            projectId,
+            document: new TextEncoder().encode('previous'),
+            snapshot: JSON.stringify({ name: 'previous' }),
+            branches: JSON.stringify({ activeBranchId: 'main', branches: [] }),
+            media: new Map(),
+            unavailableOriginals: [],
+            pcm: new Map(),
+            isCurrent: () => true,
+        });
+        const currentBranches = JSON.stringify({ activeBranchId: 'dub', branches: [] });
+        const current = await projectDirectory.write({
+            directory,
+            projectId,
+            document: new TextEncoder().encode('current'),
+            snapshot: JSON.stringify({ name: 'current' }),
+            branches: currentBranches,
+            media: new Map(),
+            unavailableOriginals: [],
+            pcm: new Map(),
+            isCurrent: () => true,
+        });
+
+        const branchesFile = directory.files.get(current.branches!.path)!;
+        branchesFile[0] = (branchesFile[0] ?? 0) ^ 1;
+        const afterCorruptBytes = await projectDirectory.read(directory, projectId);
+        expect(afterCorruptBytes.manifest.generation).toBe(previous.generation);
+        expect(afterCorruptBytes.branches).toBe(JSON.stringify({ activeBranchId: 'main', branches: [] }));
+
+        directory.files.set(
+            'manifest.json',
+            new TextEncoder().encode(
+                JSON.stringify({
+                    ...current,
+                    branches: { ...current.branches!, path: 'wrong-prefix.json' },
+                })
+            )
+        );
+        const afterInvalidManifestEntry = await projectDirectory.read(directory, projectId);
+        expect(afterInvalidManifestEntry.manifest.generation).toBe(previous.generation);
+    });
+});
