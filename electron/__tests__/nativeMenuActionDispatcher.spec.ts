@@ -26,6 +26,9 @@ describe('native menu action dispatcher', () => {
     const queueableActions = new Set<NativeMenuAction>([
         'project:new',
         'project:import-project',
+        'project:open-file',
+        'project:open-audio-file',
+        'project:open-midi-file',
         'project:open-recent',
         'project:open-all',
         'project:save',
@@ -34,6 +37,15 @@ describe('native menu action dispatcher', () => {
     ]);
 
     const windowlessIntent = (action: NativeMenuAction): NativeMenuIntent => {
+        if (action === 'project:open-file') {
+            return { action, filePath: '/projects/song.sourdaw' };
+        }
+        if (action === 'project:open-audio-file') {
+            return { action, filePath: '/audio/kick.wav' };
+        }
+        if (action === 'project:open-midi-file') {
+            return { action, filePath: '/midi/lead.mid' };
+        }
         if (action === 'project:open-recent') {
             return { action, recentKey: 'recent' };
         }
@@ -70,6 +82,9 @@ describe('native menu action dispatcher', () => {
         [{ action: 'project:new' } as const],
         [{ action: 'project:open-recent', recentKey: 'sourdaw:project:42' } as const],
         [{ action: 'project:import-project' } as const],
+        [{ action: 'project:open-file', filePath: '/projects/song.sourdaw' } as const],
+        [{ action: 'project:open-audio-file', filePath: '/audio/kick.wav' } as const],
+        [{ action: 'project:open-midi-file', filePath: '/midi/lead.mid' } as const],
         [{ action: 'view:preferences' } as const],
     ])('creates a macOS renderer and delivers %o only after its matching renderer is ready', (intent) => {
         let current: ReturnType<typeof makeWindow> | undefined;
@@ -202,6 +217,10 @@ describe('native menu action dispatcher', () => {
     it.each([
         { action: 'project:save' } as const,
         { action: 'project:discard' } as const,
+        { action: 'project:open-file' } as const,
+        { action: 'project:open-file', filePath: '' } as const,
+        { action: 'project:open-audio-file' } as const,
+        { action: 'project:open-midi-file' } as const,
         { action: 'project:import-audio' } as const,
         { action: 'project:export-audio' } as const,
     ])('drops unsupported windowless project intent %o before renderer readiness', (intent) => {

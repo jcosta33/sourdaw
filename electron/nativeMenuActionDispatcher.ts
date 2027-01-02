@@ -20,6 +20,11 @@ export const canQueueForWindowlessRenderer = (intent: NativeMenuIntent): boolean
     intent.action === 'project:open-all' ||
     intent.action === 'view:preferences' ||
     (intent.action === 'project:open-recent' && intent.recentKey !== undefined) ||
+    ((intent.action === 'project:open-file' ||
+        intent.action === 'project:open-audio-file' ||
+        intent.action === 'project:open-midi-file') &&
+        typeof intent.filePath === 'string' &&
+        intent.filePath.trim().length > 0) ||
     ((intent.action === 'project:save' || intent.action === 'project:discard') &&
         intent.requestId !== undefined &&
         intent.projectKey !== undefined &&

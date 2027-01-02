@@ -31,6 +31,7 @@ import {
     RENDERER_SESSION_QUIESCE_CHANNEL,
 } from './channels.js';
 import { createDiagnosticLogBuffer } from './diagnosticLog.js';
+import { createExternalFileOpenCoordinator } from './externalFileOpen.js';
 import { createHostedPluginDocument } from './hostedPluginDocument.js';
 import { createMainWindow } from './mainWindow.js';
 import { createQuiesceApprovedMainWindow } from './mainWindowQuiescence.js';
@@ -57,6 +58,40 @@ import type { NativeAddon, NativeHost } from './native.js';
 import type { PluginWindowHost } from './pluginGui.js';
 import type { ScanSupervisor } from './scan.js';
 
+let mainWindow: BrowserWindow | undefined;
+let nativeHost: NativeHost | undefined;
+let diagnosticLog: ReturnType<typeof createDiagnosticLogBuffer> | undefined;
+
+const focusMainWindow = (): void => {
+    const window = mainWindow;
+    if (window === undefined || window.isDestroyed()) {
+        return;
+    }
+    if (window.isMinimized()) {
+        window.restore();
+    }
+    window.show();
+    window.focus();
+};
+
+const externalFileOpen = createExternalFileOpenCoordinator({
+    getNativeHost: () => nativeHost,
+    dispatch: (intent) => nativeMenuActionDispatcher.dispatch(intent),
+    focusMainWindow,
+    isDefaultApp: Boolean(process.defaultApp),
+    logWarn: (message) => {
+        console.warn(message);
+        diagnosticLog?.record('warn', message);
+    },
+});
+
+// Registered synchronously before startup awaits so macOS cold-launch open-file
+// events arriving prior to ready are buffered rather than dropped.
+app.on('open-file', (event, filePath) => {
+    event.preventDefault();
+    externalFileOpen.enqueuePath(filePath);
+});
+
 const {
     runtimeScope,
     waylandStay,
@@ -69,9 +104,8 @@ const {
     isAllowedFrameUrl,
 } = await startShellStartup();
 
-const diagnosticLog = createDiagnosticLogBuffer({ homeDir: homedir() });
+diagnosticLog = createDiagnosticLogBuffer({ homeDir: homedir() });
 
-let mainWindow: BrowserWindow | undefined;
 let pluginWindowHost: PluginWindowHost | undefined;
 let destroyMainWindowAfterEditorsDetach: ((force?: boolean) => Promise<boolean>) | undefined;
 let closeSessionQuiescedWindow: BrowserWindow | undefined;
@@ -144,7 +178,15 @@ const activateMainWindow = (): void => {
 };
 
 if (isPrimaryApplicationInstance) {
-    app.on('second-instance', () => {
+    externalFileOpen.enqueueArgv(process.argv, process.cwd());
+
+    app.on('second-instance', (_event, commandLine, workingDirectory) => {
+        if (Array.isArray(commandLine)) {
+            externalFileOpen.enqueueArgv(
+                commandLine,
+                typeof workingDirectory === 'string' && workingDirectory.length > 0 ? workingDirectory : process.cwd()
+            );
+        }
         // A second process can reach us while the initial process is still waiting
         // for Electron's ready event. That startup owns the first renderer.
         if (!rendererStartupComplete) {
@@ -155,11 +197,7 @@ if (isPrimaryApplicationInstance) {
             activateMainWindow();
             return;
         }
-        if (window.isMinimized()) {
-            window.restore();
-        }
-        window.show();
-        window.focus();
+        focusMainWindow();
     });
 }
 
@@ -225,7 +263,6 @@ const quiesceApprovedMainWindow = createQuiesceApprovedMainWindow({
 const rendererTarget = (): BrowserWindow['webContents'] | undefined =>
     mainWindow !== undefined && !mainWindow.isDestroyed() ? mainWindow.webContents : undefined;
 
-let nativeHost: NativeHost | undefined;
 let nativeAddon: NativeAddon | undefined;
 let scanSupervisor: ScanSupervisor | undefined;
 const pluginCommandAdmission = createPluginCommandAdmission();
@@ -311,6 +348,7 @@ if (isPrimaryApplicationInstance) {
         onSafeStartCrashPromoterReady: (promote) => {
             promoteSafeStartOnRendererCrash = promote;
         },
+        onShellReadyForExternalFiles: () => externalFileOpen.markReady(),
     });
     void startup.catch((error: unknown) => {
         const message = `[shell] private runtime startup refused: ${String(error)}`;

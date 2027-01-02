@@ -1,16 +1,10 @@
-import { isDesktopRuntime, readFileBytes } from '#/utils/desktopBridge';
-import { basename_from_path } from '#/utils/path-basename';
+import { isDesktopRuntime } from '#/utils/desktopBridge';
 
 import { openViaBrowser } from './helpers';
 import { openViaNative } from './openViaNative';
+import { readNativeFile } from './readNativeFile';
 
 import type { OpenFileOptions } from './helpers';
-
-function copyBytesToArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-    const buffer = new ArrayBuffer(bytes.byteLength);
-    new Uint8Array(buffer).set(bytes);
-    return buffer;
-}
 
 /**
  * Opens a file picker and returns the selected File objects.
@@ -31,9 +25,7 @@ export async function pickFiles(options: OpenFileOptions = {}): Promise<File[] |
 
         const files: File[] = [];
         for (const param of selection) {
-            const bytes = await readFileBytes({ path: param });
-            const name = basename_from_path(param);
-            files.push(new File([copyBytesToArrayBuffer(bytes)], name));
+            files.push(await readNativeFile(param));
         }
         return files.length > 0 ? files : null;
     }
