@@ -66,7 +66,7 @@ impl LevainVoice {
             expr_pressure: 0.0,
             expr_slide: 0.0,
             base_gain: 1.0,
-            tilt_lp: [0.0; MAX_MIC_POSITIONS],
+            tilt_lp: [(0.0, 0.0); MAX_MIC_POSITIONS],
             tilt_coeff: 1.0 - (-std::f32::consts::TAU * 1200.0 / sample_rate.max(1.0)).exp(),
             sample_rate,
         }
@@ -162,7 +162,7 @@ impl LevainVoice {
         self.expr_bend_semitones = 0.0;
         self.expr_pressure = 0.0;
         self.expr_slide = 0.0;
-        self.tilt_lp = [0.0; MAX_MIC_POSITIONS];
+        self.tilt_lp = [(0.0, 0.0); MAX_MIC_POSITIONS];
         self.base_gain = gain;
         self.gain.snap(gain);
     }

@@ -18,7 +18,7 @@ use super::humanize::Humanizer;
 use super::legato::{LegatoEngine, LegatoTransitionStore};
 use super::mic::{MicMixer, MAX_MIC_POSITIONS};
 use super::performance::{AutoArticulation, AutoDivisi, EnsembleTiming};
-use super::realism::RealismEngine;
+use super::realism::StereoRealism;
 use super::release::{DeferredRelease, PedalDeferredRelease, ReleaseTracker};
 use super::tone::ToneTilt;
 use super::types::*;
@@ -175,9 +175,9 @@ pub struct LevainEngine {
     ensemble_timing: EnsembleTiming,
     /// Fallback tone generator (used when no samples are loaded).
     fallback: FallbackToneEngine,
-    /// Orchestral realism augmentation layer, one per mic position so each
-    /// position's chain keeps its own filter and noise state.
-    realism: [RealismEngine; MAX_MIC_POSITIONS],
+    /// Orchestral realism augmentation layer, one stereo pair per mic position
+    /// so each position's chain keeps its own filter and noise state.
+    realism: [StereoRealism; MAX_MIC_POSITIONS],
     /// Tone macro — a brightness tilt over the whole instrument output, one
     /// section per mic position.
     tone: [ToneTilt; MAX_MIC_POSITIONS],
@@ -237,7 +237,7 @@ impl LevainEngine {
             auto_articulation: AutoArticulation::new(),
             ensemble_timing: EnsembleTiming::new(),
             fallback: FallbackToneEngine::new(sample_rate),
-            realism: std::array::from_fn(|_| RealismEngine::new(sample_rate)),
+            realism: std::array::from_fn(|_| StereoRealism::new(sample_rate)),
             tone: std::array::from_fn(|_| ToneTilt::new(sample_rate)),
             envelope_scaling: EnvelopeScaling::IDENTITY,
             family_release_scale: 1.0,

@@ -95,7 +95,7 @@ fn replacing_an_unheard_attack_keeps_its_stolen_predecessors_fade() {
     for _ in 0..64 {
         let expected = reference.tick(&pool);
         let actual = replaced.tick(&pool);
-        peak = peak.max(expected[0].abs());
+        peak = peak.max(expected[0].0.abs());
         assert_eq!(actual, expected);
     }
     assert!(
@@ -145,7 +145,7 @@ fn a_delayed_stolen_attack_freezes_incoming_clocks_while_the_old_voice_fades() {
     let mut outgoing_peak = 0.0_f32;
     for frame in 0..total_delay {
         assert!(!voice.take_realism_attack());
-        let sample = voice.tick(&pool)[0];
+        let sample = voice.tick(&pool)[0].0;
         if frame < (0.001 * SAMPLE_RATE) as u32 {
             outgoing_peak = outgoing_peak.max(sample.abs());
         } else {
@@ -197,12 +197,12 @@ fn cancelling_at_the_onset_boundary_keeps_the_outgoing_steal_fade() {
     assert!(!voice.take_realism_attack());
     let mut outgoing_peak = 0.0_f32;
     for _ in 0..128 {
-        outgoing_peak = outgoing_peak.max(voice.tick(&pool)[0].abs());
+        outgoing_peak = outgoing_peak.max(voice.tick(&pool)[0].0.abs());
         assert_eq!(voice.playback[0].position, incoming_position);
     }
     assert!(outgoing_peak > 0.001);
     assert!(!voice.active);
-    assert_eq!(voice.tick(&pool), [0.0; MAX_MIC_POSITIONS]);
+    assert_eq!(voice.tick(&pool), [(0.0, 0.0); MAX_MIC_POSITIONS]);
 }
 
 #[test]
@@ -221,7 +221,7 @@ fn pending_realism_markers_do_not_survive_release_reset_or_retrigger() {
     voice.release();
     for _ in 0..128 {
         assert!(!voice.take_realism_attack());
-        assert_eq!(voice.tick(&pool)[0], 0.0);
+        assert_eq!(voice.tick(&pool)[0], (0.0, 0.0));
     }
     voice.trigger(
         NoteOnEvent::new(67, 1, 100),

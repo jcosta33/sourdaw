@@ -224,90 +224,35 @@ impl SamplePlayback {
         self.position = start;
     }
 
-    /// Read one sample with cubic Hermite interpolation.
     #[inline]
-    pub fn read_sample(&mut self, pool: &SamplePool) -> f32 {
-        if !self.active {
-            return 0.0;
-        }
-
-        let entry = match pool.get(self.sample_id) {
-            Some(e) => e,
-            None => {
-                self.active = false;
-                return 0.0;
-            }
-        };
-
-        let data = &entry.data;
-        let channels = entry.channels as usize;
-        let frame_count = entry.frame_count as usize;
-
-        // Get integer and fractional parts of position.
-        let pos_floor = self.position as usize;
-        let frac = (self.position - pos_floor as f64) as f32;
-
-        // Read 4 samples for cubic Hermite (mono, channel 0).
-        let get = |frame: usize| -> f32 {
-            if frame < frame_count {
-                data[frame * channels]
-            } else {
-                0.0
-            }
-        };
-
-        let y0 = if pos_floor == 0 {
-            get(0)
-        } else {
-            get(pos_floor - 1)
-        };
-        let y1 = get(pos_floor);
-        let y2 = get(pos_floor + 1);
-        let y3 = get(pos_floor + 2);
-
-        let mut sample = cubic_hermite(y0, y1, y2, y3, frac);
-
-        // Linear loop-seam crossfade (audit F14): as playback approaches
-        // `loop_end` inside the fade window of a forward loop, blend against
-        // the material one loop length behind the playhead — the frames
-        // leading into `loop_start`. The shadow ends exactly on `loop_start`
-        // as the playhead reaches the seam, so the wrap lands on
-        // already-matched audio. (Blending against `loop_start + offset`
-        // instead ends the fade on an arbitrary interior frame and clicks
-        // even on loops that were clean.) The fade consumes pre-roll — the
-        // frames before `loop_start` — so its span shrinks to the pre-roll
-        // available past the zone's start, and to the loop length; a loop
-        // with no pre-roll plays unfaded rather than blending against
-        // unrelated audio.
-        if self.loop_mode == LoopMode::Forward
-            && self.loop_crossfade > 0
-            && self.loop_end > self.loop_start
+    fn loop_crossfade_shadow(&self, pos_floor: usize) -> Option<(f32, usize)> {
+        if self.loop_mode != LoopMode::Forward
+            || self.loop_crossfade == 0
+            || self.loop_end <= self.loop_start
         {
-            let loop_length = self.loop_end - self.loop_start;
-            let preroll = self.loop_start.saturating_sub(self.start);
-            let span = self.loop_crossfade.min(loop_length).min(preroll);
-            let crossfade_start = self.loop_end - span;
-            if span > 0
-                && pos_floor >= crossfade_start as usize
-                && pos_floor < self.loop_end as usize
-            {
-                let progress =
-                    ((pos_floor as u32 - crossfade_start) as f32 / span as f32).clamp(0.0, 1.0);
-                let shadow_frame = pos_floor - loop_length as usize;
-                let shadow = get(shadow_frame);
-                // Linear, not equal-power: tail and shadow are the same
-                // sustained material a loop length apart — highly correlated —
-                // and an equal-power fade of correlated signals bulges +3 dB
-                // mid-window on every pass. Linear sums identical streams back
-                // to the original exactly.
-                sample = sample * (1.0 - progress) + shadow * progress;
-            }
+            return None;
         }
+        let loop_length = self.loop_end - self.loop_start;
+        let preroll = self.loop_start.saturating_sub(self.start);
+        let span = self.loop_crossfade.min(loop_length).min(preroll);
+        let crossfade_start = self.loop_end - span;
+        if span > 0
+            && pos_floor >= crossfade_start as usize
+            && pos_floor < self.loop_end as usize
+        {
+            let progress =
+                ((pos_floor as u32 - crossfade_start) as f32 / span as f32).clamp(0.0, 1.0);
+            let shadow_frame = pos_floor - loop_length as usize;
+            Some((progress, shadow_frame))
+        } else {
+            None
+        }
+    }
 
-        // Advance position.
+    #[inline]
+    fn advance_position(&mut self) {
         self.position += self.speed;
 
-        // Handle looping.
         match self.loop_mode {
             LoopMode::NoLoop => {
                 if self.position >= self.end as f64 {
@@ -336,8 +281,109 @@ impl SamplePlayback {
                 }
             }
         }
+    }
 
-        sample * self.gain
+    /// Read one stereo `(left, right)` frame with cubic Hermite interpolation.
+    /// Mono sources return `(sample, sample)`.
+    #[inline]
+    pub fn read_sample(&mut self, pool: &SamplePool) -> (f32, f32) {
+        if !self.active {
+            return (0.0, 0.0);
+        }
+
+        let Some(entry) = pool.get(self.sample_id) else {
+            self.active = false;
+            return (0.0, 0.0);
+        };
+        if entry.channels == 0 {
+            self.active = false;
+            return (0.0, 0.0);
+        }
+
+        let data = &entry.data;
+        let channels = entry.channels as usize;
+        let frame_count = entry.frame_count as usize;
+
+        // Get integer and fractional parts of position.
+        let pos_floor = self.position as usize;
+        let frac = (self.position - pos_floor as f64) as f32;
+
+        // Linear loop-seam crossfade (audit F14): as playback approaches
+        // `loop_end` inside the fade window of a forward loop, blend against
+        // the material one loop length behind the playhead — the frames
+        // leading into `loop_start`. The shadow ends exactly on `loop_start`
+        // as the playhead reaches the seam, so the wrap lands on
+        // already-matched audio. (Blending against `loop_start + offset`
+        // instead ends the fade on an arbitrary interior frame and clicks
+        // even on loops that were clean.) The fade consumes pre-roll — the
+        // frames before `loop_start` — so its span shrinks to the pre-roll
+        // available past the zone's start, and to the loop length; a loop
+        // with no pre-roll plays unfaded rather than blending against
+        // unrelated audio.
+        let crossfade = self.loop_crossfade_shadow(pos_floor);
+
+        if channels == 1 {
+            let get = |frame: usize| -> f32 {
+                if frame < frame_count && frame < data.len() {
+                    data[frame]
+                } else {
+                    0.0
+                }
+            };
+
+            let y0 = if pos_floor == 0 {
+                get(0)
+            } else {
+                get(pos_floor - 1)
+            };
+            let y1 = get(pos_floor);
+            let y2 = get(pos_floor + 1);
+            let y3 = get(pos_floor + 2);
+
+            let mut sample = cubic_hermite(y0, y1, y2, y3, frac);
+            if let Some((progress, shadow_frame)) = crossfade {
+                let shadow = get(shadow_frame);
+                // Linear, not equal-power: tail and shadow are the same
+                // sustained material a loop length apart — highly correlated —
+                // and an equal-power fade of correlated signals bulges +3 dB
+                // mid-window on every pass. Linear sums identical streams back
+                // to the original exactly.
+                sample = sample * (1.0 - progress) + shadow * progress;
+            }
+
+            self.advance_position();
+            let out = sample * self.gain;
+            return (out, out);
+        }
+
+        let get_pair = |frame: usize| -> (f32, f32) {
+            let idx = frame.saturating_mul(channels);
+            if frame < frame_count && idx + 1 < data.len() {
+                (data[idx], data[idx + 1])
+            } else {
+                (0.0, 0.0)
+            }
+        };
+
+        let (y0_l, y0_r) = if pos_floor == 0 {
+            get_pair(0)
+        } else {
+            get_pair(pos_floor - 1)
+        };
+        let (y1_l, y1_r) = get_pair(pos_floor);
+        let (y2_l, y2_r) = get_pair(pos_floor + 1);
+        let (y3_l, y3_r) = get_pair(pos_floor + 2);
+
+        let mut sample_l = cubic_hermite(y0_l, y1_l, y2_l, y3_l, frac);
+        let mut sample_r = cubic_hermite(y0_r, y1_r, y2_r, y3_r, frac);
+        if let Some((progress, shadow_frame)) = crossfade {
+            let (shadow_l, shadow_r) = get_pair(shadow_frame);
+            sample_l = sample_l * (1.0 - progress) + shadow_l * progress;
+            sample_r = sample_r * (1.0 - progress) + shadow_r * progress;
+        }
+
+        self.advance_position();
+        (sample_l * self.gain, sample_r * self.gain)
     }
 }
 
