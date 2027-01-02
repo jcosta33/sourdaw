@@ -1072,16 +1072,23 @@ function walkForSpecs(directory: string, found: string[]): void {
     found.sort();
 }
 
-/** Scans the real tree. Exported so the guard's spec runs the same scan the CLI does. */
 export function scanRepository(
     barrelKinds?: ReadonlyArray<string>,
     exemptionRows?: ReadonlyArray<ExemptionRow>,
-    progress: (stage: string) => void = (stage) => recordVitestProgress('scan', stage)
+    progress: (stage: string) => void = (stage) => recordVitestProgress('scan', stage),
+    targetSpecPaths?: ReadonlyArray<string>
 ): AnalysisResult & { specCount: number } {
-    const specPaths: string[] = [];
     const scope = barrelKinds === allBarrelKinds ? 'all' : 'gated';
     progress(`${scope}-traversal-begin`);
-    walkForSpecs(sourceRoot, specPaths);
+    let specPaths: string[] = [];
+    let scopedExemptions = exemptionRows;
+    if (targetSpecPaths === undefined) {
+        walkForSpecs(sourceRoot, specPaths);
+    } else {
+        specPaths = Array.from(new Set(targetSpecPaths.map((p) => resolve(repoRoot, p)))).toSorted();
+        const targetRelPaths = new Set(specPaths.map((p) => relative(repoRoot, p).split(sep).join('/')));
+        scopedExemptions = (exemptionRows ?? exemptions).filter((row) => targetRelPaths.has(row.spec));
+    }
     progress(`${scope}-traversal-end`);
 
     const factsCache = new Map<string, FileFacts | null>();
@@ -1116,7 +1123,7 @@ export function scanRepository(
     };
 
     progress(`${scope}-analysis-begin`);
-    const result = analyzeSpecs({ specPaths, readFacts, fileExists, barrelKinds, exemptions: exemptionRows });
+    const result = analyzeSpecs({ specPaths, readFacts, fileExists, barrelKinds, exemptions: scopedExemptions });
     progress(`${scope}-analysis-end`);
     return { specCount: specPaths.length, ...result };
 }
@@ -1133,7 +1140,7 @@ const derivationFloors = {
     graphNodes: 500,
 } as const;
 
-function checkDerivation(result: AnalysisResult): string[] {
+function checkDerivation(result: AnalysisResult, enforceFloors = true): string[] {
     const failures: string[] = [];
     if (result.extractionFailures.length > 0) {
         const sample = result.extractionFailures
@@ -1144,6 +1151,9 @@ function checkDerivation(result: AnalysisResult): string[] {
             `  ✗ ${String(result.extractionFailures.length)} spec(s) contain a vi.mock call the parser did not produce.\n` +
                 `    The file does not parse, so its mocks are invisible to this check:\n${sample}`
         );
+    }
+    if (!enforceFloors) {
+        return failures;
     }
     if (result.analyzedSpecCount < derivationFloors.analyzedSpecs) {
         failures.push(
@@ -1197,17 +1207,55 @@ export function formatViolation(violation: Violation): string {
     ].join('\n');
 }
 
+/** Parses CLI flags for standalone and targeted spec-list runs. */
+export function parseCliArgs(argv: ReadonlyArray<string>): {
+    help: boolean;
+    scanAll: boolean;
+    specs: string[] | undefined;
+    error: string | undefined;
+} {
+    if (argv.includes('--help') || argv.includes('-h')) {
+        return { help: true, scanAll: false, specs: undefined, error: undefined };
+    }
+    let scanAll = false;
+    let specs: string[] | undefined;
+    const fail = (error: string) => ({ help: false, scanAll: false, specs: undefined, error });
+    for (let i = 0; i < argv.length; i += 1) {
+        const arg = argv[i];
+        if (arg === '--all') {
+            scanAll = true;
+        } else if (arg === '--specs' || (arg !== undefined && arg.startsWith('--specs='))) {
+            const isSplit = arg === '--specs';
+            if (isSplit) {
+                i += 1;
+            }
+            const raw = isSplit ? argv[i] : arg.slice('--specs='.length);
+            if (raw === undefined || (isSplit && raw.startsWith('-'))) {
+                return fail('--specs requires a value.');
+            }
+            const parts = raw.split(',').map((segment) => segment.trim());
+            if (parts.length === 0 || parts.some((segment) => segment.length === 0)) {
+                return fail('--specs contains an empty path.');
+            }
+            specs ??= [];
+            specs.push(...parts);
+        }
+    }
+    return { help: false, scanAll, specs, error: undefined };
+}
+
 const usage = [
-    'pnpm test:barrel-mocks [--all] [--help]',
+    'pnpm test:barrel-mocks [--all] [--specs <paths>] [--help]',
     '',
-    `  (no flags)  Fail when a spec mocks a ${gatedBarrelKinds.join(', ')} contract barrel`,
-    '              without spreading importOriginal and omits an export its own module',
-    '              graph imports from that barrel. This is the gate; it must stay at zero.',
-    `  --all       Report the same violation across all ${String(allBarrelKinds.length)} contract barrels`,
-    `              (${allBarrelKinds.join(', ')}). The kinds outside the gate`,
-    '              carry pre-existing debt this measures rather than blocks. Exits 1',
-    '              when it finds any, so it is a measurement command, not a check.',
-    '  --help      This text.',
+    `  (no flags)       Fail when a spec mocks a ${gatedBarrelKinds.join(', ')} contract barrel`,
+    '                   without spreading importOriginal and omits an export its own module',
+    '                   graph imports from that barrel. This is the gate; it must stay at zero.',
+    `  --all            Report the same violation across all ${String(allBarrelKinds.length)} contract barrels`,
+    `                   (${allBarrelKinds.join(', ')}). The kinds outside the gate`,
+    '                   carry pre-existing debt this measures rather than blocks. Exits 1',
+    '                   when it finds any, so it is a measurement command, not a check.',
+    '  --specs <paths>  Scan only the given comma-separated spec file paths (may be repeated).',
+    '  --help           This text.',
     '',
     'Remedies, cheapest first: add the missing key to the factory; spread the barrel;',
     'or add a reasoned row to `exemptions` in scripts/checkBarrelMockCoverage.ts.',
@@ -1215,16 +1263,27 @@ const usage = [
 ].join('\n');
 
 function main(): number {
-    if (process.argv.includes('--help') || process.argv.includes('-h')) {
+    const parsed = parseCliArgs(process.argv.slice(2));
+    if (parsed.help) {
         console.log(usage);
         return 0;
     }
+    if (parsed.error !== undefined) {
+        console.error(`barrel mock coverage: ${parsed.error}`);
+        return 1;
+    }
+    const missing = parsed.specs?.filter(
+        (specPath) => !existsSync(resolve(repoRoot, specPath)) || !statSync(resolve(repoRoot, specPath)).isFile()
+    );
+    if (missing !== undefined && missing.length > 0) {
+        console.error(`barrel mock coverage: missing spec file(s): ${missing.join(', ')}`);
+        return 1;
+    }
 
-    const scanAll = process.argv.includes('--all');
-    const kinds = scanAll ? allBarrelKinds : gatedBarrelKinds;
-    const result = scanRepository(kinds);
+    const kinds = parsed.scanAll ? allBarrelKinds : gatedBarrelKinds;
+    const result = scanRepository(kinds, undefined, undefined, parsed.specs);
 
-    const derivationFailures = checkDerivation(result);
+    const derivationFailures = checkDerivation(result, parsed.specs === undefined);
     if (derivationFailures.length > 0) {
         console.error('\nbarrel mock coverage: the analysis derived too little to have a verdict\n');
         console.error(derivationFailures.join('\n\n'));
