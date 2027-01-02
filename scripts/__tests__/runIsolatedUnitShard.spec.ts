@@ -453,7 +453,16 @@ describe('isolated unit account', () => {
         const { ports, run } = runtimePorts();
         expect(runUnitPhase(context, 'coverage-shard', '8/8', ports)).toBe(0);
         const standardOptions = { cwd: context.workspace, env: ports.env, inheritOutput: true };
-        const guardOptions = { ...standardOptions, env: { ...ports.env, VITEST_MAX_WORKERS: '1' } };
+        const failureReportFile = `${context.temp}/unit-failure-shard/failures.json`;
+        const guardOptions = {
+            ...standardOptions,
+            env: {
+                ...ports.env,
+                VITEST_MAX_WORKERS: '1',
+                SOURDAW_UNIT_FAILURE_REPORT_FILE: failureReportFile,
+                SOURDAW_UNIT_FAILURE_PARTIAL: '1',
+            },
+        };
         expect(run.mock.calls).toEqual([
             ...sequentialGuardSpecs.map((spec) => [context.pnpm, ['run', 'test:run', spec], guardOptions]),
             [
@@ -474,6 +483,7 @@ describe('isolated unit account', () => {
                         ...ports.env,
                         SOURDAW_PR_UNIT_COVERAGE_SHARD: '1',
                         SOURDAW_PR_UNIT_COVERAGE_SOURCE_HEAD: sourceHead,
+                        SOURDAW_UNIT_FAILURE_REPORT_FILE: failureReportFile,
                     },
                 },
             ],
@@ -526,6 +536,7 @@ describe('isolated unit account', () => {
             run.mockReturnValueOnce({ status: 9, stdout: '', stderr: '' });
             const receipt = vi.spyOn(console, 'info').mockImplementation(() => {});
             try {
+                const failureReportFile = `${context.temp}/unit-failure-shard/failures.json`;
                 expect(runUnitPhase(context, 'coverage-shard', shard, ports)).toBe(9);
                 expect(run.mock.calls).toEqual([
                     ...sequentialGuardSpecs.map((spec) => [
@@ -533,7 +544,12 @@ describe('isolated unit account', () => {
                         ['run', 'test:run', spec],
                         {
                             cwd: context.workspace,
-                            env: { ...ports.env, VITEST_MAX_WORKERS: '1' },
+                            env: {
+                                ...ports.env,
+                                VITEST_MAX_WORKERS: '1',
+                                SOURDAW_UNIT_FAILURE_REPORT_FILE: failureReportFile,
+                                SOURDAW_UNIT_FAILURE_PARTIAL: '1',
+                            },
                             inheritOutput: true,
                         },
                     ]),
@@ -555,6 +571,7 @@ describe('isolated unit account', () => {
                                 ...ports.env,
                                 SOURDAW_PR_UNIT_COVERAGE_SHARD: '1',
                                 SOURDAW_PR_UNIT_COVERAGE_SOURCE_HEAD: sourceHead,
+                                SOURDAW_UNIT_FAILURE_REPORT_FILE: failureReportFile,
                             },
                             inheritOutput: true,
                         },

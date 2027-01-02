@@ -2742,6 +2742,11 @@ print('fixture passed')
             const unitShardCommand =
                 'node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/8';
             expect(nightlyStepRuns('unit')).toContain(unitShardCommand);
+            expect(nightlyStepRuns('unit')).toContain(
+                'node scripts/runIsolatedUnitShard.ts export-failures --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/8'
+            );
+            expect(nightlyStepRuns('unit-failure-summary')).toContain('node scripts/nightlyUnitFailureSummary.ts');
+            expect(nightlyStepRuns('nightly-report')).toContain('node scripts/nightlyFailureReport.ts');
 
             const nightlyStatic = getJob(workflows, 'nightly.yml', 'static');
             const hostedInstallerStep = toArray(nightlyStatic.steps, 'nightly.yml static steps')
