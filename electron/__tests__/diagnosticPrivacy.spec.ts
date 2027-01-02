@@ -16,6 +16,9 @@ describe('diagnosticPrivacy', () => {
         expect(redactDiagnosticText('winSlash=C:/Users/jose/Documents/report.txt')).toBe(
             'winSlash=~/Documents/report.txt'
         );
+        expect(redactDiagnosticText('C:/Users/Jane Doe/Documents/report.txt')).toBe('~/Documents/report.txt');
+        expect(redactDiagnosticText('c:/users/alice/Documents/report.txt')).toBe('~/Documents/report.txt');
+        expect(redactDiagnosticText('file:///C:/Users/jose/song.wav')).toBe('file:///~/song.wav');
         expect(redactDiagnosticText('/Users/Jane Doe/Library/Audio/Plug-Ins/CLAP/Bad.clap')).toBe(
             '~/Library/Audio/Plug-Ins/CLAP/Bad.clap'
         );
