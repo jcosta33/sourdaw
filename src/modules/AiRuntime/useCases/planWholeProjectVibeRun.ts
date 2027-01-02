@@ -370,6 +370,13 @@ function classifyRoleTracks({ input, role, roleTracks, rolePlanRecipes, holds }:
     return { plannable, oversizedTargetIds, excludedTargets, silentTargets, constraintOmissions };
 }
 
+function readConstraintHolds(input: PlanWholeProjectVibeRunInput): readonly MetricGoal[] {
+    if (input.constraintReading === undefined) {
+        return [];
+    }
+    return readPerceptualConstraintGoals(input.constraintReading, input.context);
+}
+
 /**
  * Decompose a whole-project vibe request into an ordered run of bounded batches, from project truth
  * alone. Nothing here hardcodes a section name or an output-group name: a batch's scope is a role
@@ -412,10 +419,7 @@ export function planWholeProjectVibeRun(input: PlanWholeProjectVibeRunInput): Vi
         .filter((goal) => sectionIds.has(goal.sectionId))
         .map(({ sectionId, statement }) => ({ sectionId, statement }));
 
-    let holds: readonly MetricGoal[] = [];
-    if (input.constraintReading !== undefined) {
-        holds = readPerceptualConstraintGoals(input.constraintReading, input.context);
-    }
+    const holds = readConstraintHolds(input);
     const batches: VibeRunBatch[] = [];
     const unplannedRoles: VibeRunUnplannedRole[] = [];
     const constraintOmissions: VibeRunConstraintOmission[] = [];
