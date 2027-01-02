@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
     listNativeAudioDevices: vi.fn(),
     getNativeAudioDeviceStatus: vi.fn(),
     getNativeAudioBufferStatus: vi.fn(),
-    isNativeAudioHostUnavailable: vi.fn(() => false),
+    isNativeAudioHostUnavailable: vi.fn((_error: unknown) => false),
     setNativePreferredOutputDevice: vi.fn(),
     setNativePreferredInputDevice: vi.fn(),
     setNativePreferredBufferFrames: vi.fn(),
@@ -199,7 +199,9 @@ describe('nativeAudioDeviceSettings use cases', () => {
 
     it('setNativeOutputDevice reads plugin states first, tears down live session, retracts attachments, and offers re-arm when rolling', async () => {
         const disposeBackend = vi.fn();
-        nativeLiveGraphSession.backend = { dispose: disposeBackend } as unknown as typeof nativeLiveGraphSession.backend;
+        nativeLiveGraphSession.backend = {
+            dispose: disposeBackend,
+        } as unknown as typeof nativeLiveGraphSession.backend;
         nativeLiveGraphSession.rolling = true;
         nativeLiveGraphSession.rearmClaimed = true;
         nativeLiveGraphSession.audibleCarrier = true;
@@ -244,7 +246,9 @@ describe('nativeAudioDeviceSettings use cases', () => {
 
     it('tears down stopped session on applied reconfigure without offering re-arm', async () => {
         const disposeBackend = vi.fn();
-        nativeLiveGraphSession.backend = { dispose: disposeBackend } as unknown as typeof nativeLiveGraphSession.backend;
+        nativeLiveGraphSession.backend = {
+            dispose: disposeBackend,
+        } as unknown as typeof nativeLiveGraphSession.backend;
         nativeLiveGraphSession.rolling = false;
 
         mocks.setNativePreferredBufferFrames.mockResolvedValueOnce({

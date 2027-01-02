@@ -137,7 +137,7 @@ function formatOutputFallbackCaption(notice: NativeOutputDeviceFallbackNotice): 
     const requestedLabel = notice.requestedDeviceName ?? notice.requestedDeviceId;
     const reasonLabel = notice.reason === 'device-missing' ? 'was disconnected or missing' : 'refused to open';
     const grantedLabel = notice.grantedDeviceName ?? notice.grantedDeviceId ?? 'the system default device';
-    const message = `Requested output \u201c${requestedLabel}\u201d ${reasonLabel}. Audio is playing on ${grantedLabel}. Select a device again to switch back.`;
+    const message = `Requested output \u201C${requestedLabel}\u201D ${reasonLabel}. Audio is playing on ${grantedLabel}. Select a device again to switch back.`;
     return (
         <p role="status" className="text-state-warning">
             {message}
@@ -458,17 +458,29 @@ function formatOptionalInt(value: number | null): string {
     return value !== null ? String(value) : '';
 }
 
-function derivePanelViewModel(state: NativeAudioSettingsState) {
-    const { inventory, deviceStatus, bufferStatus, savedSettings, loading } = state;
+function resolvePanelSelections(state: NativeAudioSettingsState) {
+    const { deviceStatus, bufferStatus, savedSettings } = state;
     const selectedOutputId = resolveSelectedOutputId(deviceStatus, savedSettings);
     const selectedInputId = deviceStatus?.requestedInputDevice?.id ?? savedSettings.inputDevice?.id ?? '';
     const activeBufferFrames = bufferStatus?.requestedBufferFrames ?? savedSettings.bufferFrames;
     const activeSampleRate = deviceStatus?.requestedSampleRate ?? savedSettings.sampleRate;
+
+    return {
+        selectedOutputId,
+        selectedInputId,
+        selectedBufferValue: formatOptionalInt(activeBufferFrames),
+        selectedSampleRateValue: formatOptionalInt(activeSampleRate),
+    };
+}
+
+function derivePanelViewModel(state: NativeAudioSettingsState) {
+    const { inventory, deviceStatus, bufferStatus, savedSettings, loading } = state;
+    const selections = resolvePanelSelections(state);
     const detecting =
         loading && inventory.outputs.length === 0 && inventory.inputs.length === 0 && deviceStatus === null;
     const activeOutput = findActiveOutputDescriptor(
         inventory.outputs,
-        selectedOutputId,
+        selections.selectedOutputId,
         deviceStatus?.grantedOutputDeviceId ?? null
     );
     const bufferRange = resolveBufferRange(activeOutput, bufferStatus);
@@ -479,10 +491,7 @@ function derivePanelViewModel(state: NativeAudioSettingsState) {
     ]);
 
     return {
-        selectedOutputId,
-        selectedInputId,
-        selectedBufferValue: formatOptionalInt(activeBufferFrames),
-        selectedSampleRateValue: formatOptionalInt(activeSampleRate),
+        ...selections,
         detecting,
         supportedBufferSizes,
         supportedSampleRates: resolveSupportedSampleRates(activeOutput, deviceStatus),

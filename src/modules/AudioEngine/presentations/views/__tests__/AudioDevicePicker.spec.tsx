@@ -23,10 +23,10 @@ const mocks = vi.hoisted(() => ({
     setOutputDevice: vi.fn(),
     setInputDevice: vi.fn(),
     refreshNativeAudioDeviceState: vi.fn(() => Promise.resolve()),
-    setNativeOutputDevice: vi.fn(() => Promise.resolve({ ok: true, outcome: 'applied' })),
-    setNativeInputDevice: vi.fn(() => Promise.resolve({ ok: true, outcome: 'applied' })),
-    setNativeBufferFrames: vi.fn(() => Promise.resolve({ ok: true, outcome: 'applied' })),
-    setNativeSampleRate: vi.fn(() => Promise.resolve({ ok: true, outcome: 'applied' })),
+    setNativeOutputDevice: vi.fn((_device: unknown) => Promise.resolve({ ok: true, outcome: 'applied' })),
+    setNativeInputDevice: vi.fn((_device: unknown) => Promise.resolve({ ok: true, outcome: 'applied' })),
+    setNativeBufferFrames: vi.fn((_frames: unknown) => Promise.resolve({ ok: true, outcome: 'applied' })),
+    setNativeSampleRate: vi.fn((_rate: unknown) => Promise.resolve({ ok: true, outcome: 'applied' })),
 }));
 
 vi.mock('#/utils/desktopRuntime', () => ({
