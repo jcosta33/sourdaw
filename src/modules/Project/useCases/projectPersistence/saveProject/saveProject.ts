@@ -131,6 +131,51 @@ async function prepareLockedSnapshotDurability(input: {
     return audioDurability;
 }
 
+async function writeFolderAndBrowserSnapshot(input: {
+    context: LockedSnapshotContext;
+    recentKey: string;
+    branchBundle: Awaited<ReturnType<typeof buildRecentProjectBranchBundle>>;
+    assertCurrent: () => void;
+}): Promise<LockedSnapshotFolderResult | 'selection-cancelled'> {
+    const { context, recentKey, branchBundle, assertCurrent } = input;
+    let folderResult: LockedSnapshotFolderResult = { status: 'none' };
+    if (context.folderSave) {
+        try {
+            const folderOutcome = await commitProjectDirectory({
+                projectId: context.projectId,
+                createdAt: context.persistedProject.createdAt,
+                recentKey,
+                selectedRoot: context.selectedRoot,
+                requireFolderSelection: context.requireFolderSelection,
+                built: context.built,
+                assertSnapshotContinuation: assertCurrent,
+            });
+            if (folderOutcome === 'selection-cancelled') {
+                return 'selection-cancelled';
+            }
+            folderResult = { status: folderOutcome };
+        } catch (error) {
+            if (!(error instanceof ProjectFolderSaveError)) {
+                throw error;
+            }
+            assertCurrent();
+            folderResult = { status: 'write-failed', error };
+        }
+    }
+
+    // Awaited, so a rejected transaction reaches the catch below
+    // rather than being reported as a successful save.
+    try {
+        await writeNamedProjectJsonByKey(recentKey, JSON.stringify(context.built.data), branchBundle);
+    } catch (browserWriteError) {
+        if (folderResult.status === 'write-failed') {
+            throw new ProjectFolderAndBrowserSaveError(folderResult.error, browserWriteError);
+        }
+        throw browserWriteError;
+    }
+    return folderResult;
+}
+
 async function commitLockedProjectSnapshot(input: {
     scope: Parameters<Parameters<typeof withProjectAudioStorageLock>[0]>[0];
     admittedPreflightReceipt: AudioDurabilityReceipt;
@@ -164,40 +209,14 @@ async function commitLockedProjectSnapshot(input: {
             assertSnapshotContinuation: () => assertSnapshotContinuation(audioDurabilityReceipt),
         });
 
-        let folderResult: LockedSnapshotFolderResult = { status: 'none' };
-        if (context.folderSave) {
-            try {
-                const folderOutcome = await commitProjectDirectory({
-                    projectId: context.projectId,
-                    createdAt: persistedProject.createdAt,
-                    recentKey,
-                    selectedRoot: context.selectedRoot,
-                    requireFolderSelection: context.requireFolderSelection,
-                    built,
-                    assertSnapshotContinuation: () => assertSnapshotContinuation(audioDurabilityReceipt),
-                });
-                if (folderOutcome === 'selection-cancelled') {
-                    return false;
-                }
-                folderResult = { status: folderOutcome };
-            } catch (error) {
-                if (!(error instanceof ProjectFolderSaveError)) {
-                    throw error;
-                }
-                assertSnapshotContinuation(audioDurabilityReceipt);
-                folderResult = { status: 'write-failed', error };
-            }
-        }
-
-        // Awaited, so a rejected transaction reaches the catch below
-        // rather than being reported as a successful save.
-        try {
-            await writeNamedProjectJsonByKey(recentKey, JSON.stringify(built.data), branchBundle);
-        } catch (browserWriteError) {
-            if (folderResult.status === 'write-failed') {
-                throw new ProjectFolderAndBrowserSaveError(folderResult.error, browserWriteError);
-            }
-            throw browserWriteError;
+        const folderResult = await writeFolderAndBrowserSnapshot({
+            context,
+            recentKey,
+            branchBundle,
+            assertCurrent: () => assertSnapshotContinuation(audioDurabilityReceipt),
+        });
+        if (folderResult === 'selection-cancelled') {
+            return false;
         }
         assertSnapshotContinuation(audioDurabilityReceipt);
 
@@ -488,8 +507,6 @@ function handlePersistProjectFailure(input: {
                 chooseAnotherFolder: () => saveProject({ requestFolderSelection: true, forceFolderSelection: true }),
                 downloadCopy: exportProjectFile,
             });
-        } else if (!projectId && shouldNotifyOutgoingSaveFailure(outgoing)) {
-            notifyUser('Save failed — your latest changes could not be persisted.', 'error');
         }
         return false;
     }
