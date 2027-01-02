@@ -725,7 +725,6 @@ describe('the path helpers', () => {
         registerPathChannels({
             ipcMain,
             isTrustedFrameUrl,
-            samplesBaseUrl: 'app://sourdaw/samples',
             join: (...segments) => segments.join('/'),
         });
         return handlers;
@@ -802,7 +801,6 @@ describe('the origin guard on every non-command channel', () => {
         registerPathChannels({
             ipcMain,
             isTrustedFrameUrl,
-            samplesBaseUrl: 'app://sourdaw/samples',
             join: (...segments) => segments.join('/'),
         });
         registerSystemChannels({
