@@ -150,7 +150,10 @@ impl StockDelayBody {
         let fraction = self.delay_frames.fract() as f32;
         let wet = f64::from(self.mix);
         let dry = 1.0 - wet;
-        for (left, right) in left[start..frames].iter_mut().zip(&mut right[start..frames]) {
+        for (left, right) in left[start..frames]
+            .iter_mut()
+            .zip(&mut right[start..frames])
+        {
             let l = finite(*left);
             let r = finite(*right);
             let delayed_l = self.left.read(self.write, whole, fraction);

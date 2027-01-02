@@ -114,7 +114,10 @@ impl StockModulationBody {
             0
         };
         let step = (self.rate_hz / self.sample_rate).min(0.5);
-        for (left, right) in left[start..frames].iter_mut().zip(&mut right[start..frames]) {
+        for (left, right) in left[start..frames]
+            .iter_mut()
+            .zip(&mut right[start..frames])
+        {
             let modulation = self.depth * self.waveform(step);
             match self.kind {
                 StockModulationKind::Tremolo => {

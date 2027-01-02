@@ -141,7 +141,10 @@ fn effects_finish_full_tails_before_resting() {
             assert_eq!(rested, 0, "StockDelay must not rest during delay gap");
         }
         if block_idx == 23 {
-            assert!(left.iter().any(|s| *s != 0.0), "250ms echo must emerge intact");
+            assert!(
+                left.iter().any(|s| *s != 0.0),
+                "250ms echo must emerge intact"
+            );
             echo_seen = true;
         }
     }
@@ -161,7 +164,10 @@ fn effects_finish_full_tails_before_resting() {
         PluginCore::StockDelay(body) => body.rested_blocks,
         _ => unreachable!(),
     };
-    assert!(delay_rested > 0, "StockDelay must rest after full ring + biquad decay");
+    assert!(
+        delay_rested > 0,
+        "StockDelay must rest after full ring + biquad decay"
+    );
 
     // DutchOven (mod_depth = 0.0).
     let mut harness = Harness::new(32);

@@ -279,46 +279,46 @@ impl GrandBouleBody {
             MidiChannelMessage::ControlChange { controller, value } => {
                 self.settle_frames_remaining = Self::settle_frames_for_rate(self.sample_rate);
                 match controller {
-                CC_SUSTAIN_PEDAL => {
-                    let position = f32::from(value) / MIDI_CONTROLLER_FULL_SCALE;
-                    if self.instance.push_sustain(position, offset) {
-                        self.damper_position = position;
-                    } else {
-                        diagnostics.record_scheduler_event_buffer_overflow(1);
+                    CC_SUSTAIN_PEDAL => {
+                        let position = f32::from(value) / MIDI_CONTROLLER_FULL_SCALE;
+                        if self.instance.push_sustain(position, offset) {
+                            self.damper_position = position;
+                        } else {
+                            diagnostics.record_scheduler_event_buffer_overflow(1);
+                        }
                     }
-                }
-                CC_SOSTENUTO_PEDAL => {
-                    let engaged = value >= MIDI_SWITCH_THRESHOLD;
-                    if self.instance.push_sostenuto(engaged, offset) {
-                        self.sostenuto_engaged = engaged;
-                    } else {
-                        diagnostics.record_scheduler_event_buffer_overflow(1);
+                    CC_SOSTENUTO_PEDAL => {
+                        let engaged = value >= MIDI_SWITCH_THRESHOLD;
+                        if self.instance.push_sostenuto(engaged, offset) {
+                            self.sostenuto_engaged = engaged;
+                        } else {
+                            diagnostics.record_scheduler_event_buffer_overflow(1);
+                        }
                     }
-                }
-                CC_UNA_CORDA_PEDAL => {
-                    if !self
-                        .instance
-                        .push_una_corda(value >= MIDI_SWITCH_THRESHOLD, offset)
-                    {
-                        diagnostics.record_scheduler_event_buffer_overflow(1);
+                    CC_UNA_CORDA_PEDAL => {
+                        if !self
+                            .instance
+                            .push_una_corda(value >= MIDI_SWITCH_THRESHOLD, offset)
+                        {
+                            diagnostics.record_scheduler_event_buffer_overflow(1);
+                        }
                     }
-                }
-                CC_RESET_ALL_CONTROLLERS => {
-                    if self.instance.push_sustain(0.0, offset) {
-                        self.damper_position = 0.0;
-                    } else {
-                        diagnostics.record_scheduler_event_buffer_overflow(1);
+                    CC_RESET_ALL_CONTROLLERS => {
+                        if self.instance.push_sustain(0.0, offset) {
+                            self.damper_position = 0.0;
+                        } else {
+                            diagnostics.record_scheduler_event_buffer_overflow(1);
+                        }
+                        if self.instance.push_sostenuto(false, offset) {
+                            self.sostenuto_engaged = false;
+                        } else {
+                            diagnostics.record_scheduler_event_buffer_overflow(1);
+                        }
+                        if !self.instance.push_una_corda(false, offset) {
+                            diagnostics.record_scheduler_event_buffer_overflow(1);
+                        }
                     }
-                    if self.instance.push_sostenuto(false, offset) {
-                        self.sostenuto_engaged = false;
-                    } else {
-                        diagnostics.record_scheduler_event_buffer_overflow(1);
-                    }
-                    if !self.instance.push_una_corda(false, offset) {
-                        diagnostics.record_scheduler_event_buffer_overflow(1);
-                    }
-                }
-                _ => {}
+                    _ => {}
                 }
             }
             MidiChannelMessage::PitchBend { .. } | MidiChannelMessage::ChannelPressure { .. } => {}

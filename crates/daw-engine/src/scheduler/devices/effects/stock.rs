@@ -57,7 +57,10 @@ impl StockGainBody {
         } else {
             0
         };
-        for sample in left[start..frames].iter_mut().chain(&mut right[start..frames]) {
+        for sample in left[start..frames]
+            .iter_mut()
+            .chain(&mut right[start..frames])
+        {
             *sample *= self.amplitude;
         }
     }

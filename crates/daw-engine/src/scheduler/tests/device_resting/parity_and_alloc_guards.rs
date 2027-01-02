@@ -322,7 +322,10 @@ fn resting_and_waking_perform_zero_rt_allocations() {
             16,
             PluginCore::stock_modulation_with_patch(StockModulationKind::Tremolo, RATE, &[]),
         ),
-        (17, PluginCore::transient_shaper_with_patch(RATE, &[]).unwrap()),
+        (
+            17,
+            PluginCore::transient_shaper_with_patch(RATE, &[]).unwrap(),
+        ),
         (
             18,
             PluginCore::gluten_with_patch(
@@ -332,10 +335,7 @@ fn resting_and_waking_perform_zero_rt_allocations() {
         ),
         (
             19,
-            PluginCore::dutch_oven_with_patch(
-                RATE,
-                &patch(&[("mod_depth", 0.0), ("decay", 0.15)]),
-            ),
+            PluginCore::dutch_oven_with_patch(RATE, &patch(&[("mod_depth", 0.0), ("decay", 0.15)])),
         ),
         (20, PluginCore::proof_with_patch(RATE, &[])),
         (21, PluginCore::scoring_with_patch(RATE, &[])),
@@ -385,7 +385,9 @@ fn resting_and_waking_perform_zero_rt_allocations() {
 
     // Audible onset block.
     assert_no_alloc(|| {
-        harness.scheduler.process_block(&mut left, &mut right, BLOCK);
+        harness
+            .scheduler
+            .process_block(&mut left, &mut right, BLOCK);
     });
     assert!(left.iter().chain(&right).any(|s| *s != 0.0));
 
@@ -394,7 +396,9 @@ fn resting_and_waking_perform_zero_rt_allocations() {
         left.fill(0.0);
         right.fill(0.0);
         assert_no_alloc(|| {
-            harness.scheduler.process_block(&mut left, &mut right, BLOCK);
+            harness
+                .scheduler
+                .process_block(&mut left, &mut right, BLOCK);
         });
     }
 
@@ -413,7 +417,9 @@ fn resting_and_waking_perform_zero_rt_allocations() {
     left.fill(0.0);
     right.fill(0.0);
     assert_no_alloc(|| {
-        harness.scheduler.process_block(&mut left, &mut right, BLOCK);
+        harness
+            .scheduler
+            .process_block(&mut left, &mut right, BLOCK);
     });
     assert!(left[29..].iter().any(|s| *s != 0.0));
 
@@ -428,7 +434,9 @@ fn resting_and_waking_perform_zero_rt_allocations() {
         left.fill(0.0);
         right.fill(0.0);
         assert_no_alloc(|| {
-            harness.scheduler.process_block(&mut left, &mut right, BLOCK);
+            harness
+                .scheduler
+                .process_block(&mut left, &mut right, BLOCK);
         });
         let gluten_resting = effect_by_id(&harness.scheduler.effects, 18)
             .rest_gate
@@ -442,7 +450,10 @@ fn resting_and_waking_perform_zero_rt_allocations() {
             break;
         }
     }
-    assert!(both_resting, "Gluten and GrandBoule must re-enter rest before SetParam wake");
+    assert!(
+        both_resting,
+        "Gluten and GrandBoule must re-enter rest before SetParam wake"
+    );
 
     let boule_before_param_wake = match &effect_by_id(&harness.scheduler.effects, 31).instance {
         PluginCore::GrandBoule(b) => b.rested_runs,
@@ -470,12 +481,13 @@ fn resting_and_waking_perform_zero_rt_allocations() {
     right.fill(0.0);
     assert_no_alloc(|| {
         harness.scheduler.update_graph();
-        harness.scheduler.process_block(&mut left, &mut right, BLOCK);
+        harness
+            .scheduler
+            .process_block(&mut left, &mut right, BLOCK);
     });
-    assert!(!effect_by_id(&harness.scheduler.effects, 18)
-        .rest_gate
-        .is_resting());
-    let boule_after_param_wake = match &effect_by_id(&harness.scheduler.effects, 31).instance {
+    let effects = &harness.scheduler.effects;
+    assert!(!effect_by_id(effects, 18).rest_gate.is_resting());
+    let boule_after_param_wake = match &effect_by_id(effects, 31).instance {
         PluginCore::GrandBoule(b) => b.rested_runs,
         _ => unreachable!(),
     };

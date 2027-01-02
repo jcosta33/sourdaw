@@ -152,7 +152,10 @@ impl StockEqBody {
         };
         let input_silent =
             resting_enabled && start == 0 && crate::scheduler::is_block_silent(left, right, frames);
-        for (left, right) in left[start..frames].iter_mut().zip(&mut right[start..frames]) {
+        for (left, right) in left[start..frames]
+            .iter_mut()
+            .zip(&mut right[start..frames])
+        {
             // An invalid sample from a preceding plugin must not poison
             // the filter histories on every subsequent callback.
             let mut left_sample = finite_sample(*left);

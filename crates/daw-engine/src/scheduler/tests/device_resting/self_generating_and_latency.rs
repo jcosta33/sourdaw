@@ -166,9 +166,7 @@ fn latency_lines_keep_advancing_while_resting() {
         renderer
             .push(insert_track_device(1, effect(40), 0))
             .unwrap();
-        renderer
-            .push(set_latency(40, proof_latency))
-            .unwrap();
+        renderer.push(set_latency(40, proof_latency)).unwrap();
         renderer
             .push(GraphCommand::AddClip(
                 1,

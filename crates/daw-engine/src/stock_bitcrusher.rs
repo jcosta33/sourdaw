@@ -117,7 +117,10 @@ impl StockBitcrusherBody {
             0
         };
         let dry = 1.0 - self.mix;
-        for (left, right) in left[start..frames].iter_mut().zip(&mut right[start..frames]) {
+        for (left, right) in left[start..frames]
+            .iter_mut()
+            .zip(&mut right[start..frames])
+        {
             let input_left = finite(*left);
             let input_right = finite(*right);
             self.capture_frame(input_left, input_right);

@@ -141,7 +141,10 @@ impl StockFilterBody {
         };
         let input_silent =
             resting_enabled && start == 0 && crate::scheduler::is_block_silent(left, right, frames);
-        for (left, right) in left[start..frames].iter_mut().zip(&mut right[start..frames]) {
+        for (left, right) in left[start..frames]
+            .iter_mut()
+            .zip(&mut right[start..frames])
+        {
             // Keep an invalid sample from the previous insert out of the IIR history.
             *left = finite_sample(self.left.process(finite_sample(*left), &self.coefficients));
             *right = finite_sample(
