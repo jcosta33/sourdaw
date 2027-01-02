@@ -1,3 +1,7 @@
+import '../../../__tests__/libraryBrowserMocks';
+
+
+
 import {
     mocks,
     render,
