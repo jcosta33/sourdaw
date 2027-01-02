@@ -1,8 +1,4 @@
-import {
-    hasDetectorRouteKeys,
-    isDetectorPluginIdentity,
-    isDetectorSourceChannel,
-} from './detectorRouteValidation';
+import { hasDetectorRouteKeys, isDetectorPluginIdentity, isDetectorSourceChannel } from './DetectorRouteValidation';
 
 export type ClapDetectorRoute = Readonly<{
     id: string;

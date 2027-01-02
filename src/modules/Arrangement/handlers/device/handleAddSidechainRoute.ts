@@ -262,8 +262,7 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
         };
     },
     isNoop: (action) =>
-        !isHostedDetectorPayload(action) &&
-        resolveRoute(action, getTrackStoreState()?.tracks).status === 'absent',
+        !isHostedDetectorPayload(action) && resolveRoute(action, getTrackStoreState()?.tracks).status === 'absent',
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: true,

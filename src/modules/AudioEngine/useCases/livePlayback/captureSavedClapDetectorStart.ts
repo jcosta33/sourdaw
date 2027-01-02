@@ -19,8 +19,9 @@ function readTargetInstanceId(targetTrackId: string, targetDeviceId: string, plu
     return device.externalInstanceId;
 }
 
-type SavedDetectorRoute = NonNullable<NonNullable<typeof sidechainStore.value>['clapDetectorRoute']> |
-    NonNullable<NonNullable<typeof sidechainStore.value>['vst3DetectorRoute']>;
+type SavedDetectorRoute =
+    | NonNullable<NonNullable<typeof sidechainStore.value>['clapDetectorRoute']>
+    | NonNullable<NonNullable<typeof sidechainStore.value>['vst3DetectorRoute']>;
 
 function copySavedDetectorRoute(saved: SavedDetectorRoute): SavedDetectorRoute {
     if ('vst3Detector' in saved) {
@@ -62,8 +63,9 @@ export function captureSavedClapDetectorStart() {
     const route = copySavedDetectorRoute(saved);
     const { sourceTrackId, targetTrackId, targetDeviceId } = route;
     const pluginId = 'vst3Detector' in route ? route.vst3Detector.pluginId : route.clapDetector.pluginId;
-    const readCurrentRoute = (value: typeof sidechainStore.value) =>
-        'vst3Detector' in route ? value?.vst3DetectorRoute : value?.clapDetectorRoute;
+    function readCurrentRoute(value: typeof sidechainStore.value) {
+        return 'vst3Detector' in route ? value?.vst3DetectorRoute : value?.clapDetectorRoute;
+    }
     const root = captureProjectRootIdentity();
     const sourcePresentAtStart = trackStore.value?.tracks.some((track) => track.id === sourceTrackId) === true;
     const targetInstanceId = readTargetInstanceId(targetTrackId, targetDeviceId, pluginId);
