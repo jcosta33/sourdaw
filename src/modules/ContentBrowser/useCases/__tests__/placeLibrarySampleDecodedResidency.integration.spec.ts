@@ -1,20 +1,17 @@
 import { File as NodeFile } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { setClipAudioAssetStager } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
-import {
-    cacheAudioBuffer,
-    getCachedAudioBuffer,
-    getAudioContext,
-} from '#/modules/AudioEngine/useCases';
+import { cacheAudioBuffer, getCachedAudioBuffer, getAudioContext } from '#/modules/AudioEngine/useCases';
 import { audioBufferToWav, stageAudioBufferAsset } from '#/modules/AudioRendering/useCases';
 import { getAssetTransfer } from '#/modules/Collaboration/useCases';
 import { redo, undo } from '#/modules/Command/useCases';
 import { importedSampleLibrary } from '#/modules/SampleLibrary/useCases';
 import { type NotifyPayload } from '#/utils/Notification/notificationEventBus';
-import { placeLibrarySample } from '../placeLibrarySample';
+
 import {
     NAME,
     deferred,
@@ -25,6 +22,7 @@ import {
     expectOriginalPcm,
     registerSamplePlacementResidencyFixture,
 } from '../../__tests__/samplePlacementResidencyFixture';
+import { placeLibrarySample } from '../placeLibrarySample';
 
 const filesystem = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock('#/modules/SampleLibrary/useCases', async (importOriginal) => ({
@@ -172,7 +170,9 @@ describe('decoded sample placement residency', () => {
             await Promise.race([
                 entered.promise,
                 placement.then(() => {
-                    throw new Error(`Library file placement ended before staging: ${JSON.stringify(fixture.notifications)}`);
+                    throw new Error(
+                    `Library file placement ended before staging: ${JSON.stringify(fixture.notifications)}`
+                );
                 }),
             ]);
             decodedId = cacheWrites.mock.calls.find((call) => call[1] === original)?.[0];
@@ -383,7 +383,9 @@ describe('decoded sample placement residency', () => {
             await Promise.race([
                 entered.promise,
                 placement.then(() => {
-                    throw new Error(`Placement ended before decoded PCM staging: ${JSON.stringify(fixture.notifications)}`);
+                    throw new Error(
+                    `Placement ended before decoded PCM staging: ${JSON.stringify(fixture.notifications)}`
+                );
                 }),
             ]);
             decodedId = cacheWrites.mock.calls.find((call) => call[1] === original)?.[0];
@@ -415,5 +417,4 @@ describe('decoded sample placement residency', () => {
         fixture.evictUnprotected();
         expect(audioBufferCache.has(decodedId)).toBe(false);
     });
-
 });

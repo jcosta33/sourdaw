@@ -1,21 +1,18 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+
 import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioStorageLock';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { setClipAudioAssetStager } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
-import {
-    cacheAudioBuffer,
-    clearRuntimeCachedAudioBuffers,
-    getCachedAudioBuffer,
-} from '#/modules/AudioEngine/useCases';
+import { cacheAudioBuffer, clearRuntimeCachedAudioBuffers, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { stageAudioBufferAsset } from '#/modules/AudioRendering/useCases';
 import { collaborationStore } from '#/modules/Collaboration/stores';
 import { getAssetTransfer, SharedAssetSizeError } from '#/modules/Collaboration/useCases';
 import { redo, undo } from '#/modules/Command/useCases';
 import { tempoMapStore } from '#/modules/Transport/stores';
 import { parseSampleDragTiming } from '#/utils/sampleDragTiming';
-import { placeLibrarySample } from '../placeLibrarySample';
+
 import {
     BUFFER_ID,
     NAME,
@@ -27,6 +24,7 @@ import {
     expectOriginalPcm,
     registerSamplePlacementResidencyFixture,
 } from '../../__tests__/samplePlacementResidencyFixture';
+import { placeLibrarySample } from '../placeLibrarySample';
 
 const STORAGE_LOCK = 'sourdaw:project-audio-storage';
 
@@ -241,7 +239,9 @@ describe('stored sample placement residency', () => {
             expect(history()).toStrictEqual(beforeHistory);
             expect(release).toHaveBeenCalledOnce();
             expect(promote).not.toHaveBeenCalled();
-            expect(fixture.notifications).toMatchObject([{ message: new SharedAssetSizeError().message, level: 'error' }]);
+            expect(fixture.notifications).toMatchObject([
+            { message: new SharedAssetSizeError().message, level: 'error' },
+        ]);
         } finally {
             batchAdmission.pressure = undefined;
             collaborationStore.set(previousSession);
@@ -657,5 +657,4 @@ describe('stored sample placement residency', () => {
         expect(getCachedAudioBuffer({ bufferId: BUFFER_ID })).toBe(replacement);
         expect(fixture.notifications).toMatchObject([{ level: 'error' }]);
     });
-
 });

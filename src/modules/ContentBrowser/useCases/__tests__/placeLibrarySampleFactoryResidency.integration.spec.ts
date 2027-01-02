@@ -1,16 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
+
 import { setClipAudioAssetStager } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
-import {
-    cacheAudioBuffer,
-    getCachedAudioBuffer,
-} from '#/modules/AudioEngine/useCases';
+import { cacheAudioBuffer, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { stageAudioBufferAsset } from '#/modules/AudioRendering/useCases';
 import { getAssetTransfer } from '#/modules/Collaboration/useCases';
 import { undo } from '#/modules/Command/useCases';
 import { libraryStore } from '#/modules/SampleLibrary/stores';
 import { type NotifyPayload } from '#/utils/Notification/notificationEventBus';
-import { placeLibrarySample } from '../placeLibrarySample';
+
 import {
     NAME,
     deferred,
@@ -21,6 +19,7 @@ import {
     expectOriginalPcm,
     registerSamplePlacementResidencyFixture,
 } from '../../__tests__/samplePlacementResidencyFixture';
+import { placeLibrarySample } from '../placeLibrarySample';
 
 const factoryRender = vi.hoisted(() => vi.fn());
 vi.mock('#/modules/FactorySynthesis/useCases', async (importOriginal) => ({
