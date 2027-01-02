@@ -29,9 +29,8 @@ async function decodeSingleDawProjectAsset(
     const copy = new Uint8Array(bytes.byteLength);
     copy.set(bytes);
     try {
-        const buffer = await (
-            decodePcm16Wav(copy.buffer, context, { shouldContinue }) ?? context.decodeAudioData(copy.buffer)
-        );
+        const pcmBuffer = decodePcm16Wav(copy.buffer, context, { shouldContinue });
+        const buffer = await (pcmBuffer ?? context.decodeAudioData(copy.buffer));
         if (shouldContinue?.() === false) {
             return 'aborted';
         }

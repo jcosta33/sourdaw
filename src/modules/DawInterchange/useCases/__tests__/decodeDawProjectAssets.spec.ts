@@ -200,7 +200,7 @@ describe('decodeDawProjectAssets', () => {
         const passedBuffer = call?.[0];
         expect(passedBuffer).toBeInstanceOf(ArrayBuffer);
         if (!(passedBuffer instanceof ArrayBuffer)) {
-            throw new Error('Expected ArrayBuffer argument to decodePcm16Wav');
+            throw new TypeError('Expected ArrayBuffer argument to decodePcm16Wav');
         }
         expect(passedBuffer).not.toBe(sourceBytes.buffer);
         expect(Array.from(new Uint8Array(passedBuffer))).toEqual(Array.from(sourceBytes));
@@ -222,7 +222,7 @@ describe('decodeDawProjectAssets', () => {
         mocks.get_audio_context.mockReturnValue({ decodeAudioData: mocks.decode_audio_data });
         mocks.decode_pcm16_wav.mockImplementation(
             () =>
-                new Promise<AudioBuffer>((_, reject) => {
+                new Promise<AudioBuffer>((_resolve, reject) => {
                     rejectDecode = reject;
                 })
         );

@@ -109,7 +109,7 @@ async function readImportedClip(page: Page) {
                 const received = samples[frame];
                 const expected = frame < transitionFrame ? pattern.before : pattern.after;
                 if (received !== expected) {
-                    return { frame, received: received ?? null, expected };
+                    return { frame, received, expected };
                 }
             }
             return null;

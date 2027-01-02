@@ -83,10 +83,7 @@ function buildStereoPcm16Wav(sampleRate: number, frames: ReadonlyArray<readonly 
     return bytes;
 }
 
-function projectZip(
-    title: string,
-    audioBytes: Uint8Array = new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4])
-): ArrayBuffer {
+function projectZip(title: string, audioBytes: Uint8Array = new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4])): ArrayBuffer {
     const xml = `<Project version="1.0">
         <Transport><Tempo value="143"/><TimeSignature numerator="3" denominator="4"/></Transport>
         <Structure>
