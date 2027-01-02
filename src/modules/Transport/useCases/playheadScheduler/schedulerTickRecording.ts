@@ -298,8 +298,12 @@ function handleAudioAdmissionSettled(
     // would be left with no buffer and no history entry (#4265).
     punchSession.captureClocks.remove(admission.trackId);
     admission.retireCommit();
+    const stoppedByMusician = recordingLifecycle.recordingStopCount !== admission.recordingStopsAtAdmission;
     initialEmissionRetirements.defer(() => {
         if (ownsAudioCapture(punchSession.captureClocks, admission.captureClock)) {
+            if (!stoppedByMusician && !admission.alreadyNotifiedPrearmFailure) {
+                notifyUser('Audio input was not ready in time for the punch-in — no audio was captured.', 'warning');
+            }
             retireUnstartedPunchCapture(admission.recClip);
         }
     });

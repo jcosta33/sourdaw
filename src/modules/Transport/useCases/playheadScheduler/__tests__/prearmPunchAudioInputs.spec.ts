@@ -4,6 +4,7 @@ import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegis
 
 import { defaultTransportState, type TransportState } from '../../../models/TransportState';
 import { transportStore } from '../../../stores/transportStore';
+import { recordingLifecycle } from '../../transportControls/recordingLifecycle';
 import { closeAutomaticPunch } from '../closeAutomaticPunch';
 import { handlePunchAudioTerminal } from '../handlePunchAudioTerminal';
 import { punchAudioPrearm } from '../prearmPunchAudioInputs';
@@ -199,6 +200,7 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
     afterEach(() => {
         punchAudioPrearm.clear();
         schedulerSession.punchRecordingActive = false;
+        schedulerSession.automaticPunch?.dispose();
         schedulerSession.automaticPunch = null;
     });
 
@@ -451,5 +453,90 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
             expect.objectContaining({ mediaOriginSeconds: expect.closeTo(2.25, 6) }),
             expect.any(Object)
         );
+    });
+
+    it('discards the punch take and notifies user when late audio starts at or after punch-out', () => {
+        // Punch-in was beat 4 (2.0 s) to punch-out beat 8 (4.0 s); audio began at 4.03 s - 0.03 s = 4.0 s (beat 8).
+        handlePunchAudioTerminal({
+            changes: [],
+            tempo: 120,
+            captureClocks: {
+                isOwnerCurrent: () => true,
+                remove: vi.fn(),
+            } as unknown as Parameters<typeof handlePunchAudioTerminal>[0]['captureClocks'],
+            admission: {
+                trackId: 'track-audio',
+                inputId: 'mic-1',
+                recClip: {
+                    id: 'clip-punch-1',
+                    trackId: 'track-audio',
+                    startBeat: 4,
+                    endBeat: 8,
+                } as unknown as Parameters<typeof handlePunchAudioTerminal>[0]['admission']['recClip'],
+                retireCommit: vi.fn(),
+                latencySeconds: 0.03,
+                captureClock: {
+                    nativeOwned: false,
+                    frozen: false,
+                    relocation: null,
+                    nativeHistory: { isOwnerCurrent: () => true, isProjectionKnown: () => true },
+                    freeze: vi.fn(),
+                } as unknown as Parameters<typeof handlePunchAudioTerminal>[0]['admission']['captureClock'],
+                captureAnchor: {
+                    provisionalStartBeat: 4,
+                    songSeconds: 2.0,
+                    contextSeconds: 2.0,
+                    latencySeconds: 0.03,
+                },
+                recordingStopsAtAdmission: 0,
+            },
+            result: {
+                kind: 'completed',
+                buffer: { duration: 0.5 } as AudioBuffer,
+                sampleZeroContextFrame: Math.round(4.03 * 48_000),
+                sampleRate: 48_000,
+            },
+        });
+
+        expect(mocks.discardRecording).toHaveBeenCalledExactlyOnceWith('clip-punch-1');
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Audio input was not ready in time for the punch-in — no audio was captured.',
+            'warning'
+        );
+        expect(mocks.commitRecording).not.toHaveBeenCalled();
+    });
+
+    it('discards provisional clip and warns once when admission settles false without musician stop', async () => {
+        const pendingStart = Promise.withResolvers<boolean>();
+        mocks.startAudioRecording.mockImplementationOnce(() => pendingStart.promise);
+
+        await schedulerTickRecording.emitRecordingAndPunch(
+            makeRuntime(2.0),
+            makeTick({ now: 2.0, newPosition: 4.1, tickStartPosition: 3.9, publishedBeat: 4.0 })
+        );
+        expect(mocks.startAudioRecording).toHaveBeenCalledOnce();
+
+        pendingStart.resolve(false);
+        await vi.waitFor(() => expect(mocks.discardRecording).toHaveBeenCalledExactlyOnceWith('clip-punch-1'));
+        expect(mocks.notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Audio input was not ready in time for the punch-in — no audio was captured.',
+            'warning'
+        );
+    });
+
+    it('discards provisional clip quietly when admission settles false after a manual stop', async () => {
+        const pendingStart = Promise.withResolvers<boolean>();
+        mocks.startAudioRecording.mockImplementationOnce(() => pendingStart.promise);
+
+        await schedulerTickRecording.emitRecordingAndPunch(
+            makeRuntime(2.0),
+            makeTick({ now: 2.0, newPosition: 4.1, tickStartPosition: 3.9, publishedBeat: 4.0 })
+        );
+        expect(mocks.startAudioRecording).toHaveBeenCalledOnce();
+
+        recordingLifecycle.noteRecordingStop();
+        pendingStart.resolve(false);
+        await vi.waitFor(() => expect(mocks.discardRecording).toHaveBeenCalledExactlyOnceWith('clip-punch-1'));
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 });
