@@ -390,7 +390,8 @@ export const DawBrowserLinkRow = ({
 }: DawBrowserLinkRowProps): ReactElement => {
     const labelId = useId();
     const descriptionId = useId();
-    const describedBy = additionalDescriptionId === undefined ? descriptionId : `${descriptionId} ${additionalDescriptionId}`;
+    const describedBy =
+        additionalDescriptionId === undefined ? descriptionId : `${descriptionId} ${additionalDescriptionId}`;
 
     return (
         <DawBrowserRowTooltip text={`${label}: ${description}`}>

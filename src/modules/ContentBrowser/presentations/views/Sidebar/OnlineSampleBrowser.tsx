@@ -196,7 +196,8 @@ const SampleSourceRow = ({ source }: { source: SampleSource }): ReactElement => 
                 additionalDescriptionId={summaryId}
             />
             <p className="px-3 pb-2 text-[11px] leading-relaxed text-muted-foreground">
-                <span id={summaryId}>{source.terms.summary}</span>{' · '}
+                <span id={summaryId}>{source.terms.summary}</span>
+                {' · '}
                 <a
                     href={source.terms.href}
                     target="_blank"
