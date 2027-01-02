@@ -248,14 +248,13 @@ function selectSubgraphGateModulators(
     modulators: NativeScheduling['modulators']
 ): OfflineRenderGateModulator[] {
     const automatedIds = automatedSubgraphTrackIds(input);
-    return modulators
-        .filter((modulator) => modulator.enabled)
-        .map((modulator) => ({
-            name: modulator.name,
-            enabled: modulator.enabled,
-            mappings: modulator.mappings.filter((mapping) => isAutomatedMapping(mapping, automatedIds)),
-        }))
-        .filter((modulator) => modulator.mappings.length > 0);
+    const enabledModulators = modulators.filter((modulator) => modulator.enabled);
+    const scopedModulators = enabledModulators.map((modulator) => ({
+        name: modulator.name,
+        enabled: modulator.enabled,
+        mappings: modulator.mappings.filter((mapping) => isAutomatedMapping(mapping, automatedIds)),
+    }));
+    return scopedModulators.filter((modulator) => modulator.mappings.length > 0);
 }
 
 function selectSubgraphGateLayers(input: RenderNativeSubgraphOfflineInput) {
