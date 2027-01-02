@@ -133,7 +133,8 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
 // One registration only: a second registration for this specifier shadows this
 // one and disconnects `executeUserAppAction` from `actionMocks.executeUserAppAction`,
 // which the assertions below configure and read back through the real import.
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),

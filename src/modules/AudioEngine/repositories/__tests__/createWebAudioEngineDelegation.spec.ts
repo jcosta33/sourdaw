@@ -211,6 +211,7 @@ type DiagnosticDeviceInput = {
     deviceType: string;
     nodeCount?: number;
     workletNodeCount?: number;
+    inputCount?: number;
     workerInstances?: number;
     loadState?: DiagnosticTestDevice['diagnosticLoadState'];
     processorLifecycle?: AudioProcessorLifecycleState | null;
@@ -228,6 +229,9 @@ function createDiagnosticDevice(input: DiagnosticDeviceInput): DiagnosticTestDev
     );
     const gainNodes = Array.from({ length: nodeCount - workletNodeCount }, () => input.context.createGain());
     const nodes: AudioNode[] = [...workletNodes, ...gainNodes];
+    if (input.inputCount !== undefined) {
+        Object.assign(nodes[0]!, { numberOfInputs: input.inputCount });
+    }
     const device: DiagnosticTestDevice = {
         deviceId: input.deviceId,
         type: input.deviceType,
@@ -421,6 +425,7 @@ describe('AudioEngine — public API delegation and lifecycle', () => {
         const sidechain = createDevice({
             deviceId: 'sidechain-1',
             deviceType: 'builtin-sidechain-compressor',
+            inputCount: 2,
         });
         const pending = createDevice({ deviceId: 'pending-1', deviceType: 'levain', loadState: 'pending' });
         const failed = createDevice({ deviceId: 'failed-1', deviceType: 'proof', loadState: 'failed' });

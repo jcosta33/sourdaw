@@ -2197,6 +2197,180 @@ describe('affected unit shard partitioning', () => {
         );
         expect(renderAffectedUnitOutputs(sealed)).toContain('isolatedShards=[3]\n');
     });
+
+    function withMeasuredDurations<T>(durations: Readonly<Record<string, number>>, run: () => T): T {
+        const overrides = new Map<string, number>(Object.entries(durations));
+        const originalGet = prUnitTestDurationsMs.get.bind(prUnitTestDurationsMs);
+        const spy = vi.spyOn(prUnitTestDurationsMs, 'get').mockImplementation((path) => {
+            const override = overrides.get(path);
+            return override !== undefined ? override : originalGet(path);
+        });
+        try {
+            return run();
+        } finally {
+            spy.mockRestore();
+        }
+    }
+
+    function syntheticRegularSpecs(count: number): string[] {
+        return Array.from(
+            { length: count },
+            (_, index) => `src/synthetic/__tests__/reg${String(index).padStart(4, '0')}.spec.ts`
+        );
+    }
+
+    it('balances 4 oversized specs across all 8 shards on a 2,263-spec run when no spec dominates the average', () => {
+        const oversizedA = 'src/synthetic/__tests__/oversizedA.spec.ts';
+        const oversizedB = 'src/synthetic/__tests__/oversizedB.spec.ts';
+        const oversizedC = 'src/synthetic/__tests__/oversizedC.spec.ts';
+        const oversizedD = 'src/synthetic/__tests__/oversizedD.spec.ts';
+        const regular = syntheticRegularSpecs(2_259);
+        const allSpecs = [oversizedA, oversizedB, oversizedC, oversizedD, ...regular];
+
+        withMeasuredDurations(
+            {
+                [oversizedA]: 350_000,
+                [oversizedB]: 192_000,
+                [oversizedC]: 89_000,
+                [oversizedD]: 70_000,
+            },
+            () => {
+                const shards = partitionAffectedUnitShards(allSpecs);
+                expect(shards).toHaveLength(8);
+                expect(shards.map((shard) => shard.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+                expect(shards.flatMap((shard) => shard.specs).sort()).toEqual([...allSpecs].sort());
+
+                for (const shard of shards) {
+                    expect(shard.specs.length).toBeGreaterThanOrEqual(130);
+                    expect(shard.specs.length).toBeLessThanOrEqual(340);
+                }
+
+                const costs = shards.map((shard) => shard.estimatedMs);
+                expect(Math.max(...costs) - Math.min(...costs)).toBeLessThanOrEqual(BASE_UNIT_SPEC_COST_MS);
+                const totalEstimatedMs = costs.reduce((sum, cost) => sum + cost, 0);
+                expect(totalEstimatedMs).toBe(estimateAffectedUnitCostMs(allSpecs));
+                expect(partitionAffectedUnitShards([...allSpecs].reverse())).toEqual(shards);
+            }
+        );
+    });
+
+    it('packs regular specs into all remaining shards when one oversized spec exceeds the 8-shard average', () => {
+        const dominant = 'src/synthetic/__tests__/dominant.spec.ts';
+        const oversizedB = 'src/synthetic/__tests__/oversizedB.spec.ts';
+        const oversizedC = 'src/synthetic/__tests__/oversizedC.spec.ts';
+        const oversizedD = 'src/synthetic/__tests__/oversizedD.spec.ts';
+        const regular = syntheticRegularSpecs(2_259);
+        const allSpecs = [dominant, oversizedB, oversizedC, oversizedD, ...regular];
+
+        withMeasuredDurations(
+            {
+                [dominant]: 1_236_000,
+                [oversizedB]: 350_000,
+                [oversizedC]: 192_000,
+                [oversizedD]: 89_000,
+            },
+            () => {
+                const shards = partitionAffectedUnitShards(allSpecs);
+                expect(shards).toHaveLength(8);
+                expect(shards.map((shard) => shard.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+                expect(shards.flatMap((shard) => shard.specs).sort()).toEqual([...allSpecs].sort());
+                expect(shards[0]).toEqual({ index: 1, specs: [dominant], estimatedMs: 1_236_000 });
+
+                const remaining = shards.slice(1);
+                for (const shard of remaining) {
+                    expect(shard.specs.length).toBeGreaterThanOrEqual(170);
+                    expect(shard.specs.length).toBeLessThanOrEqual(380);
+                }
+                const remainingCosts = remaining.map((shard) => shard.estimatedMs);
+                expect(Math.max(...remainingCosts) - Math.min(...remainingCosts)).toBeLessThanOrEqual(
+                    BASE_UNIT_SPEC_COST_MS
+                );
+            }
+        );
+    });
+
+    it('keeps isolated guard specs strictly in their own shard while balancing all 7 non-isolated shards on a broad run', () => {
+        const oversizedA = 'src/synthetic/__tests__/oversizedA.spec.ts';
+        const oversizedB = 'src/synthetic/__tests__/oversizedB.spec.ts';
+        const oversizedC = 'src/synthetic/__tests__/oversizedC.spec.ts';
+        const oversizedD = 'src/synthetic/__tests__/oversizedD.spec.ts';
+        const regular = syntheticRegularSpecs(2_259);
+        const guardA = ISOLATED_ACCOUNT_UNIT_SPECS[0];
+        const guardB = ISOLATED_ACCOUNT_UNIT_SPECS[1];
+        const allSpecs = [oversizedA, oversizedB, oversizedC, oversizedD, ...regular, guardA, guardB];
+
+        withMeasuredDurations(
+            {
+                [oversizedA]: 350_000,
+                [oversizedB]: 192_000,
+                [oversizedC]: 89_000,
+                [oversizedD]: 70_000,
+            },
+            () => {
+                const shards = partitionAffectedUnitShards(allSpecs);
+                expect(shards).toHaveLength(8);
+                expect(isolatedShardIndices(shards)).toEqual([8]);
+
+                const nonIsolated = shards.slice(0, 7);
+                for (const shard of nonIsolated) {
+                    expect(shardNeedsIsolatedAccount(shard)).toBe(false);
+                    expect(shard.specs.length).toBeGreaterThanOrEqual(175);
+                    expect(shard.specs.length).toBeLessThanOrEqual(385);
+                }
+                const nonIsolatedCosts = nonIsolated.map((shard) => shard.estimatedMs);
+                expect(Math.max(...nonIsolatedCosts) - Math.min(...nonIsolatedCosts)).toBeLessThanOrEqual(
+                    BASE_UNIT_SPEC_COST_MS
+                );
+
+                const isolatedShard = shards[7];
+                expect(isolatedShard?.specs).toEqual([guardA, guardB].sort());
+            }
+        );
+    });
+
+    it('keeps a single 60s oversized spec alone when regular specs total less than 60s', () => {
+        const boundarySlow = 'src/synthetic/__tests__/boundarySlow.spec.ts';
+        const regular = syntheticRegularSpecs(30);
+
+        withMeasuredDurations({ [boundarySlow]: DEDICATED_AFFECTED_UNIT_SHARD_MS }, () => {
+            const shards = partitionAffectedUnitShards([boundarySlow, ...regular]);
+            expect(shards).toHaveLength(2);
+            expect(shards[0]).toEqual({
+                index: 1,
+                specs: [boundarySlow],
+                estimatedMs: DEDICATED_AFFECTED_UNIT_SHARD_MS,
+            });
+            expect(shards[1]).toEqual({
+                index: 2,
+                specs: [...regular].sort(),
+                estimatedMs: 30 * BASE_UNIT_SPEC_COST_MS,
+            });
+        });
+    });
+
+    it('handles isolated-only and oversized-only inputs without empty shards', () => {
+        const guardA = ISOLATED_ACCOUNT_UNIT_SPECS[0];
+        const guardB = ISOLATED_ACCOUNT_UNIT_SPECS[1];
+        const isolatedOnly = partitionAffectedUnitShards([guardB, guardA]);
+        expect(isolatedOnly).toEqual([
+            {
+                index: 1,
+                specs: [guardA, guardB].sort(),
+                estimatedMs: estimateAffectedUnitCostMs([guardA, guardB]),
+            },
+        ]);
+        expect(isolatedShardIndices(isolatedOnly)).toEqual([1]);
+
+        const slowLow = 'src/synthetic/__tests__/slowLow.spec.ts';
+        const slowHigh = 'src/synthetic/__tests__/slowHigh.spec.ts';
+        withMeasuredDurations({ [slowLow]: 70_000, [slowHigh]: 120_000 }, () => {
+            const oversizedOnly = partitionAffectedUnitShards([slowLow, slowHigh]);
+            expect(oversizedOnly).toEqual([
+                { index: 1, specs: [slowHigh], estimatedMs: 120_000 },
+                { index: 2, specs: [slowLow], estimatedMs: 70_000 },
+            ]);
+        });
+    });
 });
 
 describe('affected unit path triggers', () => {

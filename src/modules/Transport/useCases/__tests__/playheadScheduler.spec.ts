@@ -129,6 +129,7 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     activeRecordingRef: activeRecordingRefState,
 }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    getTrackStoreState: vi.fn(),
     captureRecordingCommitRetirement: () => () => {},
     hasAutomaticRecordingMidiCapture: () => false,
     admitRecordingCaptureClock: (clipId: string): string | null =>

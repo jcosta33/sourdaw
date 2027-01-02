@@ -373,12 +373,12 @@ describe('GrandBoulePanel', () => {
         expect(stringsToggle).toHaveAttribute('aria-pressed', 'true');
         expect(spectrumToggle).toHaveAttribute('aria-pressed', 'false');
         expect(controls.getByRole('img', { name: 'Ring time of all 88 keys. Click a key to hear it.' })).toBeVisible();
-        expect(screen.queryByText('No track analyser is available.')).not.toBeInTheDocument();
+        expect(screen.queryByText('No track analyser is available')).not.toBeInTheDocument();
 
         fireEvent.click(spectrumToggle);
         expect(spectrumToggle).toHaveAttribute('aria-pressed', 'true');
         expect(stringsToggle).toHaveAttribute('aria-pressed', 'false');
-        expect(screen.getByText('No track analyser is available.')).toBeVisible();
+        expect(screen.getByText('No track analyser is available')).toBeVisible();
         expect(
             screen.queryByRole('img', { name: 'Ring time of all 88 keys. Click a key to hear it.' })
         ).not.toBeInTheDocument();

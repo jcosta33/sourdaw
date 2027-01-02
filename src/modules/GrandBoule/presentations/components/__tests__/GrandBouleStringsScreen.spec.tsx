@@ -3,10 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GrandBouleStringsScreen } from '../GrandBouleStringsScreen';
 
-vi.mock('../SpectralWaterfall', () => ({
-    SpectralWaterfall: () => <div data-testid="mock-spectral-waterfall" />,
-}));
-
 function baseProps() {
     return {
         deviceId: 'dev-1',
@@ -148,7 +144,15 @@ describe('GrandBouleStringsScreen', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Spectrum' }));
         expect(release).toHaveBeenCalledTimes(1);
         expect(screen.getByRole('region', { name: 'Spectrum' })).toBeInTheDocument();
-        expect(screen.getByText('No track analyser is available.')).toBeInTheDocument();
+        expect(screen.getByText('No track analyser is available')).toBeInTheDocument();
+        expect(screen.getByText('Track output')).toBeInTheDocument();
+        expect(screen.getByText('15 s ago')).toBeInTheDocument();
+
+        const spectrumKeybed = screen.getByRole('slider', { name: 'Piano keyboard' });
+        fireEvent.keyDown(spectrumKeybed, { key: ' ', repeat: false });
+        expect(props.onPreviewNote).toHaveBeenLastCalledWith(60, 0.8);
+        fireEvent.keyUp(spectrumKeybed, { key: ' ' });
+        expect(release).toHaveBeenCalledTimes(2);
 
         fireEvent.click(screen.getByRole('button', { name: 'Strings' }));
         expect(screen.getByRole('region', { name: 'Strings' })).toBeInTheDocument();

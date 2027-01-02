@@ -577,6 +577,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     acceptsExternalPluginAutomationParameter: noop,
     clampDeviceParameterValue: noop,
     clampExternalPluginAutomationValue: noop,
+    getValueWhenDeviceParameterIsAbsent: noop,
     isDeviceParameterAutomatable: noop,
     quantiseDeviceParameterValue: noop,
     getDeviceContractVersionForCommand: callbackWiring.getDeviceContractVersionForCommand,
