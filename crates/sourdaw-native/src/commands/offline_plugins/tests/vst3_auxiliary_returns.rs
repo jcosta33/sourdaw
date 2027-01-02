@@ -365,7 +365,8 @@ fn native_vst3_auxiliary_returns_isolate_buses_and_survive_reordered_layouts() {
         applied(rolling_remove);
         output.service_owner_commands();
         let pcm = assert_no_alloc::assert_no_alloc(|| output.render_pcm(BLOCK))
-            .expect("render rolling block 1");
+            .expect("render rolling block 1")
+            .to_vec();
         let (a_l, a_r) = output.bus_input(bus_ids[0], BLOCK).expect("bus a input");
         let (b_l, b_r) = output.bus_input(bus_ids[1], BLOCK).expect("bus b input");
         for offset in 0..BLOCK {
