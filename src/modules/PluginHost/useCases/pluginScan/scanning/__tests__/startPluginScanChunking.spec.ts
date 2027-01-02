@@ -82,7 +82,8 @@ const mocks = vi.hoisted(() => {
         set: vi.fn<typeof import('../../../../stores/pluginScanStore').pluginScanStore.set>(),
         update: vi.fn<typeof import('../../../../stores/pluginScanStore').pluginScanStore.update>(),
         scanPlugins: vi.fn<typeof import('../../../../repositories/pluginBridge/scanPlugins').scanPlugins>(),
-        cancelNativeScan: vi.fn<typeof import('../../../../repositories/pluginBridge/cancelPluginScan').cancelPluginScan>(),
+        cancelNativeScan:
+            vi.fn<typeof import('../../../../repositories/pluginBridge/cancelPluginScan').cancelPluginScan>(),
         getDefaultPluginPaths:
             vi.fn<typeof import('../../../../repositories/pluginBridge/getDefaultPluginPaths').getDefaultPluginPaths>(),
         isScanPathAuthorized:
@@ -294,7 +295,7 @@ describe('startPluginScan chunking and cancellation', () => {
         expect(mocks.storeRef.value.scannedPlugins).toEqual([unreached, chunk1Plugin]);
     });
 
-    it('handles mid-chunk native rejection after cancelPluginScan without losing chunk 1 or unreached plugins', async () => {
+    it('handles mid-chunk rejection after cancelPluginScan without losing chunk 1 or unreached plugins', async () => {
         const unreached = makePlugin({
             id: 'unreached-id',
             descriptor_id: 'com.vendor.unreached',
