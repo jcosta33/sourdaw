@@ -33,12 +33,10 @@ export function scheduleLoopStationBuffer(
     const gain = context.createGain();
     gain.gain.value = volume;
     const previews = ownLoopStationPlaybackPreviews();
-    const { startFirstSource, scheduleSource, detach, cancelSource, isStopped, stop } = ownScheduledLoopSources(
-        context,
-        gain,
-        previews
+    const sources = ownScheduledLoopSources(context, gain, previews);
+    let current = sources.startFirstSource(buffer, strip.gainNode, () =>
+        planAnchoredLaunch({ earliestFrame: frameWithLead(), anchorFrame, period, sampleRate, bufferRate })
     );
-    let current = startFirstSource(buffer, strip.gainNode, planFirstLaunch);
     const startFrame = anchorFrame ?? current.frame;
 
     function frameWithLead(): number {
@@ -47,24 +45,8 @@ export function scheduleLoopStationBuffer(
         return Math.ceil((context.currentTime + leadSeconds) * sampleRate);
     }
 
-    function planFirstLaunch(): LaunchPlan {
-        const earliestFrame = frameWithLead();
-        if (anchorFrame === undefined) {
-            return { frame: earliestFrame, offsetSeconds: 0 };
-        }
-        if (anchorFrame >= earliestFrame) {
-            return { frame: anchorFrame, offsetSeconds: 0 };
-        }
-        const elapsedFrames = earliestFrame - anchorFrame;
-        const offsetSeconds =
-            bufferRate === sampleRate
-                ? (elapsedFrames % period) / sampleRate
-                : (elapsedFrames / sampleRate) % (period / bufferRate);
-        return { frame: earliestFrame, offsetSeconds };
-    }
-
     function isSounding(): boolean {
-        return !isStopped() && context.state === 'running' && context.currentTime >= current.frame / sampleRate;
+        return !sources.isStopped() && context.state === 'running' && context.currentTime >= current.frame / sampleRate;
     }
 
     function requireReplacement(pcm: AudioBuffer): void {
@@ -85,8 +67,8 @@ export function scheduleLoopStationBuffer(
             context,
             outgoing: current.source,
             previews,
-            scheduleSource,
-            detach,
+            scheduleSource: sources.scheduleSource,
+            detach: sources.detach,
             nextWrapFrame,
         });
     }
@@ -100,14 +82,14 @@ export function scheduleLoopStationBuffer(
             gain,
             outgoing: outgoing.source,
             previews,
-            scheduleSource,
-            cancelSource,
+            scheduleSource: sources.scheduleSource,
+            cancelSource: sources.cancelSource,
             nextWrapFrame,
         });
         return {
             cancel: pending.cancel,
             commit: () => {
-                current = pending.commit(!isStopped() && current === outgoing);
+                current = pending.commit(!sources.isStopped() && current === outgoing);
             },
         };
     }
@@ -121,8 +103,36 @@ export function scheduleLoopStationBuffer(
         openOverdubPreview: (
             input: Omit<Parameters<PreviewOwner['open']>[0], 'context' | 'destination' | 'startFrame'>
         ) => previews.open({ ...input, context, destination: gain, startFrame }),
-        stop,
+        stop: sources.stop,
     };
+}
+
+type AnchoredLaunchInput = {
+    earliestFrame: number;
+    anchorFrame: number | undefined;
+    period: number;
+    sampleRate: number;
+    bufferRate: number;
+};
+
+function planAnchoredLaunch({
+    earliestFrame,
+    anchorFrame,
+    period,
+    sampleRate,
+    bufferRate,
+}: AnchoredLaunchInput): LaunchPlan {
+    if (anchorFrame === undefined) {
+        return { frame: earliestFrame, offsetSeconds: 0 };
+    }
+    if (anchorFrame >= earliestFrame) {
+        return { frame: anchorFrame, offsetSeconds: 0 };
+    }
+    const elapsedFrames = earliestFrame - anchorFrame;
+    if (bufferRate === sampleRate) {
+        return { frame: earliestFrame, offsetSeconds: (elapsedFrames % period) / sampleRate };
+    }
+    return { frame: earliestFrame, offsetSeconds: (elapsedFrames / sampleRate) % (period / bufferRate) };
 }
 
 function ownScheduledLoopSources(context: AudioContext, gain: GainNode, previews: PreviewOwner) {
@@ -155,11 +165,7 @@ function ownScheduledLoopSources(context: AudioContext, gain: GainNode, previews
         return launched;
     }
 
-    function startFirstSource(
-        pcm: AudioBuffer,
-        destination: AudioNode,
-        nextLaunch: () => LaunchPlan
-    ): ScheduledSource {
+    function startFirstSource(pcm: AudioBuffer, destination: AudioNode, nextLaunch: () => LaunchPlan): ScheduledSource {
         try {
             return scheduleSource(pcm, () => {
                 gain.connect(destination);

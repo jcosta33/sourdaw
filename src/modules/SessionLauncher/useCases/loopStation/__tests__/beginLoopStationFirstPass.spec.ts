@@ -514,9 +514,7 @@ describe('fixed Loop Station first-pass capture', () => {
         constantOwner.finish();
         expect(constantInput.stop).toHaveBeenCalledExactlyOnceWith(23_503);
         constantInput.complete(20_500, 3_003);
-        await vi.waitFor(() =>
-            expect(triggerSlot).toHaveBeenCalledExactlyOnceWith(slot.id, { anchorFrame: 23_500 })
-        );
+        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledExactlyOnceWith(slot.id, { anchorFrame: 23_500 }));
         expect(readSlot()).toMatchObject({ lengthBeats: 3, recordedBeatsPerBar: 3, state: 'ready' });
 
         resetLoopStationForProject();
@@ -555,9 +553,7 @@ describe('fixed Loop Station first-pass capture', () => {
         mixedOwner.finish();
         expect(mixedInput.stop).toHaveBeenCalledExactlyOnceWith(24_503);
         mixedInput.complete(22_500, 2_003);
-        await vi.waitFor(() =>
-            expect(triggerSlot).toHaveBeenNthCalledWith(2, slot.id, { anchorFrame: 24_500 })
-        );
+        await vi.waitFor(() => expect(triggerSlot).toHaveBeenNthCalledWith(2, slot.id, { anchorFrame: 24_500 }));
         expect(readSlot()).toMatchObject({ lengthBeats: 2, recordedBeatsPerBar: null, state: 'ready' });
     });
 
