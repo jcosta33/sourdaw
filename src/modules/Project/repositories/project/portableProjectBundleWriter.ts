@@ -284,6 +284,46 @@ export async function writePortableProjectBundle(
     }
 }
 
+function assertMetadataLimit(bytes: Uint8Array, maxBytes: number, label: string): void {
+    if (bytes.byteLength > maxBytes) {
+        throw new ProjectFileTooLargeError(`Portable project ${label} exceeds ${String(maxBytes)} bytes`, {
+            reason: 'project-metadata-limit',
+            limitBytes: maxBytes,
+            actualBytes: bytes.byteLength,
+        });
+    }
+}
+
+async function writeHashedMetadataEntry(input: {
+    zip: ReturnType<typeof createStreamingStoreZipWriter>;
+    prefix: string;
+    extension: string;
+    bytes: Uint8Array;
+    maxBytes: number;
+    label: string;
+    checkContinue?: () => void;
+}): Promise<PortableStoredFile> {
+    const { zip, prefix, extension, bytes, maxBytes, label, checkContinue } = input;
+    assertMetadataLimit(bytes, maxBytes, label);
+    const hash = hashBytesSha256(bytes);
+    const path = `${prefix}.${extractSha256Hex(hash)}.${extension}`;
+    return writeSmallBytesEntry(zip, path, bytes, checkContinue);
+}
+
+async function writeManifestCommitEntry(
+    zip: ReturnType<typeof createStreamingStoreZipWriter>,
+    manifest: PortableProjectManifest
+): Promise<void> {
+    // The manifest is written last as the bundle commit point.
+    const manifestBytes = TEXT_ENCODER.encode(JSON.stringify(manifest));
+    assertMetadataLimit(manifestBytes, MAX_MANIFEST_BYTES, 'manifest');
+    const manifestCrc = createCrc32();
+    manifestCrc.update(manifestBytes);
+    await zip.beginEntry({ path: 'manifest.json', byteLength: manifestBytes.byteLength, crc32: manifestCrc.digest() });
+    await zip.write(manifestBytes);
+    await zip.endEntry();
+}
+
 async function writePortableProjectBundleBytes(
     input: WritePortableProjectBundleInput
 ): Promise<PortableProjectManifest> {
@@ -316,32 +356,27 @@ async function writePortableProjectBundleBytes(
 
     let documentFile: PortableStoredFile | undefined;
     if (rootDocumentBytes !== null) {
-        if (rootDocumentBytes.byteLength > MAX_DOCUMENT_BYTES) {
-            throw new ProjectFileTooLargeError(
-                `Portable project document exceeds ${String(MAX_DOCUMENT_BYTES)} bytes`,
-                {
-                    reason: 'project-metadata-limit',
-                    limitBytes: MAX_DOCUMENT_BYTES,
-                    actualBytes: rootDocumentBytes.byteLength,
-                }
-            );
-        }
-        const docHash = hashBytesSha256(rootDocumentBytes);
-        const docPath = `document.${extractSha256Hex(docHash)}.automerge`;
-        documentFile = await writeSmallBytesEntry(zip, docPath, rootDocumentBytes, checkContinue);
+        documentFile = await writeHashedMetadataEntry({
+            zip,
+            prefix: 'document',
+            extension: 'automerge',
+            bytes: rootDocumentBytes,
+            maxBytes: MAX_DOCUMENT_BYTES,
+            label: 'document',
+            checkContinue,
+        });
     }
 
     const snapshotBytes = TEXT_ENCODER.encode(JSON.stringify(stripEmbeddedAudioBuffers(snapshot)));
-    if (snapshotBytes.byteLength > MAX_SNAPSHOT_BYTES) {
-        throw new ProjectFileTooLargeError(`Portable project snapshot exceeds ${String(MAX_SNAPSHOT_BYTES)} bytes`, {
-            reason: 'project-metadata-limit',
-            limitBytes: MAX_SNAPSHOT_BYTES,
-            actualBytes: snapshotBytes.byteLength,
-        });
-    }
-    const snapshotHash = hashBytesSha256(snapshotBytes);
-    const snapshotPath = `snapshot.${extractSha256Hex(snapshotHash)}.json`;
-    const snapshotFile = await writeSmallBytesEntry(zip, snapshotPath, snapshotBytes, checkContinue);
+    const snapshotFile = await writeHashedMetadataEntry({
+        zip,
+        prefix: 'snapshot',
+        extension: 'json',
+        bytes: snapshotBytes,
+        maxBytes: MAX_SNAPSHOT_BYTES,
+        label: 'snapshot',
+        checkContinue,
+    });
 
     const manifest: PortableProjectManifest = {
         format: PORTABLE_BUNDLE_FORMAT,
@@ -357,21 +392,7 @@ async function writePortableProjectBundleBytes(
         manifest.document = documentFile;
     }
 
-    // The manifest is written last as the bundle commit point.
-    const manifestBytes = TEXT_ENCODER.encode(JSON.stringify(manifest));
-    if (manifestBytes.byteLength > MAX_MANIFEST_BYTES) {
-        throw new ProjectFileTooLargeError(`Portable project manifest exceeds ${String(MAX_MANIFEST_BYTES)} bytes`, {
-            reason: 'project-metadata-limit',
-            limitBytes: MAX_MANIFEST_BYTES,
-            actualBytes: manifestBytes.byteLength,
-        });
-    }
-    const manifestCrc = createCrc32();
-    manifestCrc.update(manifestBytes);
-    await zip.beginEntry({ path: 'manifest.json', byteLength: manifestBytes.byteLength, crc32: manifestCrc.digest() });
-    await zip.write(manifestBytes);
-    await zip.endEntry();
-
+    await writeManifestCommitEntry(zip, manifest);
     await zip.finish();
     return manifest;
 }
