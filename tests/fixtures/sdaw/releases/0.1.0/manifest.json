@@ -1,0 +1,604 @@
+{
+    "schema": "sourdaw.versioned-sdaw-release/v1",
+    "version": "0.1.0",
+    "soundRecordReason": "Initial 0.1.0 versioned .sdaw golden project corpus and acoustic baselines",
+    "render": {
+        "sampleRate": 48000
+    },
+    "tolerances": {
+        "integratedLufsDb": 0.25,
+        "truePeakDb": 0.25,
+        "perSecondDb": 0.5,
+        "perBandDb": 0.5
+    },
+    "projects": [
+        {
+            "id": "drums-and-bass",
+            "file": "drums-and-bass.sdaw",
+            "description": "Toaster drum track + bass audio track with filter/distortion, automation, and 120->132 BPM change",
+            "renderDurationBeats": 8,
+            "audioFiles": {
+                "buf-bass-line": "audio/bass-line.wav"
+            },
+            "structure": {
+                "tracks": [
+                    {
+                        "id": "master",
+                        "name": "Master",
+                        "kind": "master",
+                        "gain": 0.9,
+                        "pan": 0,
+                        "muted": false,
+                        "outputId": "hw_out",
+                        "clips": [],
+                        "devices": [],
+                        "sends": []
+                    },
+                    {
+                        "id": "track-drums",
+                        "name": "Drums",
+                        "kind": "midi",
+                        "gain": 0.8,
+                        "pan": 0,
+                        "muted": false,
+                        "outputId": "master",
+                        "clips": [
+                            {
+                                "id": "clip-drums",
+                                "type": "midi",
+                                "startBeat": 0,
+                                "endBeat": 8,
+                                "fadeInBeats": 0,
+                                "fadeOutBeats": 0,
+                                "audioBufferId": null
+                            }
+                        ],
+                        "devices": [
+                            {
+                                "id": "dev-drums-toaster",
+                                "type": "toaster",
+                                "bypassed": false,
+                                "parameterValues": {}
+                            }
+                        ],
+                        "sends": []
+                    },
+                    {
+                        "id": "track-bass",
+                        "name": "Bass",
+                        "kind": "audio",
+                        "gain": 0.8,
+                        "pan": 0,
+                        "muted": false,
+                        "outputId": "master",
+                        "clips": [
+                            {
+                                "id": "clip-bass",
+                                "type": "audio",
+                                "startBeat": 0,
+                                "endBeat": 4,
+                                "fadeInBeats": 0,
+                                "fadeOutBeats": 0,
+                                "audioBufferId": "buf-bass-line"
+                            }
+                        ],
+                        "devices": [
+                            {
+                                "id": "dev-bass-filter",
+                                "type": "builtin-filter",
+                                "bypassed": false,
+                                "parameterValues": {
+                                    "filter-cutoff": 1100,
+                                    "filter-resonance": 2.2
+                                }
+                            },
+                            {
+                                "id": "dev-bass-dist",
+                                "type": "builtin-distortion",
+                                "bypassed": false,
+                                "parameterValues": {
+                                    "dist-drive": 24,
+                                    "dist-mix": 0.4,
+                                    "dist-tone": 3200
+                                }
+                            }
+                        ],
+                        "sends": []
+                    }
+                ],
+                "automationLanes": [
+                    {
+                        "trackId": "track-bass",
+                        "parameterId": "filter-cutoff",
+                        "enabled": true,
+                        "points": [
+                            {
+                                "beat": 0,
+                                "value": 800
+                            },
+                            {
+                                "beat": 4,
+                                "value": 2200
+                            },
+                            {
+                                "beat": 8,
+                                "value": 1100
+                            }
+                        ]
+                    },
+                    {
+                        "trackId": "track-bass",
+                        "parameterId": "gain",
+                        "enabled": true,
+                        "points": [
+                            {
+                                "beat": 0,
+                                "value": 0.75
+                            },
+                            {
+                                "beat": 4,
+                                "value": 0.92
+                            }
+                        ]
+                    }
+                ],
+                "takeLanes": [],
+                "tempoEvents": [
+                    {
+                        "beat": 0,
+                        "bpm": 120
+                    },
+                    {
+                        "beat": 4,
+                        "bpm": 132
+                    }
+                ],
+                "sidechainRoutes": [],
+                "yeastRacks": []
+            },
+            "sound": {
+                "durationSeconds": 3.8182,
+                "sampleRate": 48000,
+                "integratedLufs": -10.5166,
+                "truePeakDbtp": -4.9647,
+                "perSecondDbfs": [
+                    -11.2664,
+                    -10.7512,
+                    -24.2262
+                ],
+                "perBandDbfs": {
+                    "low": -14.0019,
+                    "mid": -25.3241,
+                    "high": -46.5935
+                }
+            },
+            "soundReason": "Initial 0.1.0 golden acoustic baseline for drums-and-bass.sdaw"
+        },
+        {
+            "id": "vocal",
+            "file": "vocal.sdaw",
+            "description": "Vocal track with comped take lanes, clip fades, Knead, and EQ",
+            "renderDurationBeats": 8,
+            "audioFiles": {
+                "buf-vocal-a": "audio/vocal-take-a.wav",
+                "buf-vocal-b": "audio/vocal-take-b.wav"
+            },
+            "structure": {
+                "tracks": [
+                    {
+                        "id": "master",
+                        "name": "Master",
+                        "kind": "master",
+                        "gain": 0.9,
+                        "pan": 0,
+                        "muted": false,
+                        "outputId": "hw_out",
+                        "clips": [],
+                        "devices": [],
+                        "sends": []
+                    },
+                    {
+                        "id": "track-vocal",
+                        "name": "Vocal",
+                        "kind": "audio",
+                        "gain": 0.8,
+                        "pan": 0,
+                        "muted": false,
+                        "outputId": "master",
+                        "clips": [
+                            {
+                                "id": "clip-vocal-a",
+                                "type": "audio",
+                                "startBeat": 0,
+                                "endBeat": 4,
+                                "fadeInBeats": 0.25,
+                                "fadeOutBeats": 0.1,
+                                "audioBufferId": "buf-vocal-a"
+                            },
+                            {
+                                "id": "clip-vocal-b",
+                                "type": "audio",
+                                "startBeat": 4,
+                                "endBeat": 8,
+                                "fadeInBeats": 0.1,
+                                "fadeOutBeats": 0.5,
+                                "audioBufferId": "buf-vocal-b"
+                            }
+                        ],
+                        "devices": [
+                            {
+                                "id": "dev-vocal-knead",
+                                "type": "knead",
+                                "bypassed": false,
+                                "parameterValues": {
+                                    "formantPreserve": 1,
+                                    "retuneSpeed": 35
+                                }
+                            },
+                            {
+                                "id": "dev-vocal-eq",
+                                "type": "builtin-eq",
+                                "bypassed": false,
+                                "parameterValues": {
+                                    "eq-high-gain": 3,
+                                    "eq-low-gain": -3,
+                                    "eq-mid-gain": 2.5
+                                }
+                            }
+                        ],
+                        "sends": []
+                    }
+                ],
+                "automationLanes": [],
+                "takeLanes": [
+                    {
+                        "trackId": "track-vocal",
+                        "laneCount": 1,
+                        "compRegionCount": 2
+                    }
+                ],
+                "tempoEvents": [],
+                "sidechainRoutes": [],
+                "yeastRacks": []
+            },
+            "sound": {
+                "durationSeconds": 4,
+                "sampleRate": 48000,
+                "integratedLufs": -17.408,
+                "truePeakDbtp": -9.387,
+                "perSecondDbfs": [
+                    -20.6431,
+                    -20.0736,
+                    -21.3879,
+                    -21.4695
+                ],
+                "perBandDbfs": {
+                    "low": -39.1754,
+                    "mid": -21.2842,
+                    "high": -31.4432
+                }
+            },
+            "soundReason": "Initial 0.1.0 golden acoustic baseline for vocal.sdaw"
+        },
+        {
+            "id": "synths",
+            "file": "synths.sdaw",
+            "description": "Fermenter + Yeast MIDI arpeggiator track and filtered/automated synth audio stem",
+            "renderDurationBeats": 8,
+            "audioFiles": {
+                "buf-synth-chord": "audio/synth-chord.wav"
+            },
+            "structure": {
+                "tracks": [
+                    {
+                        "id": "master",
+                        "name": "Master",
+                        "kind": "master",
+                        "gain": 0.9,
+                        "pan": 0,
+                        "muted": false,
+                        "outputId": "hw_out",
+                        "clips": [],
+                        "devices": [],
+                        "sends": []
+                    },
+                    {
+                        "id": "track-fermenter",
+                        "name": "Fermenter Lead",
+                        "kind": "midi",
+                        "gain": 0.8,
+                        "pan": 0,
+                        "muted": false,
+                        "outputId": "master",
+                        "clips": [
+                            {
+                                "id": "clip-fermenter",
+                                "type": "midi",
+                                "startBeat": 0,
+                                "endBeat": 8,
+                                "fadeInBeats": 0,
+                                "fadeOutBeats": 0,
+                                "audioBufferId": null
+                            }
+                        ],
+                        "devices": [
+                            {
+                                "id": "dev-synth-yeast",
+                                "type": "yeast",
+                                "bypassed": false,
+                                "parameterValues": {}
+                            },
+                            {
+                                "id": "dev-synth-fermenter",
+                                "type": "fermenter",
+                                "bypassed": false,
+                                "parameterValues": {
+                                    "cutoff": 0.65,
+                                    "mix": 0.8,
+                                    "resonance": 0.25
+                                }
+                            }
+                        ],
+                        "sends": []
+                    },
+                    {
+                        "id": "track-synth-stem",
+                        "name": "Synth Stem",
+                        "kind": "audio",
+                        "gain": 0.8,
+                        "pan": 0,
+                        "muted": false,
+                        "outputId": "master",
+                        "clips": [
+                            {
+                                "id": "clip-synth-stem",
+                                "type": "audio",
+                                "startBeat": 0,
+                                "endBeat": 4,
+                                "fadeInBeats": 0,
+                                "fadeOutBeats": 0,
+                                "audioBufferId": "buf-synth-chord"
+                            }
+                        ],
+                        "devices": [
+                            {
+                                "id": "dev-synth-filter",
+                                "type": "builtin-filter",
+                                "bypassed": false,
+                                "parameterValues": {
+                                    "filter-cutoff": 2400,
+                                    "filter-resonance": 1.8
+                                }
+                            }
+                        ],
+                        "sends": []
+                    }
+                ],
+                "automationLanes": [
+                    {
+                        "trackId": "track-synth-stem",
+                        "parameterId": "filter-cutoff",
+                        "enabled": true,
+                        "points": [
+                            {
+                                "beat": 0,
+                                "value": 900
+                            },
+                            {
+                                "beat": 4,
+                                "value": 4200
+                            }
+                        ]
+                    },
+                    {
+                        "trackId": "track-synth-stem",
+                        "parameterId": "pan",
+                        "enabled": true,
+                        "points": [
+                            {
+                                "beat": 0,
+                                "value": -0.35
+                            },
+                            {
+                                "beat": 4,
+                                "value": 0.35
+                            }
+                        ]
+                    }
+                ],
+                "takeLanes": [],
+                "tempoEvents": [],
+                "sidechainRoutes": [],
+                "yeastRacks": [
+                    {
+                        "deviceId": "dev-synth-yeast",
+                        "processorTypes": [
+                            "arpeggiator"
+                        ]
+                    }
+                ]
+            },
+            "sound": {
+                "durationSeconds": 4,
+                "sampleRate": 48000,
+                "integratedLufs": -16.7624,
+                "truePeakDbtp": -7.2761,
+                "perSecondDbfs": [
+                    -19.3463,
+                    -20.5604,
+                    -19.7996,
+                    -20.0336
+                ],
+                "perBandDbfs": {
+                    "low": -35.9099,
+                    "mid": -20.4101,
+                    "high": -30.3968
+                }
+            },
+            "soundReason": "Initial 0.1.0 golden acoustic baseline for synths.sdaw"
+        },
+        {
+            "id": "mix",
+            "file": "mix.sdaw",
+            "description": "Kick + Pad mix with Bus pre/post-fader sends, sidechain route, and Master Crust + EQ",
+            "renderDurationBeats": 8,
+            "audioFiles": {
+                "buf-mix-kick": "audio/mix-kick.wav",
+                "buf-mix-pad": "audio/mix-pad.wav"
+            },
+            "structure": {
+                "tracks": [
+                    {
+                        "id": "master",
+                        "name": "Master",
+                        "kind": "master",
+                        "gain": 0.9,
+                        "pan": 0,
+                        "muted": false,
+                        "outputId": "hw_out",
+                        "clips": [],
+                        "devices": [
+                            {
+                                "id": "dev-mix-crust",
+                                "type": "crust",
+                                "bypassed": false,
+                                "parameterValues": {
+                                    "ceiling": -0.5,
+                                    "drive": 0.2
+                                }
+                            },
+                            {
+                                "id": "dev-mix-eq",
+                                "type": "builtin-eq",
+                                "bypassed": false,
+                                "parameterValues": {
+                                    "eq-high-gain": 1,
+                                    "eq-low-gain": 1.5
+                                }
+                            }
+                        ],
+                        "sends": []
+                    },
+                    {
+                        "id": "bus-mix",
+                        "name": "FX Bus",
+                        "kind": "bus",
+                        "gain": 0.65,
+                        "pan": 0,
+                        "muted": false,
+                        "outputId": "master",
+                        "clips": [],
+                        "devices": [
+                            {
+                                "id": "dev-bus-filter",
+                                "type": "builtin-filter",
+                                "bypassed": false,
+                                "parameterValues": {
+                                    "filter-cutoff": 3200,
+                                    "filter-resonance": 1.2
+                                }
+                            }
+                        ],
+                        "sends": []
+                    },
+                    {
+                        "id": "track-mix-kick",
+                        "name": "Kick",
+                        "kind": "audio",
+                        "gain": 0.8,
+                        "pan": 0,
+                        "muted": false,
+                        "outputId": "master",
+                        "clips": [
+                            {
+                                "id": "clip-mix-kick",
+                                "type": "audio",
+                                "startBeat": 0,
+                                "endBeat": 8,
+                                "fadeInBeats": 0,
+                                "fadeOutBeats": 0,
+                                "audioBufferId": "buf-mix-kick"
+                            }
+                        ],
+                        "devices": [],
+                        "sends": [
+                            {
+                                "busId": "bus-mix",
+                                "gain": 0.35,
+                                "preFader": true
+                            }
+                        ]
+                    },
+                    {
+                        "id": "track-mix-pad",
+                        "name": "Pad",
+                        "kind": "audio",
+                        "gain": 0.8,
+                        "pan": 0,
+                        "muted": false,
+                        "outputId": "master",
+                        "clips": [
+                            {
+                                "id": "clip-mix-pad",
+                                "type": "audio",
+                                "startBeat": 0,
+                                "endBeat": 8,
+                                "fadeInBeats": 0,
+                                "fadeOutBeats": 0,
+                                "audioBufferId": "buf-mix-pad"
+                            }
+                        ],
+                        "devices": [
+                            {
+                                "id": "dev-mix-sc",
+                                "type": "builtin-sidechain-compressor",
+                                "bypassed": false,
+                                "parameterValues": {
+                                    "sc-comp-makeup": 1,
+                                    "sc-comp-ratio": 4,
+                                    "sc-comp-threshold": -18
+                                }
+                            }
+                        ],
+                        "sends": [
+                            {
+                                "busId": "bus-mix",
+                                "gain": 0.45,
+                                "preFader": false
+                            }
+                        ]
+                    }
+                ],
+                "automationLanes": [],
+                "takeLanes": [],
+                "tempoEvents": [],
+                "sidechainRoutes": [
+                    {
+                        "sourceTrackId": "track-mix-kick",
+                        "targetTrackId": "track-mix-pad",
+                        "targetDeviceId": "dev-mix-sc"
+                    }
+                ],
+                "yeastRacks": []
+            },
+            "sound": {
+                "durationSeconds": 4,
+                "sampleRate": 48000,
+                "integratedLufs": -13.097,
+                "truePeakDbtp": -2.6794,
+                "perSecondDbfs": [
+                    -14.3471,
+                    -14.9826,
+                    -14.3964,
+                    -14.9827
+                ],
+                "perBandDbfs": {
+                    "low": -15.6672,
+                    "mid": -21.8367,
+                    "high": -35.3718
+                }
+            },
+            "soundReason": "Initial 0.1.0 golden acoustic baseline for mix.sdaw"
+        }
+    ]
+}
