@@ -30,11 +30,35 @@ describe('OnlineSampleBrowser — source links', () => {
         expect(links.length).toBeGreaterThan(6);
     });
 
-    it('warns that item terms vary without claiming a license', () => {
+    it('warns that item terms vary', () => {
         render(<OnlineSampleBrowser preview={makePreview()} />);
         expect(screen.getByText(/Terms vary by item; verify the selected file before use/i)).toBeInTheDocument();
-        expect(screen.queryByText('CC0')).not.toBeInTheDocument();
         expect(screen.queryByText(/commercially usable/i)).not.toBeInTheDocument();
+    });
+
+    it('shows source-specific summaries and separate dated source links', () => {
+        render(<OnlineSampleBrowser preview={makePreview()} />);
+
+        expect(screen.getByText('LMMS lists CC0. Check each sample')).toBeVisible();
+        const source = screen.getByRole('link', {
+            name: 'Source terms for LMMS Drum Samples, checked January 2, 2027',
+        });
+        expect(source).toHaveAttribute('href', 'https://github.com/LMMS/assets#readme');
+        expect(source).toHaveAttribute('target', '_blank');
+        expect(source).toHaveAttribute('rel', 'noopener noreferrer');
+        expect(screen.getByText('Check each instrument’s SFZ license')).toBeVisible();
+        expect(screen.getByRole('link', { name: 'Black & Blue Basses' })).toHaveAttribute(
+            'href',
+            'https://github.com/sfzinstruments/karoryfer.black-and-blue-basses'
+        );
+        expect(screen.getByRole('link', { name: 'Ergo EUB' })).toHaveAttribute(
+            'href',
+            'https://github.com/sfzinstruments/karoryfer.ergo'
+        );
+        expect(screen.getByText('Karoryfer lists CC0.')).toBeVisible();
+        expect(screen.getByText('Karoryfer lists CC0 for current versions.')).toBeVisible();
+        expect(screen.getByText('Collection-wide terms unclear. Check each repository.')).toBeVisible();
+        expect(screen.getByText('Berklee cites CC Attribution. Check the item.')).toBeVisible();
     });
 
     it('renders the intro paragraph', () => {
@@ -53,7 +77,9 @@ describe('OnlineSampleBrowser — source rows', () => {
         expect(link).toHaveAttribute('href', 'https://github.com/LMMS/assets/tree/master/Samples');
         expect(link).toHaveAttribute('target', '_blank');
         expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-        expect(link).toHaveAccessibleDescription('Kicks, snares, hats, toms, percussion. FLAC 44.1kHz.');
+        expect(link).toHaveAccessibleDescription(
+            'Kicks, snares, hats, toms, percussion. FLAC 44.1kHz. LMMS lists CC0. Check each sample'
+        );
         expect(link).toHaveClass('h-8', 'pl-3', 'pr-2.5');
         expect(link.firstElementChild).toHaveTextContent('LMMS Drum Samples');
     });

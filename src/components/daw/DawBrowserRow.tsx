@@ -249,17 +249,17 @@ export const DawBrowserRowButton = ({
     );
 };
 
-type RowLinkProps = ComponentProps<'a'> & { href: string; descriptionId: string };
+type RowLinkProps = ComponentProps<'a'> & { href: string; describedBy: string };
 
 /** The row's link to another site. It drops the tooltip's description, as the row's button does. */
 const RowLink = ({
     href,
-    descriptionId,
+    describedBy,
     'aria-describedby': _tooltipDescription,
     children,
     ...props
 }: RowLinkProps): ReactElement => (
-    <a {...props} href={href} target="_blank" rel="noopener noreferrer" aria-describedby={descriptionId}>
+    <a {...props} href={href} target="_blank" rel="noopener noreferrer" aria-describedby={describedBy}>
         {children}
     </a>
 );
@@ -378,16 +378,24 @@ type DawBrowserLinkRowProps = ClosedProps<{
     /** The accessible description. The tooltip shows it after the label, since the name may truncate. */
     description: string;
     href: string;
+    additionalDescriptionId?: string;
 }>;
 
 /** The same row, without a glyph, as a link that opens another site. */
-export const DawBrowserLinkRow = ({ label, description, href }: DawBrowserLinkRowProps): ReactElement => {
+export const DawBrowserLinkRow = ({
+    label,
+    description,
+    href,
+    additionalDescriptionId,
+}: DawBrowserLinkRowProps): ReactElement => {
     const labelId = useId();
     const descriptionId = useId();
+    const describedBy =
+        additionalDescriptionId === undefined ? descriptionId : `${descriptionId} ${additionalDescriptionId}`;
 
     return (
         <DawBrowserRowTooltip text={`${label}: ${description}`}>
-            <RowLink href={href} descriptionId={descriptionId} aria-labelledby={labelId} className={rowClassName({})}>
+            <RowLink href={href} describedBy={describedBy} aria-labelledby={labelId} className={rowClassName({})}>
                 <RowContent
                     label={label}
                     labelId={labelId}
