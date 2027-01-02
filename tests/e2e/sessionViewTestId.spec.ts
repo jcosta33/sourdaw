@@ -43,12 +43,20 @@ test.describe('Session view — slot and key layout', () => {
                 list.parentElement?.parentElement?.scrollTo({ top: 30 });
             });
             const headsBox = await heads.boundingBox();
+            const targetBox = await target.boundingBox();
+            expect(headsBox).not.toBeNull();
+            expect(targetBox).not.toBeNull();
             const headsFoot = (headsBox?.y ?? 0) + (headsBox?.height ?? 0);
-            expect((await target.boundingBox())?.y).toBeLessThan(headsFoot);
+            expect(targetBox?.y).toBeLessThan(headsFoot);
 
             await target.focus();
 
-            expect((await target.boundingBox())?.y).toBeGreaterThanOrEqual(headsFoot);
+            const headsBoxAfter = await heads.boundingBox();
+            const targetBoxAfter = await target.boundingBox();
+            expect(headsBoxAfter).not.toBeNull();
+            expect(targetBoxAfter).not.toBeNull();
+            const headsFootAfter = (headsBoxAfter?.y ?? 0) + (headsBoxAfter?.height ?? 0);
+            expect(targetBoxAfter?.y).toBeGreaterThanOrEqual(headsFootAfter);
         }
     });
 
@@ -90,11 +98,20 @@ test.describe('Session view — slot and key layout', () => {
             (scrollerBox?.x ?? 0) + (scrollerBox?.width ?? 0)
         );
 
+        const readScrollLeft = (): Promise<number> =>
+            heads.evaluate((list) => {
+                const scroller = list.parentElement?.parentElement;
+                if (!scroller) {
+                    throw new Error('Session grid scroller not found');
+                }
+                return scroller.scrollLeft;
+            });
+
         await heads.evaluate((list) => {
             list.parentElement?.parentElement?.scrollTo({ left: 40 });
         });
         await firstKey.focus();
-        expect(await heads.evaluate((list) => list.parentElement?.parentElement?.scrollLeft ?? -1)).toBe(40);
+        expect(await readScrollLeft()).toBe(40);
 
         for (let step = 0; step < 16; step += 1) {
             await page.keyboard.press('Tab');
@@ -119,7 +136,7 @@ test.describe('Session view — slot and key layout', () => {
             (tabScrollerBox?.x ?? 0) + (tabScrollerBox?.width ?? 0)
         );
 
-        const scrollLeftAtClip = await heads.evaluate((list) => list.parentElement?.parentElement?.scrollLeft ?? -1);
+        const scrollLeftAtClip = await readScrollLeft();
         for (let step = 0; step < 16; step += 1) {
             await page.keyboard.press('Shift+Tab');
             const activeLabel = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
@@ -128,9 +145,7 @@ test.describe('Session view — slot and key layout', () => {
             }
         }
         await expect(firstKey).toBeFocused();
-        expect(await heads.evaluate((list) => list.parentElement?.parentElement?.scrollLeft ?? -1)).toBe(
-            scrollLeftAtClip
-        );
+        expect(await readScrollLeft()).toBe(scrollLeftAtClip);
     });
 
     test('a focused clip clears pinned headers and scene keys at 200% zoom', async ({ page }) => {
@@ -172,7 +187,7 @@ test.describe('Session view — slot and key layout', () => {
             const clearBox = await clip.boundingBox();
             const scrollerBox = await heads.evaluate((list) => {
                 const rect = list.parentElement?.parentElement?.getBoundingClientRect();
-                return rect ? { x: rect.x, width: rect.width } : null;
+                return rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
             });
             expect(keyBoxAfter).not.toBeNull();
             expect(headsBoxAfter).not.toBeNull();
@@ -182,6 +197,9 @@ test.describe('Session view — slot and key layout', () => {
             expect(clearBox?.y).toBeGreaterThanOrEqual(headsFootAfter);
             expect((clearBox?.x ?? 0) + (clearBox?.width ?? 0)).toBeLessThanOrEqual(
                 (scrollerBox?.x ?? 0) + (scrollerBox?.width ?? 0)
+            );
+            expect((clearBox?.y ?? 0) + (clearBox?.height ?? 0)).toBeLessThanOrEqual(
+                (scrollerBox?.y ?? 0) + (scrollerBox?.height ?? 0)
             );
         } finally {
             await page.evaluate(() => {

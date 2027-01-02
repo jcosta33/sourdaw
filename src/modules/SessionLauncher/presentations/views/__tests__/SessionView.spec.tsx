@@ -668,7 +668,7 @@ describe('SessionView', () => {
         expect(scroller.scrollLeft).toBe(2);
     });
 
-    it('scales viewport coordinates under 200% CSS zoom before adjusting scrollLeft', () => {
+    it('scales viewport coordinates under 200% CSS zoom before adjusting scrollLeft and scrollTop', () => {
         render(<SessionView />);
         const { scroller } = getSessionGridElements();
         const clip = screen.getByRole('button', { name: 'Audio 1 scene 1 - Intro' });
@@ -679,12 +679,14 @@ describe('SessionView', () => {
             clientWidth: 250,
             clientHeight: 200,
             scrollLeft: 40,
+            scrollTop: 30,
         });
-        mockElementBox(clip, { left: 566, top: 66, width: 204, height: 80 });
+        mockElementBox(clip, { left: 566, top: 6, width: 204, height: 80 });
 
         fireEvent.focus(clip);
 
         expect(scroller.scrollLeft).toBe(2);
+        expect(scroller.scrollTop).toBe(3);
     });
 
     it('scrolls a right-clipped focused clip left into view while staying clear of the scene rail', () => {
