@@ -49,3 +49,9 @@ Sourdaw sends no application telemetry or analytics. Optional desktop update che
 (off by default) send a read-only request to GitHub Releases with no user or
 project data, and GitHub sees the network address. AI providers, model hosts,
 STUN operators may log traffic under their own policies.
+
+## Contact
+
+For general questions, use [GitHub issues](https://github.com/jcosta33/sourdaw/issues).
+For vulnerabilities, use [GitHub Private Vulnerability Reporting](https://github.com/jcosta33/sourdaw/security)
+and do not open a public issue first.

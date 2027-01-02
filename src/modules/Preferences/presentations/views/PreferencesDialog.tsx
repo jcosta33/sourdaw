@@ -20,6 +20,7 @@ import { GeneralSection } from './preferences/GeneralSection';
 import { MidiSection } from './preferences/MidiSection';
 import { OutputLatencySection } from './preferences/OutputLatencySection';
 import { PerformanceSection } from './preferences/PerformanceSection';
+import { PrivacySection } from './preferences/PrivacySection';
 import { PreferencesIndex } from './PreferencesIndex';
 import { PreferencesPage } from './PreferencesPage';
 import { ShortcutsSection } from './ShortcutsSection';
@@ -40,6 +41,7 @@ const NAV_ITEMS: { id: PreferencesSection; label: string }[] = [
     { id: 'midi', label: 'MIDI' },
     { id: 'ai', label: 'AI' },
     { id: 'shortcuts', label: SHORTCUT_PREFERENCES_LABELS.section },
+    { id: 'privacy', label: 'Privacy' },
 ];
 
 /**
@@ -115,6 +117,7 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                     {section === 'midi' ? <MidiSection prefs={prefs} update={update} /> : null}
                     {section === 'ai' ? <AiSection /> : null}
                     {section === 'shortcuts' ? <ShortcutsSection /> : null}
+                    {section === 'privacy' ? <PrivacySection /> : null}
                 </Row>
                 <DialogClose asChild>
                     <Button variant="ghost" size="icon-sm" aria-label="Close" className="absolute top-[19px] right-4">
