@@ -41,7 +41,17 @@ const captureExternalPluginStatesMock = vi.hoisted(() =>
     )
 );
 const agentProjectRepairStateStoreMock = vi.hoisted((): { value: unknown } => ({ value: null }));
-const branchStoreValue = vi.hoisted(() => ({ activeBranchId: 'main' }));
+const branchStoreValue = vi.hoisted(
+    (): { activeBranchId: string; branches?: { branchId: string; name: string }[] } => ({
+        activeBranchId: 'main',
+    })
+);
+const getBranchesLostOnReplacementMock = vi.hoisted(() =>
+    vi.fn<() => ReturnType<typeof import('#/modules/CrdtDocument/useCases').getBranchesLostOnReplacement>>(() => ({
+        kept: { branchId: 'main', name: 'Main' },
+        lost: [],
+    }))
+);
 const projectState = vi.hoisted(() => ({
     projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
     name: 'P',
@@ -90,6 +100,7 @@ vi.mock('#/modules/Collaboration/useCases', () => ({
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureProjectRevision: vi.fn(() => 'export-revision'),
     DOC_PREFIX_ROOT: 'root',
+    getBranchesLostOnReplacement: getBranchesLostOnReplacementMock,
     getCrdtDoc: () => undefined,
     exportRootCrdtDocument: vi.fn(() => new Uint8Array([0x85, 0x6f, 0x4a, 0x83, 1, 2])),
     settledProjectRevisionMatchesLiveIgnoringSaveWrites: vi.fn(() => !audioRuntime.changedSinceSnapshot.value),
@@ -263,6 +274,11 @@ describe('exportProjectFile', () => {
         });
         agentProjectRepairStateStoreMock.value = null;
         branchStoreValue.activeBranchId = 'main';
+        delete branchStoreValue.branches;
+        getBranchesLostOnReplacementMock.mockReturnValue({
+            kept: { branchId: 'main', name: 'Main' },
+            lost: [],
+        });
         projectState.projectId = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa';
         projectState.name = 'P';
         projectState.createdAt = 1;
@@ -638,5 +654,63 @@ describe('exportProjectFile', () => {
             cause: tooLarge,
         });
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(TOO_LARGE, 'error');
+    });
+
+    it('warns in the singular when one other branch exists', async () => {
+        branchStoreValue.activeBranchId = 'dub';
+        branchStoreValue.branches = [
+            { branchId: 'main', name: 'Main' },
+            { branchId: 'dub', name: 'Dub' },
+        ];
+        getBranchesLostOnReplacementMock.mockReturnValue({
+            kept: { branchId: 'dub', name: 'Dub' },
+            lost: [{ branchId: 'main', name: 'Main' }],
+        });
+
+        await expect(exportProjectFile()).resolves.toBe('written');
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Project exported to "P.sourdaw", but only the open branch "Dub" was exported — 1 other branch was not included.',
+            'warning'
+        );
+    });
+
+    it('warns in the plural when multiple other branches exist', async () => {
+        branchStoreValue.activeBranchId = 'main';
+        branchStoreValue.branches = [
+            { branchId: 'main', name: 'Main' },
+            { branchId: 'dub', name: 'Dub' },
+            { branchId: 'live', name: 'Live' },
+        ];
+        getBranchesLostOnReplacementMock.mockReturnValue({
+            kept: { branchId: 'main', name: 'Main' },
+            lost: [
+                { branchId: 'dub', name: 'Dub' },
+                { branchId: 'live', name: 'Live' },
+            ],
+        });
+
+        await expect(exportProjectFile()).resolves.toBe('written');
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Project exported to "P.sourdaw", but only the open branch "Main" was exported — 2 other branches were not included.',
+            'warning'
+        );
+    });
+
+    it('does not warn when only temporary preview branches are excluded by getBranchesLostOnReplacement', async () => {
+        branchStoreValue.activeBranchId = 'main';
+        branchStoreValue.branches = [
+            { branchId: 'main', name: 'Main' },
+            { branchId: 'preview', name: 'Drum Preview' },
+        ];
+        getBranchesLostOnReplacementMock.mockReturnValue({
+            kept: { branchId: 'main', name: 'Main' },
+            lost: [],
+        });
+
+        await expect(exportProjectFile()).resolves.toBe('written');
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(successMessage('P.sourdaw'), 'info');
     });
 });

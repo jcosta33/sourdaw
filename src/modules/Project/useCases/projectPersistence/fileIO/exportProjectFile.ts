@@ -3,6 +3,7 @@ import { openCachedAudioBufferExport } from '#/modules/AudioEngine/useCases';
 import { agentProjectRepairStateStore, branchStore } from '#/modules/CrdtDocument/stores';
 import {
     exportRootCrdtDocument,
+    getBranchesLostOnReplacement,
     settledProjectRevisionMatchesLiveIgnoringSaveWrites,
 } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -130,6 +131,8 @@ type PreparedProjectExport = {
     rootDocumentBytes: Uint8Array | null;
     originalHashes: string[];
     audioExport: OpenedAudioExport;
+    activeBranchName: string;
+    otherBranchCount: number;
 };
 
 type ProjectExportStart = PreparedProjectExport | { outcome: ExportProjectFileOutcome };
@@ -143,12 +146,25 @@ type WrittenExport = {
     everyPluginCaptured: boolean;
     pluginEditedDuringExport: boolean;
     editedDuringExport: boolean;
+    activeBranchName: string;
+    otherBranchCount: number;
 };
 
-function announceWritten(written: WrittenExport): void {
-    const { fileName, missingBufferCount, unavailableOriginalCount } = written;
-    const exported = `Project exported to "${fileName}"`;
+function formatBranchExportWarning(exported: string, written: WrittenExport): string | null {
+    if (written.otherBranchCount <= 0) {
+        return null;
+    }
+    const noun = written.otherBranchCount === 1 ? 'branch was' : 'branches were';
+    return `${exported}, but only the open branch "${written.activeBranchName}" was exported — ${written.otherBranchCount} other ${noun} not included.`;
+}
+
+function collectExportWarnings(exported: string, written: WrittenExport): string[] {
+    const { missingBufferCount, unavailableOriginalCount } = written;
     const warnings: string[] = [];
+    const branchWarning = formatBranchExportWarning(exported, written);
+    if (branchWarning !== null) {
+        warnings.push(branchWarning);
+    }
     if (missingBufferCount > 0) {
         warnings.push(
             `${exported}, but ${missingBufferCount} audio file${missingBufferCount > 1 ? 's' : ''} could not be bundled — the project may not play back correctly on another machine.`
@@ -164,10 +180,18 @@ function announceWritten(written: WrittenExport): void {
         );
     }
     if (unavailableOriginalCount > 0) {
+        const playable = missingBufferCount === 0 ? 'playable audio is included, but ' : '';
+        const plural = unavailableOriginalCount === 1 ? '' : 's';
         warnings.push(
-            `${exported} with ${unavailableOriginalCount} unavailable original audio file${unavailableOriginalCount === 1 ? '' : 's'} — ${missingBufferCount === 0 ? 'playable audio is included, but ' : ''}the original source files cannot be recovered from this export.`
+            `${exported} with ${unavailableOriginalCount} unavailable original audio file${plural} — ${playable}the original source files cannot be recovered from this export.`
         );
     }
+    return warnings;
+}
+
+function announceWritten(written: WrittenExport): void {
+    const exported = `Project exported to "${written.fileName}"`;
+    const warnings = collectExportWarnings(exported, written);
     const changes = written.editedDuringExport
         ? ' Changes made during the export are not in it — the file holds the project from when the export began.'
         : '';
@@ -186,6 +210,19 @@ function announceWritten(written: WrittenExport): void {
     for (const warning of others) {
         notifyUser(warning, 'warning');
     }
+}
+
+function resolveExportBranchSummary(): { activeBranchName: string; otherBranchCount: number } {
+    const branchLoss = getBranchesLostOnReplacement();
+    if (branchLoss.kept) {
+        return { activeBranchName: branchLoss.kept.name, otherBranchCount: branchLoss.lost.length };
+    }
+    const branchState = branchStore.value;
+    const activeBranch = branchState?.branches.find((branch) => branch.branchId === branchState.activeBranchId);
+    return {
+        activeBranchName: activeBranch?.name ?? 'Main',
+        otherBranchCount: branchLoss.lost.length,
+    };
 }
 
 async function prepareProjectExport(
@@ -218,6 +255,8 @@ async function prepareProjectExport(
         return { outcome: reportRefusal('failed') };
     }
 
+    const { activeBranchName, otherBranchCount } = resolveExportBranchSummary();
+
     const rootDocumentBytes = captureSnapshotRootDocument();
     const audioExport = openCachedAudioBufferExport({ bufferIds: [...snapshot.audioBufferIds] });
     onAudioExportOpened(audioExport.release);
@@ -230,6 +269,8 @@ async function prepareProjectExport(
         rootDocumentBytes,
         originalHashes,
         audioExport,
+        activeBranchName,
+        otherBranchCount,
     };
 }
 
@@ -330,6 +371,8 @@ function finalizeWrittenExport(input: {
     unavailableOriginalCount: number;
     everyPluginCaptured: boolean;
     pluginEditsAtCapture: number;
+    activeBranchName: string;
+    otherBranchCount: number;
 }): 'written' {
     const editedDuringExport = wasProjectEditedDuringExport(input.selection, input.snapshotRevision);
     announceWritten({
@@ -339,6 +382,8 @@ function finalizeWrittenExport(input: {
         everyPluginCaptured: input.everyPluginCaptured,
         pluginEditedDuringExport: pluginStateEditCount.read() !== input.pluginEditsAtCapture,
         editedDuringExport,
+        activeBranchName: input.activeBranchName,
+        otherBranchCount: input.otherBranchCount,
     });
     return 'written';
 }
@@ -389,6 +434,8 @@ export async function exportProjectFile(): Promise<ExportProjectFileOutcome> {
             unavailableOriginalCount: originals.unavailable.length,
             everyPluginCaptured: start.everyPluginCaptured,
             pluginEditsAtCapture: start.pluginEditsAtCapture,
+            activeBranchName: start.activeBranchName,
+            otherBranchCount: start.otherBranchCount,
         });
     } catch (error) {
         const refusal = readExportRefusal(selection);

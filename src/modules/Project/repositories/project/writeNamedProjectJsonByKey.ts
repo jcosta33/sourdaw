@@ -1,3 +1,9 @@
+import {
+    getRecentProjectBranchesKey,
+    MAX_RECENT_PROJECT_BRANCHES_BYTES,
+    type StoredRecentProjectBranchesV1,
+} from '../../models/RecentProjectBranches';
+
 import { storageSupport } from './storageSupport';
 
 /**
@@ -12,6 +18,24 @@ import { storageSupport } from './storageSupport';
  * database cannot be opened — callers must not report a save as successful
  * without observing this promise settle.
  */
-export async function writeNamedProjectJsonByKey(key: string, json: string): Promise<void> {
-    await storageSupport.putIndexedDb(key, json);
+export async function writeNamedProjectJsonByKey(
+    key: string,
+    json: string,
+    branchBundle?: StoredRecentProjectBranchesV1 | null
+): Promise<void> {
+    if (branchBundle === undefined) {
+        await storageSupport.putIndexedDb(key, json);
+        return;
+    }
+    if (branchBundle === null) {
+        await storageSupport.putIndexedDbBatch([{ key, value: json }], [getRecentProjectBranchesKey(key)]);
+        return;
+    }
+    if (branchBundle.sdaw.byteLength === 0 || branchBundle.sdaw.byteLength > MAX_RECENT_PROJECT_BRANCHES_BYTES) {
+        throw new Error('[writeNamedProjectJsonByKey] Invalid or oversized multi-branch project snapshot');
+    }
+    await storageSupport.putIndexedDbBatch([
+        { key, value: json },
+        { key: getRecentProjectBranchesKey(key), value: branchBundle },
+    ]);
 }

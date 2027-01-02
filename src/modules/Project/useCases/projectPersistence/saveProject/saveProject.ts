@@ -21,6 +21,7 @@ import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
 import { migrateActiveProjectIdentity } from '../migrateActiveProjectIdentity';
 
 import { buildPreparedProjectSaveData } from './buildPreparedProjectSaveData';
+import { buildRecentProjectBranchBundle } from './buildRecentProjectBranchBundle';
 import { captureExternalPluginStates } from './captureExternalPluginStates';
 import { commitProjectDirectory, type DirectoryCommitOutcome } from './commitProjectDirectory';
 import { folderSaveFailureNotice, ProjectFolderSaveError } from './folderSaveFailureNotice';
@@ -184,10 +185,16 @@ async function commitLockedProjectSnapshot(input: {
         await persistCrdtProject();
         assertSnapshotContinuation(audioDurabilityReceipt);
 
+        const branchBundle = await buildRecentProjectBranchBundle({
+            projectId: context.projectId,
+            updatedAt: built.data.meta.updatedAt,
+            assertSnapshotContinuation: () => assertSnapshotContinuation(audioDurabilityReceipt),
+        });
+
         let folderOutcome: DirectoryCommitOutcome = 'none';
         if (context.folderSave) {
             folderOutcome = await commitProjectDirectory({
-                projectId: persistedProject.projectId!,
+                projectId: context.projectId,
                 createdAt: persistedProject.createdAt,
                 recentKey,
                 selectedRoot: context.selectedRoot,
@@ -202,7 +209,7 @@ async function commitLockedProjectSnapshot(input: {
 
         // Awaited, so a rejected transaction reaches the catch below
         // rather than being reported as a successful save.
-        await writeNamedProjectJsonByKey(recentKey, JSON.stringify(built.data));
+        await writeNamedProjectJsonByKey(recentKey, JSON.stringify(built.data), branchBundle);
         assertSnapshotContinuation(audioDurabilityReceipt);
 
         // Only record the recent-projects entry once the snapshot

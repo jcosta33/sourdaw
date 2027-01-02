@@ -1,10 +1,12 @@
-import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
+import { branchStore } from '#/modules/CrdtDocument/stores';
+import { captureProjectIdentity, getBranchesLostOnReplacement } from '#/modules/CrdtDocument/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { projectStore } from '../../../stores/projectStore';
 import { isOpenProjectKey } from '../../recentProjects/isOpenProjectKey';
 import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
+import { approvedBranchLoss } from '../helpers/approvedBranchLoss';
 import { type OutgoingProjectDisposition } from '../helpers/resetCrdtProjectWithTransportStopped';
 import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
 
@@ -74,24 +76,23 @@ async function confirmLeavingUnsavedProject(
 }
 
 /**
- * Ask about the branches leaving the open project would delete, run the
- * pre-switch save a project-replacing route owes it, and decide what the
- * replacement owes it.
+ * Run the pre-switch save a project-replacing route owes the open project, and
+ * decide what the replacement owes it.
  *
- * The branch question comes first, so its Cancel answers `stay` before a save
- * overwrites the last one or clears the unsaved mark.
+ * A clean save persists every branch to Recent (and any bound project folder)
+ * and records those branches in `approvedBranchLoss`, so the switch does not
+ * ask about losing them unless a late branch is forked afterward.
  *
  * A save that keeps the project clean answers `save-closed-takes`, the
- * replacement's default. A failed save, or one that resolved while the project
- * is still dirty, asks the user whether to leave without saving. A save can
- * resolve `true` while the project is still dirty: a plugin state capture
- * rejected before commit warns the user, leaves that edit out of the persisted
- * truth, and holds the dirty flag so the next save retries (issue #3694).
- * Replacing the project over it would destroy the edit exactly as a failed save
- * would, so both ask. Don't Save answers `discard`, so the replacement neither
- * saves the outgoing project again nor reports a closed take as lost; Cancel
- * answers `stay`, and the project stays open. Without a project the user could
- * leave (a load in flight or failed), it answers `stay` without asking.
+ * replacement's default. A failed save, one that resolved while the project is
+ * still dirty (#3694), or a `createdAt` collision where saving is skipped
+ * cannot preserve branches or unsaved work, so the user is asked once before
+ * leaving: if other branches exist, `confirmBranchLoss` asks with
+ * `discardsUnsavedWork: true`; otherwise `confirmLeavingUnsavedProject` asks.
+ * Don't Save answers `discard`, so the replacement neither saves the outgoing
+ * project again nor reports a closed take as lost; Cancel answers `stay`, and
+ * the project stays open. Without a project the user could leave (a load in
+ * flight or failed), it answers `stay` without asking.
  */
 function isCollidingDistinctRecent(
     targetRecentKey: string | undefined,
@@ -106,10 +107,15 @@ function isCollidingDistinctRecent(
 }
 
 async function settleCollidingRecentProject(
+    branchLossAlreadyApproved: boolean,
     shouldContinue: (() => boolean) | undefined
 ): Promise<PreReplacementDisposition> {
     if ((shouldContinue && !shouldContinue()) || !hasLeavableProject()) {
         return 'stay';
+    }
+    if (!branchLossAlreadyApproved && getBranchesLostOnReplacement().lost.length > 0) {
+        const answer = await confirmBranchLoss({ shouldContinue, discardsUnsavedWork: true });
+        return answer === 'leave' && hasLeavableProject() ? 'discard' : 'stay';
     }
     if (projectStore.value?.dirty !== true && !unsavedClosedTakes.hasUnsaved()) {
         return 'discard';
@@ -117,11 +123,26 @@ async function settleCollidingRecentProject(
     return confirmLeavingUnsavedProject(shouldContinue);
 }
 
-async function branchLossStopsReplacement(
+function approveSavedBranches(): void {
+    const savedBranchIds = new Set((branchStore.value?.branches ?? []).map(({ branchId }) => branchId));
+    const savedLost = getBranchesLostOnReplacement().lost.filter(({ branchId }) => savedBranchIds.has(branchId));
+    if (savedLost.length > 0) {
+        approvedBranchLoss.approve(
+            approvedBranchLoss.captureProjectKey(),
+            new Set(savedLost.map(({ branchId }) => branchId))
+        );
+    }
+}
+
+async function confirmUnsavedOrBranchLoss(
     branchLossAlreadyApproved: boolean,
     shouldContinue: (() => boolean) | undefined
-): Promise<boolean> {
-    return !branchLossAlreadyApproved && (await confirmBranchLoss({ shouldContinue })) === 'stay';
+): Promise<PreReplacementDisposition> {
+    if (!branchLossAlreadyApproved && getBranchesLostOnReplacement().lost.length > 0) {
+        const answer = await confirmBranchLoss({ shouldContinue, discardsUnsavedWork: true });
+        return answer === 'leave' && hasLeavableProject() ? 'discard' : 'stay';
+    }
+    return confirmLeavingUnsavedProject(shouldContinue);
 }
 
 export async function saveProjectBeforeReplacement({
@@ -130,21 +151,20 @@ export async function saveProjectBeforeReplacement({
     targetRecentProjectId,
     branchLossAlreadyApproved = false,
 }: SaveProjectBeforeReplacementOptions = {}): Promise<PreReplacementDisposition> {
-    if (await branchLossStopsReplacement(branchLossAlreadyApproved, shouldContinue)) {
-        return 'stay';
-    }
     if (isCollidingDistinctRecent(targetRecentKey, targetRecentProjectId)) {
-        return settleCollidingRecentProject(shouldContinue);
+        return settleCollidingRecentProject(branchLossAlreadyApproved, shouldContinue);
     }
+
     const saved = await saveProject(shouldContinue ? { outgoingProject: { shouldContinue } } : undefined);
     if (shouldContinue && !shouldContinue()) {
         return 'stay';
     }
     if (saved && projectStore.value?.dirty !== true) {
+        approveSavedBranches();
         return 'save-closed-takes';
     }
     if (!hasLeavableProject()) {
         return 'stay';
     }
-    return confirmLeavingUnsavedProject(shouldContinue);
+    return confirmUnsavedOrBranchLoss(branchLossAlreadyApproved, shouldContinue);
 }

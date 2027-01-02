@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { branchStore } from '#/modules/CrdtDocument/stores';
-import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
+import { captureProjectIdentity, getBranchesLostOnReplacement } from '#/modules/CrdtDocument/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
 import { branchListFixture } from '../../../../__tests__/branchListFixture';
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
+import { approvedBranchLoss } from '../../helpers/approvedBranchLoss';
 import { unsavedClosedTakes } from '../../helpers/unsavedClosedTakes';
 import { saveProjectBeforeReplacement } from '../saveProjectBeforeReplacement';
 
@@ -23,10 +24,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../saveProject', () => ({ saveProject: mocks.saveProject }));
 vi.mock('../../../../stores/projectStore', () => ({ projectStore: mocks.projectStoreValue }));
 vi.mock('../../../recentProjects/isOpenProjectKey', () => ({ isOpenProjectKey: mocks.isOpenProjectKey }));
-vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
-    captureProjectIdentity: vi.fn(() => mocks.identity.value),
-}));
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>();
+    return {
+        ...actual,
+        captureProjectIdentity: vi.fn(() => mocks.identity.value),
+        getBranchesLostOnReplacement: vi.fn(actual.getBranchesLostOnReplacement),
+    };
+});
 vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: vi.fn() }));
 
 const openProject = (overrides: Partial<OpenProject> = {}): OpenProject => ({
@@ -44,12 +49,13 @@ describe('saveProjectBeforeReplacement', () => {
         mocks.identity.value = 'identity-a';
         projectLoadFailureStore.set(null);
         branchStore.set(branchListFixture());
+        approvedBranchLoss.clear();
         mocks.isOpenProjectKey.mockReturnValue(false);
         unsavedClosedTakes.acknowledgeAll();
         vi.mocked(confirmUser).mockResolvedValue(true);
     });
 
-    it('asks about the other branches before saving, so Cancel leaves the last save and the unsaved mark', async () => {
+    it('preserves branches without prompting on clean save and approves only the saved branches', async () => {
         const project = openProject();
         mocks.projectStoreValue.value = project;
         branchStore.set(branchListFixture('Idea'));
@@ -57,29 +63,78 @@ describe('saveProjectBeforeReplacement', () => {
             mocks.projectStoreValue.value = openProject({ dirty: false });
             return Promise.resolve(true);
         });
+
+        await expect(saveProjectBeforeReplacement()).resolves.toBe('save-closed-takes');
+
+        expect(mocks.saveProject).toHaveBeenCalledTimes(1);
+        expect(confirmUser).not.toHaveBeenCalled();
+        expect(approvedBranchLoss.coversLoss()).toBe(true);
+
+        // A late branch forked after the save is not covered by the saved-branch approval.
+        branchStore.set(branchListFixture('Idea', 'Late'));
+        expect(approvedBranchLoss.coversLoss()).toBe(false);
+    });
+
+    it('does not approve held-aside pre-session branches that were not in the saved branch list', async () => {
+        mocks.projectStoreValue.value = openProject({ dirty: true });
+        branchStore.set(branchListFixture());
+        vi.mocked(getBranchesLostOnReplacement).mockReturnValue({
+            kept: { branchId: 'main', name: 'Main' },
+            lost: [{ branchId: 'pre-session-idea', name: 'Pre-Session Idea' }],
+        });
+        mocks.saveProject.mockImplementation(() => {
+            mocks.projectStoreValue.value = openProject({ dirty: false });
+            return Promise.resolve(true);
+        });
+
+        try {
+            await expect(saveProjectBeforeReplacement()).resolves.toBe('save-closed-takes');
+            expect(approvedBranchLoss.coversLoss()).toBe(false);
+        } finally {
+            vi.mocked(getBranchesLostOnReplacement).mockRestore();
+        }
+    });
+
+    it('asks about branch loss with discardsUnsavedWork when the pre-save fails or leaves the project dirty', async () => {
+        mocks.projectStoreValue.value = openProject();
+        branchStore.set(branchListFixture('Idea'));
+        mocks.saveProject.mockResolvedValue(false);
+        vi.mocked(confirmUser).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+        await expect(saveProjectBeforeReplacement()).resolves.toBe('stay');
+        await expect(saveProjectBeforeReplacement()).resolves.toBe('discard');
+
+        expect(confirmUser).toHaveBeenCalledTimes(2);
+        expect(confirmUser).toHaveBeenCalledWith(
+            expect.objectContaining({
+                confirmLabel: 'Delete branch',
+                fate: expect.objectContaining({
+                    alsoRemoves: expect.objectContaining({ what: 'Unsaved work in “Main”' }),
+                }),
+            })
+        );
+
+        vi.mocked(confirmUser).mockClear();
+        mocks.saveProject.mockResolvedValue(true);
         vi.mocked(confirmUser).mockResolvedValueOnce(false);
 
         await expect(saveProjectBeforeReplacement()).resolves.toBe('stay');
-
-        expect(mocks.saveProject).not.toHaveBeenCalled();
-        expect(mocks.projectStoreValue.value).toBe(project);
-        expect(project.dirty).toBe(true);
-
-        await expect(saveProjectBeforeReplacement()).resolves.toBe('save-closed-takes');
-        expect(mocks.saveProject).toHaveBeenCalledTimes(1);
+        expect(confirmUser).toHaveBeenCalledOnce();
+        expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete branch' }));
     });
 
-    it('saves without asking again when the route already approved the branch loss', async () => {
-        mocks.projectStoreValue.value = openProject({ dirty: false });
+    it('skips the branch-loss prompt on a failed save when the route already approved it', async () => {
+        mocks.projectStoreValue.value = openProject({ dirty: true });
         branchStore.set(branchListFixture('Idea'));
-        mocks.saveProject.mockResolvedValue(true);
+        mocks.saveProject.mockResolvedValue(false);
+        vi.mocked(confirmUser).mockResolvedValueOnce(true);
 
-        await expect(saveProjectBeforeReplacement({ branchLossAlreadyApproved: true })).resolves.toBe(
-            'save-closed-takes'
-        );
+        await expect(saveProjectBeforeReplacement({ branchLossAlreadyApproved: true })).resolves.toBe('discard');
 
         expect(mocks.saveProject).toHaveBeenCalledOnce();
-        expect(confirmUser).not.toHaveBeenCalled();
+        expect(confirmUser).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ title: 'Leave “Night Session” without saving?' })
+        );
     });
 
     // After a failed load the store still names a project whose session is
@@ -369,6 +424,35 @@ describe('saveProjectBeforeReplacement', () => {
             } finally {
                 hasUnsavedSpy.mockRestore();
             }
+        });
+
+        it('skips saveProject and prompts about branch loss when colliding on createdAt even if clean', async () => {
+            mocks.projectStoreValue.value = openProject({
+                createdAt: 1_700_000_000_000,
+                dirty: false,
+                projectId: 'blank-boot-id',
+            });
+            branchStore.set(branchListFixture('Idea'));
+            mocks.isOpenProjectKey.mockReturnValue(false);
+            vi.mocked(confirmUser).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+            await expect(
+                saveProjectBeforeReplacement({ targetRecentKey: 'sourdaw:project:1700000000000' })
+            ).resolves.toBe('stay');
+            await expect(
+                saveProjectBeforeReplacement({ targetRecentKey: 'sourdaw:project:1700000000000' })
+            ).resolves.toBe('discard');
+
+            expect(mocks.saveProject).not.toHaveBeenCalled();
+            expect(confirmUser).toHaveBeenCalledTimes(2);
+            expect(confirmUser).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    confirmLabel: 'Delete branch',
+                    fate: expect.objectContaining({
+                        alsoRemoves: expect.objectContaining({ what: 'Unsaved work in “Main”' }),
+                    }),
+                })
+            );
         });
 
         it('still calls saveProject when targetRecentKey resolves to the open project', async () => {

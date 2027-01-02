@@ -31,6 +31,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { branchListFixture } from '../../../__tests__/branchListFixture';
 import { CURRENT_PROJECT_VERSION } from '../../../models/ProjectData';
 import { readNamedProjectJson } from '../../../repositories/project/readNamedProjectJson';
+import { readRecentProjectBranches } from '../../../repositories/project/readRecentProjectBranches';
 import { writeProjectJson } from '../../../repositories/project/writeProjectJson';
 import { defaultProjectStoreState, projectStore } from '../../../stores/projectStore';
 import { discardProjectChanges } from '../discardProjectChanges';
@@ -43,6 +44,7 @@ import { saveProject } from '../saveProject/saveProject';
 const takes = vi.hoisted(() => ({ settled: 0 }));
 
 vi.mock('../../../repositories/project/readNamedProjectJson', () => ({ readNamedProjectJson: vi.fn() }));
+vi.mock('../../../repositories/project/readRecentProjectBranches', () => ({ readRecentProjectBranches: vi.fn() }));
 vi.mock('../../../repositories/project/writeProjectJson', () => ({ writeProjectJson: vi.fn() }));
 vi.mock('../../recentProjects/helpers', () => ({ getRecentProjects: () => [] }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
@@ -362,6 +364,7 @@ describe('discardProjectChanges real load path', () => {
         });
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
         vi.mocked(readNamedProjectJson).mockReset();
+        vi.mocked(readRecentProjectBranches).mockReset().mockResolvedValue({ status: 'none' });
         vi.mocked(importCachedAudioBuffers)
             .mockReset()
             .mockResolvedValue({ persist: () => Promise.resolve(true), publish: () => 0 });

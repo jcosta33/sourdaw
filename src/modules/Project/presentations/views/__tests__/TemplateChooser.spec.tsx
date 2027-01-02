@@ -127,10 +127,10 @@ describe('TemplateChooser', () => {
         expect(confirmUser).not.toHaveBeenCalled();
     });
 
-    it('does not create the template when the user cancels deleting the other branches', async () => {
+    it('does not create the template when the pre-save fails and the user cancels deleting the other branches', async () => {
         mocks.projectStoreValue.value = { dirty: false };
         branchStore.set(branchListFixture('Idea'));
-        vi.mocked(saveProject).mockResolvedValue(true);
+        vi.mocked(saveProject).mockResolvedValue(false);
         const onClose = vi.fn();
 
         render(<TemplateChooser open onClose={onClose} />);
@@ -139,6 +139,24 @@ describe('TemplateChooser', () => {
         await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
         expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete branch' }));
         expect(createFromTemplate).not.toHaveBeenCalled();
+    });
+
+    it('creates the template without prompting when the pre-save succeeds cleanly with other branches open', async () => {
+        mocks.projectStoreValue.value = { dirty: false };
+        branchStore.set(branchListFixture('Idea'));
+        vi.mocked(saveProject).mockResolvedValue(true);
+        vi.mocked(createFromTemplate).mockResolvedValue(true);
+
+        render(<TemplateChooser open onClose={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: /Guard Spec Song/ }));
+
+        await waitFor(() =>
+            expect(createFromTemplate).toHaveBeenCalledWith('guard-spec-song', {
+                outgoingProject: 'save-closed-takes',
+                shouldProceed: expect.any(Function),
+            })
+        );
+        expect(confirmUser).not.toHaveBeenCalled();
     });
 
     it('shows the progress bar while the template is built', async () => {
