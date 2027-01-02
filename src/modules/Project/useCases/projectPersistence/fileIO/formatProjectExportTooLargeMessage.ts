@@ -1,13 +1,34 @@
 import { FLOAT32_WAV_HEADER_BYTES } from '#/infra/archive/float32WavCodec';
 
-import { type ProjectClip, type ProjectData, type ProjectTrack } from '../../../models/ProjectData';
 import { isProjectFileTooLargeError, type ProjectFileTooLargeError } from '../../../models/ProjectFileTooLargeError';
 import { type PortableAudioExportSource } from '../../../repositories/project/portableProjectBundleWriter';
+
+type ClipLabelSource = {
+    name?: string;
+    bufferId?: string;
+    audioBufferId?: string;
+    originalAudioBufferId?: string;
+    denoisedAudioBufferId?: string;
+};
+
+type TrackLabelSource = {
+    name?: string;
+    frozenBufferId?: string;
+    freezeState?: { frozenBufferId?: string };
+    clips?: readonly ClipLabelSource[];
+    alternatives?: readonly { clips?: readonly ClipLabelSource[] }[];
+};
+
+type SnapshotLabelSource = {
+    arrangement?: { tracks?: readonly TrackLabelSource[] };
+    arrangements?: readonly { tracks?: { tracks?: readonly TrackLabelSource[] } }[];
+    loopStation?: { slots?: readonly { audioBufferId?: string; row: number }[] };
+};
 
 type FormatProjectExportTooLargeMessageInput = {
     error: unknown;
     isDiskSpaceError: boolean;
-    snapshot?: ProjectData;
+    snapshot?: SnapshotLabelSource;
     audioBuffers?: Record<string, PortableAudioExportSource>;
     originalMedia?: ReadonlyMap<string, Blob>;
     rootDocumentBytes?: Uint8Array | null;
@@ -23,7 +44,7 @@ const BINARY_UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB'] as const;
 const FOLDER_SUGGESTION = 'Save to a project folder instead.';
 const FALLBACK_MESSAGE = `Project not exported — it holds too much audio for one project file. ${FOLDER_SUGGESTION}`;
 
-function addClipLabels(clip: ProjectClip, trackLabel: string, labels: Map<string, string>): void {
+function addClipLabels(clip: ClipLabelSource, trackLabel: string, labels: Map<string, string>): void {
     const clipLabel = (clip.name ?? '').trim() || trackLabel;
     if (!clipLabel) {
         return;
@@ -37,7 +58,7 @@ function addClipLabels(clip: ProjectClip, trackLabel: string, labels: Map<string
 }
 
 function addClipListLabels(
-    clips: readonly ProjectClip[] | undefined,
+    clips: readonly ClipLabelSource[] | undefined,
     trackLabel: string,
     labels: Map<string, string>
 ): void {
@@ -46,7 +67,7 @@ function addClipListLabels(
     }
 }
 
-function addTrackLabels(tracks: readonly ProjectTrack[] | undefined, labels: Map<string, string>): void {
+function addTrackLabels(tracks: readonly TrackLabelSource[] | undefined, labels: Map<string, string>): void {
     for (const track of tracks ?? []) {
         const trackLabel = (track.name ?? '').trim();
         const frozenBufferId = track.freezeState?.frozenBufferId ?? track.frozenBufferId;
@@ -60,7 +81,7 @@ function addTrackLabels(tracks: readonly ProjectTrack[] | undefined, labels: Map
     }
 }
 
-function buildBufferLabelMap(snapshot?: ProjectData): Map<string, string> {
+function buildBufferLabelMap(snapshot?: SnapshotLabelSource): Map<string, string> {
     const labels = new Map<string, string>();
     if (!snapshot) {
         return labels;
