@@ -13,8 +13,23 @@ type ResolveCapturedLoopTailFramesInput = {
     sampleRate: number;
 };
 
+type CrossfadeLoopSeamInput = {
+    target: Float32Array;
+    targetStart: number;
+    source: Float32Array;
+    sourceStart: number;
+    spanFrames: number;
+    sourceFirst: boolean;
+};
+
+type SeamCrossfade = {
+    fadeFrames: number;
+    seamSpan: number;
+    useEndPreStart: boolean;
+};
+
 /** Compute the loop seam crossfade length in frames from the shared micro-fade clamp. */
-export function readLoopSeamCrossfadeFrames(loopFrames: number, sampleRate: number): number {
+function readLoopSeamCrossfadeFrames(loopFrames: number, sampleRate: number): number {
     return Math.floor(clampClipFadeInDurationSeconds(0, (loopFrames - 1) / sampleRate) * sampleRate);
 }
 
@@ -39,14 +54,14 @@ export function resolveCapturedLoopTailFrames({
     return shiftFrames >= fadeFrames ? shiftFrames : shiftFrames + fadeFrames;
 }
 
-function crossfadeLoopSeam(
-    target: Float32Array,
-    targetStart: number,
-    source: Float32Array,
-    sourceStart: number,
-    spanFrames: number,
-    sourceFirst: boolean
-): void {
+function crossfadeLoopSeam({
+    target,
+    targetStart,
+    source,
+    sourceStart,
+    spanFrames,
+    sourceFirst,
+}: CrossfadeLoopSeamInput): void {
     for (let frame = 0; frame < spanFrames; frame++) {
         const targetIndex = targetStart + frame;
         const targetSample = target[targetIndex];
@@ -75,12 +90,17 @@ function applyEdgeFadeFallback(target: Float32Array, targetFrames: number, fadeF
     }
 }
 
-function resolveSeamCrossfade(
-    targetFrames: number,
-    shiftFrames: number,
-    totalFrames: number,
-    sampleRate: number
-): { fadeFrames: number; seamSpan: number; useEndPreStart: boolean } {
+function resolveSeamCrossfade({
+    targetFrames,
+    shiftFrames,
+    totalFrames,
+    sampleRate,
+}: {
+    targetFrames: number;
+    shiftFrames: number;
+    totalFrames: number;
+    sampleRate: number;
+}): SeamCrossfade {
     const fadeFrames = readLoopSeamCrossfadeFrames(targetFrames, sampleRate);
     if (fadeFrames <= 0) {
         return { fadeFrames: 0, seamSpan: 0, useEndPreStart: false };
@@ -100,14 +120,19 @@ function resolveSeamCrossfade(
     return { fadeFrames, seamSpan: 0, useEndPreStart: false };
 }
 
-/** Shift the capture earlier, slice the musical loop period, and crossfade its seam. */
-export function prepareCapturedLoop({
-    buffer,
+function resolveCapturedLoopWindow({
+    length,
+    sampleRate,
+    numberOfChannels,
     compensationSeconds,
-    createBuffer,
     loopFrames,
-}: PrepareCapturedLoopInput): AudioBuffer | null {
-    const { length, sampleRate, numberOfChannels } = buffer;
+}: {
+    length: number;
+    sampleRate: number;
+    numberOfChannels: number;
+    compensationSeconds: number;
+    loopFrames: number | undefined;
+}): { shiftFrames: number; targetFrames: number } | null {
     if (
         !Number.isFinite(compensationSeconds) ||
         compensationSeconds < 0 ||
@@ -117,35 +142,81 @@ export function prepareCapturedLoop({
     ) {
         return null;
     }
-
     const shiftFrames = Math.round(compensationSeconds * sampleRate);
     const targetFrames = loopFrames ?? length - shiftFrames;
     if (!Number.isSafeInteger(targetFrames) || targetFrames <= 0 || length < shiftFrames + targetFrames) {
         return null;
     }
+    return { shiftFrames, targetFrames };
+}
 
+function populateLoopChannel({
+    source,
+    target,
+    shiftFrames,
+    targetFrames,
+    seam,
+}: {
+    source: Float32Array;
+    target: Float32Array;
+    shiftFrames: number;
+    targetFrames: number;
+    seam: SeamCrossfade;
+}): void {
+    target.set(source.subarray(shiftFrames, shiftFrames + targetFrames));
+    if (seam.fadeFrames <= 0) {
+        return;
+    }
+    if (seam.seamSpan > 0) {
+        crossfadeLoopSeam({
+            target,
+            targetStart: seam.useEndPreStart ? targetFrames - seam.seamSpan : 0,
+            source,
+            sourceStart: seam.useEndPreStart ? shiftFrames - seam.seamSpan : shiftFrames + targetFrames,
+            spanFrames: seam.seamSpan,
+            sourceFirst: !seam.useEndPreStart,
+        });
+        return;
+    }
+    applyEdgeFadeFallback(target, targetFrames, seam.fadeFrames);
+}
+
+/** Shift the capture earlier, slice the musical loop period, and crossfade its seam. */
+export function prepareCapturedLoop({
+    buffer,
+    compensationSeconds,
+    createBuffer,
+    loopFrames,
+}: PrepareCapturedLoopInput): AudioBuffer | null {
+    const { length, sampleRate, numberOfChannels } = buffer;
+    const window = resolveCapturedLoopWindow({
+        length,
+        sampleRate,
+        numberOfChannels,
+        compensationSeconds,
+        loopFrames,
+    });
+    if (!window) {
+        return null;
+    }
+
+    const { shiftFrames, targetFrames } = window;
     const loop = createBuffer(numberOfChannels, targetFrames, sampleRate);
-    const { fadeFrames, seamSpan, useEndPreStart } = resolveSeamCrossfade(
+    const seam = resolveSeamCrossfade({
         targetFrames,
         shiftFrames,
-        length,
-        sampleRate
-    );
+        totalFrames: length,
+        sampleRate,
+    });
 
     for (let channel = 0; channel < numberOfChannels; channel++) {
-        const source = buffer.getChannelData(channel);
-        const target = loop.getChannelData(channel);
-        target.set(source.subarray(shiftFrames, shiftFrames + targetFrames));
-        if (fadeFrames <= 0) {
-            continue;
-        }
-        if (seamSpan > 0) {
-            const targetStart = useEndPreStart ? targetFrames - seamSpan : 0;
-            const sourceStart = useEndPreStart ? shiftFrames - seamSpan : shiftFrames + targetFrames;
-            crossfadeLoopSeam(target, targetStart, source, sourceStart, seamSpan, !useEndPreStart);
-        } else {
-            applyEdgeFadeFallback(target, targetFrames, fadeFrames);
-        }
+        populateLoopChannel({
+            source: buffer.getChannelData(channel),
+            target: loop.getChannelData(channel),
+            shiftFrames,
+            targetFrames,
+            seam,
+        });
     }
     return loop;
 }

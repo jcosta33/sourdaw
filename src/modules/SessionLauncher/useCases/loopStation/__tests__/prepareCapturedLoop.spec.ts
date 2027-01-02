@@ -80,7 +80,7 @@ describe('prepareCapturedLoop', () => {
         const allocate = vi.fn(createBuffer);
         const empty = bufferFrom([[]], 48_000);
         const short = bufferFrom([[0.25, 0.5, 0.75]], 48_000);
-        const shortTail = bufferFrom([new Array<number>(2_400 + 48_000 - 1).fill(0.5)], 48_000);
+        const shortTail = bufferFrom([Array.from({ length: 2_400 + 48_000 - 1 }, () => 0.5)], 48_000);
 
         expect(prepareCapturedLoop({ buffer: empty, compensationSeconds: 0, createBuffer: allocate })).toBeNull();
         expect(
@@ -106,7 +106,7 @@ describe('prepareCapturedLoop', () => {
         expect(tailFrames).toBe(shiftFrames);
         const totalFrames = loopFrames + tailFrames!;
 
-        const dcSource = bufferFrom([new Array<number>(totalFrames).fill(0.5)], sampleRate);
+        const dcSource = bufferFrom([Array.from({ length: totalFrames }, () => 0.5)], sampleRate);
         const dcLoop = prepareCapturedLoop({
             buffer: dcSource,
             compensationSeconds,
@@ -159,7 +159,7 @@ describe('prepareCapturedLoop', () => {
         const totalFrames = loopFrames + tailFrames!;
 
         const dcLoop = prepareCapturedLoop({
-            buffer: bufferFrom([new Array<number>(totalFrames).fill(0.5)], sampleRate),
+            buffer: bufferFrom([Array.from({ length: totalFrames }, () => 0.5)], sampleRate),
             compensationSeconds: 0,
             createBuffer,
             loopFrames,
@@ -194,7 +194,7 @@ describe('prepareCapturedLoop', () => {
         const shiftFrames = 7_200;
         const tailFrames = resolveCapturedLoopTailFrames({ loopFrames, compensationSeconds, sampleRate });
         expect(tailFrames).toBe(shiftFrames);
-        const data = new Array<number>(loopFrames + tailFrames!).fill(0.5);
+        const data = Array.from({ length: loopFrames + tailFrames! }, () => 0.5);
         data[shiftFrames + 44_000] = -0.8;
 
         const loop = prepareCapturedLoop({
