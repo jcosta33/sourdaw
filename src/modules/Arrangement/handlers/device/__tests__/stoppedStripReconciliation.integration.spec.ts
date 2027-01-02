@@ -318,17 +318,54 @@ describe.each(['builtin-chorus', 'builtin-phaser'])('%s after edited Grand Boule
     );
 });
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isUnknownArray(value: unknown): value is readonly unknown[] {
+    return Array.isArray(value);
+}
+
+function summarizeDeltaNodeDevices(node: unknown): [string, number | undefined][] | undefined {
+    if (!isRecord(node) || !isUnknownArray(node.devices)) {
+        return undefined;
+    }
+    return node.devices.map((device) => {
+        if (!isRecord(device)) {
+            return ['<non-record>', undefined];
+        }
+        const id = typeof device.id === 'string' ? device.id : typeof device.id;
+        const paramLen = isUnknownArray(device.parameterIds) ? device.parameterIds.length : undefined;
+        return [id, paramLen];
+    });
+}
+
+function summarizeApplyDeltaCall(input: unknown, result: { type: string; value?: unknown } | undefined) {
+    const op = isRecord(input) ? input.operation : undefined;
+    const before = isRecord(input) ? summarizeDeltaNodeDevices(input.before) : undefined;
+    const after = isRecord(input) ? summarizeDeltaNodeDevices(input.after) : undefined;
+    const res = result?.type === 'return' ? result.value : String(result?.type);
+    return { op, b: before, a: after, res };
+}
+
 describe('stopped rebuild on genuine live-strip mismatch', () => {
     it('rebuilds a diverged Fermenter strip on builtin-phaser insert while stopped with clean Undo/Redo', async () => {
         const track = seedFermenterTrack(true);
-        await readAudioEngine().waitForDevices();
-        const strip = readAudioEngine().getTrackStrip(track.id);
+        const engine = readAudioEngine();
+        const waitResult = await engine.waitForDevices();
+        const strip = engine.getTrackStrip(track.id);
         const node = strip?.deviceNodes[0];
         if (!strip || !node) {
             throw new Error('Expected warm Fermenter strip');
         }
+        const initialParameterIds = [...(node.parameterIds ?? [])];
         node.parameterIds = ['foreign-parameter'];
-        const updateDeviceParamSpy = vi.spyOn(readAudioEngine(), 'updateDeviceParam');
+        const applyDeltaSpy = vi.spyOn(engine, 'applyRuntimeGraphDelta');
+        const initStripSpy = vi.spyOn(engine, 'initializeTrackStripFromSnapshot');
+        const deactivateSpy = vi.spyOn(engine, 'deactivateTrackStrip');
+        const setTrackGainSpy = vi.spyOn(engine, 'setTrackGain');
+        const updateBypassSpy = vi.spyOn(engine, 'updateDeviceBypass');
+        const updateDeviceParamSpy = vi.spyOn(engine, 'updateDeviceParam');
 
         await expect(
             executeAppAction({
@@ -337,7 +374,7 @@ describe('stopped rebuild on genuine live-strip mismatch', () => {
             })
         ).resolves.toBeUndefined();
 
-        const rebuiltStrip = readAudioEngine().getTrackStrip(track.id);
+        const rebuiltStrip = engine.getTrackStrip(track.id);
         const rebuiltFermenter = rebuiltStrip?.deviceNodes[0];
         const phaser = rebuiltStrip?.deviceNodes[1];
         if (!rebuiltStrip || !rebuiltFermenter || !phaser) {
@@ -345,7 +382,39 @@ describe('stopped rebuild on genuine live-strip mismatch', () => {
         }
         expect(rebuiltFermenter.parameterIds).toEqual(FERMENTER_PARAMETER_IDS);
         expect(phaser.parameterIds).toEqual(declaredEffectParameterIds('builtin-phaser'));
-        expect(updateDeviceParamSpy).toHaveBeenCalledWith('midi', 'fermenter', 'ampAttack', 0.003);
+        try {
+            expect(updateDeviceParamSpy).toHaveBeenCalledWith('midi', 'fermenter', 'ampAttack', 0.003);
+        } catch (error) {
+            const diagnostic = {
+                waitResult,
+                initialParameterIdsLen: initialParameterIds.length,
+                transport: {
+                    isPlaying: transportStore.value?.isPlaying,
+                    isRecording: transportStore.value?.isRecording,
+                },
+                sameStrip: rebuiltStrip === strip,
+                sameNode: rebuiltFermenter === node,
+                rebuiltParamLen: rebuiltFermenter.parameterIds?.length,
+                devices: currentTrack().devices.map((device) => ({
+                    id: device.id,
+                    type: device.type,
+                    params: device.parameterValues,
+                })),
+                applyDeltaCalls: applyDeltaSpy.mock.calls.map(([input], index) =>
+                    summarizeApplyDeltaCall(input, applyDeltaSpy.mock.results[index])
+                ),
+                initStripCalls: initStripSpy.mock.results.map((result) =>
+                    result.type === 'return' ? result.value : String(result.type)
+                ),
+                deactivateCalls: deactivateSpy.mock.calls,
+                setTrackGainCalls: setTrackGainSpy.mock.calls,
+                updateBypassCalls: updateBypassSpy.mock.calls,
+                updateParamCalls: updateDeviceParamSpy.mock.calls,
+            };
+            throw new Error(`Stopped Fermenter updateDeviceParam diagnostic: ${JSON.stringify(diagnostic)}`, {
+                cause: error,
+            });
+        }
         expect(audio.edges.get(rebuiltStrip.gainNode)).toEqual(new Set([rebuiltFermenter.inputNode]));
         expect(audio.edges.get(rebuiltFermenter.outputNode)).toEqual(new Set([phaser.inputNode]));
         expect(audio.edges.get(phaser.outputNode)).toEqual(new Set([rebuiltStrip.preFaderTap]));
