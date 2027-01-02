@@ -261,12 +261,10 @@ function buildNonOverlappingBounds(
     return maxDataEndByPath;
 }
 
-export function parseCentralDirectory(
-    centralBytes: Uint8Array,
-    entryCount: number,
-    centralOffset: number,
-    options: { maxArchiveBytes?: number; maxEntryBytes?: number } = {}
-): { entries: Map<string, RandomAccessZipEntry>; entryOrder: string[]; maxDataEndByPath: Map<string, number> } {
+function resolveCentralDirectoryLimits(options: {
+    maxArchiveBytes?: number;
+    maxEntryBytes?: number;
+}): { maxArchiveBytes: number; maxEntryBytes: number } {
     const maxArchiveBytes = options.maxArchiveBytes ?? MAX_GUARDED_ZIP_BYTES;
     const maxEntryBytes = options.maxEntryBytes ?? MAX_ENTRY_UNCOMPRESSED_BYTES;
     if (!Number.isSafeInteger(maxArchiveBytes) || maxArchiveBytes < 1) {
@@ -275,6 +273,16 @@ export function parseCentralDirectory(
     if (!Number.isSafeInteger(maxEntryBytes) || maxEntryBytes < 1) {
         throw new Error(`Invalid maxEntryBytes: ${String(maxEntryBytes)}`);
     }
+    return { maxArchiveBytes, maxEntryBytes };
+}
+
+export function parseCentralDirectory(
+    centralBytes: Uint8Array,
+    entryCount: number,
+    centralOffset: number,
+    options: { maxArchiveBytes?: number; maxEntryBytes?: number } = {}
+): { entries: Map<string, RandomAccessZipEntry>; entryOrder: string[]; maxDataEndByPath: Map<string, number> } {
+    const { maxArchiveBytes, maxEntryBytes } = resolveCentralDirectoryLimits(options);
 
     const view = new DataView(centralBytes.buffer, centralBytes.byteOffset, centralBytes.byteLength);
     const entries = new Map<string, RandomAccessZipEntry>();
