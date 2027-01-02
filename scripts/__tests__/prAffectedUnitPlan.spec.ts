@@ -2299,13 +2299,12 @@ describe('affected unit path triggers', () => {
     it('keeps an uncovered src/ source partial even when path triggers match', async () => {
         const uncoveredSource = 'src/modules/Sample/models/uncovered.ts';
         const matchedSpec = 'scripts/__tests__/checkReleaseInventory.spec.ts';
-        const triggerSpy = vi
-            .spyOn(pathTriggers, 'matchAffectedUnitPathTriggers')
-            .mockImplementation((path) =>
-                path === uncoveredSource
-                    ? [{ spec: matchedSpec, prefixes: ['src/'], reason: 'test fixture trigger' }]
-                    : []
-            );
+        const triggerSpy = vi.spyOn(pathTriggers, 'matchAffectedUnitPathTriggers').mockImplementation((path) => {
+            if (path === uncoveredSource) {
+                return [{ spec: matchedSpec, prefixes: ['src/'], reason: 'test fixture trigger' }];
+            }
+            return [];
+        });
         try {
             const { content } = await planFor([change(uncoveredSource)], {
                 unitSpecs: [...allTriggerSpecs, SPEC_A],
