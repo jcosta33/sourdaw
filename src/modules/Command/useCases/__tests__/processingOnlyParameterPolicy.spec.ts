@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
-import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import { Container } from '#/infra/di/Container';
+import { configureAutomergeStoragePort, flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import {
     createTrack,
@@ -20,13 +21,20 @@ import {
     setAutomationRecordingDependencies,
     stopAutomationRecording,
 } from '#/modules/Automation/useCases';
-import { getDrumPreviewBranchHandlers } from '#/modules/CrdtDocument/useCases';
+import {
+    createCrdtDoc,
+    getDrumPreviewBranchHandlers,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
 import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { type AppAction } from '#/utils/handlerContract';
+import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import {
     fillCommandDeviceVersionsPort,
@@ -74,6 +82,15 @@ function getZeroLatencyContext(): AudioContext {
 function getZeroCompensationDelay(): number {
     return 0;
 }
+
+const unexpectedNotifications: Array<{ event: string; payload: unknown }> = [];
+const recordingUnexpectedNotificationBus: Parameters<typeof setNotificationEventBus>[0] = {
+    emit: (event, payload) => {
+        unexpectedNotifications.push({ event, payload });
+        return Promise.resolve();
+    },
+    on: () => () => undefined,
+};
 
 const TRACK_ID = 'track-mix';
 const DEVICE_ID = 'device-filter';
@@ -239,6 +256,8 @@ function registerProductionHandlers(): void {
 describe('processing-only parameter policy', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        unexpectedNotifications.length = 0;
+        Container.clear();
         fillProductionBriefAdmissionPort();
         fillUndoReplayPreparationPort();
         fillUndoRecordingSettlementPort();
@@ -248,16 +267,6 @@ describe('processing-only parameter policy', () => {
         fillCommandTrackDefaultsPort();
         resetUnwiredProjectCommandBatchLedger();
         registerInMemoryCommandBatchIdempotency();
-        // The project stores are CRDT-backed and no document is wired here, so
-        // the seeded project lives only in the optimistic pending write this
-        // fixture makes. jsdom's animation frame is a 16ms timer: were it to fire
-        // between the seed and a batch, the frameless flush would release that
-        // pending write, and the abort below would then recompute the store from
-        // a committed value that never existed — dropping the whole track instead
-        // of restoring its pre-batch parameter. Release any frame already armed,
-        // then hold the frame for the test so the seed stays the fixture.
-        flushAutomergeStorageWrites();
-        vi.stubGlobal('requestAnimationFrame', () => 0);
         sessionStorage.removeItem('sourdaw-undo-session');
         clearHandlerRegistry();
         undoStore.set({ past: [], future: [] });
@@ -267,6 +276,7 @@ describe('processing-only parameter policy', () => {
             clear: () => undefined,
         });
         setArrangementEventBus({ emit: () => Promise.resolve() });
+        setNotificationEventBus(recordingUnexpectedNotificationBus);
         setAutomationRecordingDependencies({
             getAudioContext: getZeroLatencyContext,
             getCompensationDelay: getZeroCompensationDelay,
@@ -288,20 +298,35 @@ describe('processing-only parameter policy', () => {
                 [TRACK_ID]: 'track',
             },
         }));
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('processing-only parameter policy');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
         seedProject();
+        flushAutomergeStorageWrites();
         transportStore.set({ ...defaultTransportState });
         registerProductionHandlers();
     });
 
     afterEach(() => {
-        stopAutomationRecording();
-        clearHandlerRegistry();
-        undoStore.set({ past: [], future: [] });
-        automationStore.set({ lanes: [] });
-        trackStore.set({ ...defaultTrackState });
-        transportStore.set({ ...defaultTransportState });
-        sessionStorage.removeItem('sourdaw-undo-session');
-        vi.unstubAllGlobals();
+        let notifications: Array<{ event: string; payload: unknown }> = [];
+        try {
+            stopAutomationRecording();
+        } finally {
+            notifications = unexpectedNotifications.splice(0);
+            clearHandlerRegistry();
+            undoStore.set({ past: [], future: [] });
+            automationStore.set({ lanes: [] });
+            trackStore.set({ ...defaultTrackState });
+            transportStore.set({ ...defaultTransportState });
+            flushAutomergeStorageWrites();
+            configureAutomergeStoragePort(null);
+            removeCrdtDoc('root');
+            Container.clear();
+            sessionStorage.removeItem('sourdaw-undo-session');
+        }
+        expect(notifications).toEqual([]);
     });
 
     it('commits a suppressed batch while playing in write mode without opening a recording pass', async () => {
