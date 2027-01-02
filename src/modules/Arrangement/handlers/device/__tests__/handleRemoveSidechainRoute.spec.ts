@@ -130,10 +130,10 @@ describe('handleRemoveSidechainRoute', () => {
         });
 
         expect(mocks.removeSidechainRouteSnapshot).toHaveBeenCalledWith(route);
-        expect(result.status).toBe('written');
-        if (result.status !== 'written') {
-            return;
+        if (!result || result.status !== 'written') {
+            throw new Error('Expected written result');
         }
+        expect(result.status).toBe('written');
         await result.afterCommit?.();
         expect(afterCommit).toHaveBeenCalledOnce();
         expect(mocks.applySoloLogic).toHaveBeenCalledTimes(1);

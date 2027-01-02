@@ -38,14 +38,14 @@ const SOURCE_ID = 'stock-key-source';
 const TARGET_ID = 'stock-key-target';
 const TARGET_DEVICE_ID = 'selected-stock-compressor';
 const OTHER_DEVICE_ID = 'other-stock-compressor';
-const ROUTE = {
+const ROUTE: NonNullable<typeof sidechainStore.value>['routes'][number] = {
     id: 'stock-key-route',
     sourceTrackId: SOURCE_ID,
     targetTrackId: TARGET_ID,
     targetDeviceId: TARGET_DEVICE_ID,
     targetParameterId: 'threshold',
     gain: 0.63,
-    tap: 'pre-fader' as const,
+    tap: 'pre-fader',
 };
 
 function root() {

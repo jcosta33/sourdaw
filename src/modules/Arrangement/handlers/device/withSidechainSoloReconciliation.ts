@@ -13,6 +13,7 @@ function chainSoloReconciliation(callback: (() => void | Promise<void>) | undefi
             return pending.then(() => applySoloLogic());
         }
         applySoloLogic();
+        return undefined;
     };
 }
 

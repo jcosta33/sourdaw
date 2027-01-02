@@ -951,10 +951,16 @@ describe('web offline backend solo audition directOutputMuted and gated sends', 
         expect(backend.getSendAutomationParams('feeder')?.get('send:unsoloed-bus')?.value).toBe(0);
         // No send node should connect into busStrip.gainNode when soloGated is true.
         const feederStrip = backend.getTrackStrip('feeder')!;
+        const outputConnectCalls: readonly unknown[][] = vi.mocked(feederStrip.outputNode.connect).mock.calls;
         const sendDestinations: unknown[] = [];
-        for (const [connectedNode] of vi.mocked(feederStrip.outputNode.connect).mock.calls) {
-            if ('connect' in connectedNode) {
-                for (const [destination] of vi.mocked(connectedNode.connect).mock.calls) {
+        for (const [connectedNode] of outputConnectCalls) {
+            if (
+                typeof connectedNode === 'object' &&
+                connectedNode !== null &&
+                'connect' in connectedNode &&
+                vi.isMockFunction(connectedNode.connect)
+            ) {
+                for (const [destination] of connectedNode.connect.mock.calls) {
                     sendDestinations.push(destination);
                 }
             }

@@ -496,7 +496,7 @@ describe('stock sidechain target device removal', () => {
                   before: ReturnType<typeof evidence>;
                   after: ReturnType<typeof evidence>;
                   stagedDevices: ReturnType<typeof targetDevices> | undefined;
-                  stagedRoutes: typeof routes | undefined;
+                  stagedRoutes: NonNullable<typeof sidechainStore.value>['routes'] | undefined;
                   localActor: string;
                   peerActor: string;
                   rootIdentity: ReturnType<typeof captureProjectRootIdentity>;

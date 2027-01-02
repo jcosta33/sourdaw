@@ -320,8 +320,8 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
     });
 
     it('keeps playing a muted MIDI track feeding a pre-fader sidechain route and skips post-fader', async () => {
-        const synth = midiTrack({ muted: true, clips: [midiClip()], sends: [] });
-        const target = midiTrack({
+        const synth: Track = midiTrack({ muted: true, clips: [midiClip()], sends: [] });
+        const target: Track = midiTrack({
             id: 'bass',
             kind: 'audio',
             clips: [],
