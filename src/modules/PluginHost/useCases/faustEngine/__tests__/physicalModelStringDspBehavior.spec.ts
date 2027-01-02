@@ -55,6 +55,58 @@ type SampleStats = {
 
 type OfflineProcessor = Awaited<ReturnType<FaustMonoDspGeneratorType['createOfflineProcessor']>>;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readOptionalString(record: Record<string, unknown>, key: string): string | undefined {
+    if (!(key in record)) {
+        return undefined;
+    }
+    const value = record[key];
+    return typeof value === 'string' ? value : undefined;
+}
+
+function readOptionalNumber(record: Record<string, unknown>, key: string): number | undefined {
+    if (!(key in record)) {
+        return undefined;
+    }
+    const value = record[key];
+    return typeof value === 'number' ? value : undefined;
+}
+
+function parseUiItems(value: unknown): UiItem[] {
+    if (!Array.isArray(value)) {
+        return [];
+    }
+    const items: UiItem[] = [];
+    for (const entry of value) {
+        if (!isRecord(entry)) {
+            continue;
+        }
+        items.push({
+            type: readOptionalString(entry, 'type'),
+            label: readOptionalString(entry, 'label'),
+            shortname: readOptionalString(entry, 'shortname'),
+            address: readOptionalString(entry, 'address'),
+            init: readOptionalNumber(entry, 'init'),
+            min: readOptionalNumber(entry, 'min'),
+            max: readOptionalNumber(entry, 'max'),
+            step: readOptionalNumber(entry, 'step'),
+            items: 'items' in entry ? parseUiItems(entry.items) : undefined,
+        });
+    }
+    return items;
+}
+
+function parseCompiledUi(rawJson: string): UiItem[] {
+    const parsed: unknown = JSON.parse(rawJson);
+    if (!isRecord(parsed) || !('ui' in parsed)) {
+        return [];
+    }
+    return parseUiItems(parsed.ui);
+}
+
 function collectUiLeaves(items: UiItem[]): UiItem[] {
     return items.flatMap((item) => (item.items ? collectUiLeaves(item.items) : [item]));
 }
@@ -317,8 +369,7 @@ describe('physical-model-string.dsp pitch, decay, and boundedness', () => {
         }
         generator = created;
 
-        const json = JSON.parse(generator.getJSON()) as { ui?: UiItem[] };
-        compiledUi = json.ui ?? [];
+        compiledUi = parseCompiledUi(generator.getJSON());
         paramAddressMap = buildParamAddressMap(compiledUi);
     }, COMPILE_TIMEOUT_MS);
 
@@ -561,6 +612,91 @@ describe('physical-model-string.dsp pitch, decay, and boundedness', () => {
             },
             TEST_TIMEOUT_MS
         );
+
+        it(
+            '48000 Hz: DC blocker suppresses residual offset on high-pitch pluck and 400-pluck retrigger',
+            async () => {
+                const sampleRate = 48_000;
+                const meanInRange = (samples: Float32Array, start: number, end: number): number => {
+                    let sum = 0;
+                    for (let i = start; i < end; i++) {
+                        sum += samples[i] ?? 0;
+                    }
+                    return sum / Math.max(1, end - start);
+                };
+
+                const singleOutput = await renderMono(
+                    generator,
+                    paramAddressMap,
+                    sampleRate,
+                    {
+                        freq: 4186,
+                        body: 0.5,
+                        damping: 0.5,
+                        excitation: 0.8,
+                        gain: 0.5,
+                        gate: 1,
+                    },
+                    1.2
+                );
+                const earlyMean = meanInRange(
+                    singleOutput,
+                    Math.floor(0.1 * sampleRate),
+                    Math.floor(0.2 * sampleRate)
+                );
+                const lateMean = meanInRange(
+                    singleOutput,
+                    Math.floor(1.0 * sampleRate),
+                    Math.floor(1.1 * sampleRate)
+                );
+                expect(Math.abs(earlyMean)).toBeLessThan(3e-3);
+                expect(Math.abs(lateMean)).toBeLessThan(3e-4);
+
+                const blockSize = 128;
+                const pluckCount = 400;
+                const pluckSamples = 512;
+                const totalSamples = pluckCount * pluckSamples;
+                const processor = await generator.createOfflineProcessor(sampleRate, blockSize);
+                const retriggerOutput = new Float32Array(totalSamples);
+                try {
+                    processor.start();
+                    applySettings(processor, paramAddressMap, {
+                        freq: 1760,
+                        damping: 0,
+                        excitation: 1,
+                        gain: 1,
+                        body: 0.5,
+                        gate: 0,
+                    });
+                    const inputs = Array.from({ length: processor.getNumInputs() }, () => new Float32Array(blockSize));
+                    const block = Array.from({ length: processor.getNumOutputs() }, () => new Float32Array(blockSize));
+                    const gateAddress = paramAddressMap.get('gate') ?? 'gate';
+
+                    for (let pluck = 0; pluck < pluckCount; pluck++) {
+                        for (let blockIdx = 0; blockIdx < pluckSamples / blockSize; blockIdx++) {
+                            processor.setParamValue(gateAddress, blockIdx === 0 ? 1 : 0);
+                            processor.compute(inputs, block);
+                            const offset = pluck * pluckSamples + blockIdx * blockSize;
+                            const firstChannel = block[0];
+                            if (firstChannel) {
+                                retriggerOutput.set(firstChannel, offset);
+                            }
+                        }
+                    }
+                } finally {
+                    processor.destroy();
+                }
+
+                const retriggerStats = measureSampleStats(retriggerOutput);
+                expect(retriggerStats.nonFiniteCount).toBe(0);
+                expect(retriggerStats.peak).toBeLessThan(1.0);
+
+                const tailStart = totalSamples - Math.floor(0.5 * sampleRate);
+                const tailMean = meanInRange(retriggerOutput, tailStart, totalSamples);
+                expect(Math.abs(tailMean)).toBeLessThan(0.05);
+            },
+            TEST_TIMEOUT_MS
+        );
     });
 
     describe('shipped presets pitch and decay ordering', () => {
@@ -571,7 +707,7 @@ describe('physical-model-string.dsp pitch, decay, and boundedness', () => {
         ] as const;
 
         it(
-            'A3/A4/A5 across 44.1/48/96 kHz stay within 2 cents, finite, < 1.0, and Harp > Plucked String > Dulcimer T60',
+            'A3/A4/A5 across 44.1/48/96 kHz stay within 2 cents, finite, < 1.0, Harp > Plucked String > Dulcimer T60',
             async () => {
                 for (const preset of PRESETS) {
                     for (const sampleRate of SAMPLE_RATES) {

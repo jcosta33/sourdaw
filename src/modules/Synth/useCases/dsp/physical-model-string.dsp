@@ -21,5 +21,5 @@ t60 = 0.3 * pow(64.0, 1.0 - damping);
 damp_coeff = pow(0.001, 1.0 / (t60 * safe_freq));
 // 3rd-order Thiran allpass preserves unit magnitude across the spectrum.
 ks_loop = + ~ (de.fdelay3a(8192, delay_samples) : cs.lowpass(1, lp_fc) : *(damp_coeff));
-// Soft-limit output so dispersive single plucks and rapid retriggers stay strictly below full scale.
-process = burst : ks_loop * gain : *(1.0 / 0.98) : ma.tanh : *(0.98) <: _, _;
+// DC-block outside the loop so random burst offset neither lingers nor biases the soft-limiter.
+process = burst : ks_loop : fi.dcblockerat(10) : *(gain) : *(1.0 / 0.98) : ma.tanh : *(0.98) <: _, _;

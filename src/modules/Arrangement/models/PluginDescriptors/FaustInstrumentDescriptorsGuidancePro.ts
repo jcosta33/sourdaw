@@ -182,7 +182,7 @@ export const ADDITIVE_SYNTH_PARAMETER_GUIDANCE: Readonly<Record<string, DevicePa
 export const PHYSICAL_MODEL_STRING_GUIDANCE = instrumentGuidance(
     'Pluck a Karplus-Strong string: an up-to-3 ms noise burst capped within one period enters a phase-compensated Thiran all-pass delay loop with a body lowpass and per-second T60 damping.',
     [
-        'Burst level is scaled by excitation, loop output by gain, and soft-limiting keeps each voice below full scale; up to eight strings sum into the same output.',
+        'Burst level is scaled by excitation, loop output is DC-blocked and scaled by gain, and soft-limiting keeps each voice below full scale; up to eight strings sum into the same output.',
     ],
     [
         'damping sets the per-second T60 decay and body raises the loop lowpass cutoff; excitation sets the burst level and freq sets the delay length.',
@@ -210,7 +210,7 @@ export const PHYSICAL_MODEL_STRING_PARAMETER_GUIDANCE: Readonly<Record<string, D
         0.4,
         0.95,
         ['damping and body set how long and how bright that burst then rings in the loop.'],
-        ['At 1 the burst drives the output soft-limiter harder before gain scales it, though single voices stay below full scale.'],
+        ['At 1 with high gain the burst drives the output soft-limiter harder, though single voices stay below full scale.'],
         noExternalModulation
     ),
     body: parameterGuidance(
