@@ -334,31 +334,48 @@ function buildConsumerAstSummary(file: string, source: string | undefined): Cons
     return { failClosed: false, hasOpaqueDynamicImport, staticEdges, dynamicSpecifiers };
 }
 
-async function hasMatchingDynamicReference(
+export type DynamicReferenceCheck = { hit: boolean; localTargets: readonly string[] };
+
+async function inspectDynamicReferencesWithSummary(
     file: string,
     targets: ReadonlySet<string>,
     summary: ConsumerAstSummary,
     resolveSpecifier: (importer: string, specifier: string) => Promise<ResolvedSpecifier>
-): Promise<boolean> {
+): Promise<DynamicReferenceCheck> {
     if (summary.failClosed || summary.hasOpaqueDynamicImport) {
-        return true;
+        return { hit: true, localTargets: [] };
     }
+    const localTargets: string[] = [];
     for (const specifier of summary.dynamicSpecifiers) {
         const resolved = await resolveSpecifier(file, specifier);
-        if (resolved.kind === 'unresolved' || (resolved.kind === 'local' && targets.has(resolved.path))) {
-            return true;
+        if (resolved.kind === 'unresolved') {
+            return { hit: true, localTargets };
+        }
+        if (resolved.kind === 'local') {
+            if (targets.has(resolved.path)) {
+                return { hit: true, localTargets };
+            }
+            localTargets.push(resolved.path);
         }
     }
-    return false;
+    return { hit: false, localTargets };
 }
 
-export function hasDynamicOrOpaqueReferenceToAny(
+export function inspectDynamicOrOpaqueReferences(
+    file: string,
+    targets: ReadonlySet<string>,
+    graph: ModuleGraphView
+): Promise<DynamicReferenceCheck> {
+    const summary = buildConsumerAstSummary(file, graph.readSource(file));
+    return inspectDynamicReferencesWithSummary(file, targets, summary, graph.resolveSpecifier);
+}
+
+export async function hasDynamicOrOpaqueReferenceToAny(
     file: string,
     targets: ReadonlySet<string>,
     graph: ModuleGraphView
 ): Promise<boolean> {
-    const summary = buildConsumerAstSummary(file, graph.readSource(file));
-    return hasMatchingDynamicReference(file, targets, summary, graph.resolveSpecifier);
+    return (await inspectDynamicOrOpaqueReferences(file, targets, graph)).hit;
 }
 
 async function analyzeConsumerUsage(
@@ -367,7 +384,13 @@ async function analyzeConsumerUsage(
     summary: ConsumerAstSummary,
     resolveCached: (importer: string, specifier: string) => Promise<ResolvedSpecifier>
 ): Promise<ConsumerUsage> {
-    if (await hasMatchingDynamicReference(consumerFile, new Set([targetBarrel]), summary, resolveCached)) {
+    const dynamicCheck = await inspectDynamicReferencesWithSummary(
+        consumerFile,
+        new Set([targetBarrel]),
+        summary,
+        resolveCached
+    );
+    if (dynamicCheck.hit) {
         return { kind: 'whole' };
     }
     let matchedTarget = false;

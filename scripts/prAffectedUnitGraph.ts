@@ -12,8 +12,9 @@ import { createRequire } from 'node:module';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import {
-    hasDynamicOrOpaqueReferenceToAny,
+    inspectDynamicOrOpaqueReferences,
     propagateSymbolAwareAffectedFiles,
+    type DynamicReferenceCheck,
     type ModuleGraphView,
     type ResolvedSpecifier,
 } from './prAffectedUnitBarrelSymbols.ts';
@@ -387,7 +388,12 @@ function buildVitestModuleGraphView(
                 return cached;
             }
             const pending = resolveWithEnvironments(
-                root, canonicalRoot, importer, specifier, environmentsByFile, allEnvironments
+                root,
+                canonicalRoot,
+                importer,
+                specifier,
+                environmentsByFile,
+                allEnvironments
             );
             resolutionCache.set(cacheKey, pending);
             return pending;
@@ -415,26 +421,33 @@ async function hasTransitiveDynamicRef(
     importedByFile: ReadonlyMap<string, ReadonlySet<string>>,
     affectedFiles: ReadonlySet<string>,
     graphView: ModuleGraphView,
-    cache: Map<string, boolean>
+    cache: Map<string, DynamicReferenceCheck>
 ): Promise<boolean> {
     const visited = new Set<string>([entryFile]);
     const queue = [entryFile];
-    for (let head = 0; head < queue.length; head += 1) {
-        const file = queue[head];
-        if (file === undefined) {
-            continue;
-        }
-        const hasDynamic = cache.get(file) ?? (await hasDynamicOrOpaqueReferenceToAny(file, affectedFiles, graphView));
-        cache.set(file, hasDynamic);
-        if (hasDynamic) {
-            return true;
-        }
-        for (const dep of importedByFile.get(file) ?? []) {
+    const enqueueDeps = (deps: Iterable<string>): void => {
+        for (const dep of deps) {
             if (!visited.has(dep)) {
                 visited.add(dep);
                 queue.push(dep);
             }
         }
+    };
+    for (let head = 0; head < queue.length; head += 1) {
+        const file = queue[head];
+        if (file === undefined) {
+            continue;
+        }
+        const check = cache.get(file) ?? (await inspectDynamicOrOpaqueReferences(file, affectedFiles, graphView));
+        cache.set(file, check);
+        if (check.hit) {
+            return true;
+        }
+        const staticDeps = importedByFile.get(file);
+        if (staticDeps !== undefined) {
+            enqueueDeps(staticDeps);
+        }
+        enqueueDeps(check.localTargets);
     }
     return false;
 }
@@ -465,7 +478,7 @@ async function pruneSelectedSpecs(
             return vitestSelectedSpecs;
         }
     }
-    const dynamicCache = new Map<string, boolean>();
+    const dynamicCache = new Map<string, DynamicReferenceCheck>();
     for (const rootFile of projectRootFiles) {
         if (
             affectedFiles.has(rootFile) ||
@@ -512,10 +525,12 @@ function createSelectAffected(
         }
 
         const filterPaths = [
-            ...new Set(unitSpecs.flatMap((spec) => [
-                resolve(root, spec).split(sep).join('/'),
-                resolve(canonicalRoot, spec).split(sep).join('/'),
-            ])),
+            ...new Set(
+                unitSpecs.flatMap((spec) => [
+                    resolve(root, spec).split(sep).join('/'),
+                    resolve(canonicalRoot, spec).split(sep).join('/'),
+                ])
+            ),
         ];
         assertSpecFilterPopulation(root, canonicalRoot, await vitest.globTestSpecifications(filterPaths), unitSpecs);
 
@@ -541,7 +556,12 @@ function createSelectAffected(
         }
         const vitestSelectedSpecs = v1SpecsFrom(root, canonicalRoot, specifications);
         const selectedSpecs = await pruneSelectedSpecs(
-            root, canonicalRoot, vitest, configDependencies, relatedPaths, vitestSelectedSpecs
+            root,
+            canonicalRoot,
+            vitest,
+            configDependencies,
+            relatedPaths,
+            vitestSelectedSpecs
         );
         return {
             selectedSpecs,
@@ -583,7 +603,14 @@ export async function openAffectedUnitGraph(root: string): Promise<AffectedUnitG
             ...vitest.vite.config.configFileDependencies,
             ...vitest.projects.flatMap((project) => project.vite.config.configFileDependencies),
         ]);
-        const selectAffected = createSelectAffected(root, canonicalRoot, vitest, unitSpecs, configDependencies, queryState);
+        const selectAffected = createSelectAffected(
+            root,
+            canonicalRoot,
+            vitest,
+            unitSpecs,
+            configDependencies,
+            queryState
+        );
         return {
             totalUnitSpecs: unitSpecs.length,
             unitSpecs,
