@@ -786,9 +786,9 @@ describe('external project document preflight and commit', () => {
         await expect(
             prepareExternalProjectDocument(incomingBytes, projectId, { branchState: 'not-a-branch-list' })
         ).rejects.toThrow('Project directory branch list is invalid');
-        await expect(
-            prepareExternalProjectDocument(incomingBytes, projectId, { branchState: null })
-        ).rejects.toThrow('Project directory branch list is invalid');
+        await expect(prepareExternalProjectDocument(incomingBytes, projectId, { branchState: null })).rejects.toThrow(
+            'Project directory branch list is invalid'
+        );
         expect(captureProjectRootIdentity()).toBe(beforeInvalid);
 
         const folderBranchState = {
@@ -984,9 +984,7 @@ describe('external project document preflight and commit', () => {
             status: 'replaced',
         });
         expect(branchStore.value?.activeBranchId).toBe('dub');
-        expect(branchStore.value?.branches.find((branch) => branch.branchId === 'main')?.rootDocId).toBe(
-            'branch_main'
-        );
+        expect(branchStore.value?.branches.find((branch) => branch.branchId === 'main')?.rootDocId).toBe('branch_main');
     });
 
     it('ignores same-project stored branchState when its activeBranchId disagrees with IDB rootLineage', async () => {

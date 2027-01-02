@@ -65,11 +65,12 @@ export function reconcileExternalBranchState({
     }
 
     const activeBranchId = base.activeBranchId;
-    const branches: BranchRecord[] = base.branches.map((branch) =>
-        branch.branchId !== activeBranchId && branch.rootDocId === DOC_PREFIX_ROOT
-            ? { ...branch, rootDocId: getBranchBackingDocId(branch) }
-            : branch
-    );
+    const branches: BranchRecord[] = base.branches.map((branch) => {
+        if (branch.branchId !== activeBranchId && branch.rootDocId === DOC_PREFIX_ROOT) {
+            return { ...branch, rootDocId: getBranchBackingDocId(branch) };
+        }
+        return branch;
+    });
 
     const coveredDocIds = new Set(branches.map(getBranchBackingDocId));
     const knownBranchIds = new Set(branches.map((branch) => branch.branchId));

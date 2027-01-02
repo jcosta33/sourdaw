@@ -234,11 +234,10 @@ describe('prepareProjectDirectoryRead newer version refusal', () => {
             { projectId: PROJECT_ID, recentKey: 'recent:1', root: {} as FileSystemDirectoryHandle },
             () => true
         );
-        expect(crdtMocks.prepareExternalProjectDocument).toHaveBeenLastCalledWith(
-            expect.any(Uint8Array),
-            PROJECT_ID,
-            { maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION, branchState }
-        );
+        expect(crdtMocks.prepareExternalProjectDocument).toHaveBeenLastCalledWith(expect.any(Uint8Array), PROJECT_ID, {
+            maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION,
+            branchState,
+        });
 
         const withoutBranches = new MemoryDirectory();
         await projectDirectory.write({
@@ -257,11 +256,9 @@ describe('prepareProjectDirectoryRead newer version refusal', () => {
             { projectId: PROJECT_ID, recentKey: 'recent:1', root: {} as FileSystemDirectoryHandle },
             () => true
         );
-        expect(crdtMocks.prepareExternalProjectDocument).toHaveBeenLastCalledWith(
-            expect.any(Uint8Array),
-            PROJECT_ID,
-            { maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION }
-        );
+        expect(crdtMocks.prepareExternalProjectDocument).toHaveBeenLastCalledWith(expect.any(Uint8Array), PROJECT_ID, {
+            maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION,
+        });
     });
 
     it('rejects invalid branches JSON before preparing the external document', async () => {
