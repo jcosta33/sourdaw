@@ -23,11 +23,13 @@ import { type SafeStartPromptState } from '../../../models/SafeStartPrompt';
 import { dismissAlphaNotice } from '../../../useCases/dismissAlphaNotice';
 import { closeBranchManager } from '../../../useCases/togglePanel/panelToggles/closeBranchManager';
 import { AlphaNoticeDialog } from '../../components/AlphaNoticeDialog';
+import { DiagnosticReportDialog } from '../../components/DiagnosticReportDialog';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { ProjectLoadFailureOverlay } from '../../components/ProjectLoadFailureOverlay';
 import { ProjectLoadingOverlay } from '../../components/ProjectLoadingOverlay';
 import { SafeStartDialog } from '../../components/SafeStartDialog';
 import { useAppEventHandlers } from '../../hooks/useAppEventHandlers';
+import { useDiagnosticReportDialog } from '../../hooks/useDiagnosticReportDialog';
 import { useProjectLoadFailureRecovery } from '../../hooks/useProjectLoadFailureRecovery';
 import { type SafeStartChoiceHandlers } from '../../hooks/useSafeStartChoice';
 import { LaunchScreen } from '../LaunchScreen';
@@ -150,12 +152,15 @@ type ShellDialogsInput = {
 
 export type ShellDialogs = {
     allProjectsOpen: boolean;
+    diagnosticReportOpen: boolean;
     exportOpen: boolean;
     prefsOpen: boolean;
     prefsSection: PreferencesSection | undefined;
     cheatSheetOpen: boolean;
     anyDialogOpen: boolean;
     closeAllProjects: () => void;
+    openDiagnosticReport: () => void;
+    closeDiagnosticReport: () => void;
     closeExport: () => void;
     closePreferences: () => void;
     setCheatSheetOpen: (open: boolean) => void;
@@ -163,6 +168,7 @@ export type ShellDialogs = {
 
 export const useShellDialogs = (input: ShellDialogsInput): ShellDialogs => {
     const [allProjectsOpen, setAllProjectsOpen] = useState(false);
+    const [diagnosticReportOpen, setDiagnosticReportOpen] = useState(false);
     const [exportOpen, setExportOpen] = useState(false);
     const [prefsOpen, setPrefsOpen] = useState(false);
     const [prefsSection, setPrefsSection] = useState<PreferencesSection | undefined>(undefined);
@@ -176,6 +182,7 @@ export const useShellDialogs = (input: ShellDialogsInput): ShellDialogs => {
                 setAllProjectsOpen(true);
             }
         },
+        onOpenDiagnosticReport: () => setDiagnosticReportOpen(true),
         onOpenExport: () => setExportOpen(true),
         onOpenPreferences: (request) => {
             setPrefsSection(request?.section);
@@ -187,6 +194,7 @@ export const useShellDialogs = (input: ShellDialogsInput): ShellDialogs => {
     // CollaborationPanel are deliberately absent: they are non-modal utility panels.
     const anyDialogOpen = [
         allProjectsOpen && !input.showLaunch,
+        diagnosticReportOpen,
         exportOpen,
         prefsOpen,
         input.showAlphaNotice,
@@ -202,12 +210,15 @@ export const useShellDialogs = (input: ShellDialogsInput): ShellDialogs => {
 
     return {
         allProjectsOpen,
+        diagnosticReportOpen,
         exportOpen,
         prefsOpen,
         prefsSection,
         cheatSheetOpen,
         anyDialogOpen,
         closeAllProjects: () => setAllProjectsOpen(false),
+        openDiagnosticReport: () => setDiagnosticReportOpen(true),
+        closeDiagnosticReport: () => setDiagnosticReportOpen(false),
         closeExport: () => setExportOpen(false),
         closePreferences: () => setPrefsOpen(false),
         setCheatSheetOpen,
@@ -232,57 +243,75 @@ export const AppShellDialogs = ({
     branchManagerOpen,
     safeStartPrompt = null,
     safeStartChoice,
-}: AppShellDialogsProps): ReactElement => (
-    <>
-        {branchManagerOpen ? (
-            <ErrorBoundary
-                variant="dialog"
-                title="The branch window couldn't be shown."
-                description="Your project is not affected."
-                onClose={closeBranchManager}
-            >
-                <Suspense fallback={<LazyPanelFallback />}>
-                    <BranchManagerDialogLazy onClose={closeBranchManager} />
-                </Suspense>
-            </ErrorBoundary>
-        ) : null}
+}: AppShellDialogsProps): ReactElement => {
+    const diagnosticReport = useDiagnosticReportDialog(dialogs.diagnosticReportOpen);
 
-        <CommandPalette />
-        <VoiceCommandOverlay />
-        <AiChangeToast />
-        <AiActionHistoryPanel />
-        <MixAnalysisPanel />
-        <ExportDialog open={dialogs.exportOpen} onClose={dialogs.closeExport} />
-        <AllProjectsDialog open={dialogs.allProjectsOpen && !showLaunch} onClose={dialogs.closeAllProjects} />
-        <PreferencesDialog
-            open={dialogs.prefsOpen}
-            requestedSection={dialogs.prefsSection}
-            onClose={dialogs.closePreferences}
-        />
+    return (
+        <>
+            {branchManagerOpen ? (
+                <ErrorBoundary
+                    variant="dialog"
+                    title="The branch window couldn't be shown."
+                    description="Your project is not affected."
+                    onClose={closeBranchManager}
+                >
+                    <Suspense fallback={<LazyPanelFallback />}>
+                        <BranchManagerDialogLazy onClose={closeBranchManager} />
+                    </Suspense>
+                </ErrorBoundary>
+            ) : null}
 
-        <AlphaNoticeDialog
-            open={showAlphaNotice}
-            onOpenChange={(open) => {
-                if (!open) {
-                    dismissAlphaNotice();
-                }
-            }}
-        />
-
-        {/* Launch screen overlay — shown for new users, fades out when project initializes */}
-        {showLaunch ? <LaunchScreen exiting={launchExiting} /> : null}
-
-        {safeStartPrompt && safeStartChoice ? (
-            <SafeStartDialog
-                prompt={safeStartPrompt}
-                onOpenWithoutPlugins={safeStartChoice.onOpenWithoutPlugins}
-                onOpenWithoutCrashingPlugins={safeStartChoice.onOpenWithoutCrashingPlugins}
-                onOpenNormally={safeStartChoice.onOpenNormally}
-                onGoToStartScreen={safeStartChoice.onGoToStartScreen}
+            <CommandPalette />
+            <VoiceCommandOverlay />
+            <AiChangeToast />
+            <AiActionHistoryPanel />
+            <MixAnalysisPanel />
+            <ExportDialog open={dialogs.exportOpen} onClose={dialogs.closeExport} />
+            <AllProjectsDialog open={dialogs.allProjectsOpen && !showLaunch} onClose={dialogs.closeAllProjects} />
+            <PreferencesDialog
+                open={dialogs.prefsOpen}
+                requestedSection={dialogs.prefsSection}
+                onClose={dialogs.closePreferences}
             />
-        ) : null}
-    </>
-);
+
+            <AlphaNoticeDialog
+                open={showAlphaNotice}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        dismissAlphaNotice();
+                    }
+                }}
+            />
+
+            {/* Launch screen overlay — shown for new users, fades out when project initializes */}
+            {showLaunch ? <LaunchScreen exiting={launchExiting} /> : null}
+
+            {safeStartPrompt && safeStartChoice ? (
+                <SafeStartDialog
+                    prompt={safeStartPrompt}
+                    onOpenWithoutPlugins={safeStartChoice.onOpenWithoutPlugins}
+                    onOpenWithoutCrashingPlugins={safeStartChoice.onOpenWithoutCrashingPlugins}
+                    onOpenNormally={safeStartChoice.onOpenNormally}
+                    onGoToStartScreen={safeStartChoice.onGoToStartScreen}
+                    onSaveDiagnosticReport={dialogs.openDiagnosticReport}
+                />
+            ) : null}
+
+            <DiagnosticReportDialog
+                open={dialogs.diagnosticReportOpen}
+                onClose={dialogs.closeDiagnosticReport}
+                loading={diagnosticReport.loading}
+                reportText={diagnosticReport.reportText}
+                loadError={diagnosticReport.loadError}
+                saving={diagnosticReport.saving}
+                statusMessage={diagnosticReport.statusMessage}
+                statusKind={diagnosticReport.statusKind}
+                onSave={diagnosticReport.onSave}
+                onCopy={diagnosticReport.onCopy}
+            />
+        </>
+    );
+};
 
 type AppShellGlobalChannelsProps = {
     cheatSheetOnOpenChange: (open: boolean) => void;

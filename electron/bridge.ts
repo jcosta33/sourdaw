@@ -57,6 +57,7 @@ import {
     type SourdawBridge,
 } from './channels.js';
 import { commandChannel, isExposedCommand } from './commands.js';
+import { createDiagnosticReportBridge } from './diagnosticReportBridge.js';
 import { createSafeStartBridge } from './safeStartBridge.js';
 
 /** The slice of Electron's `ipcRenderer` this bridge uses. */
@@ -589,5 +590,6 @@ export const createSourdawBridge = (
         },
 
         safeStart: createSafeStartBridge(ipc),
+        diagnosticReport: createDiagnosticReportBridge(ipc),
     };
 };

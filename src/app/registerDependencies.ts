@@ -36,6 +36,7 @@ export type AppEvents = {
 
     // Dialog triggers
     'dialog.openAllProjects': VoidPayload;
+    'dialog.openDiagnosticReport': VoidPayload;
     'dialog.openExport': VoidPayload;
     'dialog.openPreferences': OpenPreferencesPayload;
 

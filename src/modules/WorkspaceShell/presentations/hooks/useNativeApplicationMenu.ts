@@ -31,6 +31,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { isDeviceEditorControlTarget } from '#/utils/UI/isDeviceEditorControlTarget';
 
 import { openAllProjectsDialog } from '../../useCases/dialogs/openAllProjectsDialog';
+import { openDiagnosticReportDialog } from '../../useCases/dialogs/openDiagnosticReportDialog';
 import { openExportDialog } from '../../useCases/dialogs/openExportDialog';
 import { openPreferencesDialog } from '../../useCases/dialogs/openPreferencesDialog';
 import { nativeApplicationMenu } from '../../useCases/nativeApplicationMenu';
@@ -263,6 +264,7 @@ const SIMPLE_MENU_ACTIONS = {
     'view:zoom-out': () => zoomTimelineBy(-4),
     'edit:deselect-all': clearClipSelection,
     'help:show-tour': startOnboardingTour,
+    'help:save-diagnostic-report': openDiagnosticReportDialog,
 } as const satisfies Partial<Record<NativeMenuIntent['action'], () => void>>;
 
 type SimpleMenuAction = keyof typeof SIMPLE_MENU_ACTIONS;

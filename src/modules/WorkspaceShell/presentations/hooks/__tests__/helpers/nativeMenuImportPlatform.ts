@@ -174,6 +174,7 @@ export const nativeMenuImportPlatform = {
         },
         BrowserWindow: PlatformWindow,
         BaseWindow: { getFocusedWindow: () => windows.at(-1) },
+        crashReporter: { start: () => undefined },
         dialog: {
             showOpenDialog: () => {
                 if (selectedFile === undefined) {
@@ -181,6 +182,7 @@ export const nativeMenuImportPlatform = {
                 }
                 return Promise.resolve({ canceled: false, filePaths: [selectedFile] });
             },
+            showSaveDialog: () => Promise.resolve({ canceled: true, filePath: '' }),
             showMessageBox: (_window: unknown, options: unknown) => {
                 dialogs.push(options);
                 return Promise.resolve({ response: 2 });

@@ -33,6 +33,7 @@ function createFakeEventBus(): WorkspaceEventBus & { fire: (event: string, paylo
 describe('useAppEventHandlers', () => {
     let bus: ReturnType<typeof createFakeEventBus>;
     let onOpenAllProjects: ReturnType<typeof vi.fn<() => void>>;
+    let onOpenDiagnosticReport: ReturnType<typeof vi.fn<() => void>>;
     let onOpenExport: ReturnType<typeof vi.fn<() => void>>;
     let onOpenPreferences: ReturnType<typeof vi.fn<() => void>>;
 
@@ -42,6 +43,7 @@ describe('useAppEventHandlers', () => {
         bus = createFakeEventBus();
         setWorkspaceEventBus(bus);
         onOpenAllProjects = vi.fn<() => void>();
+        onOpenDiagnosticReport = vi.fn<() => void>();
         onOpenExport = vi.fn<() => void>();
         onOpenPreferences = vi.fn<() => void>();
     });
@@ -74,6 +76,19 @@ describe('useAppEventHandlers', () => {
         expect(onOpenPreferences).toHaveBeenCalledTimes(1);
         expect(onOpenAllProjects).not.toHaveBeenCalled();
         expect(onOpenExport).not.toHaveBeenCalled();
+    });
+
+    it('forwards dialog.openDiagnosticReport to the onOpenDiagnosticReport callback', () => {
+        renderHook(() =>
+            useAppEventHandlers({ onOpenAllProjects, onOpenDiagnosticReport, onOpenExport, onOpenPreferences })
+        );
+
+        bus.fire('dialog.openDiagnosticReport');
+
+        expect(onOpenDiagnosticReport).toHaveBeenCalledTimes(1);
+        expect(onOpenAllProjects).not.toHaveBeenCalled();
+        expect(onOpenExport).not.toHaveBeenCalled();
+        expect(onOpenPreferences).not.toHaveBeenCalled();
     });
 
     it('unsubscribes every listener on unmount so later events are inert', () => {

@@ -14,6 +14,7 @@ export type SafeStartDialogProps = {
     onOpenWithoutCrashingPlugins: () => void;
     onOpenNormally: () => void;
     onGoToStartScreen: () => void;
+    onSaveDiagnosticReport?: () => void;
 };
 
 function uniquePluginNames(plugins: readonly SafeStartPluginSummary[]): string[] {
@@ -75,6 +76,7 @@ export const SafeStartDialog = ({
     onOpenWithoutCrashingPlugins,
     onOpenNormally,
     onGoToStartScreen,
+    onSaveDiagnosticReport,
 }: SafeStartDialogProps): ReactElement => {
     const descriptionId = useId();
     const hasLoadingPlugins = prompt.loadingPlugins.length > 0;
@@ -128,6 +130,11 @@ export const SafeStartDialog = ({
                     <Button variant="ghost" size="lg" type="button" fullWidth onClick={onGoToStartScreen}>
                         Go to start screen
                     </Button>
+                    {prompt.reason === 'crash' && onSaveDiagnosticReport !== undefined ? (
+                        <Button variant="ghost" size="lg" type="button" fullWidth onClick={onSaveDiagnosticReport}>
+                            Save diagnostic report…
+                        </Button>
+                    ) : null}
                 </Stack>
             </DialogContent>
         </Dialog>

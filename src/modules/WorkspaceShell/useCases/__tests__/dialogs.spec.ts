@@ -3,9 +3,11 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 
 import { onDialogOpenAllProjects } from '../dialogs/onDialogOpenAllProjects';
+import { onDialogOpenDiagnosticReport } from '../dialogs/onDialogOpenDiagnosticReport';
 import { onDialogOpenExport } from '../dialogs/onDialogOpenExport';
 import { onDialogOpenPreferences } from '../dialogs/onDialogOpenPreferences';
 import { openAllProjectsDialog } from '../dialogs/openAllProjectsDialog';
+import { openDiagnosticReportDialog } from '../dialogs/openDiagnosticReportDialog';
 import { openExportDialog } from '../dialogs/openExportDialog';
 import { openPreferencesDialog } from '../dialogs/openPreferencesDialog';
 
@@ -71,6 +73,23 @@ describe('dialogs', () => {
         const result = onDialogOpenPreferences(handler);
 
         expect(mocks.mockEventBus.on).toHaveBeenCalledWith('dialog.openPreferences', handler);
+        expect(result).toBe(unsubscribe);
+    });
+
+    it('should emit dialog.openDiagnosticReport when openDiagnosticReportDialog is called', () => {
+        openDiagnosticReportDialog();
+
+        expect(mocks.mockEventBus.emit).toHaveBeenCalledWith('dialog.openDiagnosticReport', undefined);
+    });
+
+    it('should subscribe to dialog.openDiagnosticReport via onDialogOpenDiagnosticReport', () => {
+        const unsubscribe = vi.fn();
+        mocks.mockEventBus.on.mockReturnValue(unsubscribe);
+
+        const handler = vi.fn();
+        const result = onDialogOpenDiagnosticReport(handler);
+
+        expect(mocks.mockEventBus.on).toHaveBeenCalledWith('dialog.openDiagnosticReport', handler);
         expect(result).toBe(unsubscribe);
     });
 });
