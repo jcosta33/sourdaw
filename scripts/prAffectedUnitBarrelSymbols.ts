@@ -1,9 +1,6 @@
 import ts from 'typescript';
 
-export type ResolvedSpecifier =
-    | { kind: 'local'; path: string }
-    | { kind: 'external' }
-    | { kind: 'unresolved' };
+export type ResolvedSpecifier = { kind: 'local'; path: string } | { kind: 'external' } | { kind: 'unresolved' };
 
 export type ModuleGraphView = {
     getImporters(file: string): ReadonlySet<string>;
@@ -25,8 +22,7 @@ type ParsedPureBarrel = {
 };
 
 type StaticConsumerEdge =
-    | { kind: 'whole'; specifier: string }
-    | { kind: 'named'; specifier: string; symbols: readonly string[] };
+    { kind: 'whole'; specifier: string } | { kind: 'named'; specifier: string; symbols: readonly string[] };
 
 type ConsumerAstSummary =
     | { failClosed: true }
@@ -193,9 +189,7 @@ async function resolvePureBarrel(
     return { entries: resolvedEntries, explicitExportNames };
 }
 
-function collectRuntimeSpecifiers(
-    elements: ts.NodeArray<ts.ImportSpecifier | ts.ExportSpecifier>
-): string[] {
+function collectRuntimeSpecifiers(elements: ts.NodeArray<ts.ImportSpecifier | ts.ExportSpecifier>): string[] {
     const symbols: string[] = [];
     for (const element of elements) {
         if (!element.isTypeOnly) {
@@ -384,6 +378,9 @@ async function analyzeConsumerUsage(
     summary: ConsumerAstSummary,
     resolveCached: (importer: string, specifier: string) => Promise<ResolvedSpecifier>
 ): Promise<ConsumerUsage> {
+    if (summary.failClosed || summary.hasOpaqueDynamicImport) {
+        return { kind: 'whole' };
+    }
     const dynamicCheck = await inspectDynamicReferencesWithSummary(
         consumerFile,
         new Set([targetBarrel]),

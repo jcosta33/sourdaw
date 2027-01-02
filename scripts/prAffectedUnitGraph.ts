@@ -203,11 +203,7 @@ function toRepoRelativeClean(root: string, canonicalRoot: string, rawId: string)
     }
 }
 
-function collectProjectRootFiles(
-    root: string,
-    canonicalRoot: string,
-    projects: readonly VitestProject[]
-): Set<string> {
+function collectProjectRootFiles(root: string, canonicalRoot: string, projects: readonly VitestProject[]): Set<string> {
     const rootFiles = new Set<string>();
     for (const project of projects) {
         const { config } = project;
@@ -330,7 +326,7 @@ async function resolveWithEnvironments(
         candidates = [...preferred, ...allEnvironments.filter((environment) => !preferred.has(environment))];
     }
     for (const environment of candidates) {
-        let resolved = null;
+        let resolved;
         try {
             resolved = await environment.pluginContainer.resolveId(specifier, importerAbs);
         } catch (error) {
