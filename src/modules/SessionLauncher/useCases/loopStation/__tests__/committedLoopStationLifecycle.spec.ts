@@ -63,7 +63,7 @@ function take(id: string, trackId: string, row: number): CommittedLoopSlot {
     };
 }
 
-function pad(slot: CommittedLoopSlot) {
+function pad(slot: Pick<LoopSlot, 'id' | 'trackId' | 'row' | 'column'>) {
     const { id, trackId, row, column } = slot;
     return { id, trackId, row, column };
 }
