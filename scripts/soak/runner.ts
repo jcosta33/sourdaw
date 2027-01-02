@@ -78,7 +78,7 @@ type SoakLoopDeps = {
     nowMs: () => number;
     sleepMs: (ms: number) => Promise<void>;
     readOpenFiles: () => number | null;
-    signalState: { aborted: boolean };
+    isAborted: () => boolean;
 };
 
 const DEFAULT_SAMPLE_INTERVAL_MS = 60_000;
@@ -186,7 +186,7 @@ async function executeSoakLoop(
     let lastResetElapsedMs = Math.max(0, deps.nowMs() - startMs);
     let cycleCount = 0;
 
-    while (!deps.signalState.aborted) {
+    while (!deps.isAborted()) {
         const loopElapsedMs = Math.max(0, deps.nowMs() - startMs);
         const reachedDuration = cycleCount > 0 && loopElapsedMs >= options.durationMs;
         const reachedMax = options.maxSamples !== undefined && samples.length >= options.maxSamples;
@@ -219,7 +219,7 @@ async function executeSoakLoop(
         cycleCount += 1;
 
         const doneSamples = options.maxSamples !== undefined && samples.length >= options.maxSamples;
-        if (doneSamples || deps.signalState.aborted || sampleElapsedMs >= options.durationMs) {
+        if (doneSamples || deps.isAborted() || sampleElapsedMs >= options.durationMs) {
             break;
         }
         const nextTargetMs = cycleCount * resolved.sampleIntervalMs;
@@ -268,11 +268,10 @@ export async function runSoak(options: SoakRunOptions): Promise<SoakRunResult> {
     const workspace = options.workspace ?? createTempSoakWorkspace();
     const sleepInhibitor = options.sleepInhibitor ?? startSleepInhibitor({ enabled: options.sleepPrevent !== false });
     const abortController = new AbortController();
-    const signalState = { aborted: false };
+    const isAborted = (): boolean => abortController.signal.aborted;
     const sleepMs = options.sleepMs ?? ((ms: number) => sleepRealtimeMs(ms, abortController.signal));
 
     const handleSignal = (): void => {
-        signalState.aborted = true;
         abortController.abort();
     };
     process.on('SIGINT', handleSignal);
@@ -281,7 +280,7 @@ export async function runSoak(options: SoakRunOptions): Promise<SoakRunResult> {
     let samples: SoakMinuteSample[] = [];
     let runError: Error | null = null;
     try {
-        samples = await executeSoakLoop(options, resolved, { nowMs, sleepMs, readOpenFiles, signalState });
+        samples = await executeSoakLoop(options, resolved, { nowMs, sleepMs, readOpenFiles, isAborted });
     } catch (error) {
         runError = toError(error);
     } finally {

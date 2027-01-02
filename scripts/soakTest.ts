@@ -46,7 +46,7 @@ function parsePositiveFinite(raw: string, flag: string): number {
 function parsePositiveInt(raw: string, flag: string): number {
     const parsed = parsePositiveFinite(raw, flag);
     if (!Number.isInteger(parsed)) {
-        throw new Error(`Invalid ${flag} '${raw}' (expected positive integer)`);
+        throw new TypeError(`Invalid ${flag} '${raw}' (expected positive integer)`);
     }
     return parsed;
 }
@@ -190,7 +190,7 @@ function isWebSoakSessionModule(value: unknown): value is WebSoakSessionModule {
     return typeof Reflect.get(value, 'createWebSoakSession') === 'function';
 }
 
-async function runAnalyzeSubcommand(args: SoakAnalyzeCliArgs): Promise<number> {
+function runAnalyzeSubcommand(args: SoakAnalyzeCliArgs): number {
     const content = readFileSync(args.inPath, 'utf8');
     const samples = parseSoakLog(content);
     const report = analyzeSoakSamples(samples, { observeOnly: args.observeOnly });
@@ -250,10 +250,10 @@ async function runSoakSubcommand(args: SoakRunCliArgs): Promise<number> {
     }
 }
 
-export async function runSoakCli(argv: readonly string[]): Promise<number> {
+export function runSoakCli(argv: readonly string[]): Promise<number> {
     const args = parseSoakArgs(argv);
     if (args.subcommand === 'analyze') {
-        return runAnalyzeSubcommand(args);
+        return Promise.resolve(runAnalyzeSubcommand(args));
     }
     return runSoakSubcommand(args);
 }

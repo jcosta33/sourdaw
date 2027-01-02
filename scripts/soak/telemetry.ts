@@ -35,7 +35,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function readFiniteNumber(obj: Record<string, unknown>, field: string, lineNumber: number): number {
     const value = obj[field];
     if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new Error(`Line ${String(lineNumber)}: field "${field}" must be a finite number`);
+        throw new TypeError(`Line ${String(lineNumber)}: field "${field}" must be a finite number`);
     }
     return value;
 }
@@ -51,7 +51,7 @@ function readNonNegativeFinite(obj: Record<string, unknown>, field: string, line
 function readNonNegativeInteger(obj: Record<string, unknown>, field: string, lineNumber: number): number {
     const value = readNonNegativeFinite(obj, field, lineNumber);
     if (!Number.isSafeInteger(value)) {
-        throw new Error(`Line ${String(lineNumber)}: field "${field}" must be a safe integer`);
+        throw new TypeError(`Line ${String(lineNumber)}: field "${field}" must be a safe integer`);
     }
     return value;
 }
