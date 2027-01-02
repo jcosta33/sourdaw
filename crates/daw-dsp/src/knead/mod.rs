@@ -7,7 +7,12 @@ pub mod yin;
 
 use crate::primitives::sanitize_block;
 use engine::KneadEngine;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use wasm_bindgen::prelude::*;
+
+const KNEAD_QUANTUM_FRAMES: usize = 128;
+const KNEAD_PHASE_SLOTS: usize = 16;
+static NEXT_KNEAD_PHASE_SLOT: AtomicUsize = AtomicUsize::new(0);
 
 #[wasm_bindgen]
 pub struct KneadInstance {
@@ -22,8 +27,9 @@ impl KneadInstance {
     #[wasm_bindgen(constructor)]
     pub fn new(sample_rate: f32) -> Self {
         let block_size = 4096;
+        let slot = NEXT_KNEAD_PHASE_SLOT.fetch_add(1, Ordering::Relaxed) % KNEAD_PHASE_SLOTS;
         Self {
-            engine: KneadEngine::new(sample_rate),
+            engine: KneadEngine::with_phase_offset(sample_rate, slot * KNEAD_QUANTUM_FRAMES),
             left_buf: vec![0.0; block_size],
             right_buf: vec![0.0; block_size],
             nan_flush_count: 0,
@@ -294,5 +300,57 @@ mod tests {
             0.0,
             "a finite block flushes nothing"
         );
+    }
+
+    #[test]
+    fn consecutive_instances_stagger_analysis_across_quanta() {
+        let mut first = KneadInstance::new(48_000.0);
+        let mut second = KneadInstance::new(48_000.0);
+        assert_eq!(first.get_latency_samples(), 2047);
+        assert_eq!(second.get_latency_samples(), 2047);
+        first.set_shift_semitones(4.0);
+        second.set_shift_semitones(4.0);
+
+        let mut first_block = None;
+        let mut second_block = None;
+
+        for block in 0..40usize {
+            let mut drive = |inst: &mut KneadInstance| {
+                let in_l = inst.get_input_left_ptr();
+                let in_r = inst.get_input_right_ptr();
+                for i in 0..KNEAD_QUANTUM_FRAMES {
+                    let t = (block * KNEAD_QUANTUM_FRAMES + i) as f32 / 48_000.0;
+                    let s = (t * 220.0 * std::f32::consts::TAU).sin() * 0.5;
+                    // SAFETY: `in_l` is `left_buf` (4096 samples, never resized) and
+                    // `i < KNEAD_QUANTUM_FRAMES` (128).
+                    let left_slot = unsafe { in_l.add(i) };
+                    // SAFETY: `left_slot` is in bounds and unaliased.
+                    unsafe { *left_slot = s };
+                    // SAFETY: `in_r` is `right_buf` (4096 samples, never resized) and
+                    // `i < KNEAD_QUANTUM_FRAMES` (128).
+                    let right_slot = unsafe { in_r.add(i) };
+                    // SAFETY: `right_slot` is in bounds and unaliased.
+                    unsafe { *right_slot = s };
+                }
+                inst.process(KNEAD_QUANTUM_FRAMES as u32);
+                inst.get_f0() > 0.0
+            };
+
+            if first_block.is_none() && drive(&mut first) {
+                first_block = Some(block);
+            }
+            if second_block.is_none() && drive(&mut second) {
+                second_block = Some(block);
+            }
+        }
+
+        assert!(first_block.is_some(), "first instance never analyzed f0");
+        assert!(second_block.is_some(), "second instance never analyzed f0");
+        if let (Some(b1), Some(b2)) = (first_block, second_block) {
+            assert_ne!(
+                b1, b2,
+                "consecutive KneadInstances analyzed on the same 128-frame block {b1}"
+            );
+        }
     }
 }

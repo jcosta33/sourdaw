@@ -62,17 +62,21 @@ pub(super) struct BandChain {
 }
 
 impl BandChain {
-    pub(super) fn new(sample_rate: f32) -> Self {
+    pub(super) fn new(sample_rate: f32, band_index: usize) -> Self {
+        const QUANTUM_FRAMES: usize = 128;
+        const HOP_QUANTA: usize = 4;
+        let left_offset = ((band_index * 2) % HOP_QUANTA) * QUANTUM_FRAMES;
+        let right_offset = ((band_index * 2 + 1) % HOP_QUANTA) * QUANTUM_FRAMES;
         Self {
-            distortion: DistortionProcessor::new(),
+            distortion: DistortionProcessor::with_band_index(band_index),
             filter_l: SvfFilter::new(sample_rate),
             filter_r: SvfFilter::new(sample_rate),
             chorus: ChorusFlanger::new(sample_rate),
             phaser: Phaser::new(sample_rate),
             granular_l: GranularProcessor::new(sample_rate),
             granular_r: GranularProcessor::new(sample_rate),
-            stft_l: StftProcessor::new(2048),
-            stft_r: StftProcessor::new(2048),
+            stft_l: StftProcessor::with_hop_phase_offset(2048, left_offset),
+            stft_r: StftProcessor::with_hop_phase_offset(2048, right_offset),
             hilbert_l: HilbertShifter::new(sample_rate),
             hilbert_r: HilbertShifter::new(sample_rate),
             lofi: LofiProcessor::new(),

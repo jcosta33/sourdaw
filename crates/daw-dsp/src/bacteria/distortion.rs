@@ -94,6 +94,14 @@ pub struct DistortionProcessor {
 
 impl DistortionProcessor {
     pub fn new() -> Self {
+        Self::with_band_index(0)
+    }
+
+    pub fn with_band_index(band_index: usize) -> Self {
+        const QUANTUM_FRAMES: usize = 128;
+        const HOP_QUANTA: usize = 4;
+        let left_offset = ((band_index * 2) % HOP_QUANTA) * QUANTUM_FRAMES;
+        let right_offset = ((band_index * 2 + 1) % HOP_QUANTA) * QUANTUM_FRAMES;
         Self {
             mode: DistortionMode::SoftClip,
             drive: 25.0,
@@ -108,7 +116,10 @@ impl DistortionProcessor {
             waveshaper: CustomWaveshaper::new(),
             sr_counter: [0; CHANNELS],
             sr_hold: [0.0; CHANNELS],
-            smudge: [SmudgeProcessor::new(), SmudgeProcessor::new()],
+            smudge: [
+                SmudgeProcessor::with_hop_phase_offset(left_offset),
+                SmudgeProcessor::with_hop_phase_offset(right_offset),
+            ],
         }
     }
 
