@@ -22,7 +22,8 @@ const mocks = vi.hoisted(() => ({
     },
 }));
 
-vi.mock('#/modules/Arrangement/stores', () => ({
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     activeRecordingRef: mocks.activeRecordingRef,
     trackStore: {
         get value() {

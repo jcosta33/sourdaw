@@ -34,7 +34,8 @@ vi.mock('../../../stores/midiStore', () => ({
     },
 }));
 
-vi.mock('#/modules/Arrangement/stores', () => ({
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     activeRecordingRef: mocks.activeRecordingRef,
     trackStore: {
         get value() {
@@ -49,7 +50,8 @@ vi.mock('../../../repositories/webMidi/getTargetTrackId', () => ({
 
 // An overdub pass lands through its app action; run the real handler's write so the specs read
 // the rows the store would hold once the dispatch settles.
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeAppAction: async (action: AppAction): Promise<void> => {
         mocks.dispatchStarts.count += 1;
         await mocks.dispatchGates.shift();

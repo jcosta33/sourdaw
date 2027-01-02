@@ -203,6 +203,7 @@ vi.mock('#/modules/AudioAnalysis/useCases', () => ({
     analyzeAgentAuditionBuffer: mocks.analyzeAgentAuditionBuffer,
     analyzeAgentReferenceBuffer: vi.fn(),
     analyzeCurrentMix: mocks.analyzeCurrentMix,
+    analyzeRelationalMixDiagnostics: vi.fn(),
     compareAgentReferenceToProject: vi.fn(),
     compareAgentScopeMeasurements: vi.fn(),
     detectTempo: mocks.detectTempo,
