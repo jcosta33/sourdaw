@@ -138,9 +138,9 @@ export function fmShape(patch: FermenterFmPatch): Float32Array {
             outputs[operator] = Math.fround(Math.sin(angle)) * numberAt(gains, operator);
             previous[operator] = numberAt(outputs, operator);
 
-            let phase = numberAt(phases, operator) + numberAt(steps, operator);
+            let phase = Math.fround(numberAt(phases, operator) + numberAt(steps, operator));
             if (phase >= 1) {
-                phase -= 1;
+                phase = Math.fround(phase - 1);
             }
             phases[operator] = phase;
         }

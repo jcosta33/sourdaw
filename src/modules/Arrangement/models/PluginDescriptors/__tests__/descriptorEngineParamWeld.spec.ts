@@ -388,6 +388,57 @@ function readBalancedBlock(source: string, openIndex: number): string {
     return source.slice(openIndex);
 }
 
+function readCallArguments(source: string, callPrefix: string): readonly string[] | null {
+    const start = source.indexOf(callPrefix);
+    if (start < 0) {
+        return null;
+    }
+    const argsStart = start + callPrefix.length;
+    const args: string[] = [];
+    let argStart = argsStart;
+    let depth = 0;
+    let inString = false;
+    let quote = '';
+    for (let index = argsStart; index < source.length; index++) {
+        const char = source[index]!;
+        if (inString) {
+            if (char === '\\') {
+                index++;
+                continue;
+            }
+            if (char === quote) {
+                inString = false;
+            }
+            continue;
+        }
+        if (char === '"' || char === "'" || char === '`') {
+            inString = true;
+            quote = char;
+            continue;
+        }
+        if (char === '(') {
+            depth++;
+            continue;
+        }
+        if (char === ')') {
+            if (depth === 0) {
+                const last = source.slice(argStart, index).trim();
+                if (last.length > 0 || args.length > 0) {
+                    args.push(last);
+                }
+                return args;
+            }
+            depth--;
+            continue;
+        }
+        if (char === ',' && depth === 0) {
+            args.push(source.slice(argStart, index).trim());
+            argStart = index + 1;
+        }
+    }
+    return null;
+}
+
 function readSource(relativePath: string): string {
     return stripComments(readFileSync(join(REPO_ROOT, relativePath), 'utf8'));
 }
@@ -729,8 +780,7 @@ function numericArgumentAnswersTo(deviceType: NativeDspDeviceType, paramId: stri
             ?.split(',')
             .filter((part) => !part.includes('self'))
             .map((part) => part.trim().split(':')[0]);
-        const call = new RegExp(String.raw`instance\.${method}\(([^;]*)\)`).exec(processor);
-        const values = call?.[1]?.split(',').map((part) => part.trim());
+        const values = readCallArguments(processor, `instance.${method}(`);
         return args?.[position] === argumentName && values?.[position] === local;
     });
 }
