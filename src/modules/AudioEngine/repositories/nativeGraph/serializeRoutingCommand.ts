@@ -51,7 +51,18 @@ export type NativeRoutingWireCommand =
       }>
     | Readonly<{ kind: 'remove-send'; trackId: string; busId: string }>;
 
-export function serializeRoutingCommand(command: AudioGraphRoutingCommand): NativeRoutingWireCommand {
+type AuxReturnCommand = Extract<
+    AudioGraphRoutingCommand,
+    {
+        kind:
+            | 'connect-clap-aux-return'
+            | 'disconnect-clap-aux-return'
+            | 'connect-vst3-aux-return'
+            | 'disconnect-vst3-aux-return';
+    }
+>;
+
+function serializeAuxReturnCommand(command: AuxReturnCommand): NativeRoutingWireCommand {
     switch (command.kind) {
         case 'connect-clap-aux-return': {
             const { deviceId, instanceId, layoutWitness, portId } = command.source;
@@ -63,10 +74,9 @@ export function serializeRoutingCommand(command: AudioGraphRoutingCommand): Nati
             };
         }
         case 'disconnect-clap-aux-return':
-            if (command.connectedBatch !== undefined) {
-                return { ...command, kind: 'disconnect-live-clap-aux-return' };
-            }
-            return command;
+            return command.connectedBatch !== undefined
+                ? { ...command, kind: 'disconnect-live-clap-aux-return' }
+                : command;
         case 'connect-vst3-aux-return': {
             const { deviceId, instanceId, layoutWitness, portName } = command.source;
             return {
@@ -77,10 +87,19 @@ export function serializeRoutingCommand(command: AudioGraphRoutingCommand): Nati
             };
         }
         case 'disconnect-vst3-aux-return':
-            if (command.connectedBatch !== undefined) {
-                return { ...command, kind: 'disconnect-live-vst3-aux-return' };
-            }
-            return command;
+            return command.connectedBatch !== undefined
+                ? { ...command, kind: 'disconnect-live-vst3-aux-return' }
+                : command;
+    }
+}
+
+export function serializeRoutingCommand(command: AudioGraphRoutingCommand): NativeRoutingWireCommand {
+    switch (command.kind) {
+        case 'connect-clap-aux-return':
+        case 'disconnect-clap-aux-return':
+        case 'connect-vst3-aux-return':
+        case 'disconnect-vst3-aux-return':
+            return serializeAuxReturnCommand(command);
         case 'connect-clap-detector':
         case 'connect-vst3-detector':
             return serializeSavedDetectorCommand(command);

@@ -3,7 +3,6 @@ import { getBackend, getConflicts, getHeads, getObjectId, type Doc } from '@auto
 import { createStore } from '#/infra/store/createStore';
 import { AutomergeStorageWriteConflictError } from '#/infra/store/storage/automergeStorageErrors';
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
-import { projectPendingFlush } from '#/infra/store/storage/projectPendingFlush';
 import { type CrdtSlotPresence } from '#/infra/store/storage/reconcileCrdtSlot';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
@@ -390,10 +389,10 @@ function writeReturnRow(maps: Record<string, unknown>[], busId: string, route: C
 }
 
 /**
- * The pending routes rebased over the document's authority by the flush's own
- * three-way reconcile (issue 5521): a route the peer changed and another the
- * write changed both survive, because the `routesByBusId` map is keyed by its
- * row identity.
+ * The pending routes rebased atomically per `busId` over the document's
+ * authority: a route the peer changed wins whole, a route only the local
+ * write changed survives, and routes never merge field-by-field across
+ * CLAP and VST3 variants.
  */
 function rebasePendingClapAuxReturns(input: {
     baseValue: ClapAuxReturnState | null;
@@ -408,22 +407,39 @@ function rebasePendingClapAuxReturns(input: {
     if (input.baseValue === null || input.flushBaseUnknown) {
         return input.hydratedValue;
     }
-    let documentPresence: CrdtSlotPresence | undefined;
-    if (input.baseDocumentPresence !== undefined) {
-        documentPresence = { slot: sanitize(input.baseDocumentPresence.slot) };
+    const baseRoutes = input.baseValue.routesByBusId;
+    const hydratedRoutes = input.hydratedValue.routesByBusId;
+    const pendingRoutes = input.pendingValue.routesByBusId;
+    const presenceRoutes =
+        input.baseDocumentPresence !== undefined ? sanitize(input.baseDocumentPresence.slot).routesByBusId : undefined;
+    const rebased: Record<string, ClapAuxReturn> = {};
+    const busIds = new Set([
+        ...Object.keys(baseRoutes),
+        ...Object.keys(hydratedRoutes),
+        ...Object.keys(pendingRoutes),
+    ]);
+    for (const busId of busIds) {
+        const baseRoute = Object.hasOwn(baseRoutes, busId) ? baseRoutes[busId] : undefined;
+        const hydratedRoute = Object.hasOwn(hydratedRoutes, busId) ? hydratedRoutes[busId] : undefined;
+        const pendingRoute = Object.hasOwn(pendingRoutes, busId) ? pendingRoutes[busId] : undefined;
+        if (!valuesEqual(baseRoute, hydratedRoute)) {
+            if (hydratedRoute !== undefined) {
+                rebased[busId] = hydratedRoute;
+            } else if (
+                presenceRoutes !== undefined &&
+                !Object.hasOwn(presenceRoutes, busId) &&
+                pendingRoute !== undefined
+            ) {
+                // Stranded seed: base came only from the local cache, never from the document snapshot.
+                rebased[busId] = pendingRoute;
+            }
+            continue;
+        }
+        if (pendingRoute !== undefined) {
+            rebased[busId] = pendingRoute;
+        }
     }
-    return (
-        projectPendingFlush({
-            key: 'clapAuxReturn',
-            baseValue: input.baseValue,
-            pendingValue: input.hydratedValue,
-            authorityValue: input.pendingValue,
-            replayable: true,
-            toDurable: (value) => value,
-            identityByField: undefined,
-            documentPresence,
-        }) ?? input.hydratedValue
-    );
+    return { routesByBusId: rebased };
 }
 
 export const clapAuxReturnStore = createStore<ClapAuxReturnState>({

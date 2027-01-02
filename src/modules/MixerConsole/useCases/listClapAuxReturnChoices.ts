@@ -2,6 +2,7 @@ import { pluginScanStore } from '#/modules/PluginHost/stores';
 import { findScannedPluginForDevice, listClapAuxOutputs, listVst3AuxOutputs } from '#/modules/PluginHost/useCases';
 import { type ClapAuxReturn } from '#/modules/Routing/events';
 import { captureClapAuxReturnProject, describeClapAuxReturnEndpointRefusal } from '#/modules/Routing/useCases';
+import { parsePortablePluginId } from '#/utils/parsePortablePluginId';
 
 import { type Device, type Track } from '../models/TrackViewTypes';
 
@@ -19,10 +20,12 @@ type Choice = {
 };
 
 function isVst3Device(device: Device): boolean {
-    return (
-        findScannedPluginForDevice(device, pluginScanStore.value?.scannedPlugins ?? [])?.format === 'vst3' ||
-        device.externalPluginPortableId?.startsWith('vst3:') === true
-    );
+    const scannedFormat = findScannedPluginForDevice(
+        device,
+        pluginScanStore.value?.scannedPlugins ?? []
+    )?.format;
+    const format = scannedFormat ?? parsePortablePluginId(device.externalPluginPortableId)?.format;
+    return format?.toLowerCase() === 'vst3';
 }
 
 export async function listClapAuxReturnChoices(tracks: readonly Track[], busId: string): Promise<Choice[]> {

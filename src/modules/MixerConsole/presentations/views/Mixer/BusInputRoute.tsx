@@ -205,6 +205,20 @@ function BusInputStatus({ id, status }: { id: string; status: string | null }) {
     );
 }
 
+function formatBusInputLabels(
+    displayed: ClapAuxReturn | null,
+    selected: ClapAuxReturn | null,
+    witness: OutputWitness
+): { inputLabel: string; disconnectLabel: string } {
+    let inputLabel = 'Default';
+    if (displayed) {
+        inputLabel = witness?.name ?? ('portName' in displayed ? displayed.portName : 'CLAP return');
+    }
+    const disconnectLabel =
+        selected && 'portName' in selected ? 'Disconnect VST3 return' : 'Disconnect CLAP return';
+    return { inputLabel, disconnectLabel };
+}
+
 export function BusInputRoute({
     busId,
     busName,
@@ -263,11 +277,7 @@ export function BusInputRoute({
         });
     }
 
-    const inputLabel = displayed
-        ? (witness?.name ?? ('portName' in displayed ? displayed.portName : 'CLAP return'))
-        : 'Default';
-    const disconnectLabel =
-        selected && 'portName' in selected ? 'Disconnect VST3 return' : 'Disconnect CLAP return';
+    const { inputLabel, disconnectLabel } = formatBusInputLabels(displayed, selected, witness);
     return (
         <>
             <MixerMicroReadout

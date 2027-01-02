@@ -82,6 +82,28 @@ export async function commitClapAuxReturnChoice(
     return commitStoppedClapAuxReturnChoice(choice, busId);
 }
 
+async function recheckSelectionCurrent(selection: NonNullable<Choice['selection']>): Promise<string | null> {
+    const { route, instanceId } = selection;
+    if ('portName' in route) {
+        const { outputs, reason } = await listVst3AuxOutputs(instanceId);
+        if (!isTransportIdle()) {
+            return stoppedClapAuxReturnReason;
+        }
+        if (!isVst3SelectionCurrent(selection, outputs)) {
+            return reason ?? 'The selected VST3 output changed. Open the Bus input and select it again.';
+        }
+        return null;
+    }
+    const { outputs, reason } = await listClapAuxOutputs(instanceId);
+    if (!isTransportIdle()) {
+        return stoppedClapAuxReturnReason;
+    }
+    if (!isClapSelectionCurrent(selection, outputs)) {
+        return reason ?? 'The selected CLAP output changed. Open the Bus input and select it again.';
+    }
+    return null;
+}
+
 async function commitStoppedClapAuxReturnChoice(choice: Choice | null, busId: string): Promise<string | null> {
     if (!isTransportIdle()) {
         return stoppedClapAuxReturnReason;
@@ -98,24 +120,11 @@ async function commitStoppedClapAuxReturnChoice(choice: Choice | null, busId: st
     if (!selection || choice.reason) {
         return choice.reason ?? 'The selected CLAP output is unavailable.';
     }
-    const { route, instanceId, layoutWitness, name } = selection;
-    if ('portName' in route) {
-        const { outputs, reason } = await listVst3AuxOutputs(instanceId);
-        if (!isTransportIdle()) {
-            return stoppedClapAuxReturnReason;
-        }
-        if (!isVst3SelectionCurrent(selection, outputs)) {
-            return reason ?? 'The selected VST3 output changed. Open the Bus input and select it again.';
-        }
-    } else {
-        const { outputs, reason } = await listClapAuxOutputs(instanceId);
-        if (!isTransportIdle()) {
-            return stoppedClapAuxReturnReason;
-        }
-        if (!isClapSelectionCurrent(selection, outputs)) {
-            return reason ?? 'The selected CLAP output changed. Open the Bus input and select it again.';
-        }
+    const staleReason = await recheckSelectionCurrent(selection);
+    if (staleReason) {
+        return staleReason;
     }
+    const { route, instanceId, layoutWitness, name } = selection;
     if (clapAuxReturnKey(getClapAuxReturn(busId, options)) !== clapAuxReturnKey(expectedRoute)) {
         return 'The selected CLAP auxiliary return changed. Open the Bus input again.';
     }

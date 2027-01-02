@@ -5,8 +5,8 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { nativeClapAuxReturnStatusStore } from '#/modules/AudioEngine/stores';
 import { executeAppAction, executeUserAppAction } from '#/modules/Command/useCases';
-import { listClapAuxOutputs, listVst3AuxOutputs } from '#/modules/PluginHost/useCases';
 import { defaultPluginScanState, pluginScanStore } from '#/modules/PluginHost/stores';
+import { listClapAuxOutputs, listVst3AuxOutputs } from '#/modules/PluginHost/useCases';
 import { readClapAuxReturnWitness } from '#/modules/Routing/stores';
 import {
     rememberClapAuxReturnWitness,
@@ -667,5 +667,85 @@ describe('IOSection', () => {
 
         expect(await screen.findByRole('menuitem', { name: 'Disconnect VST3 return' })).toBeVisible();
         expect(listVst3AuxOutputs).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        {
+            description: 'uppercase scanned VST3 format',
+            format: 'VST3',
+            externalPluginPortableId: undefined,
+        },
+        {
+            description: 'portable VST3 ID without a scanned row',
+            format: undefined,
+            externalPluginPortableId: 'vst3:com.example.synth',
+        },
+    ])('queries listVst3AuxOutputs for a device identified by $description', async ({ format, externalPluginPortableId }) => {
+        const source = createTrack({ id: 'keys', name: 'Keys', kind: 'midi', withoutDefaultDevice: true });
+        const device = {
+            id: 'instrument',
+            name: 'VST3 Harness',
+            type: 'external-plugin',
+            bypassed: false,
+            parameterValues: {},
+            externalPluginId: 'vst3-harness',
+            externalPluginPortableId,
+            externalInstanceId: 'loaded-vst3',
+        };
+        const bus = createTrack({ id: 'bus-1', name: 'Bus', kind: 'bus' });
+        pluginScanStore.set({
+            ...defaultPluginScanState,
+            scannedPlugins: format
+                ? [
+                      {
+                          id: 'vst3-harness',
+                          name: 'VST3 Harness',
+                          vendor: 'Fixture',
+                          format,
+                          category: 'Instrument',
+                          path: '/plugins/harness.vst3',
+                          version: '1.0',
+                          descriptor_id: 'vst3-harness-desc',
+                          num_inputs: 0,
+                          num_outputs: 4,
+                          num_parameters: 0,
+                          has_custom_ui: false,
+                      },
+                  ]
+                : [],
+        });
+        const tracks = [{ ...source, devices: [device] }, bus];
+        mocks.tracks = tracks;
+        trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
+
+        vi.mocked(listVst3AuxOutputs).mockResolvedValue({
+            outputs: [{ portName: 'Mono Return', layoutWitness: '57', channelCount: 1 }],
+            reason: null,
+        });
+
+        render(<IOSection track={bus} />);
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
+        const option = await screen.findByRole('menuitem', {
+            name: 'Keys / VST3 Harness / Mono Return (1 channel)',
+        });
+        await act(async () => fireEvent.keyDown(option, { key: 'Enter' }));
+
+        expect(listClapAuxOutputs).not.toHaveBeenCalled();
+        await vi.waitFor(() =>
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'setClapAuxReturn',
+                payload: {
+                    route: {
+                        busId: 'bus-1',
+                        sourceTrackId: 'keys',
+                        deviceId: 'instrument',
+                        pluginId: 'vst3-harness',
+                        direction: 'output',
+                        portName: 'Mono Return',
+                    },
+                    expectedRoute: null,
+                },
+            })
+        );
     });
 });
