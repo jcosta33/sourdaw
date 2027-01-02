@@ -120,18 +120,15 @@ function resolveMixContributingTrackIds({
         savedDetectorRoute: input.scheduling.savedDetectorRoute,
         tracks: allRenderableTracks,
     });
-    const detectorRoutes =
-        resolvedSavedDetector === null
-            ? wiredDetectorRoutes
-            : [
-                  ...wiredDetectorRoutes,
-                  {
-                      sourceTrackId: resolvedSavedDetector.route.sourceTrackId,
-                      targetTrackId: resolvedSavedDetector.route.targetTrackId,
-                      targetDevice: resolvedSavedDetector.targetDevice,
-                      tap: 'post-fader' as const,
-                  },
-              ];
+    const detectorRoutes = [...wiredDetectorRoutes];
+    if (resolvedSavedDetector !== null) {
+        detectorRoutes.push({
+            sourceTrackId: resolvedSavedDetector.route.sourceTrackId,
+            targetTrackId: resolvedSavedDetector.route.targetTrackId,
+            targetDevice: resolvedSavedDetector.targetDevice,
+            tap: 'post-fader',
+        });
+    }
     // Which strips this render's print can actually carry (#4376), resolved
     // before the strips are built because each strip has to be told: an
     // unrenderable device on a strip whose output cannot reach the print

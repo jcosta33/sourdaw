@@ -117,9 +117,10 @@ function buildNativeStripCommands({
     const vcaCommands = buildActiveVcaTrackCommands(projectTracks, renderableTracks);
     const renderableCommands = renderableTracks.map((track): AudioGraphCommand => {
         const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
-        const soloGated = sendAudition?.ungatedFeederTrackIds.has(track.id)
-            ? false
-            : (soloGatedByTrackId.get(track.id) ?? false);
+        let soloGated = soloGatedByTrackId.get(track.id) ?? false;
+        if (sendAudition?.ungatedFeederTrackIds.has(track.id)) {
+            soloGated = false;
+        }
         const state: {
             gain: number;
             pan: number;
@@ -240,10 +241,10 @@ export function buildNativeOfflineGraphCommands(
         vcaMultiplierByTrackId,
         captured,
     });
-    const savedDetectorRoute =
-        input.savedDetectorRoute !== undefined
-            ? input.savedDetectorRoute
-            : input.captured?.scheduling?.savedDetectorRoute;
+    let savedDetectorRoute = input.captured?.scheduling?.savedDetectorRoute;
+    if (input.savedDetectorRoute !== undefined) {
+        savedDetectorRoute = input.savedDetectorRoute;
+    }
     const routingCommands = [
         ...buildNativeRoutingCommands({
             renderableTracks,

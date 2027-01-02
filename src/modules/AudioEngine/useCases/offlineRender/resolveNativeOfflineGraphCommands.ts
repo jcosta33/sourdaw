@@ -32,10 +32,10 @@ export function resolveNativeOfflineGraphCommands(input: ResolveNativeOfflineGra
     if (input.graphCommands !== undefined) {
         return input.graphCommands;
     }
-    const engineIncarnation =
-        input.receipt !== undefined
-            ? (input.receipt.engineIncarnation ?? '')
-            : (readNativeEngineIncarnation(nativeEnginePlayheadFeed.reading?.engineIncarnation) ?? '');
+    let engineIncarnation = readNativeEngineIncarnation(nativeEnginePlayheadFeed.reading?.engineIncarnation) ?? '';
+    if (input.receipt !== undefined) {
+        engineIncarnation = input.receipt.engineIncarnation ?? '';
+    }
     return buildNativeOfflineGraphCommands({
         renderableTracks: input.renderableTracks,
         projectTracks: input.projectTracks,

@@ -281,7 +281,7 @@ function captureMixInput(
         loadedExternalInstanceIds: new Set(loadedIds),
         externalPluginParameters: defaultExternalPluginParameterState,
         calibrationByDevice: new Map(),
-        soloMode: 'single',
+        soloMode: 'sip',
     };
     return captureOfflineRenderInput(
         { durationBeats: 2, sampleRate: 48_000 },
@@ -501,11 +501,16 @@ describe('offline export saved CLAP and VST3 detector routes', () => {
             const beforeStore = structuredClone(sidechainStore.value);
             const onWarning = vi.fn();
 
-            const { transport } = createCapturingTransport(8, (batchInput) =>
-                batchInput.batch.commands.some((command) => command.kind === 'connect-clap-detector')
-                    ? { acceptance: 'rejected', application: 'not-applied', reason: 'detector port rejected by plugin' }
-                    : { acceptance: 'accepted', application: 'applied', reports: [] }
-            );
+            const { transport } = createCapturingTransport(8, (batchInput) => {
+                if (batchInput.batch.commands.some((command) => command.kind === 'connect-clap-detector')) {
+                    return {
+                        acceptance: 'rejected',
+                        application: 'not-applied',
+                        reason: 'detector port rejected by plugin',
+                    };
+                }
+                return { acceptance: 'accepted', application: 'applied', reports: [] };
+            });
             runtimeMocks.availability = {
                 available: true,
                 transport,

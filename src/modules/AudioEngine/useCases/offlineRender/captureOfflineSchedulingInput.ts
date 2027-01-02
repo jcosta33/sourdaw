@@ -19,11 +19,11 @@ export function captureOfflineSchedulingInput(
 ) {
     const buffers = captureOfflineAudioBuffers(tracks, runtime.buffers);
     const routes = structuredClone(project ? project.sidechainRoutes : (sidechainStore.value?.routes ?? []));
-    const savedDetectorRoute = structuredClone(
-        project
-            ? (project.clapDetectorRoute ?? project.vst3DetectorRoute ?? null)
-            : (sidechainStore.value?.clapDetectorRoute ?? sidechainStore.value?.vst3DetectorRoute ?? null)
-    );
+    let rawSavedDetector = sidechainStore.value?.clapDetectorRoute ?? sidechainStore.value?.vst3DetectorRoute ?? null;
+    if (project !== undefined) {
+        rawSavedDetector = project.clapDetectorRoute ?? project.vst3DetectorRoute ?? null;
+    }
+    const savedDetectorRoute = structuredClone(rawSavedDetector);
     const latency: LatencyCompensationInput = {
         tracks,
         routes,

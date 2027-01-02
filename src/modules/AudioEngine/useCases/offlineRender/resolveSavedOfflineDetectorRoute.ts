@@ -36,10 +36,12 @@ export function resolveSavedOfflineDetectorRoute({
     }
     const targetDevice = targetTrack.devices.find((device) => device.id === savedDetectorRoute.targetDeviceId);
     const format: 'CLAP' | 'VST3' = 'vst3Detector' in savedDetectorRoute ? 'VST3' : 'CLAP';
-    const pluginId =
-        'vst3Detector' in savedDetectorRoute
-            ? savedDetectorRoute.vst3Detector.pluginId
-            : savedDetectorRoute.clapDetector.pluginId;
+    let pluginId: string;
+    if ('vst3Detector' in savedDetectorRoute) {
+        pluginId = savedDetectorRoute.vst3Detector.pluginId;
+    } else {
+        pluginId = savedDetectorRoute.clapDetector.pluginId;
+    }
     if (
         !targetDevice ||
         targetDevice.bypassed ||
