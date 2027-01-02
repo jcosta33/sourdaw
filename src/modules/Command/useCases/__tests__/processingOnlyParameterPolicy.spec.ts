@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { Container } from '#/infra/di/Container';
-import { configureAutomergeStoragePort, flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import {
     createTrack,
@@ -46,10 +49,7 @@ import {
 } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry } from '../../stores/handlerRegistry';
 import { undoStore } from '../../stores/undoStore';
-import {
-    registerInMemoryCommandBatchIdempotency,
-    resetUnwiredProjectCommandBatchLedger,
-} from '../../testing/registerInMemoryCommandBatchIdempotency';
+import { registerInMemoryCommandBatchIdempotency } from '../../testing/registerInMemoryCommandBatchIdempotency';
 import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
 import { commandProjectRevisionPort } from '../commandProjectRevisionPort';
@@ -265,7 +265,6 @@ describe('processing-only parameter policy', () => {
         fillCommandProjectRevisionPort();
         fillCommandDeviceVersionsPort();
         fillCommandTrackDefaultsPort();
-        resetUnwiredProjectCommandBatchLedger();
         registerInMemoryCommandBatchIdempotency();
         sessionStorage.removeItem('sourdaw-undo-session');
         clearHandlerRegistry();
@@ -310,11 +309,9 @@ describe('processing-only parameter policy', () => {
     });
 
     afterEach(() => {
-        let notifications: Array<{ event: string; payload: unknown }> = [];
         try {
             stopAutomationRecording();
         } finally {
-            notifications = unexpectedNotifications.splice(0);
             clearHandlerRegistry();
             undoStore.set({ past: [], future: [] });
             automationStore.set({ lanes: [] });
@@ -326,7 +323,7 @@ describe('processing-only parameter policy', () => {
             Container.clear();
             sessionStorage.removeItem('sourdaw-undo-session');
         }
-        expect(notifications).toEqual([]);
+        expect(unexpectedNotifications.splice(0)).toEqual([]);
     });
 
     it('commits a suppressed batch while playing in write mode without opening a recording pass', async () => {
