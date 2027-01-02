@@ -17,6 +17,7 @@ import {
     type LevainSeatingDot,
     type LevainSeatingFamily,
     type LevainSeatingWedge,
+    type LevainSeatStroke,
     matchesSeatingFilter,
 } from '../helpers/levainSeatingPlanGeometry';
 
@@ -88,16 +89,11 @@ function handleListKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     buttons[nextIndex]?.focus();
 }
 
-function litStrokeClass(stroke: LevainSeatingDot['stroke']): string {
-    switch (stroke) {
-        case 'held':
-            return 'fill-(--color-part-sage) forced-colors:fill-[Highlight]';
-        case 'short':
-            return 'fill-(--color-device-levain) forced-colors:fill-[Highlight]';
-        case 'pluck':
-            return 'fill-(--color-part-amber) forced-colors:fill-[Highlight]';
-    }
-}
+const LIT_STROKE_CLASS: Record<LevainSeatStroke, string> = {
+    held: 'fill-(--color-part-sage) forced-colors:fill-[Highlight]',
+    short: 'fill-(--color-device-levain) forced-colors:fill-[Highlight]',
+    pluck: 'fill-(--color-part-amber) forced-colors:fill-[Highlight]',
+};
 
 type WedgeFlags = {
     isSelected: boolean;
@@ -113,7 +109,7 @@ function dotFillClass(dot: LevainSeatingDot, readyCount: number, flags: WedgeFla
         if (dot.index >= readyCount) {
             return 'fill-(--levain-seat-wait) forced-colors:fill-[GrayText]';
         }
-        return litStrokeClass(dot.stroke);
+        return LIT_STROKE_CLASS[dot.stroke];
     }
     if (flags.isAway) {
         return 'fill-(--levain-seat-dim) forced-colors:fill-[GrayText]';
@@ -343,11 +339,15 @@ const SeatingPlanSvg = ({
     );
 };
 
+const HIT_BUTTON_CLASS =
+    'pointer-events-auto absolute h-8 w-14 -translate-x-1/2 -translate-y-1/2 cursor-pointer overflow-hidden border-0 bg-transparent p-0 text-[1px] whitespace-nowrap text-transparent outline-none select-none';
+
 type SeatingPlanAccessibleListProps = {
     idPrefix: string;
     instrumentId: InstrumentId;
     family: 'All' | LevainSeatingFamily;
     search: string;
+    onHoverChange: (id: InstrumentId, entering: boolean) => void;
     onFocusChange: (id: InstrumentId, focused: boolean) => void;
     onChoose: (id: InstrumentId, name: string) => void;
 };
@@ -357,17 +357,23 @@ const SeatingPlanAccessibleList = ({
     instrumentId,
     family,
     search,
+    onHoverChange,
     onFocusChange,
     onChoose,
 }: SeatingPlanAccessibleListProps): ReactElement => (
-    <div role="group" aria-label="Instruments" className="sr-only" onKeyDown={handleListKeyDown}>
+    <div
+        role="group"
+        aria-label="Instruments"
+        className="pointer-events-none absolute inset-0"
+        onKeyDown={handleListKeyDown}
+    >
         {LEVAIN_SEATING_GROUPS.map((group) => {
             const wedges = group.wedges.filter((wedge) => matchesSeatingFilter(wedge, family, search));
             if (wedges.length === 0) {
                 return null;
             }
             return (
-                <div key={group.family} role="group" aria-label={group.family}>
+                <div key={group.family} role="group" aria-label={group.family} className="contents">
                     {wedges.map((wedge) => (
                         <Fragment key={wedge.id}>
                             <button
@@ -375,6 +381,13 @@ const SeatingPlanAccessibleList = ({
                                 data-instrument-id={wedge.id}
                                 aria-pressed={wedge.id === instrumentId}
                                 aria-describedby={`${idPrefix}-desc-${wedge.id}`}
+                                className={HIT_BUTTON_CLASS}
+                                style={{
+                                    left: `${(wedge.hitCenter.x / LEVAIN_PLAN_WIDTH) * 100}%`,
+                                    top: `${(wedge.hitCenter.y / LEVAIN_PLAN_HEIGHT) * 100}%`,
+                                }}
+                                onPointerEnter={() => onHoverChange(wedge.id, true)}
+                                onPointerLeave={() => onHoverChange(wedge.id, false)}
                                 onFocus={() => onFocusChange(wedge.id, true)}
                                 onBlur={() => onFocusChange(wedge.id, false)}
                                 onClick={() => onChoose(wedge.id, wedge.name)}
@@ -492,6 +505,7 @@ const SeatingPlanPopoverBody = ({
                 instrumentId={instrumentId}
                 family={family}
                 search={search}
+                onHoverChange={onHoverChange}
                 onFocusChange={onFocusChange}
                 onChoose={onChooseInstrument}
             />

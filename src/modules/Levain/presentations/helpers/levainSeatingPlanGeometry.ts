@@ -31,6 +31,7 @@ export type LevainSeatingWedge = {
     dots: readonly LevainSeatingDot[];
     articulationSummary: string;
     tipAnchor: { x: number; y: number };
+    hitCenter: { x: number; y: number };
 };
 
 export type LevainSeatingGroup = {
@@ -336,6 +337,7 @@ function buildWedge(ring: RingSpec, spec: RingInstrumentSpec, index: number): Le
         dots: buildDots({ recordings: spec.recordings, innerRadius: r0, labelRadius, startAngle, endAngle }),
         articulationSummary: spec.recordings.map(([articulation]) => ARTICULATION_LABELS[articulation]).join(', '),
         tipAnchor: computeTipAnchor({ outerRadius: r1, labelRadius, startAngle, endAngle }),
+        hitCenter: polarPoint(midRadius, midAngle),
     };
 }
 

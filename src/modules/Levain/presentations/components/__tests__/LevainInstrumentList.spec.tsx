@@ -90,6 +90,17 @@ describe('LevainInstrumentList', () => {
         const erroredCello = errored.dialog.querySelector('[data-wedge="cello"]')!;
         expect(erroredCello.querySelectorAll('circle[class*="--levain-seat-wait"]')).toHaveLength(131);
         errored.unmount();
+
+        const renderFailed = renderOpenList({
+            instrumentId: 'cello',
+            loadedMicPositions: ['close'],
+            loadFailure: { of: 'render', message: 'Render manifest missing' },
+        });
+        expect(within(renderFailed.dialog).getByText('Samples: Error')).toBeInTheDocument();
+        expect(within(renderFailed.dialog).getByRole('alert')).toHaveTextContent('Render manifest missing');
+        const renderFailedCello = renderFailed.dialog.querySelector('[data-wedge="cello"]')!;
+        expect(renderFailedCello.querySelectorAll('circle[class*="--levain-seat-wait"]')).toHaveLength(0);
+        renderFailed.unmount();
     });
 
     it('chooses an instrument when its SVG wedge is clicked', () => {
@@ -99,6 +110,20 @@ describe('LevainInstrumentList', () => {
         fireEvent.click(tubaWedge);
 
         expect(onChooseInstrument).toHaveBeenCalledExactlyOnceWith('tuba', 'Tuba');
+    });
+
+    it('renders pointer-hittable accessible buttons that choose and hover their wedges', () => {
+        const { dialog, onChooseInstrument } = renderOpenList();
+        expect(within(dialog).getByRole('group', { name: 'Instruments' })).not.toHaveClass('sr-only');
+
+        const cellos = within(dialog).getByRole('button', { name: 'Cellos', exact: true });
+        fireEvent.pointerEnter(cellos);
+        expect(within(dialog).getByText('Long, Spiccato, Pizzicato')).toBeInTheDocument();
+        fireEvent.pointerLeave(cellos);
+        expect(within(dialog).queryByText('Long, Spiccato, Pizzicato')).not.toBeInTheDocument();
+
+        fireEvent.click(cellos);
+        expect(onChooseInstrument).toHaveBeenCalledExactlyOnceWith('cello', 'Cellos');
     });
 
     it('navigates instruments with arrow, Home, and End keys, focusing the wedge and showing its tip', () => {
