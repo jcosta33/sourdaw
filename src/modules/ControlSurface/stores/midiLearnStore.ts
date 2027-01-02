@@ -24,11 +24,16 @@ export type MidiMapping = {
     targetType: MidiMappingTargetType;
     /**
      * Only meaningful for `trackGain`/`trackPan` (which target a specific
-     * track's fader) — absent for `fermenterGlobalParam` (routed by device
-     * presence, see `handleMidiMessage`) and optional for `deviceParam`.
+     * track's fader) — absent for `fermenterGlobalParam` (routed by `deviceId`,
+     * see `handleMidiMessage`) and optional for `deviceParam`.
      * No sentinel value is substituted when a target has no track (F-11).
      */
     trackId?: string;
+    /**
+     * Identifies the target device instance for `deviceParam` and
+     * `fermenterGlobalParam` (absent only on legacy `fermenterGlobalParam`
+     * mappings created before device binding was recorded).
+     */
     deviceId?: string;
     paramId?: string;
     minValue: number;

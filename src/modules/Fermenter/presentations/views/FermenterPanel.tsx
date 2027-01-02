@@ -35,6 +35,7 @@ import { XYPad } from '../components/XYPad';
 import { useKeepTabFocus } from '../hooks/useKeepTabFocus';
 import { type useSignalFlowJump } from '../hooks/useSignalFlowJump';
 
+import { FermenterDeviceContext } from './FermenterDeviceContext';
 import { fermenterMacroReach } from './fermenterMacroReach';
 import { MacroReachKnob } from './MacroReachKnob';
 import { SpectrumSection } from './SpectrumSection';
@@ -289,17 +290,19 @@ function FermenterPanelInspector({ panel }: { panel: FermenterPanelModel }): Rea
                 aria-labelledby={getDawTabId(panel.sectionTabIdPrefix, panel.section)}
                 tabIndex={0}
             >
-                <MacroReachContext value={fermenterMacroReach(panel.patch, panel.chosenMacro)}>
-                    {/* A held knob goes away with its project. */}
-                    <SectionContent
-                        key={panel.remountKey}
-                        section={panel.section}
-                        deviceId={panel.deviceId}
-                        patch={panel.patch}
-                        onParam={panel.onParam}
-                        flow={panel.flow}
-                    />
-                </MacroReachContext>
+                <FermenterDeviceContext value={panel.deviceId}>
+                    <MacroReachContext value={fermenterMacroReach(panel.patch, panel.chosenMacro)}>
+                        {/* A held knob goes away with its project. */}
+                        <SectionContent
+                            key={panel.remountKey}
+                            section={panel.section}
+                            deviceId={panel.deviceId}
+                            patch={panel.patch}
+                            onParam={panel.onParam}
+                            flow={panel.flow}
+                        />
+                    </MacroReachContext>
+                </FermenterDeviceContext>
                 <TransformPad
                     key={`${panel.deviceId}:${panel.patchOwner ?? 'unowned'}`}
                     deviceId={panel.deviceId}

@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const capability = vi.hoisted(() => ({
@@ -370,5 +370,70 @@ describe('MidiLearnRotaryKnob', () => {
 
         expect(removeMapping).not.toHaveBeenCalled();
         expect(startMidiLearn).toHaveBeenCalledTimes(1);
+    });
+
+    it('isolates fermenterGlobalParam learning, mapped indicator, startMidiLearn, and Alt+right-click by deviceId', () => {
+        midiLearnStore.set({
+            mappingsSchemaVersion: 1,
+            mappings: [
+                {
+                    id: 'ferm1-mapping',
+                    channel: 0,
+                    cc: 21,
+                    targetType: 'fermenterGlobalParam',
+                    deviceId: 'ferm1',
+                    paramId: 'oscLevel',
+                    minValue: 0,
+                    maxValue: 1,
+                },
+            ],
+            isLearning: true,
+            learningTarget: {
+                targetType: 'fermenterGlobalParam',
+                deviceId: 'ferm2',
+                paramId: 'oscLevel',
+            },
+        });
+
+        const firstKnob = render(
+            <MidiLearnRotaryKnob
+                value={0.5}
+                onChange={vi.fn()}
+                targetType="fermenterGlobalParam"
+                deviceId="ferm1"
+                paramId="oscLevel"
+            />
+        );
+        const secondKnob = render(
+            <MidiLearnRotaryKnob
+                value={0.5}
+                onChange={vi.fn()}
+                targetType="fermenterGlobalParam"
+                deviceId="ferm2"
+                paramId="oscLevel"
+            />
+        );
+
+        expect(firstKnob.container.querySelector('.size-2.rounded-full')).toBeInTheDocument();
+        expect(firstKnob.container.querySelector('.border-dashed')).not.toBeInTheDocument();
+        expect(secondKnob.container.querySelector('.size-2.rounded-full')).not.toBeInTheDocument();
+        expect(secondKnob.container.querySelector('.border-dashed')).toBeInTheDocument();
+
+        fireEvent.contextMenu(getRoot(firstKnob.container), { altKey: true });
+        expect(removeMapping).toHaveBeenCalledExactlyOnceWith('ferm1-mapping');
+
+        fireEvent.contextMenu(getRoot(secondKnob.container));
+        expect(stopMidiLearn).toHaveBeenCalledTimes(1);
+
+        act(() => {
+            midiLearnStore.set(baseMidiState);
+        });
+        fireEvent.contextMenu(getRoot(secondKnob.container));
+        expect(startMidiLearn).toHaveBeenCalledExactlyOnceWith({
+            targetType: 'fermenterGlobalParam',
+            trackId: undefined,
+            deviceId: 'ferm2',
+            paramId: 'oscLevel',
+        });
     });
 });
