@@ -3,8 +3,6 @@ import { beforeEach, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
-import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
-import { type SidebarPanelActions } from '../SidebarTypes';
 
 export type FactoryPresetMock = {
     id: string;
@@ -73,7 +71,7 @@ export const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider>{ui}</TooltipProvider>);
 };
 
-export const makePanelActions = (overrides: Partial<SidebarPanelActions> = {}): SidebarPanelActions => ({
+const createDefaultPanelActions = () => ({
     showBacteria: vi.fn(),
     showCrust: vi.fn(),
     showDevice: vi.fn(),
@@ -88,6 +86,10 @@ export const makePanelActions = (overrides: Partial<SidebarPanelActions> = {}): 
     showLevain: vi.fn(),
     showToaster: vi.fn(),
     revealDevice: vi.fn(),
+});
+
+export const makePanelActions = (overrides: Partial<ReturnType<typeof createDefaultPanelActions>> = {}) => ({
+    ...createDefaultPanelActions(),
     ...overrides,
 });
 
@@ -133,7 +135,7 @@ export const mockTrack = {
     followChordTrack: false,
     midiFx: [],
 };
-export const mockPreview: PreviewHandle = {
+export const mockPreview = {
     playingId: null,
     play: vi.fn(),
     playTone: vi.fn(),

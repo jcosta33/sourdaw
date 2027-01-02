@@ -25,7 +25,7 @@ import {
     mockPreview,
     mockRoute,
     setupInstrumentsTabMocks,
-} from './InstrumentsTabTestFixtures';
+} from '../../../../__tests__/InstrumentsTabTestFixtures';
 import { InstrumentsTab } from '../InstrumentsTab';
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
