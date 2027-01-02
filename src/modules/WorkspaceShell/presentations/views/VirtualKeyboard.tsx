@@ -132,6 +132,9 @@ export const VirtualKeyboard = ({ onClose }: VirtualKeyboardProps): ReactElement
                     layoutMap={layoutMap}
                     trackColor={trackColor}
                     handlers={pointer.handlers}
+                    onKeyNoteOn={input.triggerKeybedNoteOn}
+                    onKeyNoteOff={input.triggerKeybedNoteOff}
+                    onKeyBlur={input.releaseKeybedNotes}
                     scrollRef={scrollRef}
                 />
             </Row>

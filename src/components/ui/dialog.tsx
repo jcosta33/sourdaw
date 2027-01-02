@@ -109,13 +109,19 @@ const focusFirstAccepting = (candidates: (HTMLElement | null)[]): boolean => {
     return false;
 };
 
+const hasLiveFocus = (): boolean => {
+    const active = document.activeElement;
+    return active !== null && active !== document.body && active !== document.documentElement && active.isConnected;
+};
+
 /**
  * Radix's modal dialog answers `onCloseAutoFocus` by cancelling FocusScope's own restore and focusing
  * `Dialog.Trigger` only. A dialog opened from a store flag, a shortcut or a menu item has no trigger, so
- * focus fell to <body>. Return to the element that was focused when `open` turned true (read while
- * rendering, because the content moves focus inside as soon as it mounts), else to the
- * trigger of the menu or popover it lived in, else to the workspace landmark: the first that accepts focus wins, and if
- * none does Radix's own restore is left alone.
+ * focus fell to <body>. If focus has already moved to a live element before the close timer runs, it stays
+ * there and Radix's own restore is cancelled; otherwise return to the element that was focused when `open`
+ * turned true (read while rendering, because the content moves focus inside as soon as it mounts), else to
+ * the trigger of the menu or popover it lived in, else to the workspace landmark: the first that accepts
+ * focus wins, and if none does Radix's own restore is left alone.
  */
 function useFocusReturn({
     onCloseAutoFocus,
@@ -126,6 +132,10 @@ function useFocusReturn({
         onCloseAutoFocus: (event: Event) => {
             onCloseAutoFocus?.(event);
             if (event.defaultPrevented || opener === null) {
+                return;
+            }
+            if (hasLiveFocus()) {
+                event.preventDefault();
                 return;
             }
             if (focusFirstAccepting(focusReturnCandidates(opener))) {
