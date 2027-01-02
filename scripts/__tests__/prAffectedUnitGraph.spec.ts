@@ -514,3 +514,74 @@ describe('affected unit graph adapter', () => {
         }
     }, 60_000);
 });
+
+describe('symbol-aware barrel pruning', () => {
+    const specPath = (name: string): string => `src/specs/${name}.spec.ts`;
+    const files: Record<string, string> = {
+        'vite.config.mjs': [
+            'export default {',
+            "    test: { globals: true, environment: 'node', include: ['src/**/*.spec.ts'], watch: false },",
+            '};',
+            '',
+        ].join('\n'),
+        'src/leafA.ts': 'export const a = 1;\n',
+        'src/leafB.ts': 'export const b = 2;\n',
+        'src/subBarrel.ts': "export { a as x } from './leafA';\nexport { b } from './leafB';\n",
+        'src/index.ts': "export { x, b } from './subBarrel';\n",
+        'src/starBarrel.ts': "export * from './leafA';\nexport { b } from './leafB';\n",
+        'src/nonPureBarrel.ts': "console.log('init');\nexport { a } from './leafA';\nexport { b } from './leafB';\n",
+        [specPath('directA')]: "import { x } from '../subBarrel';\nit('d', () => { expect(x).toBe(1); });\n",
+        [specPath('aliasedA')]: "import { x as y } from '../index';\nit('a', () => { expect(y).toBe(1); });\n",
+        [specPath('specB')]: "import { b } from '../index';\nit('b', () => { expect(b).toBe(2); });\n",
+        [specPath('starA')]: "import { a } from '../starBarrel';\nit('sa', () => { expect(a).toBe(1); });\n",
+        [specPath('starB')]: "import { b } from '../starBarrel';\nit('sb', () => { expect(b).toBe(2); });\n",
+        [specPath('ns')]: "import * as ns from '../index';\nit('ns', () => { expect(ns.b).toBe(2); });\n",
+        [specPath('dynamic')]:
+            "import { b } from '../index';\nit('dyn', async () => { await import('../index'); expect(b).toBe(2); });\n",
+        [specPath('sideEffect')]: "import '../index';\nit('se', () => { expect(1).toBe(1); });\n",
+        [specPath('mock')]: [
+            "vi.mock('../index', async (importOriginal) => ({ ...(await importOriginal()) }));",
+            "import { b } from '../index';",
+            "it('m', () => { expect(b).toBe(2); });",
+            '',
+        ].join('\n'),
+        [specPath('nonPure')]: "import { b } from '../nonPureBarrel';\nit('np', () => { expect(b).toBe(2); });\n",
+    };
+    let barrelRoot = '';
+    let barrelGraph: AffectedUnitGraph | undefined;
+
+    beforeAll(async () => {
+        barrelRoot = mkdtempSync(join(tmpdir(), 'pr-affected-barrel-pruning-'));
+        for (const [path, source] of Object.entries(files)) {
+            mkdirSync(dirname(join(barrelRoot, path)), { recursive: true });
+            writeFileSync(join(barrelRoot, path), source);
+        }
+        barrelGraph = await openAffectedUnitGraph(barrelRoot);
+    }, 120_000);
+
+    afterAll(async () => {
+        if (barrelGraph !== undefined) {
+            await barrelGraph.close();
+        }
+        if (barrelRoot !== '') {
+            rmSync(barrelRoot, { recursive: true, force: true });
+        }
+    }, 30_000);
+
+    it('prunes unaffected barrel consumers while retaining direct, chained, star, and fail-closed specs', async () => {
+        if (barrelGraph === undefined) {
+            throw new Error('barrelGraph is not initialized');
+        }
+        const leafA = await barrelGraph.selectAffected(['src/leafA.ts']);
+        expect(leafA.selectedSpecs).toEqual(
+            ['aliasedA', 'directA', 'dynamic', 'mock', 'nonPure', 'ns', 'sideEffect', 'starA'].map(specPath)
+        );
+        expect(leafA.selectedSpecs).not.toContain(specPath('specB'));
+        expect(leafA.selectedSpecs).not.toContain(specPath('starB'));
+
+        const directBarrel = await barrelGraph.selectAffected(['src/index.ts']);
+        expect(directBarrel.selectedSpecs).toEqual(
+            ['aliasedA', 'dynamic', 'mock', 'ns', 'sideEffect', 'specB'].map(specPath)
+        );
+    }, 60_000);
+});
