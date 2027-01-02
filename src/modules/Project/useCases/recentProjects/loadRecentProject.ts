@@ -206,6 +206,63 @@ function parseRecentProjectData(
     return { status: 'ok', data };
 }
 
+type OpenParsedRecentProjectInput = {
+    key: string;
+    data: HydratableProjectData;
+    transaction: ProjectLoadTransaction;
+    outgoingProject: OutgoingProjectDisposition | undefined;
+    requireDurable: boolean;
+    shouldProceed?: () => boolean;
+};
+
+async function openParsedRecentProject({
+    key,
+    data,
+    transaction,
+    outgoingProject,
+    requireDurable,
+    shouldProceed,
+}: OpenParsedRecentProjectInput): Promise<LoadRecentProjectOutcome> {
+    const multiBranchOutcome = await tryLoadRecentProjectBranches({
+        key,
+        data,
+        transaction,
+        outgoingProject,
+        requireDurable,
+        shouldProceed,
+    });
+    if (multiBranchOutcome !== null) {
+        return multiBranchOutcome;
+    }
+
+    let result: Awaited<ReturnType<typeof replaceProjectData>>;
+    try {
+        result = await replaceProjectData({
+            afterCommit: () => writeProjectJson(JSON.stringify(data)),
+            context: 'loadRecentProject',
+            data,
+            outgoingProject,
+            shouldProceed,
+            transaction,
+        });
+    } catch (error) {
+        logger.error(new Error('Failed to replace project data', { cause: error }));
+        return isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed';
+    }
+
+    if (result.status === 'committed') {
+        await forgetPreviousProjectFolder(
+            data.meta.projectId,
+            'Project opened, but this browser could not update its startup folder.'
+        );
+        return requireDurable && !result.durable ? 'failed' : 'committed';
+    }
+    if (result.status === 'failed') {
+        return 'failed';
+    }
+    return isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed';
+}
+
 export async function loadRecentProject(
     key: string,
     {
@@ -250,7 +307,7 @@ export async function loadRecentProject(
         return 'aborted';
     }
 
-    const multiBranchOutcome = await tryLoadRecentProjectBranches({
+    return openParsedRecentProject({
         key,
         data,
         transaction,
@@ -258,34 +315,4 @@ export async function loadRecentProject(
         requireDurable,
         shouldProceed,
     });
-    if (multiBranchOutcome !== null) {
-        return multiBranchOutcome;
-    }
-
-    let result: Awaited<ReturnType<typeof replaceProjectData>>;
-    try {
-        result = await replaceProjectData({
-            afterCommit: () => writeProjectJson(JSON.stringify(data)),
-            context: 'loadRecentProject',
-            data,
-            outgoingProject,
-            shouldProceed,
-            transaction,
-        });
-    } catch (error) {
-        logger.error(new Error('Failed to replace project data', { cause: error }));
-        return isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed';
-    }
-
-    if (result.status === 'committed') {
-        await forgetPreviousProjectFolder(
-            data.meta.projectId,
-            'Project opened, but this browser could not update its startup folder.'
-        );
-        return requireDurable && !result.durable ? 'failed' : 'committed';
-    }
-    if (result.status === 'failed') {
-        return 'failed';
-    }
-    return isTransitionSuperseded(transaction, shouldProceed) ? 'aborted' : 'failed';
 }
