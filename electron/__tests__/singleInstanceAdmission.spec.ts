@@ -113,8 +113,10 @@ vi.mock('electron', () => ({
             return state.isPackaged;
         },
         getAppPath: () => '/app',
+        getPath: () => '/nonexistent-sourdaw-test-user-data',
         commandLine: {
             getSwitchValue: (name: string) => (name === 'ozone-platform' ? state.ozonePlatform : ''),
+            hasSwitch: () => false,
         },
         requestSingleInstanceLock: () => {
             state.order.push('request-lock');

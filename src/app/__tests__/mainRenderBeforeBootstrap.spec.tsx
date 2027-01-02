@@ -107,6 +107,7 @@ vi.mock('#/styles/main.css', () => ({
 vi.mock('#/modules/WorkspaceShell/presentations/views', () => ({ UnlitTitleStrip: () => null }));
 
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({
+    initBootShiftDetector: vi.fn(),
     setWorkspaceEventBus: mocks.setWorkspaceEventBus,
     onZoomToFit: vi.fn(),
     resetDisplayScaleForStartup: mocks.resetDisplayScaleForStartup,

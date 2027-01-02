@@ -34,7 +34,7 @@ function launchExitUnmountDelayMs(): number {
  * the launch screen so a later blip cannot un-exit it, and never re-reveal
  * the launch screen once a project has been readied.
  */
-export const useLaunchOverlay = (project: LaunchOverlayProject): LaunchOverlay => {
+export const useLaunchOverlay = (project: LaunchOverlayProject, safeStartPromptOpen = false): LaunchOverlay => {
     // We start hidden (loading:true is the default). New-user loading completion
     // shows the launch screen; initialization derives the exit animation and the
     // existing timer unmounts it after the fade (at once under reduced motion).
@@ -50,7 +50,7 @@ export const useLaunchOverlay = (project: LaunchOverlayProject): LaunchOverlay =
     // mid-load blip this latch is here to absorb. If a future "close project ->
     // launch screen" feature lands, it must reset `launchReady` (setLaunchReady(false))
     // wherever it re-reveals the launch screen, or this guard will suppress it.
-    if (!project.initialized && !project.loading && !showLaunch && !launchReady) {
+    if (!project.initialized && !project.loading && !safeStartPromptOpen && !showLaunch && !launchReady) {
         setShowLaunch(true);
     }
     if (showLaunch && projectReady && !launchReady) {

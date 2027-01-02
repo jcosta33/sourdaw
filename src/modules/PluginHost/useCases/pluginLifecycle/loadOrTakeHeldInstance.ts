@@ -12,6 +12,7 @@ type HeldOrFreshLoad = {
     heldLoad: HeldPluginLoad | null;
     identity: Parameters<typeof loadPlugin>[2];
     isCurrentActivation: () => boolean;
+    beforeLoad?: () => Promise<void> | void;
 };
 
 /**
@@ -33,7 +34,7 @@ function readSecondLoadId({ device, load, isCurrentActivation }: HeldOrFreshLoad
 
 /** The load an overtaken activation left, else a fresh one, with the id it asked for. */
 export async function loadOrTakeHeldInstance(request: HeldOrFreshLoad): Promise<HeldPluginLoad> {
-    const { device, load, heldLoad, identity } = request;
+    const { device, load, heldLoad, identity, beforeLoad } = request;
     if (heldLoad !== null) {
         return heldLoad;
     }
@@ -49,6 +50,9 @@ export async function loadOrTakeHeldInstance(request: HeldOrFreshLoad): Promise<
         }
         return secondLoadId;
     }
-    const instance = await loadPlugin(loadPluginId, device.instanceId, identity, retryBySecondId);
+    const instance = await loadPlugin(loadPluginId, device.instanceId, identity, {
+        readRetryId: retryBySecondId,
+        beforeLoad,
+    });
     return { instance, loadPluginId, portableId, foundElsewhere };
 }

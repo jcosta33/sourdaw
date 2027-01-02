@@ -1,5 +1,6 @@
 import { carriedExternalPluginStateFence } from './carriedExternalPluginStates';
 import { projectSwitchLostPlugins } from './projectSwitchLostPlugins';
+import { reconcilePluginSafeStartOnProjectSwitch } from './reconcilePluginSafeStartOnProjectSwitch';
 import { warnLiveStatesLost } from './warnLiveStatesLost';
 
 /**
@@ -16,6 +17,7 @@ export function settleProjectSwitchPluginTeardown(outcome: 'switched' | 'refused
     projectSwitchLostPlugins.clear();
     if (outcome === 'switched') {
         carriedExternalPluginStateFence.dropAll();
+        reconcilePluginSafeStartOnProjectSwitch();
         return;
     }
     warnLiveStatesLost(lost);

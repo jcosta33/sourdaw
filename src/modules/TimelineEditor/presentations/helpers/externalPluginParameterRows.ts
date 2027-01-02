@@ -151,7 +151,34 @@ export type ExternalPluginParameterStatus =
     | { kind: 'empty'; message: string }
     | { kind: 'list' };
 
-type ActivationFact = { status: 'loading' | 'active' | 'error'; message?: string } | undefined;
+type ActivationFact = { status: 'loading' | 'active' | 'error' | 'disabled'; message?: string } | undefined;
+
+function resolveInactivePluginParameterStatus(
+    deviceName: string,
+    pluginSupported: boolean,
+    activation: ActivationFact
+): ExternalPluginParameterStatus | null {
+    if (activation?.status === 'error') {
+        const reason = activation.message ? `: ${activation.message}` : '.';
+        return { kind: 'failed', message: `${deviceName} could not be started${reason}` };
+    }
+    if (activation?.status === 'disabled') {
+        return {
+            kind: 'not-loaded',
+            message: activation.message ?? 'Switched off for safe start — settings and automation are preserved.',
+        };
+    }
+    if (!pluginSupported || !activation) {
+        return {
+            kind: 'not-loaded',
+            message: 'This plugin is not loaded, so its parameters are not listed.',
+        };
+    }
+    if (activation.status === 'loading') {
+        return { kind: 'loading', message: `Loading ${deviceName}…` };
+    }
+    return null;
+}
 
 /** Why a device's parameters can or cannot be listed, from the facts the inspector already holds. */
 export function resolveExternalPluginParameterStatus(input: {
@@ -161,23 +188,15 @@ export function resolveExternalPluginParameterStatus(input: {
     parameterCount: number | undefined;
 }): ExternalPluginParameterStatus {
     const { device, pluginSupported, activation, parameterCount } = input;
-    const notLoaded = {
-        kind: 'not-loaded',
-        message: 'This plugin is not loaded, so its parameters are not listed.',
-    } as const;
     if (!device.externalInstanceId || !device.externalPluginId) {
-        return notLoaded;
+        return {
+            kind: 'not-loaded',
+            message: 'This plugin is not loaded, so its parameters are not listed.',
+        };
     }
-    // A plugin that is not among the scanned ones still has a reason it did not load.
-    if (activation?.status === 'error') {
-        const reason = activation.message ? `: ${activation.message}` : '.';
-        return { kind: 'failed', message: `${device.name} could not be started${reason}` };
-    }
-    if (!pluginSupported || !activation) {
-        return notLoaded;
-    }
-    if (activation.status === 'loading') {
-        return { kind: 'loading', message: `Loading ${device.name}…` };
+    const inactive = resolveInactivePluginParameterStatus(device.name, pluginSupported, activation);
+    if (inactive) {
+        return inactive;
     }
     if (parameterCount === undefined) {
         return { kind: 'unavailable', message: 'Reading this plugin’s parameters…' };

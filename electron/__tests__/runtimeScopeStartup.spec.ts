@@ -67,7 +67,8 @@ vi.mock('electron', () => ({
     app: {
         isPackaged: false,
         getAppPath: () => '/app',
-        commandLine: { getSwitchValue: () => '' },
+        getPath: () => '/nonexistent-sourdaw-test-user-data',
+        commandLine: { getSwitchValue: () => '', hasSwitch: () => false },
         setPath: (name: string, path: string) => state.order.push(`${name}:${path}`),
         requestSingleInstanceLock: () => {
             state.order.push('request-lock');

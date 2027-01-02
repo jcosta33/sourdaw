@@ -95,6 +95,7 @@ describe('the published surface', () => {
             'platform',
             'pluginFolders',
             'pluginScan',
+            'safeStart',
             'stream',
             'system',
             'voiceDictation',
@@ -125,6 +126,14 @@ describe('the published surface', () => {
             'saveResult',
             'sessionQuiesceStarted',
             'sessionQuiesced',
+        ]);
+        expect(Object.keys(bridge.safeStart).sort()).toEqual([
+            'beginPluginLoad',
+            'beginProjectOpen',
+            'dismiss',
+            'endPluginLoad',
+            'endProjectOpen',
+            'getLaunchState',
         ]);
     });
 
