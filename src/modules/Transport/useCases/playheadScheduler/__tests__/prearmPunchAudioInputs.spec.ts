@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
+
 import { defaultTransportState, type TransportState } from '../../../models/TransportState';
+import { transportStore } from '../../../stores/transportStore';
+import { closeAutomaticPunch } from '../closeAutomaticPunch';
+import { handlePunchAudioTerminal } from '../handlePunchAudioTerminal';
+import { punchAudioPrearm } from '../prearmPunchAudioInputs';
+import { schedulerSession } from '../schedulerSession';
 import { type SchedulerRuntime, type SchedulerTickContext } from '../schedulerSessionContext';
+import { schedulerTickRecording } from '../schedulerTickRecording';
+import { stopPlayheadScheduler } from '../stopPlayheadScheduler';
 
 const mocks = vi.hoisted(() => ({
     prepareAudioRecording: vi.fn<(...args: unknown[]) => Promise<boolean>>(() => Promise.resolve(true)),
@@ -22,7 +31,7 @@ const mocks = vi.hoisted(() => ({
             kind: 'audio' as const,
             armed: true,
             frozen: false,
-            inputId: 'mic-1' as string | null,
+            inputId: 'mic-1',
             muted: false,
             sends: [],
             clips: [],
@@ -76,14 +85,6 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
     captureProjectRootIdentity: () => 'root-1',
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
-
-import { transportStore } from '../../../stores/transportStore';
-import { closeAutomaticPunch } from '../closeAutomaticPunch';
-import { handlePunchAudioTerminal } from '../handlePunchAudioTerminal';
-import { punchAudioPrearm } from '../prearmPunchAudioInputs';
-import { schedulerSession } from '../schedulerSession';
-import { schedulerTickRecording } from '../schedulerTickRecording';
-import { stopPlayheadScheduler } from '../stopPlayheadScheduler';
 
 function makeTransport(overrides: Partial<TransportState> = {}): TransportState {
     return {
@@ -173,6 +174,7 @@ function makeTick(overrides: Partial<SchedulerTickContext> = {}): SchedulerTickC
 describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        fillTransportRegisteredPorts();
         schedulerSession.punchRecordingActive = false;
         schedulerSession.automaticPunch = null;
         mocks.tracks = [
@@ -200,17 +202,20 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
         schedulerSession.automaticPunch = null;
     });
 
-    it('prepares during lead-in, arms exact latency-compensated startFrame in look-ahead, and passes startFrame at punch-in', () => {
+    it('prepares during lead-in, arms latency-compensated startFrame, and passes it at punch-in', async () => {
         const runtime = makeRuntime(1.0);
         // Beat 2 at 120 BPM is 1.0 s away from punch-in at beat 4 (> 150 ms look-ahead).
-        schedulerTickRecording.emitRecordingAndPunch(runtime, makeTick({ now: 1.0, newPosition: 2.0, publishedBeat: 2.0 }));
+        await schedulerTickRecording.emitRecordingAndPunch(
+            runtime,
+            makeTick({ now: 1.0, newPosition: 2.0, publishedBeat: 2.0 })
+        );
         expect(mocks.prepareAudioRecording).toHaveBeenCalledExactlyOnceWith('track-audio', 'mic-1');
         expect(mocks.armPreparedAudioRecordingStart).not.toHaveBeenCalled();
 
         // At beat 3.8 (0.1 s before beat 4 at 120 BPM, inside 150 ms look-ahead):
         // totalLatency = 0.01 (base) + 0.005 (output) + 0.015 (mix) = 0.03 s.
         // Expected startFrame = round((1.9 + 0.1 + 0.03) * 48000) = 97_440.
-        schedulerTickRecording.emitRecordingAndPunch(
+        await schedulerTickRecording.emitRecordingAndPunch(
             makeRuntime(1.9),
             makeTick({ now: 1.9, newPosition: 3.8, tickStartPosition: 3.78, publishedBeat: 3.8 })
         );
@@ -218,7 +223,7 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
         expect(mocks.startAudioRecording).not.toHaveBeenCalled();
 
         // Crossing beat 4 opens punch-in and passes the same latency-compensated startFrame.
-        schedulerTickRecording.emitRecordingAndPunch(
+        await schedulerTickRecording.emitRecordingAndPunch(
             makeRuntime(2.01),
             makeTick({ now: 2.01, newPosition: 4.02, tickStartPosition: 3.98, publishedBeat: 4.02 })
         );
@@ -231,16 +236,16 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
         expect(observer.allowLateStart).toBe(true);
     });
 
-    it('recomputes startFrame when tempo changes during look-ahead and releases input when punch is disabled or stopped', () => {
+    it('recomputes startFrame when tempo changes and releases input when punch is disabled or stopped', async () => {
         // Prepare at beat 3.8 (120 BPM -> 0.1 s to beat 4).
-        schedulerTickRecording.emitRecordingAndPunch(
+        await schedulerTickRecording.emitRecordingAndPunch(
             makeRuntime(1.9),
             makeTick({ now: 1.9, newPosition: 3.8, tickStartPosition: 3.78, publishedBeat: 3.8 })
         );
         expect(mocks.armPreparedAudioRecordingStart).toHaveBeenLastCalledWith('track-audio', 97_440);
 
         // Tempo drops to 60 BPM (0.2 beats left = 0.2 s > 0.15 s -> waits until 3.9 where 0.1 beats = 0.1 s).
-        schedulerTickRecording.emitRecordingAndPunch(
+        await schedulerTickRecording.emitRecordingAndPunch(
             makeRuntime(2.0),
             makeTick({
                 current: makeTransport({ tempo: 60 }),
@@ -254,7 +259,7 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
         expect(mocks.armPreparedAudioRecordingStart).toHaveBeenLastCalledWith('track-audio', 102_240);
 
         // Disabling punch releases unused prepared input so the mic light turns off.
-        schedulerTickRecording.emitRecordingAndPunch(
+        await schedulerTickRecording.emitRecordingAndPunch(
             makeRuntime(2.01),
             makeTick({
                 current: makeTransport({ punchInEnabled: false }),
@@ -267,14 +272,17 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
 
         // Re-prepare, then stopPlayheadScheduler releases it cleanly.
         mocks.releasePreparedAudioRecording.mockClear();
-        schedulerTickRecording.emitRecordingAndPunch(makeRuntime(1.0), makeTick({ now: 1.0, newPosition: 2.0, publishedBeat: 2.0 }));
+        await schedulerTickRecording.emitRecordingAndPunch(
+            makeRuntime(1.0),
+            makeTick({ now: 1.0, newPosition: 2.0, publishedBeat: 2.0 })
+        );
         stopPlayheadScheduler();
         expect(mocks.releasePreparedAudioRecording).toHaveBeenCalledOnce();
     });
 
-    it('releases and re-prepares when punchInBeat moves further away after arming inside 150 ms look-ahead', () => {
+    it('releases and re-prepares when punchInBeat moves further out after arming in look-ahead', async () => {
         // First tick inside 150 ms look-ahead arms startFrame for beat 4.
-        schedulerTickRecording.emitRecordingAndPunch(
+        await schedulerTickRecording.emitRecordingAndPunch(
             makeRuntime(1.9),
             makeTick({ now: 1.9, newPosition: 3.8, tickStartPosition: 3.78, publishedBeat: 3.8 })
         );
@@ -283,7 +291,7 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
 
         // User moves punchInBeat out to beat 8 (> 150 ms away): armed input must be released and re-prepared.
         mocks.releasePreparedAudioRecording.mockClear();
-        schedulerTickRecording.emitRecordingAndPunch(
+        await schedulerTickRecording.emitRecordingAndPunch(
             makeRuntime(1.91),
             makeTick({
                 current: makeTransport({ punchInBeat: 8, punchOutBeat: 12 }),
@@ -297,7 +305,7 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
         expect(mocks.prepareAudioRecording).toHaveBeenCalledTimes(2);
     });
 
-    it('releases and re-prepares when punch region moves behind punchScanBeat while looping after arming', () => {
+    it('releases and re-prepares when punch region moves behind punchScanBeat while looping after arming', async () => {
         const loopingTransport = makeTransport({
             isLooping: true,
             loopStart: 0,
@@ -307,7 +315,7 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
         });
         transportStore.set(loopingTransport);
 
-        schedulerTickRecording.emitRecordingAndPunch(
+        await schedulerTickRecording.emitRecordingAndPunch(
             makeRuntime(1.9),
             makeTick({
                 current: loopingTransport,
@@ -320,7 +328,7 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
         expect(mocks.armPreparedAudioRecordingStart).toHaveBeenCalledExactlyOnceWith('track-audio', 97_440);
 
         mocks.releasePreparedAudioRecording.mockClear();
-        schedulerTickRecording.emitRecordingAndPunch(
+        await schedulerTickRecording.emitRecordingAndPunch(
             makeRuntime(1.92),
             makeTick({
                 current: makeTransport({
@@ -343,7 +351,10 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
     it('notifies user BEFORE punch-in when input preparation fails during lead-in', async () => {
         mocks.prepareAudioRecording.mockRejectedValueOnce(new Error('permission denied'));
 
-        schedulerTickRecording.emitRecordingAndPunch(makeRuntime(1.0), makeTick({ now: 1.0, newPosition: 2.0, publishedBeat: 2.0 }));
+        await schedulerTickRecording.emitRecordingAndPunch(
+            makeRuntime(1.0),
+            makeTick({ now: 1.0, newPosition: 2.0, publishedBeat: 2.0 })
+        );
 
         await vi.waitFor(() =>
             expect(mocks.notifyUser).toHaveBeenCalledWith(
@@ -362,7 +373,9 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
         mocks.stopAudioRecording.mockImplementation(async () => {
             callOrder.push('stopAudioRecording');
         });
-        transportStore.set(makeTransport({ isLooping: true, loopStart: 0, loopEnd: 16, punchInBeat: 4, punchOutBeat: 8 }));
+        transportStore.set(
+            makeTransport({ isLooping: true, loopStart: 0, loopEnd: 16, punchInBeat: 4, punchOutBeat: 8 })
+        );
 
         await closeAutomaticPunch(
             {
@@ -387,7 +400,7 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
 
     it('shifts clip startBeat to where audio began and notifies user when input opened late for punch-in', () => {
         // Punch-in was at beat 4 (2.0 s at 120 BPM), latency = 0.03 s, context anchor at beat 4 = 2.0 s.
-        // Audio actually started 0.25 s late (sampleZeroContextSeconds = 2.28 s -> mediaOriginSeconds = 2.25 s = beat 4.5).
+        // Audio started 0.25 s late (sampleZeroContextSeconds = 2.28 s -> mediaOriginSeconds = 2.25 s = beat 4.5).
         handlePunchAudioTerminal({
             changes: [],
             tempo: 120,
@@ -398,7 +411,12 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
             admission: {
                 trackId: 'track-audio',
                 inputId: 'mic-1',
-                recClip: { id: 'clip-punch-1', trackId: 'track-audio', startBeat: 4, endBeat: 8 },
+                recClip: {
+                    id: 'clip-punch-1',
+                    trackId: 'track-audio',
+                    startBeat: 4,
+                    endBeat: 8,
+                } as unknown as Parameters<typeof handlePunchAudioTerminal>[0]['admission']['recClip'],
                 retireCommit: vi.fn(),
                 latencySeconds: 0.03,
                 captureClock: {
@@ -429,8 +447,8 @@ describe('punch-in pre-arming (prearmPunchAudioInputs + scheduler integration)',
             'warning'
         );
         expect(mocks.commitRecording).toHaveBeenCalledWith(
-            expect.objectContaining({ id: 'clip-punch-1', startBeat: 4.5, endBeat: 8 }),
-            expect.objectContaining({ mediaOriginSeconds: 2.25 }),
+            expect.objectContaining({ id: 'clip-punch-1', startBeat: expect.closeTo(4.5, 6), endBeat: 8 }),
+            expect.objectContaining({ mediaOriginSeconds: expect.closeTo(2.25, 6) }),
             expect.any(Object)
         );
     });

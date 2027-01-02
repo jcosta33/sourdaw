@@ -63,7 +63,7 @@ function armCountInRecordingStart(input: {
         onBoundaryReached,
     } = input;
     let wakeTimerId: ReturnType<typeof setTimeout> | null = null;
-    const wake = (): void => {
+    function wake(): void {
         if (recordingLifecycle.countInTimerId !== wakeTimerId) {
             return;
         }
@@ -81,9 +81,25 @@ function armCountInRecordingStart(input: {
             return;
         }
         onBoundaryReached(boundaryBeat, countInStartFrame, preparedTrackIds);
-    };
+    }
     wakeTimerId = setTimeout(wake, countInDurationSec * 1000);
     recordingLifecycle.setCountInTimerId(wakeTimerId);
+}
+
+function handleCountInPrepFailure(trackId: string, error: unknown, isCountInStillActive: () => boolean): void {
+    if (!isCountInStillActive()) {
+        return;
+    }
+    countInPrearmGeneration += 1;
+    const timerId = recordingLifecycle.countInTimerId;
+    if (timerId !== null) {
+        clearTimeout(timerId);
+        recordingLifecycle.setCountInTimerId(null);
+    }
+    recordingLifecycle.cancelPendingRecordingStart();
+    releasePreparedAudioRecording();
+    logger.error(new Error(`Count-in audio input failed to prepare on track ${trackId}`, { cause: error }));
+    notifyUser('Unable to prepare audio input during count-in. Check the selected audio input.', 'error');
 }
 
 function launchCountInAudioPreparation(
@@ -92,21 +108,7 @@ function launchCountInAudioPreparation(
 ): void {
     for (const track of audioTracks) {
         void Promise.resolve(prepareAudioRecording(track.id, track.inputId, { trackStopPrefix: true })).catch(
-            (error: unknown) => {
-                if (!isCountInStillActive()) {
-                    return;
-                }
-                countInPrearmGeneration += 1;
-                const timerId = recordingLifecycle.countInTimerId;
-                if (timerId !== null) {
-                    clearTimeout(timerId);
-                    recordingLifecycle.setCountInTimerId(null);
-                }
-                recordingLifecycle.cancelPendingRecordingStart();
-                releasePreparedAudioRecording();
-                logger.error(new Error(`Count-in audio input failed to prepare on track ${track.id}`, { cause: error }));
-                notifyUser('Unable to prepare audio input during count-in. Check the selected audio input.', 'error');
-            }
+            (error: unknown) => handleCountInPrepFailure(track.id, error, isCountInStillActive)
         );
     }
 }
@@ -141,8 +143,9 @@ export function startCountInRecording(
     const preparedTrackIds = audioTracks.map((track) => track.id);
     const countInGen = ++countInPrearmGeneration;
     const stopsAtCountInStart = recordingLifecycle.recordingStopCount;
-    const isCountInStillActive = (): boolean =>
-        countInGen === countInPrearmGeneration && recordingLifecycle.recordingStopCount === stopsAtCountInStart;
+    function isCountInStillActive(): boolean {
+        return countInGen === countInPrearmGeneration && recordingLifecycle.recordingStopCount === stopsAtCountInStart;
+    }
 
     launchCountInAudioPreparation(audioTracks, isCountInStillActive);
 
@@ -150,7 +153,7 @@ export function startCountInRecording(
         beats: countInBeats,
         beatsPerBar: numerator,
         secondsPerBeat: secondsPerCountInBeat,
-        volume: state.metronomeVolume ?? 0.5,
+        volume: state.metronomeVolume,
     };
     runAfterPreviewOutputRestored(previewReady, () => {
         if (!isCountInStillActive()) {
@@ -161,11 +164,9 @@ export function startCountInRecording(
         const ctx = getAudioContext();
         const sampleRate = ctx.sampleRate;
         const latencySeconds = (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + getMixLatencySeconds();
-        const countInStartFrame =
-            Number.isFinite(sampleRate) && sampleRate > 0
-                ? Math.max(0, Math.round((endTimeSec + latencySeconds) * sampleRate))
-                : undefined;
-        if (countInStartFrame !== undefined) {
+        let countInStartFrame: number | undefined;
+        if (Number.isFinite(sampleRate) && sampleRate > 0) {
+            countInStartFrame = Math.max(0, Math.round((endTimeSec + latencySeconds) * sampleRate));
             for (const track of audioTracks) {
                 armPreparedAudioRecordingStart(track.id, countInStartFrame);
             }

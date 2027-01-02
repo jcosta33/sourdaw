@@ -42,10 +42,7 @@ import { resolveRecordingCaptureFormat } from './resolveRecordingCaptureFormat';
 import { resolveRecordingInputSpec } from './resolveRecordingInputSpec';
 import { sweepAbandonedRecordingTempFilesOnce } from './sweepAbandonedRecordingTempFiles';
 import { waitForRecordingSessions } from './waitForRecordingSessions';
-import {
-    wireRecordingSessionHandlers,
-    type RecordingCaptureClockObserver,
-} from './wireRecordingSessionHandlers';
+import { wireRecordingSessionHandlers, type RecordingCaptureClockObserver } from './wireRecordingSessionHandlers';
 import { writeRecordingTakeMetadata } from './writeRecordingTakeMetadata';
 
 export { audioRecordingStore };

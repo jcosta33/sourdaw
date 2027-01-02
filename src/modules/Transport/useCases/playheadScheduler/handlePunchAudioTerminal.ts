@@ -112,7 +112,7 @@ function resolvePunchedStartBeat(input: {
     effectiveTempo: number;
     finalizedClip: RecordingClip;
     mediaOriginSeconds: number;
-    endBeat: number;
+    endBeat: number | undefined;
     admission: PunchAudioTrackAdmission;
     takeHold?: ReturnType<typeof openCachedAudioBufferHold>;
     partial?: PartialInfo;
@@ -127,6 +127,9 @@ function resolvePunchedStartBeat(input: {
         takeHold,
         partial,
     } = input;
+    if (typeof endBeat !== 'number' || endBeat <= finalizedClip.startBeat) {
+        return finalizedClip.startBeat;
+    }
     const expectedStartSeconds = secondsBetweenBeats(effectiveChanges, 0, finalizedClip.startBeat, effectiveTempo);
     if (mediaOriginSeconds - expectedStartSeconds <= 0.01) {
         return finalizedClip.startBeat;
@@ -161,16 +164,7 @@ function dispatchPunchedAudioCommit(input: {
     takeHold?: ReturnType<typeof openCachedAudioBufferHold>;
     partial?: PartialInfo;
 }): void {
-    const {
-        recordedClip,
-        captureEvidence,
-        bufferId,
-        endBeat,
-        durationSeconds,
-        ownsCapture,
-        takeHold,
-        partial,
-    } = input;
+    const { recordedClip, captureEvidence, bufferId, endBeat, durationSeconds, ownsCapture, takeHold, partial } = input;
     if (partial) {
         const commitPromise = commitPartialPunchedTake({
             recordedClip,
@@ -251,7 +245,16 @@ function finalizePunchedAudioClip(input: {
     if (startBeat === null) {
         return;
     }
-    const recordedClip = { ...finalizedClip, audioBufferId: bufferId, startBeat, endBeat };
+    const recordedClip: RecordingClip & { audioBufferId: string } = {
+        ...finalizedClip,
+        audioBufferId: bufferId,
+    };
+    if (startBeat !== finalizedClip.startBeat) {
+        recordedClip.startBeat = startBeat;
+    }
+    if (endBeat !== undefined) {
+        recordedClip.endBeat = endBeat;
+    }
     const capture = {
         provisionalStartBeat: admission.captureAnchor
             ? admission.captureAnchor.provisionalStartBeat

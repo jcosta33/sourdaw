@@ -88,11 +88,11 @@ export function wireRecordingSessionHandlers(input: WireSessionInput): void {
             }
             session.status = 'recording';
             const startFrame = onCaptureClock?.startFrame;
-            readyRecordingNode.port.postMessage(
-                startFrame !== undefined
-                    ? { type: 'start', startFrame, allowLateStart: onCaptureClock?.allowLateStart ?? true }
-                    : { type: 'start' }
-            );
+            let startMsg: { type: 'start'; startFrame?: number; allowLateStart?: true } = { type: 'start' };
+            if (startFrame !== undefined) {
+                startMsg = { type: 'start', startFrame, allowLateStart: onCaptureClock?.allowLateStart ?? true };
+            }
+            readyRecordingNode.port.postMessage(startMsg);
             readyRecordingWorker.postMessage({ type: 'start' });
             const current = audioRecordingStore.value;
             if (current) {

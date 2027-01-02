@@ -13,10 +13,7 @@ import {
     type RecordingTerminalCallback,
 } from './recordingSession';
 import { retirePreparedRecordingSession } from './retirePreparedRecordingSession';
-import {
-    wireRecordingSessionHandlers,
-    type RecordingCaptureClockObserver,
-} from './wireRecordingSessionHandlers';
+import { wireRecordingSessionHandlers, type RecordingCaptureClockObserver } from './wireRecordingSessionHandlers';
 import { writeRecordingTakeMetadata } from './writeRecordingTakeMetadata';
 
 type PromotePreparedInput = {
@@ -38,12 +35,13 @@ function writePreparedRecoveryMetadata(input: {
     log: typeof logger;
 }): void {
     const { candidatePrepared, trackId, tempFile, recoveryMetadata, log } = input;
-    if (!candidatePrepared.takeId) {
+    const { takeId } = candidatePrepared;
+    if (!takeId) {
         return;
     }
     void writeRecordingTakeMetadata({
         version: 1,
-        takeId: candidatePrepared.takeId,
+        takeId,
         tempFile,
         projectId: recoveryMetadata.projectId,
         trackId,
@@ -55,7 +53,7 @@ function writePreparedRecoveryMetadata(input: {
         startedAtMs: recoveryMetadata.startedAtMs ?? Date.now(),
         source: 'arrangement',
     }).catch((metaError: unknown) => {
-        log.debug(`Failed to write recovery metadata for prepared take ${candidatePrepared.takeId}`, metaError);
+        log.debug(`Failed to write recovery metadata for prepared take ${takeId}`, metaError);
     });
 }
 
@@ -69,10 +67,10 @@ function dispatchPreparedActivationStart(input: {
 }): void {
     const { candidatePrepared, recordingNode, recordingWorker, control, wasArmed, onCaptureClock } = input;
     const startFrame = onCaptureClock?.startFrame;
-    const startMsg =
-        startFrame !== undefined
-            ? { type: 'start', startFrame, allowLateStart: onCaptureClock?.allowLateStart ?? true }
-            : { type: 'start' };
+    let startMsg: { type: 'start'; startFrame?: number; allowLateStart?: true } = { type: 'start' };
+    if (startFrame !== undefined) {
+        startMsg = { type: 'start', startFrame, allowLateStart: onCaptureClock?.allowLateStart ?? true };
+    }
     if (!wasArmed) {
         recordingNode.port.postMessage(startMsg);
         recordingWorker.postMessage({ type: 'start' });

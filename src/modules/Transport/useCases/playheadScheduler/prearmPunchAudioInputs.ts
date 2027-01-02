@@ -167,10 +167,7 @@ function reconcileLookaheadArming(
     if (secondsUntilPunchIn >= 0 && secondsUntilPunchIn <= PUNCH_ARM_LOOKAHEAD_SECONDS) {
         const latencySeconds =
             (runtime.ctx.baseLatency || 0) + (runtime.ctx.outputLatency || 0) + getMixLatencySeconds();
-        const startFrame = Math.max(
-            0,
-            Math.round((tick.now + secondsUntilPunchIn + latencySeconds) * sampleRate)
-        );
+        const startFrame = Math.max(0, Math.round((tick.now + secondsUntilPunchIn + latencySeconds) * sampleRate));
         armTracksInLookahead(armedAudioTracks, startFrame);
         return;
     }

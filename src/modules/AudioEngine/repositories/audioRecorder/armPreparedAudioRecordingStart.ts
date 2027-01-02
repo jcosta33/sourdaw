@@ -10,7 +10,11 @@ function hasPublishedOrUnstableRing(prepared: PreparedRecordingSession): boolean
     return publication.status !== 'stable' || publication.sampleCount > 0;
 }
 
-function dispatchPreparedStart(prepared: PreparedRecordingSession, startFrame: number, startFrameChanged: boolean): void {
+function dispatchPreparedStart(
+    prepared: PreparedRecordingSession,
+    startFrame: number,
+    startFrameChanged: boolean
+): void {
     const { recordingNode, recordingWorker } = prepared;
     if (!prepared.workerReady || !recordingNode || !recordingWorker) {
         return;

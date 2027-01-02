@@ -35,8 +35,7 @@ type WorkerPrepMessage =
 function isPreparedSessionOwned(prepared: PreparedRecordingSession, trackId: string): boolean {
     const inMap = preparedSessions.get(trackId) === prepared;
     const claimedInCurrentGeneration =
-        prepared.claimed === true &&
-        prepared.claimedStartGeneration === recordingLifecycleState.startGeneration;
+        prepared.claimed === true && prepared.claimedStartGeneration === recordingLifecycleState.startGeneration;
     return (inMap || claimedInCurrentGeneration) && prepared.status !== 'cancelled';
 }
 
@@ -198,13 +197,7 @@ function awaitPreparedWorkerReady(input: {
         }
         failPreparedSession(prepared, trackId, err, log);
     };
-    recordingWorker.postMessage({
-        type: 'init',
-        sab,
-        sampleRate,
-        tempFile,
-        channelCount: captureChannelCount,
-    });
+    recordingWorker.postMessage({ type: 'init', sab, sampleRate, tempFile, channelCount: captureChannelCount });
     return workerReady.promise;
 }
 
@@ -278,8 +271,8 @@ async function runPreparedAudioSetup(input: {
         if (preparedSessions.get(trackId) === prepared) {
             preparedSessions.delete(trackId);
         }
-        retirePreparedRecordingSession(prepared);
         prepared.resolveReady = undefined;
+        retirePreparedRecordingSession(prepared);
         readyResolvers.reject(failure);
     }
 }

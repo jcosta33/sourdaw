@@ -68,19 +68,16 @@ function createCaptureClockObserver(input: {
         observerMetadata.startFrame = startFrame;
         observerMetadata.allowLateStart = allowLateStart ?? true;
     }
-    return Object.assign(
-        (readStart: ReadStartFn) => {
-            const canObserve =
-                recordingLifecycle.ownsPendingRecordingStart(startToken) ||
-                (allowLateObserver === true &&
-                    recordingLifecycle.isLatestRecordingStart(startToken) &&
-                    recordingLifecycle.recordingStopCount === stopsAtAdmission);
-            if (canObserve) {
-                captureClock.setReader(readStart);
-            }
-        },
-        observerMetadata
-    );
+    return Object.assign((readStart: ReadStartFn) => {
+        const canObserve =
+            recordingLifecycle.ownsPendingRecordingStart(startToken) ||
+            (allowLateObserver === true &&
+                recordingLifecycle.isLatestRecordingStart(startToken) &&
+                recordingLifecycle.recordingStopCount === stopsAtAdmission);
+        if (canObserve) {
+            captureClock.setReader(readStart);
+        }
+    }, observerMetadata);
 }
 
 export function startManualTrackCapture(input: ManualTrackCaptureInput): Promise<boolean> {

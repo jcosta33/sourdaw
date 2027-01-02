@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultTransportState, type TransportState } from '../../../models/TransportState';
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../../stores/playheadPositionRef';
+import { recordingLifecycle } from '../recordingLifecycle';
+import { stopActiveRecording } from '../stopActiveRecording';
+import { toggleRecording } from '../toggleRecording';
 
 const mocks = vi.hoisted(() => ({
     prepareAudioRecording: vi.fn<(...args: unknown[]) => Promise<boolean>>(() => Promise.resolve(true)),
@@ -11,18 +14,18 @@ const mocks = vi.hoisted(() => ({
     startAudioRecording: vi.fn<(...args: unknown[]) => Promise<boolean>>(() => Promise.resolve(true)),
     stopAudioRecording: vi.fn<() => Promise<void>>(() => Promise.resolve()),
     startPlayback: vi.fn<(onRoll?: (contextSeconds: number, beat: number) => void) => Promise<void>>(),
-    startRecording: vi.fn<(anchorBeat?: number) => Array<{ id: string; trackId: string; startBeat: number; endBeat: number }>>(
-        (anchorBeat) => [{ id: 'clip-1', trackId: 'track-audio', startBeat: anchorBeat ?? 0, endBeat: anchorBeat ?? 0 }]
-    ),
+    startRecording: vi.fn<
+        (anchorBeat?: number) => Array<{ id: string; trackId: string; startBeat: number; endBeat: number }>
+    >((anchorBeat) => [{ id: 'clip-1', trackId: 'track-audio', startBeat: anchorBeat ?? 0, endBeat: anchorBeat ?? 0 }]),
     commitRecording: vi.fn(() => Promise.resolve()),
     discardRecording: vi.fn(),
     scheduleClick: vi.fn(),
     notifyUser: vi.fn(),
     getMixLatencySeconds: vi.fn(() => 0.015),
     transportState: { current: null as TransportState | null },
-    tracks: [{ id: 'track-audio', name: 'Audio 1', kind: 'audio' as const, armed: true, inputId: 'mic-1' as string | null }],
+    tracks: [{ id: 'track-audio', name: 'Audio 1', kind: 'audio' as const, armed: true, inputId: 'mic-1' }],
     audioClock: { currentTime: 0, sampleRate: 48_000, baseLatency: 0.01, outputLatency: 0.005 },
-    activeRecordingRef: { current: [] as string[], capturedRootIdentity: 'root-1' as string | null },
+    activeRecordingRef: { current: [] as string[], capturedRootIdentity: 'root-1' },
 }));
 
 vi.mock('#/infra/logger/appLogger', () => ({
@@ -96,10 +99,6 @@ vi.mock('../../ensureTrackStrips', () => ({
 }));
 vi.mock('../startPlayback', () => ({ startPlayback: mocks.startPlayback }));
 
-import { recordingLifecycle } from '../recordingLifecycle';
-import { stopActiveRecording } from '../stopActiveRecording';
-import { toggleRecording } from '../toggleRecording';
-
 describe('count-in pre-arming and non-stalling capture', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -157,7 +156,7 @@ describe('count-in pre-arming and non-stalling capture', () => {
         expect(mocks.startPlayback).toHaveBeenCalledOnce();
     });
 
-    it('does not stall startPlayback when input is still opening at count-in end, and places late audio with notification', async () => {
+    it('does not stall startPlayback when input opens late at count-in end and notifies user', async () => {
         const pendingStart = Promise.withResolvers<boolean>();
         let capturedTerminal: ((result: unknown) => void) | undefined;
         let capturedObserver: ((read: () => unknown) => void) | undefined;

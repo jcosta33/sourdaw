@@ -339,10 +339,7 @@ function admitAudioPunchTrack(phase: RecordingPhase, punchSession: PunchSession,
             punchSession.punchAnchorBeat,
             tick.current.tempo
         );
-        startFrame = Math.max(
-            0,
-            Math.round((tick.now + secondsToAnchor + admission.latencySeconds) * sampleRate)
-        );
+        startFrame = Math.max(0, Math.round((tick.now + secondsToAnchor + admission.latencySeconds) * sampleRate));
     }
     const recoveryMetadata = {
         projectId: getSettledProjectId() ?? null,
