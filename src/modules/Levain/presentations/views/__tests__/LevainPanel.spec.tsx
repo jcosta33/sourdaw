@@ -157,17 +157,17 @@ const LISTED_INSTRUMENTS = [
     ['viola', 'Violas'],
     ['cello', 'Cellos'],
     ['double-bass', 'Basses'],
-    ['trumpet', 'Trumpets'],
-    ['horn', 'Horns'],
-    ['trombone', 'Trombones'],
-    ['tuba', 'Tuba'],
-    ['flute', 'Flutes'],
     ['piccolo', 'Piccolo'],
+    ['flute', 'Flutes'],
     ['oboe', 'Oboes'],
     ['clarinet', 'Clarinets'],
     ['bassoon', 'Bassoons'],
-    ['timpani', 'Timpani'],
+    ['horn', 'Horns'],
+    ['trumpet', 'Trumpets'],
+    ['trombone', 'Trombones'],
+    ['tuba', 'Tuba'],
     ['glockenspiel', 'Glockenspiel'],
+    ['timpani', 'Timpani'],
     ['marimba', 'Marimba'],
 ] as const;
 
@@ -538,7 +538,8 @@ describe('LevainPanel', () => {
     it.each([
         ['violin-1', 'marimba', 'Marimba'],
         ['violin-2', 'violin-1', 'Solo Violin'],
-        ['trumpet', 'double-bass', 'Basses'],
+        ['trumpet', 'horn', 'Horns'],
+        ['piccolo', 'double-bass', 'Basses'],
     ] as const)('steps back from %s to %s', (instrumentId, previousId, previousName) => {
         panelState = stateFor(instrumentId);
         render(<LevainPanel deviceId="test-device" />);
@@ -563,14 +564,17 @@ describe('LevainPanel', () => {
     });
 
     it('lists the instruments with recordings by family, without Harp', () => {
-        render(<LevainPanel deviceId="test-device" />);
+        const { rerender } = render(<LevainPanel deviceId="test-device" />);
         const list = openInstrumentList();
 
         expect(instrumentRows(list).map((row) => row.textContent)).toEqual(LISTED_INSTRUMENTS.map(([, name]) => name));
-        for (const family of ['Strings', 'Brass', 'Woodwinds', 'Percussion']) {
+        for (const family of ['Strings', 'Woodwinds', 'Brass', 'Percussion']) {
             expect(within(list).getByRole('group', { name: family })).toBeInTheDocument();
         }
-        expect(within(list).getByText('17 instruments')).toBeInTheDocument();
+        expect(within(list).getByText('Samples: No bank')).toBeInTheDocument();
+        panelState = { ...panelState, loadedMicPositions: ['close'] };
+        rerender(<LevainPanel deviceId="test-device" />);
+        expect(within(list).getByText('Samples: Ready')).toBeInTheDocument();
         expect(within(list).queryByRole('button', { name: 'Harp' })).not.toBeInTheDocument();
 
         fireEvent.change(within(list).getByRole('searchbox', { name: 'Search Levain instruments' }), {
@@ -599,7 +603,7 @@ describe('LevainPanel', () => {
         fireEvent.click(within(families).getByRole('button', { name: 'Brass' }));
 
         expect(within(families).getByRole('button', { name: 'Brass' })).toHaveAttribute('aria-pressed', 'true');
-        expect(instrumentRows(list).map((row) => row.textContent)).toEqual(['Trumpets', 'Horns', 'Trombones', 'Tuba']);
+        expect(instrumentRows(list).map((row) => row.textContent)).toEqual(['Horns', 'Trumpets', 'Trombones', 'Tuba']);
         expect(loadInstrument).not.toHaveBeenCalled();
     });
 
