@@ -199,7 +199,7 @@ const readBoundedStreamText = async (stream: ReadableStream<Uint8Array>): Promis
     let totalBytes = 0;
 
     try {
-        while (true) {
+        for (;;) {
             const { done, value } = await reader.read();
             if (done) {
                 break;

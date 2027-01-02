@@ -34,13 +34,15 @@ vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
 }));
 
 vi.mock('../../../repositories/appUpdateDesktop', () => ({
-    appUpdateDesktop: () =>
-        runtimeState.isDesktop
-            ? {
-                  check: runtimeState.check,
-                  openReleasePage: runtimeState.openReleasePage,
-              }
-            : undefined,
+    appUpdateDesktop: () => {
+        if (!runtimeState.isDesktop) {
+            return undefined;
+        }
+        return {
+            check: runtimeState.check,
+            openReleasePage: runtimeState.openReleasePage,
+        };
+    },
 }));
 
 const sampleUpdate: SourdawAppUpdateCheckResult = {

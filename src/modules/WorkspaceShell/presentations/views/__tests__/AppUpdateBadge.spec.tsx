@@ -27,12 +27,12 @@ describe('AppUpdateBadge', () => {
     beforeEach(() => {
         mocks.openAppUpdateReleasePage.mockClear();
         appUpdateStore.set(defaultAppUpdateState);
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
     });
 
     afterEach(() => {
         appUpdateStore.set(defaultAppUpdateState);
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
     });
 
     it('renders nothing when no update is available', () => {

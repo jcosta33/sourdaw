@@ -28,14 +28,14 @@ describe('useAppUpdateCheck', () => {
         mocks.isDesktop = true;
         mocks.checkForAppUpdate.mockClear();
         preferencesStore.set({ ...defaultPreferences, checkForUpdatesAutomatically: false });
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         recordingStartStore.set(false);
     });
 
     afterEach(() => {
         vi.useRealTimers();
         preferencesStore.set(defaultPreferences);
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         recordingStartStore.set(false);
     });
 
@@ -72,7 +72,16 @@ describe('useAppUpdateCheck', () => {
         expect(mocks.checkForAppUpdate).not.toHaveBeenCalled();
         playing.unmount();
 
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set({ ...defaultTransportState, isRecording: true });
+
+        const recording = renderHook(() => useAppUpdateCheck());
+        act(() => {
+            vi.advanceTimersByTime(24 * 60 * 60 * 1000 + 10_000);
+        });
+        expect(mocks.checkForAppUpdate).not.toHaveBeenCalled();
+        recording.unmount();
+
+        transportStore.set(defaultTransportState);
         recordingStartStore.set(true);
 
         const countIn = renderHook(() => useAppUpdateCheck());

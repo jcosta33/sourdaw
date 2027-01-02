@@ -17,6 +17,7 @@
  *   audio) that are already the largest thing the shell moves.
  */
 import { isNativeMenuIntent, type NativeMenuIntent } from './applicationMenu.js';
+import { createAppUpdateBridge } from './appUpdateBridge.js';
 import {
     DIALOG_MESSAGE_CHANNEL,
     DIALOG_OPEN_CHANNEL,
@@ -56,7 +57,6 @@ import {
     type PluginFolderAddResult,
     type SourdawBridge,
 } from './channels.js';
-import { createAppUpdateBridge } from './appUpdateBridge.js';
 import { commandChannel, isExposedCommand } from './commands.js';
 import { createDiagnosticReportBridge } from './diagnosticReportBridge.js';
 import { createSafeStartBridge } from './safeStartBridge.js';

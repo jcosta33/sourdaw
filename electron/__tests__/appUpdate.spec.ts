@@ -221,11 +221,32 @@ describe('createAppUpdateChecker', () => {
     });
 
     it('rejects non-boolean draft/prerelease flags and oversized responses, and deduplicates concurrent checks', async () => {
-        const malformedFlags = createAppUpdateChecker({
+        const malformedDraft = createAppUpdateChecker({
             getCurrentVersion: () => '0.1.0',
             fetchImpl: () => jsonResponse(releasePayload({ draft: 'false' })),
         });
-        await expect(malformedFlags.check({ manual: true })).resolves.toEqual({ status: 'unavailable' });
+        await expect(malformedDraft.check({ manual: true })).resolves.toEqual({ status: 'unavailable' });
+
+        const malformedPrerelease = createAppUpdateChecker({
+            getCurrentVersion: () => '0.1.0',
+            fetchImpl: () => jsonResponse(releasePayload({ prerelease: 'false' })),
+        });
+        await expect(malformedPrerelease.check({ manual: true })).resolves.toEqual({ status: 'unavailable' });
+
+        const oversizedStream = createAppUpdateChecker({
+            getCurrentVersion: () => '0.1.0',
+            fetchImpl: async () => ({
+                ok: true,
+                status: 200,
+                body: new ReadableStream<Uint8Array>({
+                    start(controller) {
+                        controller.enqueue(new Uint8Array(MAX_UPDATE_RESPONSE_BYTES + 1));
+                        controller.close();
+                    },
+                }),
+            }),
+        });
+        await expect(oversizedStream.check({ manual: true })).resolves.toEqual({ status: 'unavailable' });
 
         const oversizedBody = createAppUpdateChecker({
             getCurrentVersion: () => '0.1.0',
@@ -262,7 +283,9 @@ describe('createAppUpdateChecker', () => {
         const first = checker.check({ manual: false });
         const second = checker.check({ manual: false });
         expect(second).toBe(first);
-        expect(concurrentFetch).toHaveBeenCalledTimes(1);
+        await vi.waitFor(() => {
+            expect(concurrentFetch).toHaveBeenCalledTimes(1);
+        });
         resolveFetch(await jsonResponse(releasePayload({ tag_name: 'v0.1.0' })));
         await expect(first).resolves.toEqual({ status: 'up-to-date', currentVersion: '0.1.0' });
     });
