@@ -11,6 +11,7 @@ export const GITHUB_RELEASES_API_URL = 'https://api.github.com/repos/jcosta33/so
 export const UPDATE_CHECK_MIN_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const UPDATE_CHECK_TIMEOUT_MS = 10_000;
 export const MAX_SUMMARY_LINES = 3;
+export const MAX_UPDATE_RESPONSE_BYTES = 256 * 1024;
 
 const MAX_SUMMARY_LINE_CHARS = 140;
 const MAX_FORMAT_NOTICE_CHARS = 180;
@@ -29,7 +30,10 @@ export type ParsedSemver = {
 export type UpdateFetchResponse = {
     readonly ok: boolean;
     readonly status: number;
-    readonly json: () => Promise<unknown>;
+    readonly headers?: { get(name: string): string | null };
+    readonly text?: () => Promise<string>;
+    readonly body?: ReadableStream<Uint8Array> | null;
+    readonly json?: () => Promise<unknown>;
 };
 
 export type UpdateFetch = (
@@ -37,6 +41,8 @@ export type UpdateFetch = (
     init?: {
         readonly method?: string;
         readonly headers?: Record<string, string>;
+        readonly credentials?: RequestCredentials;
+        readonly redirect?: RequestRedirect;
         readonly signal?: AbortSignal;
     }
 ) => Promise<UpdateFetchResponse>;
@@ -72,10 +78,7 @@ export const parseSemver = (raw: string): ParsedSemver | null => {
 export const isStrictlyNewerStableRelease = (currentVersion: string, candidateTag: string): boolean => {
     const current = parseSemver(currentVersion);
     const candidate = parseSemver(candidateTag);
-    if (current === null || candidate === null) {
-        return false;
-    }
-    if (candidate.prerelease !== null) {
+    if (current === null || candidate === null || candidate.prerelease !== null) {
         return false;
     }
     if (candidate.major !== current.major) {
@@ -174,11 +177,156 @@ export const createUpdateCheckStateFile = (
             }
             try {
                 await writeFile(filePath, JSON.stringify({ lastCheckedAt: timestampMs }), 'utf8');
-            } catch {
-                // Storage persistence is best-effort; an unwritable path must not block update checks.
+            } catch (error) {
+                console.warn('[appUpdate] Failed to write update check state file:', error);
             }
         },
     };
+};
+
+const exceedsDeclaredContentLength = (response: UpdateFetchResponse): boolean => {
+    const rawHeader = response.headers?.get('content-length');
+    if (rawHeader === null || rawHeader === undefined || rawHeader.trim().length === 0) {
+        return false;
+    }
+    const parsedLength = Number(rawHeader.trim());
+    return Number.isSafeInteger(parsedLength) && parsedLength > MAX_UPDATE_RESPONSE_BYTES;
+};
+
+const readBoundedStreamText = async (stream: ReadableStream<Uint8Array>): Promise<string | null> => {
+    const reader = stream.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) {
+                break;
+            }
+            totalBytes += value.byteLength;
+            if (totalBytes > MAX_UPDATE_RESPONSE_BYTES) {
+                try {
+                    await reader.cancel();
+                } catch (error) {
+                    console.debug('[appUpdate] Failed to cancel oversized response stream:', error);
+                }
+                return null;
+            }
+            chunks.push(value);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+
+    const combined = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+        combined.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return new TextDecoder().decode(combined);
+};
+
+const parseBoundedJsonResponse = async (
+    response: UpdateFetchResponse
+): Promise<{ readonly ok: true; readonly payload: unknown } | { readonly ok: false }> => {
+    if (exceedsDeclaredContentLength(response)) {
+        return { ok: false };
+    }
+    try {
+        if (response.body !== undefined && response.body !== null) {
+            const text = await readBoundedStreamText(response.body);
+            return text === null ? { ok: false } : { ok: true, payload: JSON.parse(text) };
+        }
+        if (typeof response.text === 'function') {
+            const text = await response.text();
+            if (Buffer.byteLength(text, 'utf8') > MAX_UPDATE_RESPONSE_BYTES) {
+                return { ok: false };
+            }
+            return { ok: true, payload: JSON.parse(text) };
+        }
+        if (typeof response.json === 'function') {
+            return { ok: true, payload: await response.json() };
+        }
+        return { ok: false };
+    } catch {
+        return { ok: false };
+    }
+};
+
+const extractPublishedAt = (rawPublishedAt: unknown): string | undefined => {
+    if (typeof rawPublishedAt !== 'string') {
+        return undefined;
+    }
+    const trimmed = rawPublishedAt.trim();
+    if (trimmed.length === 0 || Number.isNaN(Date.parse(trimmed))) {
+        return undefined;
+    }
+    return trimmed;
+};
+
+const evaluateReleasePayload = (payload: unknown, currentVersion: string): AppUpdateCheckResult => {
+    if (!isPlainRecord(payload)) {
+        return { status: 'unavailable' };
+    }
+    if (typeof payload.draft !== 'boolean' || typeof payload.prerelease !== 'boolean') {
+        return { status: 'unavailable' };
+    }
+    if (payload.draft || payload.prerelease || typeof payload.tag_name !== 'string') {
+        return { status: 'up-to-date', currentVersion };
+    }
+    if (!isOfficialReleaseUrl(payload.html_url)) {
+        return { status: 'unavailable' };
+    }
+    if (!isStrictlyNewerStableRelease(currentVersion, payload.tag_name)) {
+        return { status: 'up-to-date', currentVersion };
+    }
+
+    const { summaryLines, projectFormatNotice } = summarizeReleaseNotes(payload.body);
+    const publishedAt = extractPublishedAt(payload.published_at);
+    const result: {
+        status: 'update-available';
+        currentVersion: string;
+        latestVersion: string;
+        releaseUrl: string;
+        summaryLines: readonly string[];
+        projectFormatNotice?: string;
+        publishedAt?: string;
+    } = {
+        status: 'update-available',
+        currentVersion,
+        latestVersion: payload.tag_name.trim().replace(/^v/u, ''),
+        releaseUrl: payload.html_url,
+        summaryLines,
+    };
+    if (projectFormatNotice !== undefined) {
+        result.projectFormatNotice = projectFormatNotice;
+    }
+    if (publishedAt !== undefined) {
+        result.publishedAt = publishedAt;
+    }
+    return result;
+};
+
+const readEffectiveLastCheckedAt = async (
+    memoryLastCheckedAt: number | null,
+    readLastCheckedAt?: () => Promise<number | null>
+): Promise<number | null> => {
+    if (readLastCheckedAt === undefined) {
+        return memoryLastCheckedAt;
+    }
+    let persisted: number | null = null;
+    try {
+        const raw = await readLastCheckedAt();
+        persisted = isValidLastCheckedAt(raw) ? raw : null;
+    } catch {
+        persisted = null;
+    }
+    if (memoryLastCheckedAt === null) {
+        return persisted;
+    }
+    return persisted === null ? memoryLastCheckedAt : Math.max(memoryLastCheckedAt, persisted);
 };
 
 export const createAppUpdateChecker = ({
@@ -192,122 +340,78 @@ export const createAppUpdateChecker = ({
     readonly check: (options?: AppUpdateCheckOptions) => Promise<AppUpdateCheckResult>;
 } => {
     let memoryLastCheckedAt: number | null = null;
-
-    const resolveLastCheckedAt = async (): Promise<number | null> => {
-        if (readLastCheckedAt === undefined) {
-            return memoryLastCheckedAt;
-        }
-        let persisted: number | null = null;
-        try {
-            const raw = await readLastCheckedAt();
-            persisted = isValidLastCheckedAt(raw) ? raw : null;
-        } catch {
-            persisted = null;
-        }
-        if (memoryLastCheckedAt === null) {
-            return persisted;
-        }
-        if (persisted === null) {
-            return memoryLastCheckedAt;
-        }
-        return Math.max(memoryLastCheckedAt, persisted);
-    };
+    let inFlightCheck: Promise<AppUpdateCheckResult> | null = null;
 
     const recordLastCheckedAt = async (timestampMs: number): Promise<void> => {
         memoryLastCheckedAt = timestampMs;
         if (writeLastCheckedAt !== undefined) {
             try {
                 await writeLastCheckedAt(timestampMs);
-            } catch {
-                // Ignore storage write errors so the check result is still returned.
+            } catch (error) {
+                console.warn('[appUpdate] Failed to persist update check timestamp:', error);
+            }
+        }
+    };
+
+    const runCheck = async (manual: boolean): Promise<AppUpdateCheckResult> => {
+        const currentVersion = getCurrentVersion();
+        if (parseSemver(currentVersion) === null) {
+            return { status: 'up-to-date', currentVersion };
+        }
+
+        if (!manual) {
+            const lastCheckedAt = await readEffectiveLastCheckedAt(memoryLastCheckedAt, readLastCheckedAt);
+            const currentNow = now();
+            if (
+                lastCheckedAt !== null &&
+                currentNow >= lastCheckedAt &&
+                currentNow - lastCheckedAt < UPDATE_CHECK_MIN_INTERVAL_MS
+            ) {
+                return { status: 'throttled' };
+            }
+        }
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        let recordedAttempt = false;
+
+        try {
+            const response = await fetchImpl(GITHUB_RELEASES_API_URL, {
+                method: 'GET',
+                headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Sourdaw' },
+                credentials: 'omit',
+                redirect: 'error',
+                signal: controller.signal,
+            });
+            if (!manual || response.status === 200 || response.status === 403 || response.status === 429) {
+                recordedAttempt = true;
+                await recordLastCheckedAt(now());
+            }
+            if (!response.ok || response.status !== 200) {
+                return { status: 'unavailable' };
+            }
+            const parsed = await parseBoundedJsonResponse(response);
+            return parsed.ok ? evaluateReleasePayload(parsed.payload, currentVersion) : { status: 'unavailable' };
+        } catch {
+            return { status: 'unavailable' };
+        } finally {
+            clearTimeout(timer);
+            if (!manual && !recordedAttempt) {
+                await recordLastCheckedAt(now());
             }
         }
     };
 
     return {
-        check: async (options = {}): Promise<AppUpdateCheckResult> => {
-            const manual = options.manual === true;
-            const currentVersion = getCurrentVersion();
-            if (parseSemver(currentVersion) === null) {
-                return { status: 'up-to-date', currentVersion };
+        check: (options = {}): Promise<AppUpdateCheckResult> => {
+            if (inFlightCheck !== null) {
+                return inFlightCheck;
             }
-
-            if (!manual) {
-                const lastCheckedAt = await resolveLastCheckedAt();
-                const currentNow = now();
-                if (
-                    lastCheckedAt !== null &&
-                    currentNow >= lastCheckedAt &&
-                    currentNow - lastCheckedAt < UPDATE_CHECK_MIN_INTERVAL_MS
-                ) {
-                    return { status: 'throttled' };
-                }
-            }
-
-            const controller = new AbortController();
-            const timer = setTimeout(() => {
-                controller.abort();
-            }, timeoutMs);
-
-            try {
-                const response = await fetchImpl(GITHUB_RELEASES_API_URL, {
-                    method: 'GET',
-                    headers: {
-                        Accept: 'application/vnd.github+json',
-                        'User-Agent': 'Sourdaw',
-                    },
-                    signal: controller.signal,
-                });
-
-                if (response.status === 200 || response.status === 403 || response.status === 429) {
-                    await recordLastCheckedAt(now());
-                }
-
-                if (!response.ok || response.status !== 200) {
-                    return { status: 'unavailable' };
-                }
-
-                const payload: unknown = await response.json();
-                if (!isPlainRecord(payload)) {
-                    return { status: 'unavailable' };
-                }
-
-                if (payload.draft === true || payload.prerelease === true || typeof payload.tag_name !== 'string') {
-                    return { status: 'up-to-date', currentVersion };
-                }
-
-                if (!isOfficialReleaseUrl(payload.html_url)) {
-                    return { status: 'unavailable' };
-                }
-
-                if (!isStrictlyNewerStableRelease(currentVersion, payload.tag_name)) {
-                    return { status: 'up-to-date', currentVersion };
-                }
-
-                const { summaryLines, projectFormatNotice } = summarizeReleaseNotes(payload.body);
-                const rawPublishedAt = payload.published_at;
-                const publishedAt =
-                    typeof rawPublishedAt === 'string' &&
-                    rawPublishedAt.trim().length > 0 &&
-                    !Number.isNaN(Date.parse(rawPublishedAt))
-                        ? rawPublishedAt.trim()
-                        : undefined;
-                const latestVersion = payload.tag_name.trim().replace(/^v/u, '');
-
-                return {
-                    status: 'update-available',
-                    currentVersion,
-                    latestVersion,
-                    releaseUrl: payload.html_url,
-                    summaryLines,
-                    ...(projectFormatNotice !== undefined ? { projectFormatNotice } : {}),
-                    ...(publishedAt !== undefined ? { publishedAt } : {}),
-                };
-            } catch {
-                return { status: 'unavailable' };
-            } finally {
-                clearTimeout(timer);
-            }
+            const pending = runCheck(options.manual === true).finally(() => {
+                inFlightCheck = null;
+            });
+            inFlightCheck = pending;
+            return pending;
         },
     };
 };

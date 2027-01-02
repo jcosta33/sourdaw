@@ -56,8 +56,8 @@ import {
     type PluginFolderAddResult,
     type SourdawBridge,
 } from './channels.js';
-import { commandChannel, isExposedCommand } from './commands.js';
 import { createAppUpdateBridge } from './appUpdateBridge.js';
+import { commandChannel, isExposedCommand } from './commands.js';
 import { createDiagnosticReportBridge } from './diagnosticReportBridge.js';
 import { createSafeStartBridge } from './safeStartBridge.js';
 

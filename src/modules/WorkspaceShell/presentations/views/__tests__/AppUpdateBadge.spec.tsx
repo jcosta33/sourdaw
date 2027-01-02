@@ -92,4 +92,24 @@ describe('AppUpdateBadge', () => {
         expect(appUpdateStore.value?.dismissedVersion).toBe('0.2.0');
         expect(screen.queryByTestId('status-app-update')).not.toBeInTheDocument();
     });
+
+    it('unmounts an open popover during playback and keeps it closed when playback stops', () => {
+        appUpdateStore.set({ checking: false, update: sampleNotice, dismissedVersion: null });
+        render(<AppUpdateBadge />);
+
+        fireEvent.click(screen.getByTestId('status-app-update'));
+        expect(screen.getByRole('dialog', { name: 'Update available' })).toBeInTheDocument();
+
+        act(() => {
+            transportStore.set({ ...defaultTransportState, isPlaying: true });
+        });
+        expect(screen.queryByRole('dialog', { name: 'Update available' })).not.toBeInTheDocument();
+        expect(screen.queryByTestId('status-app-update')).not.toBeInTheDocument();
+
+        act(() => {
+            transportStore.set({ ...defaultTransportState, isPlaying: false });
+        });
+        expect(screen.getByTestId('status-app-update')).toBeInTheDocument();
+        expect(screen.queryByRole('dialog', { name: 'Update available' })).not.toBeInTheDocument();
+    });
 });

@@ -163,4 +163,33 @@ describe('checkForAppUpdate', () => {
         expect(appUpdateStore.value?.checking).toBe(false);
         expect(notifyUser).not.toHaveBeenCalled();
     });
+
+    it('deduplicates overlapping calls while checking and handles rejected bridge calls cleanly', async () => {
+        let resolveCheck!: (value: SourdawAppUpdateCheckResult) => void;
+        runtimeState.check.mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    resolveCheck = resolve;
+                })
+        );
+
+        const first = checkForAppUpdate({ manual: true });
+        await expect(checkForAppUpdate({ manual: true })).resolves.toEqual({ status: 'throttled' });
+        expect(runtimeState.check).toHaveBeenCalledTimes(1);
+
+        resolveCheck({ status: 'up-to-date', currentVersion: '0.1.0' });
+        await expect(first).resolves.toEqual({ status: 'up-to-date', currentVersion: '0.1.0' });
+        expect(appUpdateStore.value?.checking).toBe(false);
+
+        vi.mocked(notifyUser).mockReset();
+        runtimeState.check.mockRejectedValueOnce(new Error('ipc failed'));
+        await expect(checkForAppUpdate({ manual: false })).resolves.toEqual({ status: 'unavailable' });
+        expect(appUpdateStore.value?.checking).toBe(false);
+        expect(notifyUser).not.toHaveBeenCalled();
+
+        runtimeState.check.mockRejectedValueOnce(new Error('ipc failed'));
+        await expect(checkForAppUpdate({ manual: true })).resolves.toEqual({ status: 'unavailable' });
+        expect(appUpdateStore.value?.checking).toBe(false);
+        expect(notifyUser).toHaveBeenCalledWith('Could not check for updates right now.', 'info');
+    });
 });

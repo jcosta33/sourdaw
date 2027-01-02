@@ -1,5 +1,7 @@
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { defaultPreferences } from '#/modules/Preferences/useCases';
+import { readLoopStationNativeLoopBusy } from '#/modules/SessionLauncher/stores';
+import { recordingStartStore } from '#/modules/Transport/stores';
 import { getTransportState } from '#/modules/Transport/useCases';
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -11,10 +13,78 @@ type CheckForAppUpdateInput = {
     readonly manual?: boolean;
 };
 
-const isTransportBusy = (): boolean => {
+type UpdateAvailableResult = Extract<SourdawAppUpdateCheckResult, { readonly status: 'update-available' }>;
+
+function isTransportBusy(): boolean {
     const transport = getTransportState();
-    return Boolean(transport?.isPlaying || transport?.isRecording);
-};
+    return (
+        Boolean(transport?.isPlaying || transport?.isRecording) ||
+        recordingStartStore.value === true ||
+        readLoopStationNativeLoopBusy()
+    );
+}
+
+function buildUpdateNotice(result: UpdateAvailableResult): SourdawAppUpdateNotice {
+    const notice: {
+        currentVersion: string;
+        latestVersion: string;
+        releaseUrl: string;
+        summaryLines: readonly string[];
+        projectFormatNotice?: string;
+        publishedAt?: string;
+    } = {
+        currentVersion: result.currentVersion,
+        latestVersion: result.latestVersion,
+        releaseUrl: result.releaseUrl,
+        summaryLines: result.summaryLines,
+    };
+    if (result.projectFormatNotice !== undefined) {
+        notice.projectFormatNotice = result.projectFormatNotice;
+    }
+    if (result.publishedAt !== undefined) {
+        notice.publishedAt = result.publishedAt;
+    }
+    return notice;
+}
+
+function notifyManualUnavailable(manual: boolean): void {
+    if (manual && !isTransportBusy()) {
+        notifyUser('Could not check for updates right now.', 'info');
+    }
+}
+
+function applyUpdateCheckResult(result: SourdawAppUpdateCheckResult, manual: boolean): void {
+    const latestState = appUpdateStore.value ?? defaultAppUpdateState;
+
+    if (result.status === 'update-available') {
+        appUpdateStore.set({
+            checking: false,
+            update: buildUpdateNotice(result),
+            dismissedVersion: manual ? null : latestState.dismissedVersion,
+        });
+        return;
+    }
+
+    if (result.status === 'up-to-date') {
+        appUpdateStore.set({
+            ...latestState,
+            checking: false,
+            update: null,
+        });
+        if (manual && !isTransportBusy()) {
+            notifyUser(`Sourdaw is up to date (v${result.currentVersion}).`, 'info');
+        }
+        return;
+    }
+
+    appUpdateStore.set({
+        ...latestState,
+        checking: false,
+    });
+    if (result.status === 'unavailable') {
+        notifyManualUnavailable(manual);
+    }
+}
 
 export async function checkForAppUpdate({
     manual = false,
@@ -42,56 +112,12 @@ export async function checkForAppUpdate({
 
     try {
         const result = await bridge.check({ manual });
-        const latestState = appUpdateStore.value ?? defaultAppUpdateState;
-
-        if (result.status === 'update-available') {
-            const notice: SourdawAppUpdateNotice = {
-                currentVersion: result.currentVersion,
-                latestVersion: result.latestVersion,
-                releaseUrl: result.releaseUrl,
-                summaryLines: result.summaryLines,
-                ...(result.projectFormatNotice !== undefined
-                    ? { projectFormatNotice: result.projectFormatNotice }
-                    : {}),
-                ...(result.publishedAt !== undefined ? { publishedAt: result.publishedAt } : {}),
-            };
-            appUpdateStore.set({
-                checking: false,
-                update: notice,
-                dismissedVersion: manual ? null : latestState.dismissedVersion,
-            });
-            return result;
-        }
-
-        if (result.status === 'up-to-date') {
-            appUpdateStore.set({
-                ...latestState,
-                checking: false,
-                update: null,
-            });
-            if (manual && !isTransportBusy()) {
-                notifyUser(`Sourdaw is up to date (v${result.currentVersion}).`, 'info');
-            }
-            return result;
-        }
-
-        appUpdateStore.set({
-            ...latestState,
-            checking: false,
-        });
-        if (result.status === 'unavailable' && manual && !isTransportBusy()) {
-            notifyUser('Could not check for updates right now.', 'info');
-        }
+        applyUpdateCheckResult(result, manual);
         return result;
     } catch {
         const latestState = appUpdateStore.value ?? defaultAppUpdateState;
-        appUpdateStore.set({
-            ...latestState,
-            checking: false,
-        });
-        if (manual && !isTransportBusy()) {
-            notifyUser('Could not check for updates right now.', 'info');
-        }
+        appUpdateStore.set({ ...latestState, checking: false });
+        notifyManualUnavailable(manual);
         return { status: 'unavailable' };
     }
 }

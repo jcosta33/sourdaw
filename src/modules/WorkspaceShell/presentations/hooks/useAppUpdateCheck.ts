@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { defaultPreferences } from '#/modules/Preferences/useCases';
-import { transportStore } from '#/modules/Transport/stores';
+import { recordingStartStore, transportStore } from '#/modules/Transport/stores';
 import { defaultTransportState } from '#/modules/Transport/useCases';
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
 
@@ -21,9 +21,10 @@ export function useAppUpdateCheck(): void {
         const current = transport ?? defaultTransportState;
         return current.isPlaying || current.isRecording;
     });
+    const recordingStarting = useStoreSelector(recordingStartStore, (active) => active === true);
 
     useEffect(() => {
-        if (!isDesktopRuntime() || !autoCheckEnabled || transportBusy) {
+        if (!isDesktopRuntime() || !autoCheckEnabled || transportBusy || recordingStarting) {
             return undefined;
         }
         const initialTimer = setTimeout(() => {
@@ -37,5 +38,5 @@ export function useAppUpdateCheck(): void {
             clearTimeout(initialTimer);
             clearInterval(intervalTimer);
         };
-    }, [autoCheckEnabled, transportBusy]);
+    }, [autoCheckEnabled, recordingStarting, transportBusy]);
 }

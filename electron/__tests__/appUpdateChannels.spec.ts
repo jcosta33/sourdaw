@@ -104,9 +104,11 @@ describe('appUpdateChannels and bridge', () => {
     });
 
     it('rejects malformed check options and malformed bridge payloads', async () => {
-        const { handlers } = setup();
+        const { handlers, bridge } = setup();
         expect(() => handlers.get(APP_UPDATE_CHECK_CHANNEL)?.(APP_FRAME, 'bad')).toThrow(TypeError);
         expect(() => handlers.get(APP_UPDATE_CHECK_CHANNEL)?.(APP_FRAME, { manual: 'yes' })).toThrow(TypeError);
+        await expect(bridge.check('bad' as unknown as { manual?: boolean })).rejects.toThrow(TypeError);
+        await expect(bridge.check({ manual: 'yes' as unknown as boolean })).rejects.toThrow(TypeError);
 
         const badPayloadBridge = createAppUpdateBridge({
             invoke: async () => ({

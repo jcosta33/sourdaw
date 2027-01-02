@@ -32,8 +32,8 @@ import { stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { isDeviceEditorControlTarget } from '#/utils/UI/isDeviceEditorControlTarget';
 
-import { openAllProjectsDialog } from '../../useCases/dialogs/openAllProjectsDialog';
 import { checkForAppUpdate } from '../../useCases/appUpdate/checkForAppUpdate';
+import { openAllProjectsDialog } from '../../useCases/dialogs/openAllProjectsDialog';
 import { openDiagnosticReportDialog } from '../../useCases/dialogs/openDiagnosticReportDialog';
 import { openExportDialog } from '../../useCases/dialogs/openExportDialog';
 import { openPreferencesDialog } from '../../useCases/dialogs/openPreferencesDialog';

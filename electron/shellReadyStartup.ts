@@ -250,7 +250,7 @@ const registerShellIpcChannels = (
         const userDataDir = safeGetPath('userData');
         const stateFile = userDataDir !== undefined ? createUpdateCheckStateFile(userDataDir) : undefined;
         const fetchImpl: UpdateFetch =
-            typeof net?.fetch === 'function' ? (url, init) => net.fetch(url, init) : globalThis.fetch;
+            typeof Reflect.get(net, 'fetch') === 'function' ? (url, init) => net.fetch(url, init) : globalThis.fetch;
         const checker = createAppUpdateChecker({
             getCurrentVersion: safeAppVersion,
             fetchImpl,

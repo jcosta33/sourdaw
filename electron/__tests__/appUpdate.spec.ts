@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
     GITHUB_RELEASES_API_URL,
+    MAX_UPDATE_RESPONSE_BYTES,
     OFFICIAL_RELEASES_URL_PREFIX,
     UPDATE_CHECK_MIN_INTERVAL_MS,
     createAppUpdateChecker,
@@ -79,6 +80,11 @@ describe('isOfficialReleaseUrl', () => {
         expect(isOfficialReleaseUrl('javascript:alert(1)')).toBe(false);
         expect(isOfficialReleaseUrl('https://github.com/jcosta33/sourdaw/releases/')).toBe(false);
         expect(isOfficialReleaseUrl('https://github.com/jcosta33/sourdaw/releases/../issues')).toBe(false);
+        expect(isOfficialReleaseUrl('https://github.com/jcosta33/sourdaw/releases/%2e%2e%2fissues')).toBe(false);
+        expect(isOfficialReleaseUrl('https://github.com/jcosta33/sourdaw/releases/tag/v0.2.0\n')).toBe(false);
+        expect(isOfficialReleaseUrl('https://github.com/jcosta33/sourdaw/releases/tag\\v0.2.0')).toBe(false);
+        expect(isOfficialReleaseUrl('https://github.com/jcosta33/sourdaw/releases/tag/v0.2.0?foo=bar')).toBe(false);
+        expect(isOfficialReleaseUrl('https://github.com/jcosta33/sourdaw/releases/tag/v0.2.0#section')).toBe(false);
         expect(isOfficialReleaseUrl(null)).toBe(false);
     });
 });
@@ -129,6 +135,8 @@ describe('createAppUpdateChecker', () => {
         const [url, init] = fetchImpl.mock.calls[0]!;
         expect(url).toBe(GITHUB_RELEASES_API_URL);
         expect(init?.method).toBe('GET');
+        expect(init?.credentials).toBe('omit');
+        expect(init?.redirect).toBe('error');
         expect(init?.headers).toEqual({
             Accept: 'application/vnd.github+json',
             'User-Agent': 'Sourdaw',
@@ -183,12 +191,19 @@ describe('createAppUpdateChecker', () => {
     });
 
     it('ignores prerelease, draft, and non-semver current builds without offering updates', async () => {
-        const fetchImpl = vi.fn<UpdateFetch>(() => jsonResponse(releasePayload({ prerelease: true })));
+        const fetchImpl = vi
+            .fn<UpdateFetch>()
+            .mockImplementationOnce(() => jsonResponse(releasePayload({ prerelease: true })))
+            .mockImplementationOnce(() => jsonResponse(releasePayload({ draft: true })));
         const checker = createAppUpdateChecker({
             getCurrentVersion: () => '0.1.0',
             fetchImpl,
         });
 
+        await expect(checker.check({ manual: true })).resolves.toEqual({
+            status: 'up-to-date',
+            currentVersion: '0.1.0',
+        });
         await expect(checker.check({ manual: true })).resolves.toEqual({
             status: 'up-to-date',
             currentVersion: '0.1.0',
@@ -202,6 +217,72 @@ describe('createAppUpdateChecker', () => {
             status: 'up-to-date',
             currentVersion: 'unknown',
         });
+        expect(fetchImpl).toHaveBeenCalledTimes(2);
+    });
+
+    it('rejects non-boolean draft/prerelease flags and oversized responses, and deduplicates concurrent checks', async () => {
+        const malformedFlags = createAppUpdateChecker({
+            getCurrentVersion: () => '0.1.0',
+            fetchImpl: () => jsonResponse(releasePayload({ draft: 'false' })),
+        });
+        await expect(malformedFlags.check({ manual: true })).resolves.toEqual({ status: 'unavailable' });
+
+        const oversizedBody = createAppUpdateChecker({
+            getCurrentVersion: () => '0.1.0',
+            fetchImpl: async () => ({
+                ok: true,
+                status: 200,
+                text: async () => JSON.stringify(releasePayload({ body: 'x'.repeat(MAX_UPDATE_RESPONSE_BYTES + 1) })),
+            }),
+        });
+        await expect(oversizedBody.check({ manual: true })).resolves.toEqual({ status: 'unavailable' });
+
+        const oversizedHeader = createAppUpdateChecker({
+            getCurrentVersion: () => '0.1.0',
+            fetchImpl: async () => ({
+                ok: true,
+                status: 200,
+                headers: new Headers({ 'content-length': String(MAX_UPDATE_RESPONSE_BYTES + 1) }),
+                json: async () => releasePayload(),
+            }),
+        });
+        await expect(oversizedHeader.check({ manual: true })).resolves.toEqual({ status: 'unavailable' });
+
+        let resolveFetch!: (value: Awaited<ReturnType<UpdateFetch>>) => void;
+        const concurrentFetch = vi.fn<UpdateFetch>(
+            () =>
+                new Promise((resolve) => {
+                    resolveFetch = resolve;
+                })
+        );
+        const checker = createAppUpdateChecker({
+            getCurrentVersion: () => '0.1.0',
+            fetchImpl: concurrentFetch,
+        });
+        const first = checker.check({ manual: false });
+        const second = checker.check({ manual: false });
+        expect(second).toBe(first);
+        expect(concurrentFetch).toHaveBeenCalledTimes(1);
+        resolveFetch(await jsonResponse(releasePayload({ tag_name: 'v0.1.0' })));
+        await expect(first).resolves.toEqual({ status: 'up-to-date', currentVersion: '0.1.0' });
+    });
+
+    it('throttles automatic checks for 24h even after network failures', async () => {
+        let currentTime = 1_700_000_000_000;
+        const fetchImpl = vi.fn<UpdateFetch>(() => Promise.reject(new Error('offline')));
+        const writeLastCheckedAt = vi.fn(async () => undefined);
+        const checker = createAppUpdateChecker({
+            getCurrentVersion: () => '0.1.0',
+            fetchImpl,
+            now: () => currentTime,
+            writeLastCheckedAt,
+        });
+
+        await expect(checker.check({ manual: false })).resolves.toEqual({ status: 'unavailable' });
+        expect(writeLastCheckedAt).toHaveBeenCalledWith(currentTime);
+
+        currentTime += 60_000;
+        await expect(checker.check({ manual: false })).resolves.toEqual({ status: 'throttled' });
         expect(fetchImpl).toHaveBeenCalledTimes(1);
     });
 
