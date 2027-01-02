@@ -10063,14 +10063,6 @@
             "count": 1
         }
     },
-    "src/modules/DawInterchange/useCases/serializeProjectXml.ts": {
-        "sourdaw-craft/no-long-array-chain": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
-        }
-    },
     "src/modules/ElasticAudio/presentations/views/__tests__/ElasticEditorPanel.spec.tsx": {
         "vitest/no-conditional-expect": {
             "count": 13

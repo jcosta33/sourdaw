@@ -43,6 +43,7 @@ describe('handleExportDawProject — unbundled audio (audit M-263)', () => {
             bytes: new Uint8Array([1, 2, 3]),
             fileName: 'Song.dawproject',
             missingAudioCount: 2,
+            omittedFeatures: [],
         });
 
         await handleExportDawProject.execute({ type: 'exportDawProject' });
@@ -59,6 +60,7 @@ describe('handleExportDawProject — unbundled audio (audit M-263)', () => {
             bytes: new Uint8Array([1, 2, 3]),
             fileName: 'Song.dawproject',
             missingAudioCount: 0,
+            omittedFeatures: [],
         });
 
         await handleExportDawProject.execute({ type: 'exportDawProject' });
@@ -73,6 +75,7 @@ describe('handleExportDawProject — unbundled audio (audit M-263)', () => {
             bytes: new Uint8Array([1, 2, 3]),
             fileName: 'Song.dawproject',
             missingAudioCount: 2,
+            omittedFeatures: ['automation', 'sends'],
         });
         vi.stubGlobal('showSaveFilePicker', vi.fn().mockRejectedValue(new DOMException('Cancelled', 'AbortError')));
 
@@ -80,5 +83,21 @@ describe('handleExportDawProject — unbundled audio (audit M-263)', () => {
 
         expect(mocks.notifyUser).not.toHaveBeenCalled();
         expect(mocks.logError).not.toHaveBeenCalled();
+    });
+
+    it('warns the user with omitted feature names when omittedFeatures is non-empty', async () => {
+        mocks.exportDawProject.mockResolvedValue({
+            bytes: new Uint8Array([1, 2, 3]),
+            fileName: 'Song.dawproject',
+            missingAudioCount: 0,
+            omittedFeatures: ['automation', 'sends', 'clip fades'],
+        });
+
+        await handleExportDawProject.execute({ type: 'exportDawProject' });
+
+        expect(notificationsOfSeverity('warning')).toEqual([
+            'Not included in DAWproject export: automation, sends, clip fades.',
+        ]);
+        expect(notificationsOfSeverity('success')).toEqual(['Exported Song.dawproject']);
     });
 });

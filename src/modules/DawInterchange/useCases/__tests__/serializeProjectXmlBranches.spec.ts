@@ -128,10 +128,13 @@ describe('serializeProjectXml — contentTypeForKind', () => {
         expect(xml).toContain('contentType="notes"');
     });
 
-    it('maps master tracks to contentType="mix"', () => {
+    it('maps master tracks to contentType="audio" with channel role="master"', () => {
         const project = buildProject([buildTrack({ id: 'master-t', kind: 'master' })]);
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
-        expect(xml).toContain('contentType="mix"');
+        expect(xml).toContain('contentType="audio"');
+        expect(xml).toContain('role="master"');
+        expect(xml).not.toContain('contentType="mix"');
+        expect(xml).not.toContain('type="masterChannel"');
     });
 
     it('maps bus tracks to contentType="audio"', () => {
@@ -151,13 +154,13 @@ describe('serializeProjectXml — formatNumber', () => {
     it('serializes integer tempo without decimal point', () => {
         const project = buildProject([], {});
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
-        expect(xml).toContain('<Tempo value="120"/>');
+        expect(xml).toContain('<Tempo value="120" unit="bpm"/>');
     });
 
     it('serializes NaN tempo as "0"', () => {
         const project = buildProject([], { transport: { ...buildProject([]).transport, tempo: Number.NaN } });
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
-        expect(xml).toContain('<Tempo value="0"/>');
+        expect(xml).toContain('<Tempo value="0" unit="bpm"/>');
     });
 
     it('serializes Infinity tempo as "0"', () => {
@@ -165,13 +168,13 @@ describe('serializeProjectXml — formatNumber', () => {
             transport: { ...buildProject([]).transport, tempo: Number.POSITIVE_INFINITY },
         });
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
-        expect(xml).toContain('<Tempo value="0"/>');
+        expect(xml).toContain('<Tempo value="0" unit="bpm"/>');
     });
 
     it('serializes fractional tempo with up to 6 decimal places', () => {
         const project = buildProject([], { transport: { ...buildProject([]).transport, tempo: 128.5 } });
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
-        expect(xml).toContain('<Tempo value="128.5"/>');
+        expect(xml).toContain('<Tempo value="128.5" unit="bpm"/>');
     });
 });
 
@@ -179,43 +182,45 @@ describe('serializeProjectXml — channel gain/pan clamping', () => {
     it('clamps gain above the fader ceiling down to it', () => {
         const project = buildProject([buildTrack({ gain: 5 })]);
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
-        expect(xml).toContain(`<Volume value="${String(Math.round(FADER_MAX_GAIN * 1_000_000) / 1_000_000)}"/>`);
+        expect(xml).toContain(
+            `<Volume value="${String(Math.round(FADER_MAX_GAIN * 1_000_000) / 1_000_000)}" unit="linear"/>`
+        );
     });
 
     it('carries a gain above unity through unflattened', () => {
         const project = buildProject([buildTrack({ gain: 1.5 })]);
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
-        expect(xml).toContain('<Volume value="1.5"/>');
+        expect(xml).toContain('<Volume value="1.5" unit="linear"/>');
     });
 
     it('clamps negative gain to 0', () => {
         const project = buildProject([buildTrack({ gain: -0.5 })]);
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
-        expect(xml).toContain('<Volume value="0"/>');
+        expect(xml).toContain('<Volume value="0" unit="linear"/>');
     });
 
     it('normalizes pan=-1 to 0.0 (full left)', () => {
         const project = buildProject([buildTrack({ pan: -1 })]);
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
-        expect(xml).toContain('<Pan value="0"/>');
+        expect(xml).toContain('<Pan value="0" unit="normalized"/>');
     });
 
     it('normalizes pan=0 to 0.5 (center)', () => {
         const project = buildProject([buildTrack({ pan: 0 })]);
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
-        expect(xml).toContain('<Pan value="0.5"/>');
+        expect(xml).toContain('<Pan value="0.5" unit="normalized"/>');
     });
 
     it('normalizes pan=1 to 1.0 (full right)', () => {
         const project = buildProject([buildTrack({ pan: 1 })]);
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
-        expect(xml).toContain('<Pan value="1"/>');
+        expect(xml).toContain('<Pan value="1" unit="normalized"/>');
     });
 
     it('clamps pan > 1 to 1.0 before normalizing', () => {
         const project = buildProject([buildTrack({ pan: 3 })]);
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
-        expect(xml).toContain('<Pan value="1"/>');
+        expect(xml).toContain('<Pan value="1" unit="normalized"/>');
     });
 });
 
@@ -346,10 +351,11 @@ describe('serializeProjectXml — tempo map with changes', () => {
             },
         };
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
+        expect(xml).toContain('<TempoAutomation timeUnit="beats" unit="bpm">');
+        expect(xml).toContain('<Target/>');
         expect(xml).toContain('time="0" value="120"');
         expect(xml).toContain('time="8" value="140"');
-        // The fallback single-point line (time="0" value=<transport.tempo>) should not appear.
-        expect(xml).not.toContain('value="120"/>\n            </Points>');
+        expect(xml).not.toContain('<Points');
     });
 });
 
