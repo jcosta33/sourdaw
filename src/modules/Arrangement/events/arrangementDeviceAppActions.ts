@@ -253,6 +253,13 @@ export type ArrangementDeviceAppAction =
                   sourceChannel: 'left' | 'right';
                   portId: number;
               };
+              vst3Detector?: {
+                  pluginId: string;
+                  /** The loaded VST3 class's own ID, which the plug-in registry reports separately from its key. */
+                  descriptorId: string;
+                  sourceChannel: 'left' | 'right';
+                  portName: string;
+              };
           };
       }
     | {
@@ -271,6 +278,13 @@ export type ArrangementDeviceAppAction =
                   descriptorId: string;
                   sourceChannel: 'left' | 'right';
                   portId: number;
+              };
+              vst3Detector?: {
+                  pluginId: string;
+                  /** The loaded VST3 class's own ID, which the plug-in registry reports separately from its key. */
+                  descriptorId: string;
+                  sourceChannel: 'left' | 'right';
+                  portName: string;
               };
           };
       };

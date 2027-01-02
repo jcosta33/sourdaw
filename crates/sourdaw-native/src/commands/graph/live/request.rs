@@ -1,6 +1,7 @@
 use super::super::mapping::{
     grand_boule_preview_addresses, is_clap_aux_return_edit, parse_batch,
-    project_clap_detector_target, resolve_live_clap_return, result_json, validate_correlation,
+    project_clap_detector_target, project_vst3_detector_target, resolve_live_clap_return,
+    result_json, validate_correlation,
 };
 use super::super::registry::GraphRegistry;
 use super::super::wire::{
@@ -32,6 +33,11 @@ pub(in crate::commands::graph) fn parse_request(batch: Value) -> Result<LiveRequ
     let project_clap_target = batch.commands.iter().find_map(project_clap_detector_target);
     if project_clap_target.is_some() && (batch.commands.len() != 1 || batch.replace_topology) {
         return Err(GraphRefusal::ProjectClapDetectorStandalone.to_string());
+    }
+
+    let project_vst3_target = batch.commands.iter().find_map(project_vst3_detector_target);
+    if project_vst3_target.is_some() && (batch.commands.len() != 1 || batch.replace_topology) {
+        return Err(GraphRefusal::DetectorVst3Standalone.to_string());
     }
 
     let has_aux_edit = batch.commands.iter().any(is_clap_aux_return_edit);
@@ -80,6 +86,7 @@ pub(in crate::commands::graph) fn check_transport_rules(
     has_detector_edit: bool,
     has_aux_edit: bool,
     project_clap_target: Option<&ClapDetectorTargetPayload>,
+    project_vst3_target: Option<&Vst3DetectorTargetPayload>,
     baseline_fence: u64,
 ) -> Result<(), Result<Value, GraphRefusal>> {
     // This snapshot pairs stopped state with the fence that published it.
@@ -89,6 +96,9 @@ pub(in crate::commands::graph) fn check_transport_rules(
         if position.playing
             || position.batches_applied != baseline_fence
             || project_clap_target
+                .and_then(|target| target.project_endpoint.as_ref())
+                .is_some_and(|endpoint| endpoint.stopped_fence != baseline_fence)
+            || project_vst3_target
                 .and_then(|target| target.project_endpoint.as_ref())
                 .is_some_and(|endpoint| endpoint.stopped_fence != baseline_fence)
         {

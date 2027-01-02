@@ -3,6 +3,7 @@ import { getEngineState, unwireSidechainRoute, wireSidechainRoute } from '#/modu
 
 import { copyClapDetectorRoute, type ClapDetectorRoute } from '../../models/ClapDetectorRoute';
 import { type SidechainRoute } from '../../models/SidechainRoute';
+import { copyVst3DetectorRoute, type Vst3DetectorRoute } from '../../models/Vst3DetectorRoute';
 import { sidechainStore, type SidechainStoreState } from '../../stores/sidechainStore';
 
 /**
@@ -18,7 +19,7 @@ export type SetSidechainRoutesResult = {
 
 export function setSidechainRoutes(
     routes: SidechainRoute[],
-    clapDetectorRoute?: ClapDetectorRoute
+    hostedDetectorRoute?: ClapDetectorRoute | Vst3DetectorRoute
 ): SetSidechainRoutesResult {
     const state = sidechainStore.value;
     if (state) {
@@ -41,8 +42,12 @@ export function setSidechainRoutes(
     });
 
     const next: SidechainStoreState = { routes: eligibleRoutes };
-    if (clapDetectorRoute) {
-        next.clapDetectorRoute = copyClapDetectorRoute(clapDetectorRoute);
+    if (hostedDetectorRoute) {
+        if ('vst3Detector' in hostedDetectorRoute) {
+            next.vst3DetectorRoute = copyVst3DetectorRoute(hostedDetectorRoute);
+        } else {
+            next.clapDetectorRoute = copyClapDetectorRoute(hostedDetectorRoute);
+        }
     }
     sidechainStore.set(next);
 

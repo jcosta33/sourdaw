@@ -161,4 +161,48 @@ describe('handleRemoveSidechainRoute', () => {
         }
         expect(mocks.removeSidechainRouteSnapshot).not.toHaveBeenCalled();
     });
+
+    it('resolves, describes, and validates VST3 detector removals while rejecting mixed or empty-port payloads', () => {
+        const vst3Detector = {
+            pluginId: 'harness-fx-vst3',
+            descriptorId: '5D0AF0E54A7C4F1B9C3E2B617E0DF4B5',
+            sourceChannel: 'right' as const,
+            portName: 'Key B',
+        };
+        const removeAction: Extract<AppAction, { type: 'removeSidechainRoute' }> = {
+            type: 'removeSidechainRoute',
+            payload: {
+                routeId: 'vst3-route-1',
+                sourceTrackId: 'source',
+                targetTrackId: 'target',
+                targetDeviceId: 'vst3-device',
+                vst3Detector,
+            },
+        };
+
+        const description = handleRemoveSidechainRoute.describe(removeAction);
+        expect(description.label).toBe('Remove VST3 detector route');
+        expect(description.inverseAction).toEqual({
+            type: 'addSidechainRoute',
+            payload: removeAction.payload,
+        });
+        expect(handleRemoveSidechainRoute.validate?.(removeAction)).toBe(true);
+
+        mocks.removeSidechainRouteSnapshot.mockReturnValue({ status: 'written' });
+        expect(handleRemoveSidechainRoute.execute(removeAction)).toEqual({ status: 'written' });
+        expect(mocks.removeSidechainRouteSnapshot).toHaveBeenCalledWith({
+            id: 'vst3-route-1',
+            sourceTrackId: 'source',
+            targetTrackId: 'target',
+            targetDeviceId: 'vst3-device',
+            vst3Detector,
+        });
+
+        const emptyPort: Extract<AppAction, { type: 'removeSidechainRoute' }> = {
+            ...removeAction,
+            payload: { ...removeAction.payload, vst3Detector: { ...vst3Detector, portName: '' } },
+        };
+        expect(handleRemoveSidechainRoute.validate?.(emptyPort)).toBe(false);
+        expect(handleRemoveSidechainRoute.execute(emptyPort)).toEqual({ status: 'conflict' });
+    });
 });

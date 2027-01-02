@@ -33,6 +33,11 @@ function refusingBackend(): ReturnType<typeof createNativeLiveGraphBackend> {
             application: 'not-applied' as const,
             reason: 'engine-not-running',
         })),
+        applyVst3Detector: vi.fn(async () => ({
+            acceptance: 'rejected' as const,
+            application: 'not-applied' as const,
+            reason: 'engine-not-running',
+        })),
         rollAtFinalAdmission: vi.fn(),
         dispose: vi.fn(),
     };

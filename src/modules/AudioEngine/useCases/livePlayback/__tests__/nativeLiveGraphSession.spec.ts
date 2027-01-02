@@ -784,11 +784,28 @@ const CLAP_DETECTOR_ROUTE = {
         portId: 47,
     },
 };
+const VST3_DETECTOR_ROUTE = {
+    id: 'vst3-detector-route',
+    sourceTrackId: 'audio-1',
+    targetTrackId: 'programme',
+    targetDeviceId: 'vst3-detector-device',
+    vst3Detector: {
+        pluginId: 'harness-fx-vst3',
+        descriptorId: '5D0AF0E54A7C4F1B9C3E2B617E0DF4B5',
+        sourceChannel: 'right' as const,
+        portName: 'Key B',
+    },
+};
 const SAVED_DETECTOR_ROUTE_CHANGED = 'Saved CLAP detector route or attachment changed before playback';
+const SAVED_VST3_DETECTOR_ROUTE_CHANGED = 'Saved VST3 detector route or attachment changed before playback';
 const SAVED_DETECTOR_UNVERIFIED_FENCE = 'The stopped native graph or CLAP attachment could not be verified';
 
-function prepareSavedClapDetector(instanceId: string, externalPluginId = CLAP_DETECTOR_ROUTE.clapDetector.pluginId) {
-    const device = { ...externalPluginDevice(instanceId), id: CLAP_DETECTOR_ROUTE.targetDeviceId, externalPluginId };
+function prepareSavedDetectorFixture(
+    instanceId: string,
+    targetDeviceId: string,
+    externalPluginId: string
+) {
+    const device = { ...externalPluginDevice(instanceId), id: targetDeviceId, externalPluginId };
     trackStore.set({
         tracks: [createTrack({ id: 'audio-1' }), createTrack({ id: 'programme', devices: [device] })],
         selectedTrackId: null,
@@ -814,10 +831,24 @@ function prepareSavedClapDetector(instanceId: string, externalPluginId = CLAP_DE
     };
 }
 
+function prepareSavedClapDetector(instanceId: string, externalPluginId = CLAP_DETECTOR_ROUTE.clapDetector.pluginId) {
+    return prepareSavedDetectorFixture(instanceId, CLAP_DETECTOR_ROUTE.targetDeviceId, externalPluginId);
+}
+
+function prepareSavedVst3Detector(instanceId: string, externalPluginId = VST3_DETECTOR_ROUTE.vst3Detector.pluginId) {
+    return prepareSavedDetectorFixture(instanceId, VST3_DETECTOR_ROUTE.targetDeviceId, externalPluginId);
+}
+
 function detectorCommands(): NativeGraphWireBatch['commands'] {
     return mocks.applyGraphCommands.mock.calls
         .flatMap(([input]) => (input.batch as NativeGraphWireBatch).commands)
         .filter((command) => command.kind === 'connect-clap-detector');
+}
+
+function vst3DetectorCommands(): NativeGraphWireBatch['commands'] {
+    return mocks.applyGraphCommands.mock.calls
+        .flatMap(([input]) => (input.batch as NativeGraphWireBatch).commands)
+        .filter((command) => command.kind === 'connect-vst3-detector');
 }
 
 function detectorRolls(): NativeGraphWireBatch['commands'] {
@@ -2131,6 +2162,120 @@ describe('startNativeLiveGraphSession', () => {
         expect(sidechainStore.value?.clapDetectorRoute).toEqual(CLAP_DETECTOR_ROUTE);
     });
 
+    it('binds saved VST3 channel and port name after the resettled attachment topology reaches a stopped callback', async () => {
+        sidechainStore.set({ routes: [], vst3DetectorRoute: VST3_DETECTOR_ROUTE });
+        const instanceId = 'vst3-fresh-runtime';
+        const fixture = prepareSavedVst3Detector(instanceId);
+        attachReportedInstancesInStore();
+        const callback = Promise.withResolvers<EngineTransportPosition>();
+        const readStoppedCallback = vi.fn(() => callback.promise);
+        vi.mocked(getEngineTransportPosition)
+            .mockResolvedValueOnce({ ...fixture.stopped, batchesApplied: 4 })
+            .mockImplementationOnce(readStoppedCallback);
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...fixture.first, attachedPlugins: [{ instanceId }] })
+            .mockResolvedValueOnce(fixture.rebound)
+            .mockResolvedValueOnce(fixture.connected);
+
+        const start = startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        try {
+            await vi.waitFor(() => expect(readStoppedCallback).toHaveBeenCalledOnce());
+            expect(topologyBatches()).toHaveLength(2);
+            expect(vst3DetectorCommands()).toEqual([]);
+            expect(detectorRolls()).toEqual([]);
+            expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'waiting' });
+        } finally {
+            callback.resolve(fixture.stopped);
+            await start;
+        }
+        expect(await start).toMatchObject({ outcome: 'started' });
+        expect(vst3DetectorCommands()).toEqual([
+            {
+                kind: 'connect-vst3-detector',
+                sourceStripId: 'audio-1',
+                sourceChannel: 'right',
+                target: {
+                    deviceId: 'vst3-detector-device',
+                    instanceId: 'vst3-fresh-runtime',
+                    engineIncarnation: DETECTOR_INCARNATION,
+                    projectEndpoint: {
+                        trackId: 'programme',
+                        descriptorId: VST3_DETECTOR_ROUTE.vst3Detector.descriptorId,
+                        portName: 'Key B',
+                        stoppedFence: 5,
+                    },
+                },
+            },
+        ]);
+        expect(detectorRolls()).toHaveLength(1);
+        expect(mocks.applyGraphCommands.mock.calls[2]?.[0]).toMatchObject({
+            batch: { commands: vst3DetectorCommands() },
+        });
+        expect(mocks.applyGraphCommands.mock.calls[3]?.[0]).toMatchObject({ batch: { commands: detectorRolls() } });
+        expect(nativeClapDetectorStatusStore.value).toEqual({ routeId: VST3_DETECTOR_ROUTE.id, state: 'connected' });
+    });
+
+    it('retains saved VST3 detector route through missing and refused endpoints without clearing durable truth', async () => {
+        sidechainStore.set({ routes: [], vst3DetectorRoute: VST3_DETECTOR_ROUTE });
+        const start = () => startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        const missing = prepareSavedVst3Detector('vst3-missing');
+        mocks.applyGraphCommands.mockResolvedValueOnce(missing.first);
+        expect(await start()).toMatchObject({ outcome: 'started' });
+        expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'unavailable' });
+        expect(vst3DetectorCommands()).toEqual([]);
+        expect(sidechainStore.value?.vst3DetectorRoute).toEqual(VST3_DETECTOR_ROUTE);
+
+        const recoveredId = 'vst3-recovered-runtime';
+        const recovered = prepareSavedVst3Detector(recoveredId);
+        attachReportedInstancesInStore();
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...recovered.first, attachedPlugins: [{ instanceId: recoveredId }] })
+            .mockResolvedValueOnce(recovered.rebound)
+            .mockResolvedValueOnce({
+                acceptance: 'rejected',
+                application: 'not-applied',
+                reason: 'Hosted detector needs a unique mono auxiliary input on a stereo effect',
+            });
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce(recovered.stopped);
+        expect(await start()).toMatchObject({ outcome: 'started' });
+        expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'refused' });
+        expect(sidechainStore.value?.vst3DetectorRoute).toEqual(VST3_DETECTOR_ROUTE);
+        expect(detectorRolls()).toHaveLength(2);
+    });
+
+    it('declines a saved VST3 detector start when its attachment changes before roll', async () => {
+        sidechainStore.set({ routes: [], vst3DetectorRoute: VST3_DETECTOR_ROUTE });
+        const instanceId = 'vst3-detector-fence-race';
+        const fixture = prepareSavedVst3Detector(instanceId);
+        attachReportedInstancesInStore();
+        const callback = Promise.withResolvers<EngineTransportPosition>();
+        const readStoppedCallback = vi.fn(() => callback.promise);
+        vi.mocked(getEngineTransportPosition).mockImplementationOnce(readStoppedCallback);
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...fixture.first, attachedPlugins: [{ instanceId }] })
+            .mockResolvedValueOnce(fixture.rebound);
+
+        const start = startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        try {
+            await vi.waitFor(() => expect(readStoppedCallback).toHaveBeenCalledOnce());
+            expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'waiting' });
+            externalPluginParameterStore.set(defaultExternalPluginParameterState);
+        } finally {
+            callback.resolve(fixture.stopped);
+            await start;
+        }
+
+        expect(await start).toMatchObject({ outcome: 'declined' });
+        expect(vst3DetectorCommands()).toEqual([]);
+        expect(detectorRolls()).toEqual([]);
+        expect(nativeLiveGraphSession.backend).toBeNull();
+        expect(nativeClapDetectorStatusStore.value).toMatchObject({
+            state: 'unavailable',
+            reason: SAVED_VST3_DETECTOR_ROUTE_CHANGED,
+        });
+        expect(sidechainStore.value?.vst3DetectorRoute).toEqual(VST3_DETECTOR_ROUTE);
+    });
+
     it('declines a saved detector start when its attachment changes while the detector batch prepares', async () => {
         sidechainStore.set({ routes: [], clapDetectorRoute: CLAP_DETECTOR_ROUTE });
         const instanceId = 'clap-detector-prepare-race';
@@ -2279,6 +2424,120 @@ describe('startNativeLiveGraphSession', () => {
         expect(nativeLiveGraphSession.backend).toBeNull();
         expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'unavailable' });
         expect(sidechainStore.value?.clapDetectorRoute).toEqual(CLAP_DETECTOR_ROUTE);
+    });
+
+    it('binds saved VST3 channel and port name after the resettled attachment topology reaches a stopped callback', async () => {
+        sidechainStore.set({ routes: [], vst3DetectorRoute: VST3_DETECTOR_ROUTE });
+        const instanceId = 'vst3-fresh-runtime';
+        const fixture = prepareSavedVst3Detector(instanceId);
+        attachReportedInstancesInStore();
+        const callback = Promise.withResolvers<EngineTransportPosition>();
+        const readStoppedCallback = vi.fn(() => callback.promise);
+        vi.mocked(getEngineTransportPosition)
+            .mockResolvedValueOnce({ ...fixture.stopped, batchesApplied: 4 })
+            .mockImplementationOnce(readStoppedCallback);
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...fixture.first, attachedPlugins: [{ instanceId }] })
+            .mockResolvedValueOnce(fixture.rebound)
+            .mockResolvedValueOnce(fixture.connected);
+
+        const start = startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        try {
+            await vi.waitFor(() => expect(readStoppedCallback).toHaveBeenCalledOnce());
+            expect(topologyBatches()).toHaveLength(2);
+            expect(vst3DetectorCommands()).toEqual([]);
+            expect(detectorRolls()).toEqual([]);
+            expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'waiting' });
+        } finally {
+            callback.resolve(fixture.stopped);
+            await start;
+        }
+        expect(await start).toMatchObject({ outcome: 'started' });
+        expect(vst3DetectorCommands()).toEqual([
+            {
+                kind: 'connect-vst3-detector',
+                sourceStripId: 'audio-1',
+                sourceChannel: 'right',
+                target: {
+                    deviceId: 'vst3-detector-device',
+                    instanceId: 'vst3-fresh-runtime',
+                    engineIncarnation: DETECTOR_INCARNATION,
+                    projectEndpoint: {
+                        trackId: 'programme',
+                        descriptorId: VST3_DETECTOR_ROUTE.vst3Detector.descriptorId,
+                        portName: 'Key B',
+                        stoppedFence: 5,
+                    },
+                },
+            },
+        ]);
+        expect(detectorRolls()).toHaveLength(1);
+        expect(mocks.applyGraphCommands.mock.calls[2]?.[0]).toMatchObject({
+            batch: { commands: vst3DetectorCommands() },
+        });
+        expect(mocks.applyGraphCommands.mock.calls[3]?.[0]).toMatchObject({ batch: { commands: detectorRolls() } });
+        expect(nativeClapDetectorStatusStore.value).toEqual({ routeId: VST3_DETECTOR_ROUTE.id, state: 'connected' });
+    });
+
+    it('retains saved VST3 detector route through missing and refused endpoints without clearing durable truth', async () => {
+        sidechainStore.set({ routes: [], vst3DetectorRoute: VST3_DETECTOR_ROUTE });
+        const start = () => startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        const missing = prepareSavedVst3Detector('vst3-missing');
+        mocks.applyGraphCommands.mockResolvedValueOnce(missing.first);
+        expect(await start()).toMatchObject({ outcome: 'started' });
+        expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'unavailable' });
+        expect(vst3DetectorCommands()).toEqual([]);
+        expect(sidechainStore.value?.vst3DetectorRoute).toEqual(VST3_DETECTOR_ROUTE);
+
+        const recoveredId = 'vst3-recovered-runtime';
+        const recovered = prepareSavedVst3Detector(recoveredId);
+        attachReportedInstancesInStore();
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...recovered.first, attachedPlugins: [{ instanceId: recoveredId }] })
+            .mockResolvedValueOnce(recovered.rebound)
+            .mockResolvedValueOnce({
+                acceptance: 'rejected',
+                application: 'not-applied',
+                reason: 'Hosted detector needs a unique mono auxiliary input on a stereo effect',
+            });
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce(recovered.stopped);
+        expect(await start()).toMatchObject({ outcome: 'started' });
+        expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'refused' });
+        expect(sidechainStore.value?.vst3DetectorRoute).toEqual(VST3_DETECTOR_ROUTE);
+        expect(detectorRolls()).toHaveLength(2);
+    });
+
+    it('declines a saved VST3 detector start when its attachment changes before roll', async () => {
+        sidechainStore.set({ routes: [], vst3DetectorRoute: VST3_DETECTOR_ROUTE });
+        const instanceId = 'vst3-detector-fence-race';
+        const fixture = prepareSavedVst3Detector(instanceId);
+        attachReportedInstancesInStore();
+        const callback = Promise.withResolvers<EngineTransportPosition>();
+        const readStoppedCallback = vi.fn(() => callback.promise);
+        vi.mocked(getEngineTransportPosition).mockImplementationOnce(readStoppedCallback);
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...fixture.first, attachedPlugins: [{ instanceId }] })
+            .mockResolvedValueOnce(fixture.rebound);
+
+        const start = startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        try {
+            await vi.waitFor(() => expect(readStoppedCallback).toHaveBeenCalledOnce());
+            expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'waiting' });
+            externalPluginParameterStore.set(defaultExternalPluginParameterState);
+        } finally {
+            callback.resolve(fixture.stopped);
+            await start;
+        }
+
+        expect(await start).toMatchObject({ outcome: 'declined' });
+        expect(vst3DetectorCommands()).toEqual([]);
+        expect(detectorRolls()).toEqual([]);
+        expect(nativeLiveGraphSession.backend).toBeNull();
+        expect(nativeClapDetectorStatusStore.value).toMatchObject({
+            state: 'unavailable',
+            reason: SAVED_VST3_DETECTOR_ROUTE_CHANGED,
+        });
+        expect(sidechainStore.value?.vst3DetectorRoute).toEqual(VST3_DETECTOR_ROUTE);
     });
 
     it('reads the current master level again when the real start rebinds a newly attached plugin', async () => {

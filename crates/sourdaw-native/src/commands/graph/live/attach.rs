@@ -1,6 +1,6 @@
 use super::super::device::{AttachedCrumbs, HostedBindingLaw, HostedInstances};
 use super::super::registry::GraphRegistry;
-use super::super::wire::ClapDetectorTargetPayload;
+use super::super::wire::{ClapDetectorTargetPayload, Vst3DetectorTargetPayload};
 use crate::commands::crumbs::{self, CrumbsState};
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::state::AppState;
@@ -49,12 +49,13 @@ pub(in crate::commands::graph) fn dormant_plugin_count(
 }
 
 /// The engine's live hosted instances, read under the engine-plugin lock. A
-/// saved-route CLAP target is checked against the attached instance and load
-/// class before its expected effect is bound into the snapshot.
+/// saved-route CLAP or VST3 target is checked against the attached instance and
+/// load class before its expected effect is bound into the snapshot.
 pub(in crate::commands::graph) fn hosted_snapshot(
     state: &AppState,
     registry: &GraphRegistry,
     project_clap_target: Option<&ClapDetectorTargetPayload>,
+    project_vst3_target: Option<&Vst3DetectorTargetPayload>,
 ) -> Result<HostedInstances, GraphRefusal> {
     let instances = state
         .engine_plugins
@@ -65,23 +66,51 @@ pub(in crate::commands::graph) fn hosted_snapshot(
         registry.engine_incarnation(),
         &instances,
     );
+    let check_project_target = |hosted: &mut HostedInstances,
+                                instance_id: &str,
+                                descriptor_id: &str,
+                                format: &'static str|
+     -> Result<(), GraphRefusal> {
+        let Some(instance) = instances.get(instance_id) else {
+            return Err(GraphRefusal::DetectorEndpoint);
+        };
+        let entry = &instance.load_resolution.entry;
+        if entry.format != format || descriptor_id.is_empty() || entry.descriptor_id != descriptor_id
+        {
+            return Err(GraphRefusal::DetectorStale);
+        }
+        hosted.set_project_detector_effect(
+            instance.engine_plugin_id,
+            descriptor_id.to_owned(),
+            format,
+        );
+        Ok(())
+    };
     if let Some((target, endpoint)) = project_clap_target.and_then(|target| {
         target
             .project_endpoint
             .as_ref()
             .map(|endpoint| (target, endpoint))
     }) {
-        let Some(instance) = instances.get(&target.instance_id) else {
-            return Err(GraphRefusal::DetectorEndpoint);
-        };
-        let entry = &instance.load_resolution.entry;
-        if entry.format != "clap"
-            || endpoint.descriptor_id.is_empty()
-            || entry.descriptor_id != endpoint.descriptor_id
-        {
-            return Err(GraphRefusal::DetectorStale);
-        }
-        hosted.set_project_clap_effect(instance.engine_plugin_id, endpoint.descriptor_id.clone());
+        check_project_target(
+            &mut hosted,
+            &target.instance_id,
+            &endpoint.descriptor_id,
+            "clap",
+        )?;
+    }
+    if let Some((target, endpoint)) = project_vst3_target.and_then(|target| {
+        target
+            .project_endpoint
+            .as_ref()
+            .map(|endpoint| (target, endpoint))
+    }) {
+        check_project_target(
+            &mut hosted,
+            &target.instance_id,
+            &endpoint.descriptor_id,
+            "vst3",
+        )?;
     }
     Ok(hosted)
 }

@@ -154,6 +154,7 @@ vi.mock('../offlineRender/resolveRenderContext', () => ({
 
 vi.mock('#/modules/Routing/stores', () => ({
     isSavedClapDetectorRoute: () => false,
+    isSavedVst3DetectorRoute: () => false,
     clapAuxReturnKey: () => 'null',
     readClapAuxReturn: (busId: string) => {
         const route = offlineRenderMocks.clapAuxReturnStore.value.route;

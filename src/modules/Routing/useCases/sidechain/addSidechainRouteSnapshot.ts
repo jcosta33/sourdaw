@@ -5,11 +5,13 @@ import { wouldCreateRoutingCycle } from '#/utils/routingCycle';
 
 import { type ClapDetectorRoute } from '../../models/ClapDetectorRoute';
 import { sidechainRoutesMatch, type SidechainRoute } from '../../models/SidechainRoute';
+import { type Vst3DetectorRoute } from '../../models/Vst3DetectorRoute';
 import { sidechainStore } from '../../stores/sidechainStore';
 
 import { getAllSidechainRoutes } from './getAllSidechainRoutes';
 import { reconcileSidechainRouteRuntime } from './reconcileSidechainRouteRuntime';
 import { writeClapDetectorRoute } from './writeClapDetectorRoute';
+import { writeVst3DetectorRoute } from './writeVst3DetectorRoute';
 
 function supportsStockRoute(
     route: SidechainRoute,
@@ -21,9 +23,14 @@ function supportsStockRoute(
     return route.targetParameterId === capability.targetParameterId && Boolean(route.id) && Number.isFinite(route.gain);
 }
 
-export function addSidechainRouteSnapshot(route: SidechainRoute | ClapDetectorRoute): HandlerExecutionResult {
+export function addSidechainRouteSnapshot(
+    route: SidechainRoute | ClapDetectorRoute | Vst3DetectorRoute
+): HandlerExecutionResult {
     if ('clapDetector' in route) {
         return writeClapDetectorRoute('add', route);
+    }
+    if ('vst3Detector' in route) {
+        return writeVst3DetectorRoute('add', route);
     }
     if (route.sourceTrackId === route.targetTrackId) {
         return { status: 'conflict' };
@@ -68,7 +75,7 @@ export function addSidechainRouteSnapshot(route: SidechainRoute | ClapDetectorRo
         (candidate) =>
             candidate.sourceTrackId === route.sourceTrackId && candidate.targetDeviceId === route.targetDeviceId
     );
-    if (duplicateKey || state.clapDetectorRoute?.id === route.id) {
+    if (duplicateKey || state.clapDetectorRoute?.id === route.id || state.vst3DetectorRoute?.id === route.id) {
         return { status: 'conflict' };
     }
 

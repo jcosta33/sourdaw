@@ -19,21 +19,51 @@ function readTargetInstanceId(targetTrackId: string, targetDeviceId: string, plu
     return device.externalInstanceId;
 }
 
+type SavedDetectorRoute = NonNullable<NonNullable<typeof sidechainStore.value>['clapDetectorRoute']> |
+    NonNullable<NonNullable<typeof sidechainStore.value>['vst3DetectorRoute']>;
+
+function copySavedDetectorRoute(saved: SavedDetectorRoute): SavedDetectorRoute {
+    if ('vst3Detector' in saved) {
+        return {
+            id: saved.id,
+            sourceTrackId: saved.sourceTrackId,
+            targetTrackId: saved.targetTrackId,
+            targetDeviceId: saved.targetDeviceId,
+            vst3Detector: {
+                pluginId: saved.vst3Detector.pluginId,
+                descriptorId: saved.vst3Detector.descriptorId,
+                sourceChannel: saved.vst3Detector.sourceChannel,
+                portName: saved.vst3Detector.portName,
+            },
+        };
+    }
+    return {
+        id: saved.id,
+        sourceTrackId: saved.sourceTrackId,
+        targetTrackId: saved.targetTrackId,
+        targetDeviceId: saved.targetDeviceId,
+        clapDetector: {
+            pluginId: saved.clapDetector.pluginId,
+            descriptorId: saved.clapDetector.descriptorId,
+            sourceChannel: saved.clapDetector.sourceChannel,
+            portId: saved.clapDetector.portId,
+        },
+    };
+}
+
 export function captureSavedClapDetectorStart() {
     const ownsRequest = invalidateSavedClapDetectorStart();
-    const saved = sidechainStore.value?.clapDetectorRoute;
+    const clapSaved = sidechainStore.value?.clapDetectorRoute;
+    const vst3Saved = sidechainStore.value?.vst3DetectorRoute;
+    const saved = clapSaved ?? vst3Saved;
     if (!saved) {
         return null;
     }
-    const { id, sourceTrackId, targetTrackId, targetDeviceId, clapDetector } = saved;
-    const { pluginId, descriptorId, sourceChannel, portId } = clapDetector;
-    const route = {
-        id,
-        sourceTrackId,
-        targetTrackId,
-        targetDeviceId,
-        clapDetector: { pluginId, descriptorId, sourceChannel, portId },
-    };
+    const route = copySavedDetectorRoute(saved);
+    const { sourceTrackId, targetTrackId, targetDeviceId } = route;
+    const pluginId = 'vst3Detector' in route ? route.vst3Detector.pluginId : route.clapDetector.pluginId;
+    const readCurrentRoute = (value: typeof sidechainStore.value) =>
+        'vst3Detector' in route ? value?.vst3DetectorRoute : value?.clapDetectorRoute;
     const root = captureProjectRootIdentity();
     const sourcePresentAtStart = trackStore.value?.tracks.some((track) => track.id === sourceTrackId) === true;
     const targetInstanceId = readTargetInstanceId(targetTrackId, targetDeviceId, pluginId);
@@ -79,7 +109,7 @@ export function captureSavedClapDetectorStart() {
     const releaseEndpoints = trackStore.subscribe(() => observeEndpoints());
     let changed = false;
     const releaseRoute = sidechainStore.subscribe((value) => {
-        if (!valuesEqual(route, value?.clapDetectorRoute)) {
+        if (!valuesEqual(route, readCurrentRoute(value))) {
             changed = true;
             if (ownsStart()) {
                 nativeClapDetectorStatusStore.set(null);
@@ -93,7 +123,7 @@ export function captureSavedClapDetectorStart() {
     return {
         route,
         ownsStart,
-        ownsRoute: () => ownsStart() && !changed && valuesEqual(route, sidechainStore.value?.clapDetectorRoute),
+        ownsRoute: () => ownsStart() && !changed && valuesEqual(route, readCurrentRoute(sidechainStore.value)),
         endpointsChanged: () =>
             endpointsLost || (attachmentPredicate !== null && (attachmentLost || !attachmentPredicate())),
         release: () => {

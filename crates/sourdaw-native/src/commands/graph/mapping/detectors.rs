@@ -34,6 +34,20 @@ pub(in crate::commands::graph) fn project_clap_detector_target(
     }
 }
 
+pub(in crate::commands::graph) fn project_vst3_detector_target(
+    command: &GraphCommandPayload,
+) -> Option<&Vst3DetectorTargetPayload> {
+    match command {
+        GraphCommandPayload::ConnectVst3Detector { target, .. }
+        | GraphCommandPayload::DisconnectVst3Detector { target }
+            if target.project_endpoint.is_some() =>
+        {
+            Some(target)
+        }
+        _ => None,
+    }
+}
+
 pub(in crate::commands::graph) fn connect_detector(
     source_strip_id: &str,
     source_channel: DetectorChannelPayload,
@@ -64,7 +78,9 @@ pub(in crate::commands::graph) fn connect_detector(
         return Err(GraphRefusal::ClosesCycle {
             command: match target.port {
                 DetectorEndpointPort::Clap(_) => "connect-clap-detector",
-                DetectorEndpointPort::Vst3(_) => "connect-vst3-detector",
+                DetectorEndpointPort::Vst3(_) | DetectorEndpointPort::Vst3Project(_) => {
+                    "connect-vst3-detector"
+                }
             },
             strip_id: source_strip_id.to_owned(),
         });
@@ -140,7 +156,7 @@ pub(in crate::commands::graph) fn connect_vst3_detector(
     connect_detector(
         source_strip_id,
         *source_channel,
-        target.into(),
+        hosted.vst3_detector_target(target, registry)?,
         registry,
         hosted,
         ops,
@@ -170,5 +186,10 @@ pub(in crate::commands::graph) fn disconnect_vst3_detector(
     if hosted.law == HostedBindingLaw::Offline {
         return Err(GraphRefusal::DetectorOfflineVst3);
     }
-    disconnect_detector(target.into(), registry, ops)
+    let saved_route = target.project_endpoint.is_some();
+    let target = hosted.vst3_detector_target(target, registry)?;
+    if saved_route {
+        hosted.map_detector(&target)?;
+    }
+    disconnect_detector(target, registry, ops)
 }

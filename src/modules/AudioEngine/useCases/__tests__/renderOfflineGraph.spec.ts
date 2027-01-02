@@ -150,6 +150,7 @@ vi.mock('../../stores/audioBufferCache', () => ({
 }));
 vi.mock('#/modules/Routing/stores', () => ({
     isSavedClapDetectorRoute: () => false,
+    isSavedVst3DetectorRoute: () => false,
     clapAuxReturnKey: () => 'null',
     getClapAuxReturns: () => [],
     readPersistedClapAuxReturn: () => undefined,

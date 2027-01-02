@@ -1,6 +1,6 @@
 import { isLosslessMixerSnapshotState, isValidTakePlacement, isValidTakeRange } from '#/modules/Arrangement/stores';
 import { isFrozenMidiTakeSource, isGrooveTemplateState, isValidMidiNoteExpression } from '#/modules/MIDI/stores';
-import { isPersistedClapAuxReturn, isSavedClapDetectorRoute } from '#/modules/Routing/stores';
+import { isPersistedClapAuxReturn, isSavedClapDetectorRoute, isSavedVst3DetectorRoute } from '#/modules/Routing/stores';
 import { isPanLawDb } from '#/utils/audioLevelLaw';
 import { hasValidAudioSourceTiles, hasValidAudioSourceState, isAudioSourceSnapshot } from '#/utils/audioSourceTime';
 import { isNormalizedFadeGain, PARTIAL_FADE_ENDPOINT_KEYS } from '#/utils/clipFadeEnvelope';
@@ -16,6 +16,7 @@ import {
     type ProjectAutomation,
     type ProjectClip,
     type ProjectClapDetectorRoute,
+    type ProjectVst3DetectorRoute,
     type ProjectChordTrackState,
     type ProjectExportedAudioBuffer,
     type ProjectGrooveState,
@@ -54,6 +55,7 @@ export type HydratableProjectData = {
     takeLanes?: ProjectTakeLaneStoreState;
     sidechainRoutes?: ProjectSidechainRoute[];
     clapDetectorRoute?: ProjectClapDetectorRoute;
+    vst3DetectorRoute?: ProjectVst3DetectorRoute;
     clapAuxReturn?: ProjectClapAuxReturn;
     loopStation?: CommittedLoopStation;
     arrangements?: HydratableArrangementSnapshot[];
@@ -850,6 +852,7 @@ function isAdjustmentLayers(value: unknown): value is ProjectAdjustmentLayers {
 function hasValidProjectRouting(
     sidechainRoutes: unknown,
     clapDetectorRoute: unknown,
+    vst3DetectorRoute: unknown,
     clapAuxReturn: unknown,
     version: number
 ): boolean {
@@ -859,7 +862,13 @@ function hasValidProjectRouting(
     ) {
         return false;
     }
+    if (clapDetectorRoute !== undefined && vst3DetectorRoute !== undefined) {
+        return false;
+    }
     if (clapDetectorRoute !== undefined && !isSavedClapDetectorRoute(clapDetectorRoute)) {
+        return false;
+    }
+    if (vst3DetectorRoute !== undefined && !isSavedVst3DetectorRoute(vst3DetectorRoute)) {
         return false;
     }
     if (Array.isArray(clapAuxReturn) && version < PAIRED_CLAP_RETURNS_PROJECT_VERSION) {
@@ -916,7 +925,15 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
     if (value.takeLanes !== undefined && !isTakeLaneStore(value.takeLanes)) {
         return false;
     }
-    if (!hasValidProjectRouting(value.sidechainRoutes, value.clapDetectorRoute, value.clapAuxReturn, value.version)) {
+    if (
+        !hasValidProjectRouting(
+            value.sidechainRoutes,
+            value.clapDetectorRoute,
+            value.vst3DetectorRoute,
+            value.clapAuxReturn,
+            value.version
+        )
+    ) {
         return false;
     }
     if (value.adjustmentLayers !== undefined && !isAdjustmentLayers(value.adjustmentLayers)) {
