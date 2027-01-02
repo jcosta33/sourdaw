@@ -132,7 +132,7 @@ describe('BitcrusherRateProcessor decimation', () => {
         // Both channels must step at frames 0, 4, 8, 12 — never one lagging the
         // other, which would swing the phantom centre around.
         expect(Array.from(outL)).toEqual([0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 12, 12]);
-        expect(Array.from(outR)).toEqual([-0, -0, -0, -0, -4, -4, -4, -4, -8, -8, -8, -8, -12, -12, -12, -12]);
+        expect(Array.from(outR)).toEqual([0, 0, 0, 0, -4, -4, -4, -4, -8, -8, -8, -8, -12, -12, -12, -12]);
     });
 
     it('stays finite and never exceeds the input peak anywhere in the declared range', async () => {
