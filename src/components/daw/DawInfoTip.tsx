@@ -14,6 +14,7 @@ import { Info } from 'lucide-react';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { cn } from '#/utils/Styles/cn';
+import { isDomNode } from '#/utils/UI/domRealm';
 
 /** A `hint` follows the pointer and keyboard focus; a `pinned` tip was pressed and stays until dismissed. */
 type TipState = 'closed' | 'hint' | 'pinned';
@@ -35,28 +36,29 @@ function useOutsideDismissal({ tip, iconRef, textRef, dismiss }: OutsideDismissa
         if (tip === 'closed') {
             return undefined;
         }
+        const ownerDoc = iconRef.current?.ownerDocument ?? document;
 
         const handlePointerDown = ({ target }: Event) => {
             const isOnTip = [iconRef, textRef].some(
-                (ref) => target instanceof Node && ref.current?.contains(target) === true
+                (ref) => isDomNode(target) && ref.current?.contains(target) === true
             );
             if (!isOnTip) {
                 dismiss();
             }
         };
         const handleScroll = ({ target }: Event) => {
-            if (target instanceof Node && target.contains(iconRef.current)) {
+            if (isDomNode(target) && target.contains(iconRef.current)) {
                 dismiss();
             }
         };
 
-        document.addEventListener('pointerdown', handlePointerDown, true);
+        ownerDoc.addEventListener('pointerdown', handlePointerDown, true);
         if (tip === 'pinned') {
-            document.addEventListener('scroll', handleScroll, true);
+            ownerDoc.addEventListener('scroll', handleScroll, true);
         }
         return () => {
-            document.removeEventListener('pointerdown', handlePointerDown, true);
-            document.removeEventListener('scroll', handleScroll, true);
+            ownerDoc.removeEventListener('pointerdown', handlePointerDown, true);
+            ownerDoc.removeEventListener('scroll', handleScroll, true);
         };
     }, [tip, iconRef, textRef, dismiss]);
 }
@@ -70,23 +72,27 @@ const stopAtTip = (event: MouseEvent) => event.stopPropagation();
  */
 function useIconFocus(iconRef: RefObject<HTMLButtonElement | null>) {
     const isPointerFocusedRef = useRef(false);
+    const isIconFocused = (): boolean => {
+        const icon = iconRef.current;
+        return icon !== null && icon.ownerDocument.activeElement === icon;
+    };
 
     return {
         // A tap sends its mousedown just before the focus, and a touch that scrolls or is cancelled sends none.
         noteMouseDown: () => {
-            if (document.activeElement !== iconRef.current) {
+            if (!isIconFocused()) {
                 isPointerFocusedRef.current = true;
             }
         },
         // A press dragged off an icon it never focused must not mark a later focus from the keyboard.
         notePointerLeave: () => {
-            if (document.activeElement !== iconRef.current) {
+            if (!isIconFocused()) {
                 isPointerFocusedRef.current = false;
             }
         },
         // Not every browser focuses a clicked button, and tabbing on closes the tip only from a focused one.
         takeFocus: (click: MouseEvent) => {
-            if (document.activeElement !== iconRef.current) {
+            if (!isIconFocused()) {
                 // A pointer's click counts its presses. It may be all that arrives of one.
                 if (click.detail > 0) {
                     isPointerFocusedRef.current = true;

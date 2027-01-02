@@ -14,6 +14,7 @@ import { Slider as SliderPrimitive } from 'radix-ui';
 
 import { isMacPlatform } from '#/utils/platformCapabilities';
 import { cn } from '#/utils/Styles/cn';
+import { isDomElement, isHtmlInputElement } from '#/utils/UI/domRealm';
 
 import { useSliderGesture } from './slider-gesture';
 import { type SliderEntryHandle, SliderValueEntry } from './slider-value-entry';
@@ -149,7 +150,7 @@ function asksForMenu(event: PointerEvent<HTMLElement>): boolean {
  */
 function takesRowResetPress(look: SliderLook, event: PointerEvent<HTMLElement>): boolean {
     const modified = event.metaKey || event.ctrlKey;
-    if (!answersAcrossRow(look) || !modified || event.target instanceof HTMLInputElement) {
+    if (!answersAcrossRow(look) || !modified || isHtmlInputElement(event.target)) {
         return false;
     }
     event.preventDefault();
@@ -167,7 +168,7 @@ function pressesThumbToReset(event: PointerEvent<HTMLElement>): boolean {
     if (!modified || asksForMenu(event)) {
         return false;
     }
-    return target instanceof Element && target.closest('[data-slot="slider-thumb"]') !== null;
+    return isDomElement(target) && target.closest('[data-slot="slider-thumb"]') !== null;
 }
 
 /**
@@ -194,7 +195,7 @@ function spendsPressOnTyping(
     event: PointerEvent<HTMLElement>,
     { resets }: { resets: boolean }
 ): boolean {
-    if (entry === null || event.target instanceof HTMLInputElement) {
+    if (entry === null || isHtmlInputElement(event.target)) {
         return false;
     }
     if (resets) {
@@ -249,7 +250,7 @@ function useSliderPress({
                 reset();
             }
             // The slider starts no slide for a prevented press. One in the typed-value box still places the caret.
-            if (asksForMenu(event) && !(event.target instanceof HTMLInputElement)) {
+            if (asksForMenu(event) && !isHtmlInputElement(event.target)) {
                 event.preventDefault();
             }
         },

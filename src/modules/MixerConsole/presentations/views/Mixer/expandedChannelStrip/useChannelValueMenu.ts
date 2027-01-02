@@ -13,6 +13,7 @@ import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { promptUser } from '#/utils/Notification/promptUser';
+import { isHtmlElement } from '#/utils/UI/domRealm';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 import { withMinusSign } from '#/utils/withMinusSign';
 
@@ -200,7 +201,8 @@ function restoreValueMenuFocus(context: ValueMenuContext, receipt: ValueMenuRece
     }
     context.focusFrameRef.current = window.requestAnimationFrame(() => {
         context.focusFrameRef.current = null;
-        if (receipt.ownsFocus() && document.activeElement === document.body) {
+        const ownerDoc = context.controlRef.current?.ownerDocument ?? context.menuRef.current?.ownerDocument ?? document;
+        if (receipt.ownsFocus() && ownerDoc.activeElement === ownerDoc.body) {
             getSlider(context.controlRef)?.focus();
         }
     });
@@ -369,16 +371,17 @@ function openValueMenuFromKeyboard(
 
 function preserveOutsideFocus(context: ValueMenuContext, event: FocusEvent<HTMLDivElement>): void {
     const destination = event.relatedTarget;
-    if (!(destination instanceof HTMLElement) || event.currentTarget.contains(destination)) {
+    if (!isHtmlElement(destination) || event.currentTarget.contains(destination)) {
         return;
     }
+    const ownerDoc = event.currentTarget.ownerDocument;
     const intent = context.intentRef.current;
     window.requestAnimationFrame(() => {
         if (
             context.mountedRef.current &&
             context.intentRef.current === intent &&
             destination.isConnected &&
-            (document.activeElement === getSlider(context.controlRef) || document.activeElement === document.body)
+            (ownerDoc.activeElement === getSlider(context.controlRef) || ownerDoc.activeElement === ownerDoc.body)
         ) {
             destination.focus();
         }

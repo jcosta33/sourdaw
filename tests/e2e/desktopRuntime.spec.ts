@@ -181,6 +181,11 @@ test('launches a project through the window.sourdaw desktop-runtime contract', a
                 check: () => Promise.reject(new Error('Unexpected native appUpdate call: check')),
                 openReleasePage: () => Promise.reject(new Error('Unexpected native appUpdate call: openReleasePage')),
             },
+            detachedPanels: {
+                focus: () => Promise.resolve(false),
+                close: () => Promise.resolve(false),
+                setTitle: () => Promise.resolve(false),
+            },
         };
 
         Reflect.set(window, '__SOURDAW_BRIDGE_CALLS__', calls);

@@ -222,6 +222,11 @@ test('native transcript stays a draft until explicit submission and confirmation
                 check: () => refuse('appUpdate.check'),
                 openReleasePage: () => refuse('appUpdate.openReleasePage'),
             },
+            detachedPanels: {
+                focus: async () => false,
+                close: async () => false,
+                setTitle: async () => false,
+            },
         };
         window.__SOURDAW_VOICE_BOUNDARY__ = probe;
         Reflect.set(window, 'sourdaw', bridge);

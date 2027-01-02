@@ -1,15 +1,18 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { usePortalContainer } from '#/components/ui/portalContainer';
+
 /** Whether the row, its menu or the popover it controls holds the focus. */
-function holdsFocus(row: HTMLElement, menu: HTMLElement | null): boolean {
+function holdsFocus(row: HTMLElement, menu: HTMLElement | null, ownerDoc: Document): boolean {
     const popupId = row.getAttribute('aria-controls');
-    const popup = popupId === null ? null : document.getElementById(popupId);
-    return [row, menu, popup].some((owner) => owner?.contains(document.activeElement) === true);
+    const popup = popupId === null ? null : ownerDoc.getElementById(popupId);
+    return [row, menu, popup].some((owner) => owner?.contains(ownerDoc.activeElement) === true);
 }
 
 type LeavingRow = {
     rowId: string;
     menuRef: RefObject<HTMLDivElement | null>;
+    ownerDoc: Document;
     removedByPointer: boolean;
 };
 
@@ -17,10 +20,11 @@ type LeavingRow = {
  * Who may take the focus of a leaving row. A removal asked for by pointer leaves it to the section,
  * so Space plays. Otherwise the rows after it come first, then those before it, then the add button.
  */
-function readFocusHeirs({ rowId, menuRef, removedByPointer }: LeavingRow): HTMLElement[] {
-    const row = document.querySelector<HTMLElement>(`[data-insert-row="${rowId}"]`);
+function readFocusHeirs({ rowId, menuRef, ownerDoc, removedByPointer }: LeavingRow): HTMLElement[] {
+    const doc = menuRef.current?.ownerDocument ?? ownerDoc;
+    const row = doc.querySelector<HTMLElement>(`[data-insert-row="${rowId}"]`);
     const section = row?.closest<HTMLElement>('[data-inserts]');
-    if (!row || !section || !holdsFocus(row, menuRef.current)) {
+    if (!row || !section || !holdsFocus(row, menuRef.current, doc)) {
         return [];
     }
     if (removedByPointer) {
@@ -46,6 +50,8 @@ type InsertFocusHandoff = {
  * itself would lose the musician's place in the strip.
  */
 export function useInsertFocusHandoff(rowId: string, menuRef: RefObject<HTMLDivElement | null>): InsertFocusHandoff {
+    const portalContainer = usePortalContainer();
+    const ownerDoc = portalContainer?.ownerDocument ?? document;
     const heirsRef = useRef<HTMLElement[]>([]);
     const removedByPointerRef = useRef(false);
     const [settledRemovals, setSettledRemovals] = useState(0);
@@ -58,9 +64,14 @@ export function useInsertFocusHandoff(rowId: string, menuRef: RefObject<HTMLDivE
     // A layout cleanup runs while the leaving row is still in the page and still holds the focus.
     useLayoutEffect(
         () => () => {
-            heirsRef.current = readFocusHeirs({ rowId, menuRef, removedByPointer: removedByPointerRef.current });
+            heirsRef.current = readFocusHeirs({
+                rowId,
+                menuRef,
+                ownerDoc,
+                removedByPointer: removedByPointerRef.current,
+            });
         },
-        [rowId, menuRef]
+        [rowId, menuRef, ownerDoc]
     );
 
     // By now every row leaving with this one is gone, so the first heir still in the page stays.

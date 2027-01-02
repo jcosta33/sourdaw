@@ -11,6 +11,7 @@ import {
     DropdownMenuSubContent,
     DropdownMenuSubTrigger,
 } from '#/components/ui/dropdown-menu';
+import { isDomElement } from '#/utils/UI/domRealm';
 
 import { type MixerSnapshotsControls } from './useMixerSnapshots';
 
@@ -18,7 +19,7 @@ type Snapshot = MixerSnapshotsControls['snapshots'][number];
 
 // The row below takes a deleted row's place; the bottom row has only the one above.
 const findNeighbourRecallItem = (item: EventTarget | null): HTMLElement | null => {
-    if (!(item instanceof Element)) {
+    if (!isDomElement(item)) {
         return null;
     }
     const row = item.closest('[data-snapshot-row]');
