@@ -321,6 +321,10 @@ async function expectRecentProjectsMenuUsable(frame: Frame, app: FrameLocator, s
 
     const menuBox = requireBox(await menu.boundingBox(), 'Recent menu');
     expectInsideViewport(menuBox);
+    if (scale >= 1.25) {
+        const bottomMargin = await menu.evaluate((element) => window.innerHeight - element.getBoundingClientRect().bottom);
+        expect(bottomMargin).toBeGreaterThanOrEqual(7.5);
+    }
     const scrollState = await menu.evaluate((element) => ({
         clientHeight: element.clientHeight,
         overflowY: window.getComputedStyle(element).overflowY,
