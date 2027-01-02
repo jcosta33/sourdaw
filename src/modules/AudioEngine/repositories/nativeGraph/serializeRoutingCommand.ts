@@ -74,9 +74,10 @@ function serializeAuxReturnCommand(command: AuxReturnCommand): NativeRoutingWire
             };
         }
         case 'disconnect-clap-aux-return':
-            return command.connectedBatch !== undefined
-                ? { ...command, kind: 'disconnect-live-clap-aux-return' }
-                : command;
+            if (command.connectedBatch !== undefined) {
+                return { ...command, kind: 'disconnect-live-clap-aux-return' };
+            }
+            return command;
         case 'connect-vst3-aux-return': {
             const { deviceId, instanceId, layoutWitness, portName } = command.source;
             return {
@@ -87,9 +88,10 @@ function serializeAuxReturnCommand(command: AuxReturnCommand): NativeRoutingWire
             };
         }
         case 'disconnect-vst3-aux-return':
-            return command.connectedBatch !== undefined
-                ? { ...command, kind: 'disconnect-live-vst3-aux-return' }
-                : command;
+            if (command.connectedBatch !== undefined) {
+                return { ...command, kind: 'disconnect-live-vst3-aux-return' };
+            }
+            return command;
     }
 }
 

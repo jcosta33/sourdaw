@@ -680,7 +680,9 @@ describe('IOSection', () => {
             format: undefined,
             externalPluginPortableId: 'vst3:com.example.synth',
         },
-    ])('queries listVst3AuxOutputs for a device identified by $description', async ({ format, externalPluginPortableId }) => {
+    ])(
+        'queries listVst3AuxOutputs for a device identified by $description',
+        async ({ format, externalPluginPortableId }) => {
         const source = createTrack({ id: 'keys', name: 'Keys', kind: 'midi', withoutDefaultDevice: true });
         const device = {
             id: 'instrument',

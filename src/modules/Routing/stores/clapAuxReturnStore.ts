@@ -388,6 +388,31 @@ function writeReturnRow(maps: Record<string, unknown>[], busId: string, route: C
     }
 }
 
+function readOwnRoute(routes: RoutesByBusId, busId: string): ClapAuxReturn | undefined {
+    return Object.hasOwn(routes, busId) ? routes[busId] : undefined;
+}
+
+function resolveRebasedRoute(input: {
+    busId: string;
+    baseRoute: ClapAuxReturn | undefined;
+    hydratedRoute: ClapAuxReturn | undefined;
+    pendingRoute: ClapAuxReturn | undefined;
+    presenceRoutes: RoutesByBusId | undefined;
+}): ClapAuxReturn | undefined {
+    const { busId, baseRoute, hydratedRoute, pendingRoute, presenceRoutes } = input;
+    if (valuesEqual(baseRoute, hydratedRoute)) {
+        return pendingRoute;
+    }
+    if (hydratedRoute !== undefined) {
+        return hydratedRoute;
+    }
+    if (presenceRoutes !== undefined && !Object.hasOwn(presenceRoutes, busId)) {
+        // Stranded seed: base came only from the local cache, never from the document snapshot.
+        return pendingRoute;
+    }
+    return undefined;
+}
+
 /**
  * The pending routes rebased atomically per `busId` over the document's
  * authority: a route the peer changed wins whole, a route only the local
@@ -419,24 +444,15 @@ function rebasePendingClapAuxReturns(input: {
         ...Object.keys(pendingRoutes),
     ]);
     for (const busId of busIds) {
-        const baseRoute = Object.hasOwn(baseRoutes, busId) ? baseRoutes[busId] : undefined;
-        const hydratedRoute = Object.hasOwn(hydratedRoutes, busId) ? hydratedRoutes[busId] : undefined;
-        const pendingRoute = Object.hasOwn(pendingRoutes, busId) ? pendingRoutes[busId] : undefined;
-        if (!valuesEqual(baseRoute, hydratedRoute)) {
-            if (hydratedRoute !== undefined) {
-                rebased[busId] = hydratedRoute;
-            } else if (
-                presenceRoutes !== undefined &&
-                !Object.hasOwn(presenceRoutes, busId) &&
-                pendingRoute !== undefined
-            ) {
-                // Stranded seed: base came only from the local cache, never from the document snapshot.
-                rebased[busId] = pendingRoute;
-            }
-            continue;
-        }
-        if (pendingRoute !== undefined) {
-            rebased[busId] = pendingRoute;
+        const resolved = resolveRebasedRoute({
+            busId,
+            baseRoute: readOwnRoute(baseRoutes, busId),
+            hydratedRoute: readOwnRoute(hydratedRoutes, busId),
+            pendingRoute: readOwnRoute(pendingRoutes, busId),
+            presenceRoutes,
+        });
+        if (resolved !== undefined) {
+            rebased[busId] = resolved;
         }
     }
     return { routesByBusId: rebased };

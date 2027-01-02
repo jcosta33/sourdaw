@@ -214,8 +214,7 @@ function formatBusInputLabels(
     if (displayed) {
         inputLabel = witness?.name ?? ('portName' in displayed ? displayed.portName : 'CLAP return');
     }
-    const disconnectLabel =
-        selected && 'portName' in selected ? 'Disconnect VST3 return' : 'Disconnect CLAP return';
+    const disconnectLabel = selected && 'portName' in selected ? 'Disconnect VST3 return' : 'Disconnect CLAP return';
     return { inputLabel, disconnectLabel };
 }
 

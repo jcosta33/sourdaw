@@ -17,7 +17,9 @@ describe('readVst3AuxOutputs', () => {
         vi.mocked(desktopInvoke).mockReset();
     });
 
-    it('requests outputs for the named instance and returns port names, layout witnesses, and channel counts in host order', async () => {
+    it(
+        'requests outputs for the named instance and returns port names, layout witnesses, and channel counts in host order',
+        async () => {
         const outputs = [{ portName: 'Return B', layoutWitness: '57', channelCount: 2 }, MONO_RETURN];
         vi.mocked(desktopInvoke).mockResolvedValueOnce(outputs);
 

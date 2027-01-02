@@ -113,7 +113,12 @@ describe('serializeAudioGraphCommandBatch', () => {
                     kind: 'connect-vst3-aux-return',
                     sourceTrackId: 'keys',
                     busId: 'return',
-                    source: { deviceId: 'instrument', instanceId: 'active', layoutWitness: '57', portName: 'Mono Return' },
+                    source: {
+                        deviceId: 'instrument',
+                        instanceId: 'active',
+                        layoutWitness: '57',
+                        portName: 'Mono Return',
+                    },
                 },
                 { kind: 'disconnect-vst3-aux-return', busId: 'return', engineIncarnation: 'test-incarnation' },
                 {
@@ -130,7 +135,12 @@ describe('serializeAudioGraphCommandBatch', () => {
                 kind: 'connect-vst3-aux-return',
                 sourceTrackId: 'keys',
                 busId: 'return',
-                source: { deviceId: 'instrument', instanceId: 'active', layoutWitness: '57', portName: 'Mono Return' },
+                source: {
+                    deviceId: 'instrument',
+                    instanceId: 'active',
+                    layoutWitness: '57',
+                    portName: 'Mono Return',
+                },
             },
             { kind: 'disconnect-vst3-aux-return', busId: 'return', engineIncarnation: 'test-incarnation' },
             {
