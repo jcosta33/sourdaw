@@ -346,10 +346,7 @@ type VirtualKeyboardDockProps = {
     separatorRef: RefObject<HTMLDivElement | null>;
 };
 
-const VirtualKeyboardDockContent = ({
-    workspaceState,
-    separatorRef,
-}: VirtualKeyboardDockProps): ReactElement => {
+const VirtualKeyboardDockContent = ({ workspaceState, separatorRef }: VirtualKeyboardDockProps): ReactElement => {
     const dockRef = useRef<HTMLDivElement>(null);
     const [measuredHeight, setMeasuredHeight] = useState<number>();
 
