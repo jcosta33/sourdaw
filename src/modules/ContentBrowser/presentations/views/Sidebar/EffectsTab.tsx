@@ -1,4 +1,4 @@
-import { Fragment, type ReactElement } from 'react';
+import { Fragment, type ReactElement, type RefObject } from 'react';
 
 import { Sparkles } from 'lucide-react';
 
@@ -91,6 +91,7 @@ type EffectsTabProps = {
     onToggleFavorite: (id: string) => void;
     preview: PreviewHandle;
     panelActions?: SidebarPanelActions;
+    panelRef?: RefObject<HTMLElement | null>;
 };
 
 export const EffectsTab = ({
@@ -104,9 +105,10 @@ export const EffectsTab = ({
     onToggleFavorite,
     preview,
     panelActions,
+    panelRef,
 }: EffectsTabProps): ReactElement => {
     const pluginScanState = useStore(pluginScanStore, defaultPluginScanState);
-    const openRoute = useRouteReturnFocus(currentRoute, 'effects', pushRoute, openedBy);
+    const openRoute = useRouteReturnFocus({ currentRoute, rootRouteId: 'effects', pushRoute, openedBy, panelRef });
     const isEffectPlugin = (param: EffectPlugin) => param.category !== 'instrument' && param.id !== 'yeast';
 
     const effects = plugins.filter(isEffectPlugin);

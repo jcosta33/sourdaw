@@ -7,7 +7,7 @@ import { Button } from '#/components/ui/button';
 
 type RailBackBarProps = {
     title: string;
-    onBack: () => void;
+    onBack: (fromKeyboard: boolean) => void;
     icon?: ComponentType<{ className?: string }>;
     iconColor?: string;
 };
@@ -20,7 +20,7 @@ export const RailBackBar = ({ title, onBack, icon: Icon, iconColor }: RailBackBa
             type="button"
             grow
             className="daw-ghost-edge -ml-px flex h-full justify-start gap-1 text-[12px] text-text-name hover:bg-choice-fill-hover hover:text-text-primary"
-            onClick={onBack}
+            onClick={(event) => onBack(event.detail === 0)}
             data-browser-back=""
             aria-label={`${title}, back`}
         >

@@ -1,4 +1,12 @@
-import { type AriaAttributes, type CSSProperties, type ReactElement, useState, useRef, useEffect } from 'react';
+import {
+    type AriaAttributes,
+    type CSSProperties,
+    type ReactElement,
+    type RefObject,
+    useState,
+    useRef,
+    useEffect,
+} from 'react';
 
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
@@ -20,7 +28,11 @@ import { useTracks } from '../hooks/useTracks';
 
 import { CrossKindSearchView } from './Sidebar/crossKindSearch/CrossKindSearchView';
 import { useCrossKindSearch } from './Sidebar/crossKindSearch/useCrossKindSearch';
-import { shouldShowBackBar, useUnifiedBrowserSearch } from './Sidebar/crossKindSearch/useUnifiedBrowserSearch';
+import {
+    isCrossKindSearchActive,
+    shouldShowBackBar,
+    useUnifiedBrowserSearch,
+} from './Sidebar/crossKindSearch/useUnifiedBrowserSearch';
 import { EffectsTab } from './Sidebar/EffectsTab';
 import { InstrumentsTab, type InstrumentsTabProps } from './Sidebar/InstrumentsTab';
 import { MacrosPanel } from './Sidebar/MacrosPanel';
@@ -76,6 +88,7 @@ type SidebarRouteContentProps = {
     filteredPlugins: ReturnType<typeof getPlatformPlugins>;
     pushRoute: (route: SidebarRoute) => void;
     panelActions?: SidebarPanelActions;
+    panelRef?: RefObject<HTMLElement | null>;
 };
 
 /** User-imported samples only — no placeholder data */
@@ -165,6 +178,7 @@ const SidebarRouteContent = ({
     filteredPlugins,
     pushRoute,
     panelActions,
+    panelRef,
 }: SidebarRouteContentProps): ReactElement => (
     <>
         {currentRoute.id.startsWith('instruments') ? (
@@ -179,6 +193,7 @@ const SidebarRouteContent = ({
                 openedBy={openedBy}
                 pushRoute={pushRoute}
                 panelActions={panelActions}
+                panelRef={panelRef}
             />
         ) : null}
 
@@ -194,6 +209,7 @@ const SidebarRouteContent = ({
                 favorites={favorites}
                 onToggleFavorite={onToggleFavorite}
                 preview={preview}
+                panelRef={panelRef}
             />
         ) : null}
 
@@ -201,6 +217,15 @@ const SidebarRouteContent = ({
         {section === 'project' ? <ProjectTab /> : null}
     </>
 );
+
+function focusSearchInputWithoutSelection(input: HTMLInputElement | null): void {
+    if (!input) {
+        return;
+    }
+    input.focus();
+    const end = input.value.length;
+    input.setSelectionRange(end, end);
+}
 
 /** Shows a newly asked-for view during render, so what it was asked from is never painted again. */
 const useRequestedTab = (
@@ -253,16 +278,6 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
         });
     };
 
-    const goBack = (): void => {
-        if (shownView) {
-            setShownView(null);
-            // Back can leave the screen with the view, and focus must not fall to the body with it.
-            document.getElementById(getDawTabId(MAIN_TAB_ID_PREFIX, activeTab))?.focus();
-            return;
-        }
-        popRoute();
-    };
-
     const { searchQuery, fieldQuery, handleSearchChange, isCrossKindSearching, crossKindQuery } =
         useUnifiedBrowserSearch({
             shownView,
@@ -270,6 +285,30 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
             libSubTab,
             stackLength: currentStack.length,
         });
+    const panelRef = useRef<HTMLDivElement>(null);
+    const searchInputRef = useRef<HTMLInputElement>(null);
+
+    const goBack = (fromKeyboard: boolean): void => {
+        if (shownView) {
+            setShownView(null);
+            // Back can leave the screen with the view, and focus must not fall to the body with it.
+            panelRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+            return;
+        }
+        const nextStackLength = currentStack.length - 1;
+        const returnsToCrossKindSearch =
+            nextStackLength >= 1 &&
+            isCrossKindSearchActive({
+                shownView,
+                isLibraryFolders: activeTab === 'library' && libSubTab === 'folders',
+                stackLength: nextStackLength,
+                fieldQuery,
+            });
+        popRoute();
+        if (fromKeyboard && returnsToCrossKindSearch) {
+            focusSearchInputWithoutSelection(searchInputRef.current);
+        }
+    };
     // The tabs' content shares one inset, so its rows share both edges; a menu-opened view cancels it.
     const usesInsetLayout = shownView === null;
     const nonFillTabPanelClassName = usesInsetLayout ? 'h-full pr-1.5' : 'h-full pl-1 pr-0.5';
@@ -478,6 +517,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
                     filteredPlugins={filteredPlugins}
                     pushRoute={pushRoute}
                     panelActions={panelActions}
+                    panelRef={panelRef}
                 />
             </>
         );
@@ -503,6 +543,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
 
     return (
         <DawPanelSurface
+            ref={panelRef}
             as="aside"
             tone="dock"
             className="contain-strict gap-3 p-[9px]"
@@ -527,6 +568,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
                 equalWidth
             />
             <DawSearchInput
+                ref={searchInputRef}
                 value={fieldQuery}
                 onChange={handleSearchChange}
                 onKeyDown={crossKindSearch.handleSearchKeyDown}
