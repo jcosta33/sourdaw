@@ -95,6 +95,16 @@ const LEVAIN_DESCRIPTOR_DATA: PluginDescriptor = {
             hasAutomation: false,
         },
     ],
+    undeclaredParameterDefaults: {
+        macroDynamics: 0.5,
+        macroExpression: 1,
+        macroVibrato: 0,
+        macroTightness: 0.5,
+        macroSpace: 0.5,
+        macroTone: 0.5,
+        macroAttack: 0.5,
+        macroRelease: 0.5,
+    },
 };
 
 export const LEVAIN_DESCRIPTOR = applySingleDescriptorGuidance(

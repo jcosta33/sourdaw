@@ -33,6 +33,7 @@ import { type CatalogBriefMixIntent } from '../readBriefMixIntent';
 import { PLAN_NO_LONGER_PLANNED } from './briefReadingRefusals';
 import { collectVibeRunInitialBaselines } from './collectVibeRunInitialBaselines';
 import { describeUnmatchedMixQualities } from './describeUnmatchedMixQualities';
+import { describeVibeConstraintOmissions } from './describeVibeConstraintOmissions';
 import { describeVibeRunObjective } from './describeVibeRunObjective';
 import { formatVibeFigure } from './formatVibeFigure';
 import { prepareVibeRunSchedule } from './prepareVibeRunSchedule';
@@ -83,6 +84,7 @@ function describeLeftOut(plan: VibeRunPlan, context: ProjectContext): string[] {
             (unplanned) =>
                 `No batch for the ${unplanned.role} tracks (${unplanned.targetIds.map((id) => readVibeTrackName(context, id)).join(', ')}): ${UNPLANNED_REASONS[unplanned.reason]}.`
         ),
+        ...describeVibeConstraintOmissions(plan.constraintOmissions, context),
     ];
 }
 

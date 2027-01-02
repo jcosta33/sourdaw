@@ -4,6 +4,7 @@ import {
     createChannel,
     beginExportFile,
     desktopAddPluginFolder,
+    desktopCancelPluginScan,
     appendExportFile,
     sealExportFile,
     commitExportFiles,
@@ -48,6 +49,9 @@ const createBridgeMock = (platform = 'linux') => ({
     },
     pluginFolders: {
         add: vi.fn().mockResolvedValue({ status: 'granted', path: '/bridge-granted' }),
+    },
+    pluginScan: {
+        cancel: vi.fn().mockResolvedValue(true),
     },
     paths: {
         samplesBase: vi.fn().mockResolvedValue('app://sourdaw/samples'),
@@ -555,6 +559,17 @@ describe('desktopBridge', () => {
             bridge.system.gpuMemoryBudgetBytes.mockResolvedValue({ state: 'unknown' });
 
             await expect(desktopGpuMemoryBudgetBytes()).resolves.toBeNull();
+        });
+
+        it('should delegate plugin scan cancellation and return false when pluginScan is absent', async () => {
+            const bridge = installBridge();
+            await expect(desktopCancelPluginScan()).resolves.toBe(true);
+            expect(bridge.pluginScan.cancel).toHaveBeenCalledTimes(1);
+
+            const bridgeWithoutCancel = createBridgeMock();
+            delete (bridgeWithoutCancel as { pluginScan?: unknown }).pluginScan;
+            (window as unknown as MutableWindow).sourdaw = bridgeWithoutCancel;
+            await expect(desktopCancelPluginScan()).resolves.toBe(false);
         });
     });
 });

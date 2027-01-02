@@ -24,6 +24,7 @@ pub struct CompletedScanScope {
     pub(super) complete: bool,
     pub(super) authorized_roots: Vec<PathBuf>,
     pub(super) scanned_paths: Vec<PathBuf>,
+    pub(super) present_paths: Vec<PathBuf>,
 }
 
 impl CompletedScanScope {
@@ -36,37 +37,60 @@ impl CompletedScanScope {
             complete,
             authorized_roots,
             scanned_paths,
+            present_paths: Vec::new(),
+        }
+    }
+
+    pub fn with_present_paths(
+        complete: bool,
+        authorized_roots: Vec<PathBuf>,
+        scanned_paths: Vec<PathBuf>,
+        present_paths: Vec<PathBuf>,
+    ) -> Self {
+        Self {
+            complete,
+            authorized_roots,
+            scanned_paths,
+            present_paths,
         }
     }
 
     /// Whether a row for `path` survives this scan. A complete scan owns every
-    /// authorized root and keeps what lies outside them; a partial one owns
-    /// only the paths it scanned.
+    /// authorized root, drops the chunk's `scanned_paths` (to be replaced), and
+    /// preserves any `present_paths` still on disk from earlier chunks; a
+    /// partial scan owns only the paths it scanned.
     pub fn keeps(&self, path: &Path) -> bool {
-        if self.complete {
-            return !self
-                .authorized_roots
-                .iter()
-                .any(|root| path.starts_with(root));
+        if self.scanned_paths.iter().any(|scanned| scanned == path) {
+            return false;
         }
-        !self.scanned_paths.iter().any(|scanned| scanned == path)
+        if !self.complete {
+            return true;
+        }
+        if !self
+            .authorized_roots
+            .iter()
+            .any(|root| path.starts_with(root))
+        {
+            return true;
+        }
+        self.present_paths.iter().any(|present| present == path)
     }
 }
 
 /// The removals of every completed scan this process has applied and not yet
-/// written, folded into the two sets that decide them.
+/// written, folded into the sets that decide them.
 ///
 /// A file row survives the queued scans in order only when every scan keeps
 /// it, so it is removed exactly when some scan removes it: a complete scan
-/// removes the rows under its roots, a partial one the rows at its scanned
-/// paths. The union of those two kinds is the same answer as applying the
-/// scans one by one, and it grows with the distinct roots and paths seen, not
-/// with the number of scans, which a write that keeps failing would otherwise
-/// let grow for the life of the process.
+/// removes the rows under its roots (except `present_paths` from earlier
+/// chunks recorded in `preserved_paths`), a partial one the rows at its scanned
+/// paths. The union grows with the distinct roots and paths seen, not with the
+/// number of scans.
 #[derive(Debug, Default)]
 pub(super) struct PendingRemovals {
     pub(super) roots: BTreeMap<PathBuf, u64>,
     pub(super) paths: BTreeMap<PathBuf, u64>,
+    pub(super) preserved_paths: BTreeMap<PathBuf, u64>,
 }
 
 impl PendingRemovals {
@@ -82,11 +106,34 @@ impl PendingRemovals {
                     path.starts_with(root) && *root_cutoff >= *path_cutoff
                 })
             });
+            self.preserved_paths.retain(|path, preserved_cutoff| {
+                !scope
+                    .authorized_roots
+                    .iter()
+                    .any(|root| path.starts_with(root))
+                    || *preserved_cutoff > cutoff_generation
+            });
+            for path in &scope.present_paths {
+                if !scope.scanned_paths.iter().any(|scanned| scanned == path) {
+                    let cutoff = self
+                        .preserved_paths
+                        .entry(path.clone())
+                        .or_insert(cutoff_generation);
+                    *cutoff = (*cutoff).max(cutoff_generation);
+                }
+            }
             return;
         }
         for path in &scope.scanned_paths {
+            if let Some(preserved_cutoff) = self.preserved_paths.get(path).copied() {
+                if preserved_cutoff <= cutoff_generation {
+                    self.preserved_paths.remove(path);
+                }
+            }
             let covered_by_root = self.roots.iter().any(|(root, root_cutoff)| {
-                path.starts_with(root) && *root_cutoff >= cutoff_generation
+                path.starts_with(root)
+                    && *root_cutoff >= cutoff_generation
+                    && !self.preserved_paths.contains_key(path)
             });
             if !covered_by_root {
                 let cutoff = self.paths.entry(path.clone()).or_insert(cutoff_generation);
@@ -107,15 +154,21 @@ impl PendingRemovals {
         {
             return false;
         }
-        !self
-            .roots
-            .iter()
-            .any(|(root, cutoff)| path.starts_with(root) && row_generation <= *cutoff)
+        !self.roots.iter().any(|(root, root_cutoff)| {
+            if !path.starts_with(root) || row_generation > *root_cutoff {
+                return false;
+            }
+            !self
+                .preserved_paths
+                .get(path)
+                .is_some_and(|preserved_cutoff| *preserved_cutoff >= *root_cutoff)
+        })
     }
 
     pub(super) fn clear(&mut self) {
         self.roots.clear();
         self.paths.clear();
+        self.preserved_paths.clear();
     }
 }
 

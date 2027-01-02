@@ -251,6 +251,10 @@ async function renderSelectionBounce(
                 hasPreEdgeSound = edge.hasPreEdgeSound;
                 preEdgeMatchesMicroFadeOut = edge.preEdgeMatchesMicroFadeOut;
             },
+            targetMixer: 'keepLive',
+            includeInserts: false,
+            includeSends: false,
+            includeAutomation: true,
             cropPrintedLatency: true,
         });
         if (!renderedBuffer) {
@@ -424,10 +428,13 @@ export async function bounceSelection(
         track: source.track,
         buffer: rendered.renderedBuffer,
         tally: rendered.scheduleTally,
-        // Defaults: `targetMixer: 'bake'` with automation included, so the
-        // track's fader and its lanes are both folded into the samples.
-        bakedFaderGain: source.track.gain,
+        // `targetMixer: 'keepLive'` prints the target at unity, so the track's
+        // own fader is not part of this render and cannot excuse a silent
+        // result (matching `freezeTrack`).
+        bakedFaderGain: 1,
         bakesAutomation: true,
+        bakesMixerAutomation: false,
+        bakesInserts: false,
         operation: 'Bounce',
     });
     if (silentBake.silentBake) {

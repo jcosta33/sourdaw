@@ -5,7 +5,6 @@ import { createDefaultPatch } from '../../../models/LevainPatch';
 import { setCurrentArticulation, updateMicPosition } from '../../../stores/levainStore';
 import { sendMicParamToEngine } from '../../../useCases/levainParamBridge/sendMicParamToEngine';
 import { setLevainParamWithAudio } from '../../../useCases/levainParamBridge/setLevainParamWithAudio';
-import { setMacroWithAudio } from '../../../useCases/levainParamBridge/setMacroWithAudio';
 import { loadInstrument } from '../../../useCases/loadPreset';
 import { selectLevainArticulation } from '../../../useCases/selectLevainArticulation';
 import { LevainPanel } from '../LevainPanel';
@@ -117,8 +116,23 @@ vi.mock('../../../useCases/loadPreset', () => ({
     loadInstrument: vi.fn(),
 }));
 
-vi.mock('../../../useCases/levainParamBridge/setMacroWithAudio', () => ({
-    setMacroWithAudio: vi.fn(),
+const macroControlMocks = vi.hoisted(() => ({
+    change: vi.fn(),
+    cancel: vi.fn(),
+    acquire: vi.fn(() => 1),
+    isCurrent: vi.fn(() => true),
+}));
+
+vi.mock('../../../useCases/levainParamBridge/createLevainMacroControl', () => ({
+    createLevainMacroControl: vi.fn((deviceId: string, index: number) => ({
+        connect: () => () => undefined,
+        gestureAuthority: {
+            acquire: macroControlMocks.acquire,
+            isCurrent: macroControlMocks.isCurrent,
+        },
+        change: (value: number, transient?: boolean) => macroControlMocks.change(deviceId, index, value, transient),
+        cancel: () => macroControlMocks.cancel(deviceId, index),
+    })),
 }));
 
 vi.mock('../../../useCases/levainParamBridge/setLevainParamWithAudio', () => ({
@@ -157,17 +171,17 @@ const LISTED_INSTRUMENTS = [
     ['viola', 'Violas'],
     ['cello', 'Cellos'],
     ['double-bass', 'Basses'],
-    ['trumpet', 'Trumpets'],
-    ['horn', 'Horns'],
-    ['trombone', 'Trombones'],
-    ['tuba', 'Tuba'],
-    ['flute', 'Flutes'],
     ['piccolo', 'Piccolo'],
+    ['flute', 'Flutes'],
     ['oboe', 'Oboes'],
     ['clarinet', 'Clarinets'],
     ['bassoon', 'Bassoons'],
-    ['timpani', 'Timpani'],
+    ['horn', 'Horns'],
+    ['trumpet', 'Trumpets'],
+    ['trombone', 'Trombones'],
+    ['tuba', 'Tuba'],
     ['glockenspiel', 'Glockenspiel'],
+    ['timpani', 'Timpani'],
     ['marimba', 'Marimba'],
 ] as const;
 
@@ -538,7 +552,8 @@ describe('LevainPanel', () => {
     it.each([
         ['violin-1', 'marimba', 'Marimba'],
         ['violin-2', 'violin-1', 'Solo Violin'],
-        ['trumpet', 'double-bass', 'Basses'],
+        ['trumpet', 'horn', 'Horns'],
+        ['piccolo', 'double-bass', 'Basses'],
     ] as const)('steps back from %s to %s', (instrumentId, previousId, previousName) => {
         panelState = stateFor(instrumentId);
         render(<LevainPanel deviceId="test-device" />);
@@ -563,14 +578,17 @@ describe('LevainPanel', () => {
     });
 
     it('lists the instruments with recordings by family, without Harp', () => {
-        render(<LevainPanel deviceId="test-device" />);
+        const { rerender } = render(<LevainPanel deviceId="test-device" />);
         const list = openInstrumentList();
 
         expect(instrumentRows(list).map((row) => row.textContent)).toEqual(LISTED_INSTRUMENTS.map(([, name]) => name));
-        for (const family of ['Strings', 'Brass', 'Woodwinds', 'Percussion']) {
+        for (const family of ['Strings', 'Woodwinds', 'Brass', 'Percussion']) {
             expect(within(list).getByRole('group', { name: family })).toBeInTheDocument();
         }
-        expect(within(list).getByText('17 instruments')).toBeInTheDocument();
+        expect(within(list).getByText('Samples: No bank')).toBeInTheDocument();
+        panelState = { ...panelState, loadedMicPositions: ['close'] };
+        rerender(<LevainPanel deviceId="test-device" />);
+        expect(within(list).getByText('Samples: Ready')).toBeInTheDocument();
         expect(within(list).queryByRole('button', { name: 'Harp' })).not.toBeInTheDocument();
 
         fireEvent.change(within(list).getByRole('searchbox', { name: 'Search Levain instruments' }), {
@@ -599,7 +617,7 @@ describe('LevainPanel', () => {
         fireEvent.click(within(families).getByRole('button', { name: 'Brass' }));
 
         expect(within(families).getByRole('button', { name: 'Brass' })).toHaveAttribute('aria-pressed', 'true');
-        expect(instrumentRows(list).map((row) => row.textContent)).toEqual(['Trumpets', 'Horns', 'Trombones', 'Tuba']);
+        expect(instrumentRows(list).map((row) => row.textContent)).toEqual(['Horns', 'Trumpets', 'Trombones', 'Tuba']);
         expect(loadInstrument).not.toHaveBeenCalled();
     });
 
@@ -762,7 +780,7 @@ describe('LevainPanel', () => {
         for (const write of [
             setCurrentArticulation,
             setLevainParamWithAudio,
-            setMacroWithAudio,
+            macroControlMocks.change,
             sendMicParamToEngine,
             updateMicPosition,
             loadInstrument,
@@ -1135,10 +1153,10 @@ describe('LevainPanel', () => {
             expect(screen.getByText('No Room mic')).toBeInTheDocument();
 
             fireEvent.keyDown(spaceKnob, { key: 'ArrowUp' });
-            expect(setMacroWithAudio).not.toHaveBeenCalled();
+            expect(macroControlMocks.change).not.toHaveBeenCalled();
             const capture = vi.spyOn(spaceKnob, 'setPointerCapture');
             dragSpace(spaceKnob);
-            expect(setMacroWithAudio).not.toHaveBeenCalled();
+            expect(macroControlMocks.change).not.toHaveBeenCalled();
             expect(capture).not.toHaveBeenCalled();
         });
 
@@ -1155,13 +1173,15 @@ describe('LevainPanel', () => {
             expect(spaceKnob).not.toHaveAttribute('aria-describedby');
             expect(screen.queryByText('No Room mic')).not.toBeInTheDocument();
             fireEvent.keyDown(spaceKnob, { key: 'ArrowUp' });
+            expect(macroControlMocks.change).toHaveBeenCalledWith('test-device', 4, 0.51, true);
             fireEvent.keyUp(spaceKnob, { key: 'ArrowUp' });
-            expect(setMacroWithAudio).toHaveBeenCalledWith('test-device', 4, 0.51);
-            vi.mocked(setMacroWithAudio).mockClear();
+            expect(macroControlMocks.change).toHaveBeenCalledWith('test-device', 4, 0.51, false);
+            macroControlMocks.change.mockClear();
             const capture = vi.spyOn(spaceKnob, 'setPointerCapture');
             dragSpace(spaceKnob);
             expect(capture).toHaveBeenCalledWith(1);
-            expect(setMacroWithAudio).toHaveBeenCalledWith('test-device', 4, 0.63);
+            expect(macroControlMocks.change).toHaveBeenCalledWith('test-device', 4, 0.63, true);
+            expect(macroControlMocks.change).toHaveBeenCalledWith('test-device', 4, 0.63, false);
         });
     });
 });
@@ -1218,7 +1238,7 @@ it.each([1, 6])('reaches every section and keeps the original macro routes at le
     expect(selectLevainArticulation).not.toHaveBeenCalled();
     expect(setLevainParamWithAudio).not.toHaveBeenCalled();
     expect(loadInstrument).not.toHaveBeenCalled();
-    expect(setMacroWithAudio).not.toHaveBeenCalled();
+    expect(macroControlMocks.change).not.toHaveBeenCalled();
 
     openTab('Playing');
     openTab('Stage');
@@ -1245,9 +1265,11 @@ it.each([1, 6])('reaches every section and keeps the original macro routes at le
         expect(knob).toHaveAttribute('aria-valuenow', String(value));
         expect(knob).not.toHaveAttribute('aria-disabled', 'true');
         fireEvent.keyDown(knob, { key: 'ArrowUp' });
-        expect(setMacroWithAudio).toHaveBeenNthCalledWith(index + 1, 'test-device', index, nextValue);
+        fireEvent.keyUp(knob, { key: 'ArrowUp' });
+        expect(macroControlMocks.change).toHaveBeenNthCalledWith(index * 2 + 1, 'test-device', index, nextValue, true);
+        expect(macroControlMocks.change).toHaveBeenNthCalledWith(index * 2 + 2, 'test-device', index, nextValue, false);
     }
-    expect(setMacroWithAudio).toHaveBeenCalledTimes(8);
+    expect(macroControlMocks.change).toHaveBeenCalledTimes(16);
 });
 
 it('says articulations are loading and then unavailable when the patch offers none', () => {
@@ -1330,8 +1352,9 @@ it.each([1, 6])('keeps Space unavailable and the other macro routes connected wi
     const space = screen.getByRole('slider', { name: 'Space' });
     expect(space).toHaveAttribute('aria-disabled', 'true');
     fireEvent.keyDown(space, { key: 'ArrowUp' });
-    expect(setMacroWithAudio).not.toHaveBeenCalled();
+    expect(macroControlMocks.change).not.toHaveBeenCalled();
     const names = ['Dynamics', 'Expression', 'Vibrato', 'Tightness', 'Space', 'Tone', 'Attack', 'Release'];
+    let callCount = 0;
     for (const [index, name] of names.entries()) {
         if (name === 'Space') {
             continue;
@@ -1339,9 +1362,23 @@ it.each([1, 6])('keeps Space unavailable and the other macro routes connected wi
         const knob = screen.getByRole('slider', { name });
         expect(knob).not.toHaveAttribute('aria-disabled', 'true');
         fireEvent.keyDown(knob, { key: 'ArrowUp' });
-        expect(setMacroWithAudio).toHaveBeenLastCalledWith('test-device', index, expect.any(Number));
+        fireEvent.keyUp(knob, { key: 'ArrowUp' });
+        expect(macroControlMocks.change).toHaveBeenNthCalledWith(
+            ++callCount,
+            'test-device',
+            index,
+            expect.any(Number),
+            true
+        );
+        expect(macroControlMocks.change).toHaveBeenNthCalledWith(
+            ++callCount,
+            'test-device',
+            index,
+            expect.any(Number),
+            false
+        );
     }
-    expect(setMacroWithAudio).toHaveBeenCalledTimes(7);
+    expect(macroControlMocks.change).toHaveBeenCalledTimes(14);
 });
 
 it('routes an articulation choice to the device without writing on tab navigation', () => {

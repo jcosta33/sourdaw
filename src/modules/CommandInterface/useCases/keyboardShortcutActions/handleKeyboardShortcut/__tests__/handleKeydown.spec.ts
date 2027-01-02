@@ -9,8 +9,6 @@ import {
     deleteClips,
     deleteTimeRange,
     dismissGhostClip,
-    executeUndoableDuplicateTimeRange,
-    executeUndoableInsertTime,
     removeClip,
     selectAllClips,
     selectClipWithFocus,
@@ -1058,9 +1056,12 @@ describe('handleKeydown', () => {
 
             handleKeydown(descriptor({ key: 'F1' }));
 
-            expect(executeUndoableDuplicateTimeRange).toHaveBeenCalledWith(2, 6);
-            expect(executeUserAppAction).not.toHaveBeenCalled();
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'duplicateTimeRange',
+                payload: { startBeat: 2, endBeat: 6 },
+            });
             expect(enqueueClipDuplicate).not.toHaveBeenCalled();
+            expect(pushUndoEntry).not.toHaveBeenCalled();
         });
 
         it('submits multi-clip duplication as an ordered intent', () => {
@@ -1454,36 +1455,23 @@ describe('handleKeydown', () => {
             ];
             clipSelectionStoreMock.value.marqueeSelection = { startBeat: 2, endBeat: 5, trackIds: ['t1'] };
             trackStoreMock.value.tracks = [{ id: 't1', clips: [] }];
-            const undoTransaction = { undo: vi.fn(), redo: vi.fn(() => true), restoresBufferIds: [] as const };
-            vi.mocked(executeUndoableInsertTime).mockReturnValueOnce(undoTransaction);
 
             const withMarquee = handleKeydown(descriptor({ key: 'F1' }));
             expect(withMarquee).toBe(true);
-            expect(executeUndoableInsertTime).toHaveBeenCalledWith(2, 3);
-            expect(pushUndoEntry).toHaveBeenCalledWith(
-                'Insert Silence',
-                expect.any(Function),
-                expect.any(Function),
-                expect.objectContaining({ restoresBufferIds: expect.any(Array) })
-            );
-            const undoEntryCall = vi.mocked(pushUndoEntry).mock.calls[0];
-            if (!undoEntryCall) {
-                throw new Error('expected Insert Silence undo callback');
-            }
-            const [, undoEntry, redoEntry] = undoEntryCall;
-            undoEntry();
-            redoEntry();
-            expect(undoTransaction.undo).toHaveBeenCalledOnce();
-            expect(undoTransaction.redo).toHaveBeenCalledOnce();
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'insertTime',
+                payload: { atBeat: 2, durationBeats: 3 },
+            });
+            expect(pushUndoEntry).not.toHaveBeenCalled();
             expect(deleteTimeRange).not.toHaveBeenCalled();
 
             clipSelectionStoreMock.value.marqueeSelection = null;
             const withoutMarquee = handleKeydown(descriptor({ key: 'F1' }));
             expect(withoutMarquee).toBe(false);
-            expect(executeUndoableInsertTime).toHaveBeenCalledTimes(1);
+            expect(executeUserAppAction).toHaveBeenCalledTimes(1);
         });
 
-        it('duplicates the marqueed time range and wires an undo entry that reverses it', () => {
+        it('dispatches duplicateTimeRange via executeUserAppAction at the marqueed range and no-ops without one', () => {
             shortcutStoreMock.value.definitions = [
                 callbackDefinition({
                     id: 'arrangement.duplicateTimeRange',
@@ -1496,22 +1484,20 @@ describe('handleKeydown', () => {
                 { id: 't1', clips: [] },
                 { id: 't2', clips: [] },
             ];
-            const undoTransaction = { undo: vi.fn(), redo: vi.fn(() => true), restoresBufferIds: [] as const };
-            vi.mocked(executeUndoableDuplicateTimeRange).mockReturnValueOnce(undoTransaction);
 
-            handleKeydown(descriptor({ key: 'F1' }));
-
-            expect(executeUndoableDuplicateTimeRange).toHaveBeenCalledExactlyOnceWith(2, 6);
-            const call = vi.mocked(pushUndoEntry).mock.calls[0];
-            if (!call) {
-                throw new Error('expected pushUndoEntry to have been called');
-            }
-            const [, undoEntry, redoEntry] = call;
-            undoEntry();
+            const withMarquee = handleKeydown(descriptor({ key: 'F1' }));
+            expect(withMarquee).toBe(true);
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'duplicateTimeRange',
+                payload: { startBeat: 2, endBeat: 6 },
+            });
+            expect(pushUndoEntry).not.toHaveBeenCalled();
             expect(deleteTimeRange).not.toHaveBeenCalled();
-            redoEntry();
-            expect(undoTransaction.undo).toHaveBeenCalledOnce();
-            expect(undoTransaction.redo).toHaveBeenCalledOnce();
+
+            clipSelectionStoreMock.value.marqueeSelection = null;
+            const withoutMarquee = handleKeydown(descriptor({ key: 'F1' }));
+            expect(withoutMarquee).toBe(false);
+            expect(executeUserAppAction).toHaveBeenCalledTimes(1);
         });
 
         it('cycles selection to the next and previous ghost clip, wrapping at the ends', () => {

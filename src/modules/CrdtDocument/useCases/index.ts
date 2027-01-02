@@ -85,5 +85,6 @@ export { exportRootCrdtDocument } from './exportRootCrdtDocument';
 export { exportSdawFile } from './crdtMerge/exportSdawFile';
 export { isNewerDocumentVersionError } from './isNewerDocumentVersionError';
 export { prepareExternalProjectDocument } from './prepareExternalProjectDocument';
+export { compareStoredProjectWithExternal } from './compareStoredProjectWithExternal';
 export { packageRootDocument } from './packageRootDocument';
 export { packageRootDocumentAsCopy } from './packageRootDocumentAsCopy';

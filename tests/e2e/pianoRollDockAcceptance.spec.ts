@@ -13,6 +13,7 @@ import {
     togglePianoRollOption,
     withPianoRollOptions,
 } from './helpers/pianoRollToolbar';
+import { expectNewMidiClip } from './helpers/timelineClips';
 
 const OUTER_VIEWPORT = { width: 1150, height: 1264 };
 const RULER_HEIGHT = 18;
@@ -973,7 +974,7 @@ async function openPianoRoll(page: Page, frame: Frame, scale: number): Promise<v
     });
     await mouseClickInFrame(page, scale, timeline, { button: 'right' });
     await frame.getByRole('menuitem', { name: /Add Clip Here/i }).click();
-    await expect(frame.getByText(/New midi clip/i).first()).toBeVisible();
+    await expectNewMidiClip(frame, 'MIDI 1');
     await mouseClickInFrame(page, scale, timeline, { clickCount: 2 });
     await expect(frame.getByLabel('Piano roll editor')).toBeVisible();
     const beforePaint = await toolbarState(frame);

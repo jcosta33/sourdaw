@@ -12,7 +12,7 @@ import { readLevainIdentityCapture } from '../models/LevainIdentityCapture';
 import { type ArticulationType, createDefaultPatch, type InstrumentId } from '../models/LevainPatch';
 
 import { levainBridge } from './levainParamBridge/levainBridge';
-import { projectLevainPresetParameters } from './projectLevainPresetParameters';
+import { projectLevainInstrumentResetParameters } from './projectLevainInstrumentResetParameters';
 
 type Selection =
     | { kind: 'articulation'; articulation: ArticulationType }
@@ -62,7 +62,7 @@ export async function commitLevainIdentity(deviceId: string, selection: Selectio
     }
     let parameterValues: LevainIdentitySnapshot['parameterValues'] = {};
     if (selection.kind === 'instrument') {
-        parameterValues = projectLevainPresetParameters(createDefaultPatch(selection.instrumentId));
+        parameterValues = projectLevainInstrumentResetParameters(createDefaultPatch(selection.instrumentId));
     }
     const parameterIds = Object.keys(parameterValues);
     const current = getPlannedDevicePatchState({ deviceId, trackId: owner.trackId, parameterIds });

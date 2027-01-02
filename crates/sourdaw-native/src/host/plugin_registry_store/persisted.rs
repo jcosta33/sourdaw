@@ -99,7 +99,7 @@ pub(super) const MAX_REGISTRY_ENTRIES: usize = MAX_SCAN_CANDIDATES
 ///
 /// `the_byte_bound_admits_a_registry_full_of_maximal_rows` measures the row
 /// rather than trusting this arithmetic, and fails if either side moves.
-pub(super) const MAX_REGISTRY_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+pub(super) const MAX_REGISTRY_FILE_BYTES: u64 = 32 * 1024 * 1024 * 1024;
 
 /// The persisted registry document.
 #[derive(Debug, Clone, Serialize, Deserialize)]

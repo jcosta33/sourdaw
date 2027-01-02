@@ -43,6 +43,7 @@ fn an_incomplete_walk_returns_the_plugins_it_found_beside_the_limit_error() {
     let budget = ScanBudget {
         walk: Duration::from_millis(300),
         candidate: Duration::from_millis(100),
+        chunk_candidates: MAX_SCAN_CANDIDATES,
     };
 
     let descriptor_calls = scan_call_log();
@@ -138,6 +139,7 @@ fn a_candidate_is_never_started_with_a_truncated_budget() {
     let budget = ScanBudget {
         walk: Duration::from_millis(400),
         candidate: Duration::from_millis(100),
+        chunk_candidates: MAX_SCAN_CANDIDATES,
     };
 
     let descriptor_calls = scan_call_log();
@@ -218,6 +220,7 @@ fn an_instance_pass_is_skipped_rather_than_truncated_near_the_deadline() {
     let budget = ScanBudget {
         walk: Duration::from_millis(300),
         candidate: Duration::from_millis(100),
+        chunk_candidates: MAX_SCAN_CANDIDATES,
     };
 
     let instance_calls = scan_call_log();

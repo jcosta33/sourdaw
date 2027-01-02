@@ -64,6 +64,7 @@ export { getExternalPluginContractVersionForCommand } from './pluginScan/getExte
 export { getAgentDeviceFactoryManifest } from './getAgentDeviceFactoryManifest';
 
 export { startPluginScan } from './pluginScan/scanning/startPluginScan';
+export { cancelPluginScan } from './pluginScan/scanning/cancelPluginScan';
 export { addPluginFolder } from './pluginScan/scanning/addPluginFolder';
 export { removePluginFolder } from './pluginScan/scanning/removePluginFolder';
 export { refreshPluginFolderGrants } from './pluginScan/scanning/refreshPluginFolderGrants';

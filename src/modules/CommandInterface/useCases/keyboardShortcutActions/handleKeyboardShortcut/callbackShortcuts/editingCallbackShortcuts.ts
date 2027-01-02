@@ -4,11 +4,10 @@ import {
     clearClipSelection,
     deleteClips,
     deleteTimeRange,
-    executeUndoableInsertTime,
     selectAllClips,
     setMarqueeSelection,
 } from '#/modules/Arrangement/useCases';
-import { executeUserAppAction, executeUserRedo, executeUserUndo, pushUndoEntry } from '#/modules/Command/useCases';
+import { executeUserAppAction, executeUserRedo, executeUserUndo } from '#/modules/Command/useCases';
 
 import { getAllClipIds } from '../../../selectionHelpers/getAllClipIds';
 import { selectedClipDuplicateShortcut } from '../../clipShortcuts/selectedClipDuplicateShortcut';
@@ -124,12 +123,13 @@ function handleInsertSilence(): boolean {
     if (!sel) {
         return false;
     }
-    const transaction = executeUndoableInsertTime(sel.startBeat, sel.endBeat - sel.startBeat);
-    if (!transaction) {
-        return true;
-    }
-    pushUndoEntry('Insert Silence', transaction.undo, transaction.redo, {
-        restoresBufferIds: transaction.restoresBufferIds,
+    void Promise.resolve(
+        executeUserAppAction({
+            type: 'insertTime',
+            payload: { atBeat: sel.startBeat, durationBeats: sel.endBeat - sel.startBeat },
+        })
+    ).catch((error: unknown) => {
+        logger.error(new Error('Keyboard shortcut insert silence failed', { cause: error }));
     });
     return true;
 }
