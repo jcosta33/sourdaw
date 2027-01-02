@@ -54,7 +54,8 @@ impl LevainEngine {
 
     fn enqueue_staggered_release(&mut self, release: DeferredRelease, delay: u32) {
         if release.generation != 0 {
-            for existing in self.pending_staggered_releases[..self.pending_staggered_count].iter_mut()
+            for existing in
+                self.pending_staggered_releases[..self.pending_staggered_count].iter_mut()
             {
                 if existing.release.generation == release.generation {
                     existing.remaining_samples = delay;

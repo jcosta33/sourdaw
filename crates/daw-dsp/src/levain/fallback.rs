@@ -136,13 +136,7 @@ impl FallbackToneEngine {
         self.note_on_with_identity(note, 0, 0, velocity);
     }
 
-    pub fn note_on_with_identity(
-        &mut self,
-        note: u8,
-        channel: u8,
-        generation: u64,
-        velocity: f32,
-    ) {
+    pub fn note_on_with_identity(&mut self, note: u8, channel: u8, generation: u64, velocity: f32) {
         if !self.enabled {
             return;
         }

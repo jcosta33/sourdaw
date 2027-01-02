@@ -290,9 +290,7 @@ fn deferred_pedal_release_does_not_silence_retriggered_pitch_and_fires_release_o
         .voices
         .iter()
         .enumerate()
-        .position(|(idx, voice)| {
-            idx != first_idx && voice.active && voice.held && voice.note == 60
-        })
+        .position(|(idx, voice)| idx != first_idx && voice.active && voice.held && voice.note == 60)
         .expect("retriggered voice must allocate a separate held slot");
     render(&mut engine, 1);
     assert_eq!(release_trigger_count(&engine, 60), 0);
