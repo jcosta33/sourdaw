@@ -1,5 +1,8 @@
 import { type OfflineDeviceNode } from '../types';
 
+// Web Audio reads lowpass and highpass Q in decibels, so Butterworth's 1/√2 is -3.01 dB.
+const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
+
 // ── Delay ────────────────────────────────────────────────────────────────
 
 export function createDelay(ctx: BaseAudioContext): OfflineDeviceNode {
@@ -14,11 +17,11 @@ export function createDelay(ctx: BaseAudioContext): OfflineDeviceNode {
     const fbLowcut = ctx.createBiquadFilter();
     fbLowcut.type = 'highpass';
     fbLowcut.frequency.value = 80;
-    fbLowcut.Q.value = 0.7;
+    fbLowcut.Q.value = BUTTERWORTH_Q_DB;
     const fbHighcut = ctx.createBiquadFilter();
     fbHighcut.type = 'lowpass';
     fbHighcut.frequency.value = 12000;
-    fbHighcut.Q.value = 0.7;
+    fbHighcut.Q.value = BUTTERWORTH_Q_DB;
     const splitter = ctx.createGain();
     const merger = ctx.createGain();
     splitter.connect(dry);
