@@ -240,7 +240,11 @@ describe('createAppUpdateChecker', () => {
                 status: 200,
                 body: new ReadableStream<Uint8Array>({
                     start(controller) {
-                        controller.enqueue(new Uint8Array(MAX_UPDATE_RESPONSE_BYTES + 1));
+                        controller.enqueue(
+                            new TextEncoder().encode(
+                                JSON.stringify(releasePayload({ body: 'x'.repeat(MAX_UPDATE_RESPONSE_BYTES + 1) }))
+                            )
+                        );
                         controller.close();
                     },
                 }),
