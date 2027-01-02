@@ -25,11 +25,7 @@ struct Vst3DetectorFixture {
 }
 
 impl Vst3DetectorFixture {
-    fn create(
-        test_name: &str,
-        programme: &[(usize, [f32; 2])],
-        key: &[(usize, [f32; 2])],
-    ) -> Self {
+    fn create(test_name: &str, programme: &[(usize, [f32; 2])], key: &[(usize, [f32; 2])]) -> Self {
         let ui = Arc::new(RecordingUiThread::start());
         let fx = InstalledFx::create(test_name);
         let descriptor = format_class_id(&VST3_DETECTOR_CLASS_ID);
@@ -74,7 +70,15 @@ impl Vst3DetectorFixture {
             .to_owned();
         register_stereo_impulse_material(&state, &lease, "programme", programme);
         register_stereo_impulse_material(&state, &lease, "key", key);
-        Self { ui, fx, descriptor, hosted, state, output, lease }
+        Self {
+            ui,
+            fx,
+            descriptor,
+            hosted,
+            state,
+            output,
+            lease,
+        }
     }
 
     fn with_lease(&self, commands: Vec<Value>) -> Value {
@@ -208,7 +212,7 @@ fn expected_unequal_latency_pcm(
 
     let gain = LIVE_GAIN as f32;
     let mut expected = vec![[0.0f32; 2]; frames];
-    for out_frame in 0..frames {
+    for (out_frame, frame_out) in expected.iter_mut().enumerate() {
         let engine_frame = out_frame + head;
         let tap = |delay: usize| {
             engine_frame
@@ -219,14 +223,14 @@ fn expected_unequal_latency_pcm(
         };
         let delayed = tap(LATENCY_FRAMES);
         let echoed = tap(LATENCY_FRAMES + ECHO_FRAMES);
-        for channel in 0..2 {
-            expected[out_frame][channel] += gain * (delayed[channel] + 0.5 * echoed[channel]);
+        for (channel, slot) in frame_out.iter_mut().enumerate() {
+            *slot += gain * (delayed[channel] + 0.5 * echoed[channel]);
         }
         if let Some(key_at) = engine_frame.checked_sub(LATENCY_FRAMES) {
             for &(frame, [l, r]) in key {
                 if frame == key_at {
-                    expected[out_frame][0] += l;
-                    expected[out_frame][1] += r;
+                    frame_out[0] += l;
+                    frame_out[1] += r;
                 }
             }
         }
@@ -243,7 +247,11 @@ fn assert_stereo_bytes_equal(bytes: &[u8], expected: &[[f32; 2]], subject: &str)
         .zip(expected.iter().copied())
         .enumerate()
     {
-        assert_eq!([actual_l, actual_r], expected_pair, "{subject} frame {frame}");
+        assert_eq!(
+            [actual_l, actual_r],
+            expected_pair,
+            "{subject} frame {frame}"
+        );
     }
 }
 
@@ -255,8 +263,7 @@ fn native_vst3_saved_detector_renders_offline_matching_live_with_unequal_latency
         (BLOCK, [-0.25, 0.0625]),
         (2 * BLOCK + 9, [0.25, -0.03125]),
     ];
-    let mut fixture =
-        Vst3DetectorFixture::create("vst3-offline-detector-pdc", &programme, &key);
+    let mut fixture = Vst3DetectorFixture::create("vst3-offline-detector-pdc", &programme, &key);
 
     let echo_descriptor = processing_class(Format::Vst3);
     let echo_hosted = Arc::new(SharedHostedPlugin::new(live_runtime(
@@ -299,12 +306,24 @@ fn native_vst3_saved_detector_renders_offline_matching_live_with_unequal_latency
 
     let setup = fixture.apply(arrangement.clone());
     let setup_fence = setup["admittedBatch"].as_u64().expect("setup fence");
-    fixture.output.render(1).expect("settle stopped setup fence");
+    fixture
+        .output
+        .render(1)
+        .expect("settle stopped setup fence");
 
-    let incarnation = fixture.state.graph.lock().unwrap().engine_incarnation().unwrap();
+    let incarnation = fixture
+        .state
+        .graph
+        .lock()
+        .unwrap()
+        .engine_incarnation()
+        .unwrap();
     let connect_cmd = saved_vst3_connect(&incarnation, &fixture.descriptor, "Key B", setup_fence);
     fixture.apply(vec![connect_cmd.clone()]);
-    fixture.output.render(1).expect("settle connected detector fence");
+    fixture
+        .output
+        .render(1)
+        .expect("settle connected detector fence");
 
     fixture.apply(vec![
         json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0, "locate": true }),
@@ -335,8 +354,10 @@ fn native_vst3_saved_detector_renders_offline_matching_live_with_unequal_latency
 
     let expected_trimmed_wet =
         expected_unequal_latency_pcm(&programme, &key, FRAMES, LATENCY_FRAMES, true);
-    let trimmed_bytes =
-        render_offline(offline_wet.clone(), OfflineRenderHead::MasterCompensationTrimmed);
+    let trimmed_bytes = render_offline(
+        offline_wet.clone(),
+        OfflineRenderHead::MasterCompensationTrimmed,
+    );
     assert_stereo_bytes_equal(&trimmed_bytes, &expected_trimmed_wet, "offline trimmed wet");
 
     let render_id = sectioned_render_id("vst3-detector-pdc");
@@ -370,7 +391,10 @@ fn native_vst3_saved_detector_renders_offline_matching_live_with_unequal_latency
 
     let expected_trimmed_dry =
         expected_unequal_latency_pcm(&programme, &key, FRAMES, LATENCY_FRAMES, false);
-    let dry_bytes = render_offline(arrangement.clone(), OfflineRenderHead::MasterCompensationTrimmed);
+    let dry_bytes = render_offline(
+        arrangement.clone(),
+        OfflineRenderHead::MasterCompensationTrimmed,
+    );
     assert_stereo_bytes_equal(&dry_bytes, &expected_trimmed_dry, "offline trimmed dry");
 
     let mut superseded = arrangement;
@@ -386,7 +410,11 @@ fn native_vst3_saved_detector_renders_offline_matching_live_with_unequal_latency
         },
     }));
     let superseded_bytes = render_offline(superseded, OfflineRenderHead::MasterCompensationTrimmed);
-    assert_stereo_bytes_equal(&superseded_bytes, &expected_trimmed_dry, "offline superseded dry");
+    assert_stereo_bytes_equal(
+        &superseded_bytes,
+        &expected_trimmed_dry,
+        "offline superseded dry",
+    );
 
     fixture.teardown(Some(echo_hosted));
 }
@@ -403,8 +431,20 @@ fn native_vst3_offline_detector_refuses_missing_ambiguous_cycle_and_arrival_path
     let arrangement = detector_arrangement(&fixture.descriptor, Vec::new());
     let setup = fixture.apply(arrangement.clone());
     let setup_fence = setup["admittedBatch"].as_u64().expect("setup fence");
-    fixture.output.render(1).expect("settle stopped setup fence");
-    let incarnation = fixture.state.graph.lock().unwrap().engine_incarnation().unwrap();
+    fixture
+        .output
+        .render(1)
+        .expect("settle stopped setup fence");
+    let incarnation = fixture
+        .state
+        .graph
+        .lock()
+        .unwrap()
+        .engine_incarnation()
+        .unwrap();
+    let connect_port = |port_name: &str| {
+        saved_vst3_connect(&incarnation, &fixture.descriptor, port_name, setup_fence)
+    };
 
     let assert_offline_refusal = |commands: Vec<Value>, expected_text: &str| {
         let refusal = block_on_test(render_graph_offline_with(
@@ -429,13 +469,16 @@ fn native_vst3_offline_detector_refuses_missing_ambiguous_cycle_and_arrival_path
 
     for bad_port in ["Missing Key", "", "Main"] {
         let mut cmds = arrangement.clone();
-        cmds.push(saved_vst3_connect(&incarnation, &fixture.descriptor, bad_port, setup_fence));
+        cmds.push(connect_port(bad_port));
         assert_offline_refusal(cmds, "unique mono auxiliary");
     }
 
     let mut wrong_descriptor = arrangement.clone();
     wrong_descriptor.push(saved_vst3_connect(
-        &incarnation, "00000000000000000000000000000000", "Key B", setup_fence,
+        &incarnation,
+        "00000000000000000000000000000000",
+        "Key B",
+        setup_fence,
     ));
     assert_offline_refusal(wrong_descriptor, "identity is stale");
 
@@ -444,7 +487,7 @@ fn native_vst3_offline_detector_refuses_missing_ambiguous_cycle_and_arrival_path
         "kind": "set-track-output", "trackId": "programme",
         "target": { "kind": "bus", "busId": "key-bus" }
     }));
-    cycle_cmds.push(saved_vst3_connect(&incarnation, &fixture.descriptor, "Key B", setup_fence));
+    cycle_cmds.push(connect_port("Key B"));
     assert_offline_refusal(cycle_cmds.clone(), "cycle");
 
     let mut arrival_cmds = arrangement.clone();
@@ -452,7 +495,7 @@ fn native_vst3_offline_detector_refuses_missing_ambiguous_cycle_and_arrival_path
         "kind": "insert-device", "trackId": "key", "index": 0,
         "device": { "id": "limiter", "name": "Crust", "type": "crust", "bypassed": false, "parameterValues": {} }
     }));
-    arrival_cmds.push(saved_vst3_connect(&incarnation, &fixture.descriptor, "Key B", setup_fence));
+    arrival_cmds.push(connect_port("Key B"));
     assert_offline_refusal(arrival_cmds, "cannot align");
 
     let live_identity = fixture
@@ -497,26 +540,32 @@ fn native_vst3_offline_detector_refuses_missing_ambiguous_cycle_and_arrival_path
         .expect("map_graph_batch returns JSON")
     };
     let mut valid_probe = arrangement.clone();
-    valid_probe.push(saved_vst3_connect(&incarnation, &fixture.descriptor, "Key B", setup_fence));
+    valid_probe.push(connect_port("Key B"));
     assert_eq!(probe(valid_probe)["application"], "applied");
 
     let mut missing_probe = arrangement.clone();
-    missing_probe.push(saved_vst3_connect(&incarnation, &fixture.descriptor, "Missing Key", setup_fence));
+    missing_probe.push(connect_port("Missing Key"));
     let missing_result = probe(missing_probe);
     assert_eq!(missing_result["application"], "not-applied");
-    assert!(missing_result["reason"].as_str().unwrap().contains("unique mono auxiliary"));
+    let missing_reason = missing_result["reason"].as_str().unwrap();
+    assert!(missing_reason.contains("unique mono auxiliary"));
 
     let mut stale_probe = arrangement.clone();
     stale_probe.push(saved_vst3_connect(
-        &incarnation, "00000000000000000000000000000000", "Key B", setup_fence,
+        &incarnation,
+        "00000000000000000000000000000000",
+        "Key B",
+        setup_fence,
     ));
     let stale_result = probe(stale_probe);
     assert_eq!(stale_result["application"], "not-applied");
-    assert!(stale_result["reason"].as_str().unwrap().contains("identity is stale"));
+    let stale_reason = stale_result["reason"].as_str().unwrap();
+    assert!(stale_reason.contains("identity is stale"));
 
     let cycle_result = probe(cycle_cmds);
     assert_eq!(cycle_result["application"], "not-applied");
-    assert!(cycle_result["reason"].as_str().unwrap().contains("cycle"));
+    let cycle_reason = cycle_result["reason"].as_str().unwrap();
+    assert!(cycle_reason.contains("cycle"));
 
     let restarted = fixture
         .hosted
@@ -529,7 +578,7 @@ fn native_vst3_offline_detector_refuses_missing_ambiguous_cycle_and_arrival_path
     assert!(restarted);
 
     let mut ambiguous_cmds = arrangement;
-    ambiguous_cmds.push(saved_vst3_connect(&incarnation, &fixture.descriptor, "Key A", setup_fence));
+    ambiguous_cmds.push(connect_port("Key A"));
     assert_offline_refusal(ambiguous_cmds, "unique mono auxiliary");
 
     fixture.teardown(None);

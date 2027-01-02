@@ -94,7 +94,9 @@ pub(in crate::commands::graph) fn build_offline_renderer(
                     channel,
                 } => {
                     let binding = plugins
-                        .and_then(|plugins| plugins.resolve_clap_detector(route.effect_id, *port_id))
+                        .and_then(|plugins| {
+                            plugins.resolve_clap_detector(route.effect_id, *port_id)
+                        })
                         .ok_or(GraphRefusal::DetectorOfflinePort)?;
                     *layout = binding.layout;
                     *channel = binding.channel;
