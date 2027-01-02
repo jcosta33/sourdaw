@@ -209,6 +209,13 @@ type FrameSnapshot = PitchGrid & {
     view: ViewportRange;
 };
 
+function resolveFrameOriginBeat(audibleWindow: PianoRollClipWindow | undefined): number {
+    if (audibleWindow !== undefined && Number.isFinite(audibleWindow.startBeat)) {
+        return Math.min(0, audibleWindow.startBeat) || 0;
+    }
+    return 0;
+}
+
 function buildFrameSnapshot(state: PianoRollFrameState, deps: PianoRollRendererDeps): FrameSnapshot | null {
     const props = readMirroredProps(state.mirror);
     const midiState = midiStore.value;
@@ -218,10 +225,7 @@ function buildFrameSnapshot(state: PianoRollFrameState, deps: PianoRollRendererD
     const tracks = trackState?.tracks ?? null;
     const openedIds = state.mirror.openedClipIdsRef.current;
     const audibleWindow = resolvePrimaryClipWindow(tracks, props.clipId);
-    let originBeat = 0;
-    if (audibleWindow !== undefined && Number.isFinite(audibleWindow.startBeat)) {
-        originBeat = Math.min(0, audibleWindow.startBeat) || 0;
-    }
+    const originBeat = resolveFrameOriginBeat(audibleWindow);
     const gridOriginBeat = resolveClipSongGridOriginForTracks(props.clipId, tracks ?? []);
     const dpr = window.devicePixelRatio || 1;
     const grid = buildPitchGrid(props.scaleType, props.scaleRoot, props.isFolded, props.rowHeight);

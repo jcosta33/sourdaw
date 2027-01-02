@@ -115,7 +115,11 @@ function projectSlipClipContent(
     projected: ClipSongGridOriginInput,
     action: Extract<AppAction, { type: 'slipClipContent' }>
 ): ClipSongGridOriginInput {
-    if (action.payload.clipType !== 'midi' || projected.endBeat === undefined || !Number.isFinite(action.payload.offset)) {
+    if (
+        action.payload.clipType !== 'midi' ||
+        projected.endBeat === undefined ||
+        !Number.isFinite(action.payload.offset)
+    ) {
         return projected;
     }
     if (action.payload.rowLiftBeats !== undefined) {

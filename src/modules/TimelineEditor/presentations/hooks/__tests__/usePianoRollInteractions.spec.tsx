@@ -3032,11 +3032,10 @@ describe('usePianoRollInteractions', () => {
             fireEvent.mouseUp(canvas, { clientX: 46, clientY: yForPitch(70) });
 
             const paintedBeats = mocks.addMidiNote.mock.calls.map((call) => call[2] as number);
+            const expectedBeats = [0.63, 0.88, 1.13];
             expect(paintedBeats[0]).toBeCloseTo(0.63, 10);
             expect(
-                paintedBeats.every((beat) =>
-                    [0.63, 0.88, 1.13].some((expected) => Math.abs(beat - expected) < 1e-9)
-                )
+                paintedBeats.every((beat) => expectedBeats.some((expected) => Math.abs(beat - expected) < 1e-9))
             ).toBe(true);
             expect(paintedBeats.some((beat) => Math.abs(beat - 0.63) < 1e-9)).toBe(true);
             expect(paintedBeats.some((beat) => Math.abs(beat - 0.88) < 1e-9)).toBe(true);
@@ -3053,7 +3052,17 @@ describe('usePianoRollInteractions', () => {
             const ctx = createInteractionContext({
                 args: fullArgs,
                 refs: {
-                    dragRef: { current: createDragState({ mode: 'draw', noteId: null, startX: 25.2, startY: 0, origBeat: 0.63, origPitch: 70, origDuration: 0.25 }) },
+                    dragRef: {
+                        current: createDragState({
+                            mode: 'draw',
+                            noteId: null,
+                            startX: 25.2,
+                            startY: 0,
+                            origBeat: 0.63,
+                            origPitch: 70,
+                            origDuration: 0.25,
+                        }),
+                    },
                     paintNotesRef: { current: new Set() },
                     auditionRef: { current: null },
                     hoverTimerRef: { current: null },

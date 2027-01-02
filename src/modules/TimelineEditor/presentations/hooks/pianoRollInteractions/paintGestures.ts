@@ -131,7 +131,11 @@ export function handlePaintPointerMove(ctx: PianoRollInteractionContext, drag: D
 export function handleDrawPointerMove(ctx: PianoRollInteractionContext, drag: DragState, x: number): void {
     const { args, targets } = ctx;
     const gridOrigin = resolveInteractionSongGridOrigin(args, targets.targetClipId);
-    const currentBeat = snapToGrid(args.gridSnap, pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0), gridOrigin);
+    const currentBeat = snapToGrid(
+        args.gridSnap,
+        pianoRollXToBeat(x, args.beatWidth, args.originBeat ?? 0),
+        gridOrigin
+    );
     args.drawPreviewRef.current = {
         beat: drag.origBeat,
         pitch: drag.origPitch,

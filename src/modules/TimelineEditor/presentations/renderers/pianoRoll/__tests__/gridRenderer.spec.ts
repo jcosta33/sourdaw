@@ -216,7 +216,7 @@ describe('drawNoteGrid time lines', () => {
             visiblePitches: [61, 60],
             startPx: 0,
             widthPx: 160,
-            beatWidth: 40,
+            beatWidth: 48,
             gridSnap: 0.25,
             scaleType: 'chromatic',
             scaleRoot: 0,
@@ -229,12 +229,12 @@ describe('drawNoteGrid time lines', () => {
         const barLefts = lines.filter((line) => line.style === '#111111').map((line) => line.left);
         const snapLefts = lines.filter((line) => line.style === '#333333').map((line) => line.left);
 
-        // Song beat 6 lands at clipBeat 0.63 (25.2px -> 25px); song beat 8 (bar) lands at clipBeat 2.63 (105.2px -> 105px).
-        expect(beatLefts).toContain(25);
-        expect(barLefts).toContain(105);
-        // Song beat 5's visible snap steps in (0, 0.63): 5.5 (x=5.2 -> 5) and 5.75 (x=15.2 -> 15).
-        expect(snapLefts).toContain(5);
-        expect(snapLefts).toContain(15);
+        // Song beat 6 lands at clipBeat 0.63 (30.24px -> 30px); song beat 8 (bar) lands at clipBeat 2.63 (126.24px -> 126px).
+        expect(beatLefts).toContain(30);
+        expect(barLefts).toContain(126);
+        // Song beat 5's visible 1/16 snap steps in (0, 0.63): 5.5 (6.24 -> 6) and 5.75 (18.24 -> 18).
+        expect(snapLefts).toContain(6);
+        expect(snapLefts).toContain(18);
         for (const line of lines) {
             expect(line.left).toBeGreaterThanOrEqual(0);
         }
