@@ -14,6 +14,7 @@ export type OfflineRenderDocumentModels = Omit<OfflineRenderProjectSource, 'yeas
  * `captureOfflineRenderProjectSource` makes.
  */
 export function readLiveOfflineRenderProjectModels(): OfflineRenderDocumentModels {
+    const sidechain = sidechainStore.value;
     return {
         tracks: trackStore.value,
         midi: midiStore.value,
@@ -23,7 +24,9 @@ export function readLiveOfflineRenderProjectModels(): OfflineRenderDocumentModel
         automationLanes: automationStore.value?.lanes ?? [],
         takeLanes: takeLaneStore.value,
         gainEnvelopes: gainEnvelopeStore.value?.envelopes ?? {},
-        sidechainRoutes: sidechainStore.value?.routes ?? [],
+        sidechainRoutes: sidechain?.routes ?? [],
+        ...(sidechain?.clapDetectorRoute ? { clapDetectorRoute: sidechain.clapDetectorRoute } : {}),
+        ...(sidechain?.vst3DetectorRoute ? { vst3DetectorRoute: sidechain.vst3DetectorRoute } : {}),
         clapAuxReturn: readPersistedClapAuxReturn() ?? null,
         grooveTemplates: grooveTemplateStore.value,
         chordTrack: chordTrackStore.value,

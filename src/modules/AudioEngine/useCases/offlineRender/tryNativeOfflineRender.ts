@@ -1,11 +1,14 @@
 import { adjustmentLayerStore } from '#/modules/Arrangement/stores';
 
+import { createExportError } from '../../errors/ExportError';
+
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { nativeEngineHostedStripIds } from './nativeEngineHostedStripIds';
 import { nativeProgrammeHeadFrames } from './nativeProgrammeHeadFrames';
 import { readNativeOfflineHostedRuntime } from './readNativeOfflineHostedRuntime';
 import { renderOfflineWithNativeEngine } from './renderOfflineWithNativeEngine';
 import { type resolveOfflineMixPlan } from './resolveOfflineMixPlan';
+import { resolveSavedOfflineDetectorRoute } from './resolveSavedOfflineDetectorRoute';
 import { selectOfflineRenderEngine } from './selectOfflineRenderEngine';
 import { type OfflineRenderOptions } from './types';
 
@@ -78,6 +81,12 @@ export async function tryNativeOfflineRender(
     // One reading of the loaded hosted instances for both halves, taken from
     // the capture, so the selection and the programme admit the same devices.
     const hostedPluginRuntime = readNativeOfflineHostedRuntime(input.loadedExternalInstanceIds);
+    const activeSavedDetector = resolveSavedOfflineDetectorRoute({
+        savedDetectorRoute: input.scheduling.savedDetectorRoute,
+        tracks: allRenderableTracks,
+    });
+    const requiresSavedDetector =
+        activeSavedDetector !== null && contributingTrackIds.has(activeSavedDetector.targetTrack.id);
     const selection = await selectOfflineRenderEngine({
         // The exact count the native render requests below, so a frame count
         // past the native selection gate's u32 wire bound stays on Web Audio
@@ -139,9 +148,27 @@ export async function tryNativeOfflineRender(
         if (native.outcome === 'rendered') {
             return { buffer: native.buffer, compensationHeadFrameCount: 0, cropped: true };
         }
+        if (requiresSavedDetector) {
+            throw createExportError(
+                `Audio export failed for saved ${activeSavedDetector.format} detector route on ` +
+                    `"${activeSavedDetector.targetTrack.name}": ${native.reason}`
+            );
+        }
         onWarning?.(`The native engine declined this export (${native.reason}); rendering through Web Audio.`);
-    } else if (selection.degraded) {
-        onWarning?.(`Desktop export fell back to the Web Audio renderer: ${selection.reason}`);
+    } else {
+        if (requiresSavedDetector) {
+            const instanceId = activeSavedDetector.targetDevice.externalInstanceId;
+            if (!instanceId || !hostedPluginRuntime.loadedInstanceIds.has(instanceId)) {
+                throw createExportError(
+                    `Audio export cannot render saved ${activeSavedDetector.format} detector route on ` +
+                        `"${activeSavedDetector.targetTrack.name}" because hosted plugin ` +
+                        `"${activeSavedDetector.targetDevice.name}" is not loaded.`
+                );
+            }
+        }
+        if (selection.degraded) {
+            onWarning?.(`Desktop export fell back to the Web Audio renderer: ${selection.reason}`);
+        }
     }
 
     return null;

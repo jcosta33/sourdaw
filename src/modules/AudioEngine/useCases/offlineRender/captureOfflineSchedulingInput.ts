@@ -19,6 +19,11 @@ export function captureOfflineSchedulingInput(
 ) {
     const buffers = captureOfflineAudioBuffers(tracks, runtime.buffers);
     const routes = structuredClone(project ? project.sidechainRoutes : (sidechainStore.value?.routes ?? []));
+    const savedDetectorRoute = structuredClone(
+        project
+            ? (project.clapDetectorRoute ?? project.vst3DetectorRoute ?? null)
+            : (sidechainStore.value?.clapDetectorRoute ?? sidechainStore.value?.vst3DetectorRoute ?? null)
+    );
     const latency: LatencyCompensationInput = {
         tracks,
         routes,
@@ -43,6 +48,7 @@ export function captureOfflineSchedulingInput(
     return {
         buffers,
         latency,
+        savedDetectorRoute,
         takeLanes: structuredClone(project ? project.takeLanes : takeLaneStore.value),
         gainEnvelopes: structuredClone(project ? project.gainEnvelopes : (gainEnvelopeStore.value?.envelopes ?? {})),
         automationLanes: structuredClone(project ? project.automationLanes : (automationStore.value?.lanes ?? [])),

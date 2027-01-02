@@ -11,7 +11,9 @@ import {
     probeNativeGraphTransport,
     type NativeGraphAvailability,
 } from '../../repositories/nativeGraph/probeNativeGraphTransport';
+import { readNativeEngineIncarnation } from '../../repositories/nativeEngineIncarnation';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
+import { nativeEnginePlayheadFeed } from '../livePlayback/nativeEnginePlayheadFeedState';
 import { projectDeviceForNativeBody } from '../livePlayback/projectDeviceForNativeBody';
 
 import { affectsTrack } from './affectsTrack';
@@ -36,6 +38,7 @@ import { type NativeProgrammeHooksInput } from './resolveNativeProgrammeHooks';
 import { type NativeStripLanePolicy } from './resolveNativeStripLanes';
 import { resolvePrintReachability } from './resolvePrintReachability';
 import { type OfflineRenderContext } from './resolveRenderContext';
+import { resolveSavedOfflineDetectorRoute, type SavedOfflineDetectorRoute } from './resolveSavedOfflineDetectorRoute';
 import { type OfflineRenderGateModulator, selectOfflineRenderEngine } from './selectOfflineRenderEngine';
 import { subgraphAudioTracks } from './subgraphAudioTracks';
 import { type OfflineScheduleTally } from './types';
@@ -197,11 +200,31 @@ function readSubgraphLoadedInstanceIds(input: RenderNativeSubgraphOfflineInput):
     return input.capturedInput.loadedExternalInstanceIds;
 }
 
-function resolveSubgraphContributors(input: RenderNativeSubgraphOfflineInput): SubgraphContributors {
+function resolveSubgraphContributors(
+    input: RenderNativeSubgraphOfflineInput,
+    savedDetectorRoute: SavedOfflineDetectorRoute | null | undefined,
+    nativeTracks: readonly Track[]
+): SubgraphContributors {
     const { latency, targetTrackId, includeSends, projectTracks } = input;
     const renderTracks = subgraphAudioTracks(input.renderTracks, targetTrackId, input.midiOnlyTrackIds);
     const wiredDetectorRoutes = collectWiredSidechainDetectorRoutes({ tracks: renderTracks, routes: latency.routes });
-    const honorMutedTrackIds = resolveMuteHonoringTrackIds(wiredDetectorRoutes);
+    const resolvedSavedDetector = resolveSavedOfflineDetectorRoute({
+        savedDetectorRoute,
+        tracks: nativeTracks,
+    });
+    const detectorRoutes =
+        resolvedSavedDetector === null
+            ? wiredDetectorRoutes
+            : [
+                  ...wiredDetectorRoutes,
+                  {
+                      sourceTrackId: resolvedSavedDetector.route.sourceTrackId,
+                      targetTrackId: resolvedSavedDetector.route.targetTrackId,
+                      targetDevice: resolvedSavedDetector.targetDevice,
+                      tap: 'post-fader' as const,
+                  },
+              ];
+    const honorMutedTrackIds = resolveMuteHonoringTrackIds(detectorRoutes);
     const printedTrackIds = new Set([targetTrackId, ...input.printTrackIds]);
     const renderTrackIds = new Set(renderTracks.map((track) => track.id));
     const contributingTrackIds = resolvePrintReachability({
@@ -209,7 +232,7 @@ function resolveSubgraphContributors(input: RenderNativeSubgraphOfflineInput): S
         honorMuted: (trackId) => honorMutedTrackIds.has(trackId),
         isMuted: (track) => isTrackMutedWithVca(track, projectTracks),
         sendsRendered: (trackId) => trackId !== targetTrackId || includeSends,
-        detectorRoutes: wiredDetectorRoutes,
+        detectorRoutes,
         resolveOutputRoute: (track) => {
             if (printedTrackIds.has(track.id)) {
                 return { kind: 'prints' };
@@ -293,7 +316,9 @@ function projectSubgraphNativeDevices(
 function buildSubgraphGraphCommands(
     input: RenderNativeSubgraphOfflineInput,
     nativeTracks: readonly Track[],
-    contributors: SubgraphContributors
+    contributors: SubgraphContributors,
+    savedDetectorRoute: SavedOfflineDetectorRoute | null | undefined,
+    engineIncarnation: string
 ): SubgraphGraphCommands {
     const projectOnly = input.source !== undefined;
     return buildNativeSubgraphGraphCommands({
@@ -306,6 +331,8 @@ function buildSubgraphGraphCommands(
         includeTargetVca: input.includeTargetVca,
         contributingTrackIds: contributors.contributingTrackIds,
         honorMutedTrackIds: contributors.honorMutedTrackIds,
+        savedDetectorRoute,
+        engineIncarnation,
         projectDevice: (device) => projectSubgraphDevice(device, projectOnly),
     });
 }
@@ -471,7 +498,7 @@ export async function renderNativeSubgraphOffline(
     const nativeTracks = buildNativeSubgraphTracks(input, hostedRuntime);
     const projectedLatency = projectNativeSubgraphLatency(input, nativeTracks);
     const scheduling = resolveSubgraphScheduling(input, projectedLatency);
-    const contributors = resolveSubgraphContributors(input);
+    const contributors = resolveSubgraphContributors(input, scheduling.savedDetectorRoute, nativeTracks);
     const compensationHeadFrameCount = nativeProgrammeHeadFrames(
         projectedLatency,
         nativeEngineHostedStripIds(nativeTracks),
@@ -498,7 +525,17 @@ export async function renderNativeSubgraphOffline(
     if (selection.engine !== 'native/offline') {
         return null;
     }
-    const graphCommands = buildSubgraphGraphCommands(input, nativeTracks, contributors);
+    const engineIncarnation =
+        availability.engineIncarnation ??
+        readNativeEngineIncarnation(nativeEnginePlayheadFeed.reading?.engineIncarnation) ??
+        '';
+    const graphCommands = buildSubgraphGraphCommands(
+        input,
+        nativeTracks,
+        contributors,
+        scheduling.savedDetectorRoute,
+        engineIncarnation
+    );
     const nativeDevices = projectSubgraphNativeDevices(nativeTracks, input.source !== undefined);
     const output = await executeNativeSubgraphRender({
         input,

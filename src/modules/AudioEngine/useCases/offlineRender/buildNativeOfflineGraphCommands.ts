@@ -13,18 +13,27 @@ import { panLawState } from '../engineAccess/panLawState';
 import { projectDeviceForNativeBody } from '../livePlayback/projectDeviceForNativeBody';
 
 import { buildActiveVcaTrackCommands } from './buildActiveVcaTrackCommands';
+import { buildNativeOfflineDetectorCommands } from './buildNativeOfflineDetectorCommands';
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { collectDisabledOutputSinks } from './collectDisabledOutputSinks';
 import { createDisabledSinkStripCommand } from './createDisabledSinkStripCommand';
 import { expandRoutingStripIds } from './expandRoutingStripIds';
 import { resolveOutputTarget } from './resolveOutputTarget';
+import { type SavedOfflineDetectorRoute } from './resolveSavedOfflineDetectorRoute';
 
-type NativeOfflineGraphCaptured = Pick<ReturnType<typeof captureOfflineRenderInput>, 'nativeDevices' | 'renderContext'>;
+type NativeOfflineGraphCaptured = Pick<
+    ReturnType<typeof captureOfflineRenderInput>,
+    'nativeDevices' | 'renderContext'
+> & {
+    scheduling?: Pick<ReturnType<typeof captureOfflineRenderInput>['scheduling'], 'savedDetectorRoute'>;
+};
 
 export type BuildNativeOfflineGraphCommandsInput = Readonly<{
     renderableTracks: readonly Track[];
     projectTracks?: readonly Track[];
     captured?: NativeOfflineGraphCaptured;
+    savedDetectorRoute?: SavedOfflineDetectorRoute | null;
+    engineIncarnation?: string;
     contributingTrackIds: ReadonlySet<string>;
     soloGatedByTrackId: ReadonlyMap<string, boolean>;
     vcaMultiplierByTrackId: ReadonlyMap<string, number>;
@@ -197,12 +206,24 @@ export function buildNativeOfflineGraphCommands(
         vcaMultiplierByTrackId,
         captured,
     });
-    const routingCommands = buildNativeRoutingCommands({
-        renderableTracks,
-        disabledSinks,
-        busIds,
-        routingBusIds,
-        routingTrackIds,
-    });
+    const savedDetectorRoute =
+        input.savedDetectorRoute !== undefined
+            ? input.savedDetectorRoute
+            : input.captured?.scheduling?.savedDetectorRoute;
+    const routingCommands = [
+        ...buildNativeRoutingCommands({
+            renderableTracks,
+            disabledSinks,
+            busIds,
+            routingBusIds,
+            routingTrackIds,
+        }),
+        ...buildNativeOfflineDetectorCommands({
+            savedDetectorRoute,
+            renderableTracks,
+            contributingTrackIds,
+            engineIncarnation: input.engineIncarnation ?? '',
+        }),
+    ];
     return { stripCommands, routingCommands };
 }

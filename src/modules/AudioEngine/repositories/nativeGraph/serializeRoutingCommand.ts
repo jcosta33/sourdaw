@@ -4,9 +4,13 @@ import {
     type AudioGraphSendTap,
 } from '../../models/AudioGraphBackend';
 
+import { type NativeDetectorWireCommand, serializeSavedDetectorCommand } from './serializeDetectorCommand';
+
 export const ROUTE_COMMAND_KINDS = [
     'connect-clap-aux-return',
     'disconnect-clap-aux-return',
+    'connect-clap-detector',
+    'connect-vst3-detector',
     'set-track-output',
     'add-send',
     'remove-send',
@@ -26,6 +30,7 @@ export type NativeRoutingWireCommand =
           engineIncarnation: string;
           connectedBatch: number;
       }>
+    | NativeDetectorWireCommand
     | Readonly<{ kind: 'set-track-output'; trackId: string; target: AudioGraphRouteTarget }>
     | Readonly<{
           kind: 'add-send';
@@ -53,6 +58,9 @@ export function serializeRoutingCommand(command: AudioGraphRoutingCommand): Nati
                 return { ...command, kind: 'disconnect-live-clap-aux-return' };
             }
             return command;
+        case 'connect-clap-detector':
+        case 'connect-vst3-detector':
+            return serializeSavedDetectorCommand(command);
         case 'set-track-output':
             return { kind: 'set-track-output', trackId: command.trackId, target: command.target };
         case 'add-send': {
