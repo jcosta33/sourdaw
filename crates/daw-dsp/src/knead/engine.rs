@@ -1291,13 +1291,14 @@ mod tests {
             );
 
             let mut shifted = KneadEngine::with_phase_offset(sr, offset);
-            shifted.set_shift_semitones(12.0);
+            shifted.set_shift_semitones(6.0);
             let (out_l, _) = run_engine(&mut shifted, 220.0, 220.0, sr, 1.0, false);
             let f0 = median_tail_f0(&out_l, sr);
-            let err_cents = 1200.0 * (f0 / 440.0).log2().abs();
+            let expected_f0 = 220.0 * 2.0_f32.powf(6.0 / 12.0);
+            let err_cents = 1200.0 * (f0 / expected_f0).log2().abs();
             assert!(
                 err_cents < 60.0,
-                "slot {slot}: shifted f0 {f0:.1} Hz, expected ~440 Hz ({err_cents:.0} cents off)"
+                "slot {slot}: shifted f0 {f0:.1} Hz, expected ~{expected_f0:.1} Hz ({err_cents:.0} cents off)"
             );
         }
     }
