@@ -50,7 +50,8 @@ function rejectLoopStationRuntime(): never {
 }
 
 // The save reads the settled-take count with its snapshot; no take is recorded here.
-vi.mock('#/modules/Transport/useCases', () => ({
+vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Transport/useCases')>()),
     beatAtSecondsFromAnchor: vi.fn(rejectLoopStationRuntime),
     countSettledTakes: () => 0,
     createMusicalPositionProjector: vi.fn(rejectLoopStationRuntime),
@@ -74,6 +75,7 @@ vi.mock('#/modules/Routing/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        ...actual,
         readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         initializeRetiredCrumbsFromSnapshot: vi.fn(),
         engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,

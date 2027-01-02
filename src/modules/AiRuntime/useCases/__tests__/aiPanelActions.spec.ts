@@ -6,7 +6,8 @@ import { runAppAction } from '../aiPanelActions/runAppAction';
 import { toggleChat } from '../aiPanelActions/toggleChat';
 import { undoLastAction } from '../aiPanelActions/undoLastAction';
 
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     commitRedoInverseCapture: vi.fn(),

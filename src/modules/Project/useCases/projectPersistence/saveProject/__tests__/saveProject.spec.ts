@@ -98,7 +98,8 @@ vi.mock('../buildPreparedProjectSaveData', () => ({
     },
 }));
 
-vi.mock('#/modules/CrdtDocument/useCases', () => ({
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
     captureDurableDocumentWitness: vi.fn(() => ''),
     captureProjectIdentity: mocks.captureProjectIdentity,
     durableDocumentMatchesLiveIgnoringSaveWrites: vi.fn(() => true),
