@@ -301,17 +301,19 @@ function readCoverageRefusals(
     return refusals;
 }
 
+type ClassifyRoleTracksInput = {
+    input: PlanWholeProjectVibeRunInput;
+    role: SemanticCommandListRoleFamily;
+    roleTracks: readonly ProjectContextTrack[];
+    rolePlanRecipes: readonly MixRecipe[];
+    holds: readonly MetricGoal[];
+};
+
 /**
  * Sorts one role's tracks into the targets a batch may carry and those it may not: no applicable
  * recipe, recipes past one batch, or silent over every required range.
  */
-function classifyRoleTracks(
-    input: PlanWholeProjectVibeRunInput,
-    role: SemanticCommandListRoleFamily,
-    roleTracks: readonly ProjectContextTrack[],
-    rolePlanRecipes: readonly MixRecipe[],
-    holds: readonly MetricGoal[]
-) {
+function classifyRoleTracks({ input, role, roleTracks, rolePlanRecipes, holds }: ClassifyRoleTracksInput) {
     const plannable: PlannableTarget[] = [];
     const oversizedTargetIds: string[] = [];
     const excludedTargets: VibeRunExcludedTarget[] = [];
@@ -328,17 +330,17 @@ function classifyRoleTracks(
         }
         const recipes: MixRecipe[] = [];
         for (const recipe of applicableRecipes) {
-            const clash =
-                input.constraintReading === undefined
-                    ? null
-                    : findVibeRecipeConstraintClash({
-                          recipe,
-                          targetId: track.id,
-                          role,
-                          context: input.context,
-                          reading: input.constraintReading,
-                          holds,
-                      });
+            let clash: VibeRunConstraintOmission | null = null;
+            if (input.constraintReading !== undefined) {
+                clash = findVibeRecipeConstraintClash({
+                    recipe,
+                    targetId: track.id,
+                    role,
+                    context: input.context,
+                    reading: input.constraintReading,
+                    holds,
+                });
+            }
             if (clash !== null) {
                 constraintOmissions.push(clash);
             } else {
@@ -410,8 +412,10 @@ export function planWholeProjectVibeRun(input: PlanWholeProjectVibeRunInput): Vi
         .filter((goal) => sectionIds.has(goal.sectionId))
         .map(({ sectionId, statement }) => ({ sectionId, statement }));
 
-    const holds =
-        input.constraintReading === undefined ? [] : readPerceptualConstraintGoals(input.constraintReading, input.context);
+    let holds: readonly MetricGoal[] = [];
+    if (input.constraintReading !== undefined) {
+        holds = readPerceptualConstraintGoals(input.constraintReading, input.context);
+    }
     const batches: VibeRunBatch[] = [];
     const unplannedRoles: VibeRunUnplannedRole[] = [];
     const constraintOmissions: VibeRunConstraintOmission[] = [];
@@ -425,7 +429,7 @@ export function planWholeProjectVibeRun(input: PlanWholeProjectVibeRunInput): Vi
             unplannedRoles.push({ role, reason: 'no-expected-deltas', targetIds: roleTracks.map((track) => track.id) });
             continue;
         }
-        const classified = classifyRoleTracks(input, role, roleTracks, rolePlanRecipes, holds);
+        const classified = classifyRoleTracks({ input, role, roleTracks, rolePlanRecipes, holds });
         excludedTargets.push(...classified.excludedTargets);
         silentTargets.push(...classified.silentTargets);
         constraintOmissions.push(...classified.constraintOmissions);

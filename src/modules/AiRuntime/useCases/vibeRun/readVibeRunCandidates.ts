@@ -22,13 +22,15 @@ export function readVibeRunCandidates(
     protectedTargetIds: readonly string[]
 ) {
     const tracks = withBriefTrackRoles(input.context.tracks, input.brief);
-    const plannerInput = {
+    const plannerInput: Omit<Parameters<typeof planWholeProjectVibeRun>[0], 'measurements'> = {
         context: { tracks, sections: input.context.sections, productionBrief: input.brief },
         descriptors: input.descriptors,
         recipes: catalog.recipes.filter((recipe) => recipe.origin === undefined),
         maxTargetsPerBatch: ANALYSIS_MEASURE_MAX_TARGETS,
         protectedTargetIds,
-        ...(input.constraintReading === undefined ? {} : { constraintReading: input.constraintReading }),
     };
+    if (input.constraintReading !== undefined) {
+        plannerInput.constraintReading = input.constraintReading;
+    }
     return { tracks, plannerInput, plan: planWholeProjectVibeRun({ ...plannerInput, measurements: [] }) };
 }

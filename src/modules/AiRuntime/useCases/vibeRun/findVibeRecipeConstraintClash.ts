@@ -10,11 +10,7 @@ import { readPerceptualDimensionOfDeviceType } from '../../models/PerceptualDime
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type SemanticCommandListRoleFamily } from '../../models/SemanticCommandList';
 import { type VibeRunConstraintOmission } from '../../models/VibeRunPlan';
-import {
-    inScope,
-    readConstraintReach,
-    readParameterEditDimensions,
-} from '../../transformers/excludedDimensionEdits';
+import { inScope, readConstraintReach, readParameterEditDimensions } from '../../transformers/excludedDimensionEdits';
 import { hasContradictoryMetricGoals } from '../hasContradictoryMetricGoals';
 import { type MetricGoal } from '../metricGoalContractTypes';
 import { readArrangementRange } from '../readArrangementRange';
@@ -45,21 +41,19 @@ function collectEditedDimensions(recipe: MixRecipe): Set<PerceptualExcludedDimen
     return edited;
 }
 
-/**
- * Returns the first constraint clash that disqualifies a candidate recipe on one target — either
- * a metric hold contradiction or an excluded-dimension edit — or `null` when it may proceed.
- */
-export function findVibeRecipeConstraintClash(
-    input: FindVibeRecipeConstraintClashInput
+function findMetricHoldClash(
+    input: FindVibeRecipeConstraintClashInput,
+    descriptor: NonNullable<MixRecipe['descriptor']>
 ): VibeRunConstraintOmission | null {
-    const { recipe } = input;
-    if (recipe.descriptor === null) {
+    if (input.holds.length === 0) {
         return null;
     }
-
     const range = readArrangementRange(input.context);
     const measurable = getAgentMeasurementMetricIds();
-    for (const expectation of recipe.metrics) {
+    const constraintHolds = input.holds.filter(
+        (hold) => hold.source.kind === 'constraint' && hold.source.constraintId !== 'unsupported'
+    );
+    for (const expectation of input.recipe.metrics) {
         const metricId = measurable.find((candidate) => candidate === expectation.metric);
         if (metricId === undefined) {
             continue;
@@ -75,45 +69,52 @@ export function findVibeRecipeConstraintClash(
             relation: expectation.direction,
             targetValue: null,
             tolerance: 0,
-            source: { kind: 'recipe', recipeId: recipe.id, catalogVersion: 0, recipeDigest: '', expectationIndex: 0 },
+            source: {
+                kind: 'recipe',
+                recipeId: input.recipe.id,
+                catalogVersion: 0,
+                recipeDigest: '',
+                expectationIndex: 0,
+            },
         };
-        for (const hold of input.holds) {
-            if (
-                hold.source.kind === 'constraint' &&
-                hold.source.constraintId !== 'unsupported' &&
-                hasContradictoryMetricGoals([recipeGoal, hold])
-            ) {
-                return {
-                    targetId: input.targetId,
-                    role: input.role,
-                    recipeId: recipe.id,
-                    descriptor: recipe.descriptor,
-                    constraintId: hold.source.constraintId,
-                    clause: hold.source.clause,
-                    reason: 'metric-hold',
-                    metric: hold.metricId,
-                    band: hold.band,
-                    dimension: null,
-                };
-            }
+        const clashed = constraintHolds.find((hold) => hasContradictoryMetricGoals([recipeGoal, hold]));
+        if (clashed !== undefined && clashed.source.kind === 'constraint') {
+            return {
+                targetId: input.targetId,
+                role: input.role,
+                recipeId: input.recipe.id,
+                descriptor,
+                constraintId: clashed.source.constraintId,
+                clause: clashed.source.clause,
+                reason: 'metric-hold',
+                metric: clashed.metricId,
+                band: clashed.band,
+                dimension: null,
+            };
         }
     }
+    return null;
+}
 
+function findExcludedDimensionClash(
+    input: FindVibeRecipeConstraintClashInput,
+    descriptor: NonNullable<MixRecipe['descriptor']>
+): VibeRunConstraintOmission | null {
     const exclusions = input.reading.constraints.filter(
         (constraint): constraint is ExcludingPerceptualConstraint => constraint.protection.kind === 'exclude-dimension'
     );
     if (exclusions.length === 0) {
         return null;
     }
-    const editedDimensions = collectEditedDimensions(recipe);
+    const editedDimensions = collectEditedDimensions(input.recipe);
     for (const constraint of exclusions) {
         const reach = readConstraintReach(constraint, [], input.context);
         if (inScope(reach, input.targetId) && editedDimensions.has(constraint.protection.dimension)) {
             return {
                 targetId: input.targetId,
                 role: input.role,
-                recipeId: recipe.id,
-                descriptor: recipe.descriptor,
+                recipeId: input.recipe.id,
+                descriptor,
                 constraintId: constraint.constraintId,
                 clause: constraint.clause,
                 reason: 'excluded-dimension',
@@ -123,6 +124,19 @@ export function findVibeRecipeConstraintClash(
             };
         }
     }
-
     return null;
+}
+
+/**
+ * Returns the first constraint clash that disqualifies a candidate recipe on one target — either
+ * a metric hold contradiction or an excluded-dimension edit — or `null` when it may proceed.
+ */
+export function findVibeRecipeConstraintClash(
+    input: FindVibeRecipeConstraintClashInput
+): VibeRunConstraintOmission | null {
+    const { descriptor } = input.recipe;
+    if (descriptor === null) {
+        return null;
+    }
+    return findMetricHoldClash(input, descriptor) ?? findExcludedDimensionClash(input, descriptor);
 }

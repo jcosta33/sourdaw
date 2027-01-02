@@ -84,10 +84,7 @@ function parameterDimensions(deviceType: string | null, paramId: string): Percep
 }
 
 /** The perceptual dimensions a single device parameter write edits. */
-export function readParameterEditDimensions(
-    deviceType: string | null,
-    paramId: string
-): PerceptualExcludedDimension[] {
+export function readParameterEditDimensions(deviceType: string | null, paramId: string): PerceptualExcludedDimension[] {
     return parameterDimensions(deviceType, paramId);
 }
 
@@ -188,7 +185,11 @@ export function readRouting(
     return { sends, outputId };
 }
 
-function readDestinations(trackId: string, actions: readonly AppAction[], context: Pick<ProjectContext, 'tracks'>): string[] {
+function readDestinations(
+    trackId: string,
+    actions: readonly AppAction[],
+    context: Pick<ProjectContext, 'tracks'>
+): string[] {
     const { sends, outputId } = readRouting(trackId, actions, context);
     return outputId === undefined ? sends : [...sends, outputId];
 }

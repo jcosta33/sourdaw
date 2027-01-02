@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
-import { createTrack, getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import {
     initEngineDeviceCollaborators,
     readAudioEngine,
@@ -20,9 +20,9 @@ import { setNotificationEventBus } from '#/utils/Notification/notificationEventB
 
 import { DEFAULT_AGENT_RESOURCE_LIMITS } from '../../models/AgentResourceLimits';
 import { type PerceptualConstraintReading } from '../../models/PerceptualConstraint';
+import { BRIEF_COMMAND_COUNT } from '../../models/VibeRunBriefPosition';
 import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore';
 import { clearAiHistory } from '../../stores/aiActionHistoryStore';
-import { BRIEF_COMMAND_COUNT } from '../../models/VibeRunBriefPosition';
 import { readScheduledVibeRunPlan } from '../../validators/readScheduledVibeRunPlan';
 import { groundVibeRunBatch } from '../agentRequestOrchestration/groundVibeRunBatch';
 import { agentRunLifecycle } from '../agentRunLifecycle';
@@ -37,7 +37,15 @@ import { prepareVibeRunSchedule } from '../vibeRun/prepareVibeRunSchedule';
 
 import { landProjectEdit } from './landProjectEdit';
 import { configureMetricGoalProject, metricGoalAudioBuffer, resetMetricGoalProject } from './metricGoalWorkflowFixture';
-import { SECONDS_PER_BEAT, VIBE_BRIEF_REVISION, VIBE_TEMPO, renderVibeTimeline, vibeTrack, type VibeRenderInput, type VibeTrackSpec } from './vibeRunProjectFixture';
+import {
+    SECONDS_PER_BEAT,
+    VIBE_BRIEF_REVISION,
+    VIBE_TEMPO,
+    renderVibeTimeline,
+    vibeTrack,
+    type VibeRenderInput,
+    type VibeTrackSpec,
+} from './vibeRunProjectFixture';
 
 registerDeviceEnginePorts();
 registerSupportingServicePorts();
@@ -217,7 +225,9 @@ beforeEach(() => {
     audio.renderTrackSubgraphOffline
         .mockReset()
         .mockImplementation(async (input: VibeRenderInput) => renderVibeTimeline(input, () => 1));
-    audio.renderOffline.mockReset().mockImplementation(async (options: MasterRenderInput) => renderMasterBuffer(options));
+    audio.renderOffline
+        .mockReset()
+        .mockImplementation(async (options: MasterRenderInput) => renderMasterBuffer(options));
     audio.renderOfflineInput
         .mockReset()
         .mockImplementation(async (_source, options: MasterRenderInput) => renderMasterBuffer(options));
@@ -293,11 +303,21 @@ describe('vibe run partial constraint omissions', () => {
         expect(planned.schedule.recordedConstraints).toEqual(LOW_END_UNTOUCHED_READING);
 
         const joinedLines = planned.lines.join('\n');
-        expect(joinedLines).toContain('Left out warm on Master: it would move frequency-band energy (bass), which conflicts with "don\'t touch the low end".');
-        expect(joinedLines).toContain('Left out warm on Drums: it edits the low end, which conflicts with "don\'t touch the low end".');
-        expect(joinedLines).toContain('Left out warm on Bass: it edits the low end, which conflicts with "don\'t touch the low end".');
-        expect(joinedLines).toContain('Left out warm on Vocals: it edits the low end, which conflicts with "don\'t touch the low end".');
-        expect(joinedLines).toContain('Left out warm on Guitar: it edits the low end, which conflicts with "don\'t touch the low end".');
+        expect(joinedLines).toContain(
+            'Left out warm on Master: it would move frequency-band energy (bass), which conflicts with "don\'t touch the low end".'
+        );
+        expect(joinedLines).toContain(
+            'Left out warm on Drums: it edits the low end, which conflicts with "don\'t touch the low end".'
+        );
+        expect(joinedLines).toContain(
+            'Left out warm on Bass: it edits the low end, which conflicts with "don\'t touch the low end".'
+        );
+        expect(joinedLines).toContain(
+            'Left out warm on Vocals: it edits the low end, which conflicts with "don\'t touch the low end".'
+        );
+        expect(joinedLines).toContain(
+            'Left out warm on Guitar: it edits the low end, which conflicts with "don\'t touch the low end".'
+        );
         expect(joinedLines).toContain('Batch 2 of 6: punchy drums — Drums');
         expect(joinedLines).toContain('Batch 6 of 6: punchy master — Master');
 
@@ -381,8 +401,12 @@ describe('vibe run partial constraint omissions', () => {
             throw new TypeError('Expected unscheduled status');
         }
         const text = planned.lines.join('\n');
-        expect(text).toContain('No batches were scheduled after the brief: every requested change conflicts with the constraints the request holds.');
-        expect(text).toContain('Left out warm on Master: it would move frequency-band energy (bass), which conflicts with "don\'t touch the low end".');
+        expect(text).toContain(
+            'No batches were scheduled after the brief: every requested change conflicts with the constraints the request holds.'
+        );
+        expect(text).toContain(
+            'Left out warm on Master: it would move frequency-band energy (bass), which conflicts with "don\'t touch the low end".'
+        );
     });
 
     it('omits vocal-punchy under a track-scoped vocal intimacy hold while keeping vocal-warm and other tracks', async () => {
@@ -523,7 +547,6 @@ describe('vibe run partial constraint omissions', () => {
             throw new TypeError('Expected seeded production brief');
         }
         const mixIntent = requireMixIntent(['warm', 'punchy']);
-        const catalog = getMixRecipeCatalog();
 
         const { runId: probeRunId } = createRun(prompt);
         const unfiltered = prepareVibeRunSchedule({
@@ -554,7 +577,6 @@ describe('vibe run partial constraint omissions', () => {
         const filteredCommands =
             BRIEF_COMMAND_COUNT + filtered.batches.reduce((sum, batch) => sum + batch.commandCount, 0);
         expect(filteredCommands).toBeLessThan(unfilteredCommands);
-        expect(catalog.version).toBeGreaterThan(0);
 
         const { runId: tightRunId, revision } = createRun(prompt, { maxCommands: filteredCommands });
         const tightUnfiltered = await planVibeRunSchedule({
@@ -571,9 +593,10 @@ describe('vibe run partial constraint omissions', () => {
             reading: { constraints: [], unsupported: [] },
         });
         expect(tightUnfiltered.status).toBe('unscheduled');
-        if (tightUnfiltered.status === 'unscheduled') {
-            expect(tightUnfiltered.lines.join('\n')).toContain('maxCommands');
+        if (tightUnfiltered.status !== 'unscheduled') {
+            throw new TypeError('Expected tight unfiltered run to be unscheduled');
         }
+        expect(tightUnfiltered.lines.join('\n')).toContain('maxCommands');
 
         const { runId: tightFilteredRunId, revision: filteredRevision } = createRun(prompt, {
             maxCommands: filteredCommands,
@@ -592,8 +615,9 @@ describe('vibe run partial constraint omissions', () => {
             reading: LOW_END_UNTOUCHED_READING,
         });
         expect(tightFiltered.status).toBe('scheduled');
-        if (tightFiltered.status === 'scheduled') {
-            expect(tightFiltered.schedule.totalCommands).toBe(filteredCommands);
+        if (tightFiltered.status !== 'scheduled') {
+            throw new TypeError('Expected tight filtered run to schedule');
         }
+        expect(tightFiltered.schedule.totalCommands).toBe(filteredCommands);
     });
 });
