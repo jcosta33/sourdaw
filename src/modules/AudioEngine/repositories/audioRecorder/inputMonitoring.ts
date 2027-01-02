@@ -61,11 +61,7 @@ export const startInputMonitoring = inject({ audioEngine: AudioEngineToken })(
                 if (capture) {
                     if (isCurrent?.() === 'retain') {
                         if (selectionChanged) {
-                            const existingEdge = capture.monitorEdges.get(trackId);
-                            if (existingEdge) {
-                                capture.monitorEdges.delete(trackId);
-                                existingEdge.disconnect();
-                            }
+                            disconnectRetainedEdge(capture, trackId);
                         }
                     } else {
                         // Also re-ensures an existing owner's edge against HMR strip replacement.
@@ -225,6 +221,15 @@ function refuseCaptureGrant(key: MonitorDeviceKey, request: Promise<MediaStream>
         inputMonitoringSession.trackKeys.delete(trackId);
         inputMonitoringAdmissionChecks.delete(trackId);
     }
+}
+
+function disconnectRetainedEdge(capture: MonitorCapture, trackId: string): void {
+    const existingEdge = capture.monitorEdges.get(trackId);
+    if (!existingEdge) {
+        return;
+    }
+    capture.monitorEdges.delete(trackId);
+    existingEdge.disconnect();
 }
 
 function connectMonitorEdge(

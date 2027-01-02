@@ -19,19 +19,18 @@ function recordStopPrefix(
     manualStop: NonNullable<RecordingSession['manualStop']>,
     msg: { prefixEndFrame?: unknown; prefixFrameCount?: unknown; sampleZeroContextFrame?: unknown },
     publication: ReturnType<typeof readRecordingPublication>,
-    publishedSampleCount: number,
-    publishedFrameCount: number
+    published: { sampleCount: number; frameCount: number }
 ): boolean {
     const { prefixEndFrame, prefixFrameCount, sampleZeroContextFrame } = msg;
     const requestedFrame = manualStop.requestedFrame;
     if (
         requestedFrame === undefined ||
         publication.status !== 'stable' ||
-        publication.sampleCount !== publishedSampleCount ||
+        publication.sampleCount !== published.sampleCount ||
         prefixEndFrame !== requestedFrame ||
         typeof prefixFrameCount !== 'number' ||
         !isRecordingSampleCount(prefixFrameCount) ||
-        prefixFrameCount > publishedFrameCount ||
+        prefixFrameCount > published.frameCount ||
         sampleZeroContextFrame !== publication.sampleZeroContextFrame ||
         prefixFrameCount > Math.max(0, requestedFrame - (publication.sampleZeroContextFrame ?? requestedFrame))
     ) {
@@ -70,7 +69,10 @@ export function handleRecordingProducerStoppedMessage({
     const manualStop = session.manualStop;
     if (
         manualStop?.requestedFrame !== undefined &&
-        !recordStopPrefix(manualStop, msg, publication, publishedSampleCount, publishedFrameCount)
+        !recordStopPrefix(manualStop, msg, publication, {
+            sampleCount: publishedSampleCount,
+            frameCount: publishedFrameCount,
+        })
     ) {
         settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
         return;

@@ -194,8 +194,11 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         if (this._channelCount === 2) {
             return this.recordRange(target, input, inputBus[1], inputBus);
         }
-        const monoSource =
-            this._inputChannel === 1 ? (inputBus[1] && inputBus[1].length > 0 ? inputBus[1] : this._silence) : input;
+        let monoSource = input;
+        if (this._inputChannel === 1) {
+            const secondary = inputBus[1];
+            monoSource = secondary && secondary.length > 0 ? secondary : this._silence;
+        }
         return this.recordRange(target, monoSource, undefined, inputBus);
     }
 

@@ -20,10 +20,7 @@ import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingL
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 
-import {
-    parseAudioInputSelection,
-    type AudioInputChannelMode,
-} from '../../models/AudioInputSelection';
+import { parseAudioInputSelection, type AudioInputChannelMode } from '../../models/AudioInputSelection';
 import {
     recordingMetaFileName,
     recordingPcmFileName,
@@ -126,10 +123,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     return false;
                 }
                 const hasBrowserStopClock = onCaptureClock?.hasBrowserStopClock;
-                const reportedChannels =
-                    typeof mediaStream.getAudioTracks === 'function'
-                        ? mediaStream.getAudioTracks().at(0)?.getSettings?.()?.channelCount
-                        : undefined;
+                const reportedChannels = readReportedChannelCount(mediaStream);
                 const { captureChannelCount, nodeChannelCount, inputChannel } = resolveCaptureFormat(
                     channelMode,
                     reportedChannels
@@ -154,13 +148,24 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     channelCountMode: 'explicit',
                     channelInterpretation: 'discrete',
                 });
-                recordingNode.port.postMessage({
+                const workletInit: {
+                    type: 'init';
+                    sab: SharedArrayBuffer;
+                    channelCount: 1 | 2;
+                    inputChannel?: 1;
+                    trackStopPrefix?: true;
+                } = {
                     type: 'init',
                     sab,
                     channelCount: captureChannelCount,
-                    ...(inputChannel === 1 ? { inputChannel: 1 as const } : {}),
-                    ...(hasBrowserStopClock ? { trackStopPrefix: true as const } : {}),
-                });
+                };
+                if (inputChannel === 1) {
+                    workletInit.inputChannel = 1;
+                }
+                if (hasBrowserStopClock) {
+                    workletInit.trackStopPrefix = true;
+                }
+                recordingNode.port.postMessage(workletInit);
                 sourceNode.connect(recordingNode);
 
                 // The main thread mints the take id and temp file name: settlement
@@ -348,6 +353,18 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
 );
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+function readReportedChannelCount(mediaStream: MediaStream): number | undefined {
+    const stream: Partial<MediaStream> = mediaStream;
+    if (typeof stream.getAudioTracks !== 'function') {
+        return undefined;
+    }
+    const track: Partial<MediaStreamTrack> | undefined = stream.getAudioTracks().at(0);
+    if (!track || typeof track.getSettings !== 'function') {
+        return undefined;
+    }
+    return track.getSettings().channelCount;
+}
 
 function resolveCaptureFormat(
     channelMode: AudioInputChannelMode,

@@ -981,8 +981,8 @@ describe('stopAudioRecording', () => {
         await stoppingFull;
 
         const fullResult = onStereo.mock.calls[0]?.[0] as RecordingResult;
-        if (fullResult?.kind !== 'completed') {
-            throw new Error(`Expected completed stereo result, got ${fullResult?.kind}`);
+        if (fullResult.kind !== 'completed') {
+            throw new Error(`Expected completed stereo result, got ${fullResult.kind}`);
         }
         expect(fullResult.buffer.numberOfChannels).toBe(2);
         expect(fullResult.buffer.length).toBe(3);
@@ -1013,8 +1013,8 @@ describe('stopAudioRecording', () => {
         await stoppingPrefix;
 
         const prefixResult = onPrefix.mock.calls[0]?.[0] as RecordingResult;
-        if (prefixResult?.kind !== 'completed') {
-            throw new Error(`Expected completed stereo prefix result, got ${prefixResult?.kind}`);
+        if (prefixResult.kind !== 'completed') {
+            throw new Error(`Expected completed stereo prefix result, got ${prefixResult.kind}`);
         }
         expect(prefixResult.buffer.numberOfChannels).toBe(2);
         expect(prefixResult.buffer.length).toBe(2);
@@ -1044,8 +1044,8 @@ describe('stopAudioRecording', () => {
         });
         await vi.waitFor(() => expect(partialTerminal).toHaveBeenCalledOnce());
         const partialResult = partialTerminal.mock.calls[0]?.[0] as RecordingResult;
-        if (partialResult?.kind !== 'partial') {
-            throw new Error(`Expected partial stereo result, got ${partialResult?.kind}`);
+        if (partialResult.kind !== 'partial') {
+            throw new Error(`Expected partial stereo result, got ${partialResult.kind}`);
         }
         expect(partialResult.buffer.numberOfChannels).toBe(2);
         expect(Array.from(partialResult.buffer.getChannelData(0))).toEqual([0, 0, 0]);
@@ -1062,8 +1062,8 @@ describe('stopAudioRecording', () => {
 
         await vi.waitFor(() => expect(crashTerminal).toHaveBeenCalledOnce());
         const crashResult = crashTerminal.mock.calls[0]?.[0] as RecordingResult;
-        if (crashResult?.kind !== 'partial') {
-            throw new Error(`Expected crash recovery stereo result, got ${crashResult?.kind}`);
+        if (crashResult.kind !== 'partial') {
+            throw new Error(`Expected crash recovery stereo result, got ${crashResult.kind}`);
         }
         expect(crashResult.reason).toBe('worker-crash');
         expect(crashResult.buffer.numberOfChannels).toBe(2);

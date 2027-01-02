@@ -2,10 +2,7 @@ import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingL
 import { logger } from '#/infra/logger/appLogger';
 import { runAllEffects } from '#/utils/runEffects';
 
-import {
-    parseAudioInputSelection,
-    type AudioInputChannelMode,
-} from '../../models/AudioInputSelection';
+import { parseAudioInputSelection, type AudioInputChannelMode } from '../../models/AudioInputSelection';
 import {
     recordingMetaFileName,
     recordingPcmFileName,
