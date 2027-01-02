@@ -173,18 +173,41 @@ describe('virtual keyboard resize value', () => {
     });
 
     it.each([
-        { stored: 50, valueNow: '80' },
-        { stored: 500, valueNow: '400' },
-    ])('clamps out-of-bounds stored height $stored to $valueNow', ({ stored, valueNow }) => {
-        renderDocks(stored);
+        { stored: 50, valueNow: '80', key: 'ArrowUp', nextHeight: 90, nextValueNow: '90' },
+        { stored: 500, valueNow: '400', key: 'ArrowDown', nextHeight: 390, nextValueNow: '390' },
+    ])(
+        'clamps out-of-bounds stored height $stored to $valueNow and resizes from the clamped height',
+        ({ stored, valueNow, key, nextHeight, nextValueNow }) => {
+            renderDocks(stored);
 
-        expect(screen.getByRole('separator', { name: 'Resize virtual keyboard' })).toHaveAttribute(
-            'aria-valuenow',
-            valueNow
-        );
-    });
+            const handle = screen.getByRole('separator', { name: 'Resize virtual keyboard' });
+            expect(handle).toHaveAttribute('aria-valuenow', valueNow);
+            expect(screen.getByTestId('virtual-keyboard-dock')).toHaveStyle({ height: `${valueNow}px` });
 
-    it('tracks squeezed rendered height via ResizeObserver and sets bounds directly on Home and End', () => {
+            fireEvent.keyDown(handle, { key });
+
+            expect(workspaceStore.value?.virtualKeyboardHeight).toBe(nextHeight);
+            expect(handle).toHaveAttribute('aria-valuenow', nextValueNow);
+        }
+    );
+
+    it.each([
+        { initial: 80, key: 'ArrowDown', expected: 80, valueNow: '80' },
+        { initial: 400, key: 'ArrowUp', expected: 400, valueNow: '400' },
+    ])(
+        'clamps keyboard resize steps at minimum and maximum bounds: $initial $key',
+        ({ initial, key, expected, valueNow }) => {
+            renderDocks(initial);
+
+            const handle = screen.getByRole('separator', { name: 'Resize virtual keyboard' });
+            fireEvent.keyDown(handle, { key });
+
+            expect(workspaceStore.value?.virtualKeyboardHeight).toBe(expected);
+            expect(handle).toHaveAttribute('aria-valuenow', valueNow);
+        }
+    );
+
+    it('tracks rendered height via ResizeObserver, clamps it, and sets Home directly from the bound while squeezed', () => {
         let dockHeight = 80;
         const originalGetClientRects = Element.prototype.getClientRects;
         const originalGetBoundingClientRect = Element.prototype.getBoundingClientRect;
@@ -238,6 +261,14 @@ describe('virtual keyboard resize value', () => {
 
         fireEvent.keyDown(handle, { key: 'Home' });
         expect(workspaceStore.value?.virtualKeyboardHeight).toBe(80);
+
+        dockHeight = 40;
+        act(() => notifyResize());
+        expect(handle).toHaveAttribute('aria-valuenow', '80');
+
+        dockHeight = 450;
+        act(() => notifyResize());
+        expect(handle).toHaveAttribute('aria-valuenow', '400');
 
         unmount();
         expect(disconnect).toHaveBeenCalledOnce();

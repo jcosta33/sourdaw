@@ -387,7 +387,7 @@ const VirtualKeyboardDockContent = ({
                 aria-valuemin={min}
                 aria-valuemax={max}
                 onResize={(d) => {
-                    const next = clamp(workspaceState.virtualKeyboardHeight + d, min, max);
+                    const next = clamp(preferredHeight + d, min, max);
                     updateWorkspaceState({ virtualKeyboardHeight: next });
                 }}
                 onSetSize={(size) => updateWorkspaceState({ virtualKeyboardHeight: clamp(size, min, max) })}
@@ -397,7 +397,7 @@ const VirtualKeyboardDockContent = ({
                 className="overflow-hidden"
                 data-testid="virtual-keyboard-dock"
                 style={{
-                    height: workspaceState.virtualKeyboardHeight,
+                    height: preferredHeight,
                     minHeight: min,
                 }}
             >
