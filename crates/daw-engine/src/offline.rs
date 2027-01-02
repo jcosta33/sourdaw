@@ -331,6 +331,33 @@ impl OfflineRenderer {
         Ok((left, right))
     }
 
+    /// Render a single caller-supplied stereo block into `left` and `right`.
+    ///
+    /// Runs the same scheduler drain and process path as [`Self::render_in_blocks`];
+    /// callers reusing buffers across blocks must clear them before each call
+    /// because the timeline sums into the provided slices.
+    pub fn render_block_into(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+    ) -> Result<(), OfflineBlockError> {
+        assert_eq!(
+            left.len(),
+            right.len(),
+            "an offline render needs the same frame count on both channels"
+        );
+        if left.is_empty() {
+            return Err(OfflineBlockError::ZeroBlock);
+        }
+        if left.len() > MAX_CALLBACK_FRAMES {
+            return Err(OfflineBlockError::BlockAboveCallbackCeiling {
+                requested: left.len(),
+            });
+        }
+        self.render_blocks(left, right, left.len(), None);
+        Ok(())
+    }
+
     /// [`Self::render`], stopping between blocks once `control` is cancelled.
     ///
     /// The cancel is read before every block, the first included, so a render
