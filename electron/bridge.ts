@@ -57,6 +57,7 @@ import {
     type SourdawBridge,
 } from './channels.js';
 import { commandChannel, isExposedCommand } from './commands.js';
+import { createAppUpdateBridge } from './appUpdateBridge.js';
 import { createDiagnosticReportBridge } from './diagnosticReportBridge.js';
 import { createSafeStartBridge } from './safeStartBridge.js';
 
@@ -591,5 +592,6 @@ export const createSourdawBridge = (
 
         safeStart: createSafeStartBridge(ipc),
         diagnosticReport: createDiagnosticReportBridge(ipc),
+        appUpdate: createAppUpdateBridge(ipc),
     };
 };

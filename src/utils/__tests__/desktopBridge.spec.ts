@@ -18,6 +18,7 @@ import {
     desktopGpuMemoryBudgetBytes,
     desktopTotalMemoryBytes,
     desktopDiagnosticReport,
+    desktopAppUpdate,
     desktopSafeStart,
     desktopWindowControls,
     invokeForBinaryResponse,
@@ -105,6 +106,10 @@ const createBridgeMock = (platform = 'linux') => ({
         }),
         save: vi.fn().mockResolvedValue({ status: 'saved', fileName: 'report.txt' }),
     },
+    appUpdate: {
+        check: vi.fn().mockResolvedValue({ status: 'up-to-date', currentVersion: '0.1.0' }),
+        openReleasePage: vi.fn().mockResolvedValue(true),
+    },
 });
 
 const installBridge = (platform = 'linux'): ReturnType<typeof createBridgeMock> => {
@@ -190,10 +195,11 @@ describe('desktopBridge', () => {
             await expect(call()).rejects.toThrow('Sourdaw desktop bridge is not available');
         });
 
-        it('should refuse the synchronous window-control, safe-start, and diagnostic-report accessors loudly too', () => {
+        it('should refuse the synchronous window-control, safe-start, diagnostic-report, and app-update accessors loudly too', () => {
             expect(() => desktopWindowControls()).toThrow('Sourdaw desktop bridge is not available');
             expect(() => desktopSafeStart()).toThrow('Sourdaw desktop bridge is not available');
             expect(() => desktopDiagnosticReport()).toThrow('Sourdaw desktop bridge is not available');
+            expect(() => desktopAppUpdate()).toThrow('Sourdaw desktop bridge is not available');
         });
 
         it('should answer the platform probes without the bridge rather than throwing', () => {
@@ -284,6 +290,20 @@ describe('desktopBridge', () => {
 
             expect(bridge.diagnosticReport.collect).toHaveBeenCalledTimes(1);
             expect(bridge.diagnosticReport.save).toHaveBeenCalledWith('body', 'report.txt');
+        });
+
+        it('should hand the app-update surface through', async () => {
+            const bridge = installBridge();
+            const releaseUrl = 'https://github.com/jcosta33/sourdaw/releases/tag/v0.2.0';
+
+            await expect(desktopAppUpdate().check({ manual: true })).resolves.toEqual({
+                status: 'up-to-date',
+                currentVersion: '0.1.0',
+            });
+            await expect(desktopAppUpdate().openReleasePage(releaseUrl)).resolves.toBe(true);
+
+            expect(bridge.appUpdate.check).toHaveBeenCalledWith({ manual: true });
+            expect(bridge.appUpdate.openReleasePage).toHaveBeenCalledWith(releaseUrl);
         });
     });
 

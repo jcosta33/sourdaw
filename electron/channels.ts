@@ -120,6 +120,29 @@ export const SAFE_START_END_PLUGIN_LOAD_CHANNEL = 'sourdaw:safe-start:end-plugin
 export const DIAGNOSTIC_REPORT_COLLECT_CHANNEL = 'sourdaw:diagnostic-report:collect';
 export const DIAGNOSTIC_REPORT_SAVE_CHANNEL = 'sourdaw:diagnostic-report:save';
 
+/** Renderer → main, invoke: privacy-respecting release update check and external release-page open. */
+export const APP_UPDATE_CHECK_CHANNEL = 'sourdaw:app-update:check';
+export const APP_UPDATE_OPEN_RELEASE_CHANNEL = 'sourdaw:app-update:open-release';
+
+export type AppUpdateCheckOptions = {
+    readonly manual?: boolean;
+};
+
+export type AppUpdateNotice = {
+    readonly currentVersion: string;
+    readonly latestVersion: string;
+    readonly releaseUrl: string;
+    readonly summaryLines: readonly string[];
+    readonly projectFormatNotice?: string;
+    readonly publishedAt?: string;
+};
+
+export type AppUpdateCheckResult =
+    | ({ readonly status: 'update-available' } & AppUpdateNotice)
+    | { readonly status: 'up-to-date'; readonly currentVersion: string }
+    | { readonly status: 'throttled' }
+    | { readonly status: 'unavailable' };
+
 export type DiagnosticReportCrashContext = {
     readonly crashedPreviously: boolean;
     readonly startedAt?: string;
@@ -359,5 +382,9 @@ export type SourdawBridge = {
     diagnosticReport: {
         readonly collect: () => Promise<DiagnosticReportShellSnapshot>;
         readonly save: (content: string, defaultFileName?: string) => Promise<DiagnosticReportSaveResult>;
+    };
+    appUpdate: {
+        readonly check: (options?: AppUpdateCheckOptions) => Promise<AppUpdateCheckResult>;
+        readonly openReleasePage: (url: string) => Promise<boolean>;
     };
 };

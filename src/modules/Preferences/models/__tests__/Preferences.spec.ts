@@ -105,6 +105,10 @@ describe('defaultPreferences', () => {
     it('defaults Elastic transient sensitivity to 50%', () => {
         expect(defaultPreferences.elasticTransientSensitivity).toBe(0.5);
     });
+
+    it('defaults automatic update checks to off', () => {
+        expect(defaultPreferences.checkForUpdatesAutomatically).toBe(false);
+    });
 });
 
 describe('normalizeElasticTransientSensitivity', () => {

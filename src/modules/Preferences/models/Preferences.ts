@@ -170,6 +170,7 @@ export type Preferences = {
     autoBackupEnabled: boolean;
     autoBackupIntervalMs: AutoBackupIntervalMs;
     autoBackupMaxCount: AutoBackupMaxCount;
+    checkForUpdatesAutomatically: boolean;
     snapToGrid: boolean;
     snapToZeroCrossing: boolean;
     gridSubdivision: GridSnapOption;
@@ -207,6 +208,7 @@ export const defaultPreferences: Preferences = {
     autoBackupEnabled: true,
     autoBackupIntervalMs: 300_000,
     autoBackupMaxCount: 10,
+    checkForUpdatesAutomatically: false,
     snapToGrid: true,
     snapToZeroCrossing: true,
     gridSubdivision: '1/4',

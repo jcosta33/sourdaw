@@ -32,6 +32,7 @@ export const NATIVE_MENU_ACTIONS = [
     'view:zoom-in',
     'view:zoom-out',
     'help:show-tour',
+    'help:check-for-updates',
     'help:save-diagnostic-report',
 ] as const;
 
@@ -330,6 +331,7 @@ export const createApplicationMenuTemplate = ({
         submenu: [
             action('Show Tour Again', undefined, send, 'help:show-tour'),
             { type: 'separator' },
+            action('Check for Updates…', undefined, send, 'help:check-for-updates'),
             action('Save Diagnostic Report…', undefined, send, 'help:save-diagnostic-report'),
         ],
     },

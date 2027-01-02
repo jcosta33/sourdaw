@@ -232,6 +232,7 @@ describe('validateStoredPreferences — per-field schema guards', () => {
             showMinimap: 'true',
             metronomeEnabled: 0,
             preRollEnabled: 'false',
+            checkForUpdatesAutomatically: 'yes',
         });
 
         expect(result.colorblindMode).toBe(defaultPreferences.colorblindMode);
@@ -240,6 +241,7 @@ describe('validateStoredPreferences — per-field schema guards', () => {
         expect(result.showMinimap).toBe(defaultPreferences.showMinimap);
         expect(result.metronomeEnabled).toBe(defaultPreferences.metronomeEnabled);
         expect(result.preRollEnabled).toBe(defaultPreferences.preRollEnabled);
+        expect(result.checkForUpdatesAutomatically).toBe(false);
     });
 
     it('preserves true boolean overrides that differ from the defaults', () => {
@@ -249,12 +251,14 @@ describe('validateStoredPreferences — per-field schema guards', () => {
             showMinimap: true,
             metronomeEnabled: true,
             preRollEnabled: true,
+            checkForUpdatesAutomatically: true,
         });
 
         expect(result.colorblindMode).toBe(true);
         expect(result.showMinimap).toBe(true);
         expect(result.metronomeEnabled).toBe(true);
         expect(result.preRollEnabled).toBe(true);
+        expect(result.checkForUpdatesAutomatically).toBe(true);
     });
 
     it('replaces non-finite numeric fields with their defaults', () => {

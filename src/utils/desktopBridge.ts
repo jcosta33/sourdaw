@@ -444,6 +444,11 @@ export function desktopDiagnosticReport(): SourdawDesktopBridge['diagnosticRepor
     return sourdawBridge().diagnosticReport;
 }
 
+/** Privacy-respecting release update check and external release-page bridge in the Electron main process. */
+export function desktopAppUpdate(): SourdawDesktopBridge['appUpdate'] {
+    return sourdawBridge().appUpdate;
+}
+
 /**
  * True on the Linux desktop build, where the shell window is frameless and the
  * app draws its own minimize/maximize/close in the header. macOS chrome comes

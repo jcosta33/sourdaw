@@ -84,6 +84,7 @@ describe('the published surface', () => {
         const bridge = createSourdawBridge(fakeIpc().ipc);
 
         expect(Object.keys(bridge).sort()).toEqual([
+            'appUpdate',
             'diagnosticReport',
             'dialog',
             'display',
@@ -104,6 +105,7 @@ describe('the published surface', () => {
         ]);
         expect(Object.keys(bridge.dialog).sort()).toEqual(['message', 'open', 'save']);
         expect(Object.keys(bridge.diagnosticReport).sort()).toEqual(['collect', 'save']);
+        expect(Object.keys(bridge.appUpdate).sort()).toEqual(['check', 'openReleasePage']);
         expect(Object.keys(bridge.paths).sort()).toEqual(['join', 'samplesBase']);
         expect(Object.keys(bridge.pluginFolders)).toEqual(['add']);
         expect(Object.keys(bridge.pluginScan ?? {})).toEqual(['cancel']);
