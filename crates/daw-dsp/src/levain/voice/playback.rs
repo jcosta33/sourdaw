@@ -224,20 +224,78 @@ impl SamplePlayback {
         self.position = start;
     }
 
-    /// Read one sample with cubic Hermite interpolation.
     #[inline]
-    pub fn read_sample(&mut self, pool: &SamplePool) -> f32 {
+    fn loop_crossfade_shadow(&self, pos_floor: usize) -> Option<(f32, usize)> {
+        if self.loop_mode != LoopMode::Forward
+            || self.loop_crossfade == 0
+            || self.loop_end <= self.loop_start
+        {
+            return None;
+        }
+        let loop_length = self.loop_end - self.loop_start;
+        let preroll = self.loop_start.saturating_sub(self.start);
+        let span = self.loop_crossfade.min(loop_length).min(preroll);
+        let crossfade_start = self.loop_end - span;
+        if span > 0 && pos_floor >= crossfade_start as usize && pos_floor < self.loop_end as usize {
+            let progress =
+                ((pos_floor as u32 - crossfade_start) as f32 / span as f32).clamp(0.0, 1.0);
+            let shadow_frame = pos_floor - loop_length as usize;
+            Some((progress, shadow_frame))
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    fn advance_position(&mut self) {
+        self.position += self.speed;
+
+        match self.loop_mode {
+            LoopMode::NoLoop => {
+                if self.position >= self.end as f64 {
+                    self.active = false;
+                }
+            }
+            LoopMode::Forward => {
+                if self.loop_end > self.loop_start && self.position >= self.loop_end as f64 {
+                    let loop_len = f64::from(self.loop_end.saturating_sub(self.loop_start));
+                    if loop_len > 0.0 {
+                        self.position = self.loop_start as f64
+                            + (self.position - self.loop_end as f64) % loop_len;
+                    }
+                }
+            }
+            LoopMode::PingPong => {
+                let loop_len = f64::from(self.loop_end.saturating_sub(self.loop_start));
+                if loop_len > 0.0 && self.position >= self.loop_end as f64 {
+                    // Reflect: reverse direction conceptually.
+                    self.position = self.loop_end as f64 - (self.position - self.loop_end as f64);
+                    self.speed = -self.speed;
+                } else if self.position < self.loop_start as f64 && self.speed < 0.0 {
+                    self.position =
+                        self.loop_start as f64 + (self.loop_start as f64 - self.position);
+                    self.speed = -self.speed;
+                }
+            }
+        }
+    }
+
+    /// Read one stereo `(left, right)` frame with cubic Hermite interpolation.
+    /// Mono sources return `(sample, sample)`.
+    #[inline]
+    pub fn read_sample(&mut self, pool: &SamplePool) -> (f32, f32) {
         if !self.active {
-            return 0.0;
+            return (0.0, 0.0);
         }
 
-        let entry = match pool.get(self.sample_id) {
-            Some(e) => e,
-            None => {
-                self.active = false;
-                return 0.0;
-            }
+        let Some(entry) = pool.get(self.sample_id) else {
+            self.active = false;
+            return (0.0, 0.0);
         };
+        if entry.channels == 0 {
+            self.active = false;
+            return (0.0, 0.0);
+        }
 
         let data = &entry.data;
         let channels = entry.channels as usize;
@@ -246,26 +304,6 @@ impl SamplePlayback {
         // Get integer and fractional parts of position.
         let pos_floor = self.position as usize;
         let frac = (self.position - pos_floor as f64) as f32;
-
-        // Read 4 samples for cubic Hermite (mono, channel 0).
-        let get = |frame: usize| -> f32 {
-            if frame < frame_count {
-                data[frame * channels]
-            } else {
-                0.0
-            }
-        };
-
-        let y0 = if pos_floor == 0 {
-            get(0)
-        } else {
-            get(pos_floor - 1)
-        };
-        let y1 = get(pos_floor);
-        let y2 = get(pos_floor + 1);
-        let y3 = get(pos_floor + 2);
-
-        let mut sample = cubic_hermite(y0, y1, y2, y3, frac);
 
         // Linear loop-seam crossfade (audit F14): as playback approaches
         // `loop_end` inside the fade window of a forward loop, blend against
@@ -279,21 +317,28 @@ impl SamplePlayback {
         // available past the zone's start, and to the loop length; a loop
         // with no pre-roll plays unfaded rather than blending against
         // unrelated audio.
-        if self.loop_mode == LoopMode::Forward
-            && self.loop_crossfade > 0
-            && self.loop_end > self.loop_start
-        {
-            let loop_length = self.loop_end - self.loop_start;
-            let preroll = self.loop_start.saturating_sub(self.start);
-            let span = self.loop_crossfade.min(loop_length).min(preroll);
-            let crossfade_start = self.loop_end - span;
-            if span > 0
-                && pos_floor >= crossfade_start as usize
-                && pos_floor < self.loop_end as usize
-            {
-                let progress =
-                    ((pos_floor as u32 - crossfade_start) as f32 / span as f32).clamp(0.0, 1.0);
-                let shadow_frame = pos_floor - loop_length as usize;
+        let crossfade = self.loop_crossfade_shadow(pos_floor);
+
+        if channels == 1 {
+            let get = |frame: usize| -> f32 {
+                if frame < frame_count && frame < data.len() {
+                    data[frame]
+                } else {
+                    0.0
+                }
+            };
+
+            let y0 = if pos_floor == 0 {
+                get(0)
+            } else {
+                get(pos_floor - 1)
+            };
+            let y1 = get(pos_floor);
+            let y2 = pos_floor.checked_add(1).map_or(0.0, get);
+            let y3 = pos_floor.checked_add(2).map_or(0.0, get);
+
+            let mut sample = cubic_hermite(y0, y1, y2, y3, frac);
+            if let Some((progress, shadow_frame)) = crossfade {
                 let shadow = get(shadow_frame);
                 // Linear, not equal-power: tail and shadow are the same
                 // sustained material a loop length apart — highly correlated —
@@ -302,42 +347,47 @@ impl SamplePlayback {
                 // to the original exactly.
                 sample = sample * (1.0 - progress) + shadow * progress;
             }
+
+            self.advance_position();
+            let out = sample * self.gain;
+            return (out, out);
         }
 
-        // Advance position.
-        self.position += self.speed;
+        let get_pair = |frame: usize| -> (f32, f32) {
+            if frame >= frame_count {
+                return (0.0, 0.0);
+            }
+            let Some(idx) = frame.checked_mul(channels) else {
+                return (0.0, 0.0);
+            };
+            let Some(end) = idx.checked_add(2) else {
+                return (0.0, 0.0);
+            };
+            match data.get(idx..end) {
+                Some([l, r]) => (*l, *r),
+                _ => (0.0, 0.0),
+            }
+        };
 
-        // Handle looping.
-        match self.loop_mode {
-            LoopMode::NoLoop => {
-                if self.position >= self.end as f64 {
-                    self.active = false;
-                }
-            }
-            LoopMode::Forward => {
-                if self.position >= self.loop_end as f64 {
-                    let loop_len = (self.loop_end - self.loop_start) as f64;
-                    if loop_len > 0.0 {
-                        self.position = self.loop_start as f64
-                            + (self.position - self.loop_end as f64) % loop_len;
-                    }
-                }
-            }
-            LoopMode::PingPong => {
-                let loop_len = (self.loop_end - self.loop_start) as f64;
-                if loop_len > 0.0 && self.position >= self.loop_end as f64 {
-                    // Reflect: reverse direction conceptually.
-                    self.position = self.loop_end as f64 - (self.position - self.loop_end as f64);
-                    self.speed = -self.speed;
-                } else if self.position < self.loop_start as f64 && self.speed < 0.0 {
-                    self.position =
-                        self.loop_start as f64 + (self.loop_start as f64 - self.position);
-                    self.speed = -self.speed;
-                }
-            }
+        let (y0_l, y0_r) = if pos_floor == 0 {
+            get_pair(0)
+        } else {
+            get_pair(pos_floor - 1)
+        };
+        let (y1_l, y1_r) = get_pair(pos_floor);
+        let (y2_l, y2_r) = pos_floor.checked_add(1).map_or((0.0, 0.0), get_pair);
+        let (y3_l, y3_r) = pos_floor.checked_add(2).map_or((0.0, 0.0), get_pair);
+
+        let mut sample_l = cubic_hermite(y0_l, y1_l, y2_l, y3_l, frac);
+        let mut sample_r = cubic_hermite(y0_r, y1_r, y2_r, y3_r, frac);
+        if let Some((progress, shadow_frame)) = crossfade {
+            let (shadow_l, shadow_r) = get_pair(shadow_frame);
+            sample_l = sample_l * (1.0 - progress) + shadow_l * progress;
+            sample_r = sample_r * (1.0 - progress) + shadow_r * progress;
         }
 
-        sample * self.gain
+        self.advance_position();
+        (sample_l * self.gain, sample_r * self.gain)
     }
 }
 

@@ -2233,6 +2233,76 @@ fn levain_process_does_not_allocate_with_notes_held() {
 }
 
 #[test]
+fn levain_stereo_process_does_not_allocate_with_notes_held() {
+    use daw_dsp::levain::LevainInstance;
+
+    let mut stereo_pcm = Vec::with_capacity(LEVAIN_RT_FRAMES as usize * 2);
+    for frame in 0..LEVAIN_RT_FRAMES {
+        let t = frame as f32 / SAMPLE_RATE;
+        stereo_pcm.push((t * 220.0 * std::f32::consts::TAU).sin() * 0.8);
+        stereo_pcm.push((t * 330.0 * std::f32::consts::TAU).sin() * 0.8);
+    }
+
+    let mut instance = LevainInstance::new(SAMPLE_RATE, 8);
+    instance.begin_sample_bank("violin-1");
+    let sample_id = instance
+        .add_sample(stereo_pcm, LEVAIN_RT_FRAMES, 2, SAMPLE_RATE)
+        .expect("stereo test sample should fit the bank");
+    stage_two_mic_levain_zones(&mut instance, sample_id);
+    assert!(instance.build_zone_map(1, LEVAIN_RT_MICS));
+    assert!(instance.commit_sample_bank());
+
+    instance.set_param("tone", 0.85);
+    instance.set_param("attack", 0.2);
+    instance.set_param("release", 0.9);
+    instance.note_on_with_channel(60, 100, 2);
+    instance.note_expression(60, 2, 0.0, 0.0, 0.7);
+
+    // SAFETY: `process` returns `left_buf`, allocated at
+    // `LEVAIN_BLOCK_FRAMES` (4096) samples in `LevainInstance::new` and never
+    // resized; `BLOCK` (128) is within it and nothing touches the instance
+    // until the read finishes.
+    let warmup = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
+    assert_all_finite(&warmup, "levain stereo");
+
+    assert_no_alloc(|| {
+        for _ in 0..GUARDED_BLOCKS {
+            instance.process(BLOCK as u32);
+        }
+    });
+
+    // SAFETY: `process` returns `left_buf`, allocated at
+    // `LEVAIN_BLOCK_FRAMES` (4096) samples in `LevainInstance::new` and never
+    // resized; `BLOCK` (128) is within it and nothing touches the instance
+    // until the read finishes.
+    let left = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
+    // SAFETY: `get_right_ptr` is `right_buf`, allocated at
+    // `LEVAIN_BLOCK_FRAMES` (4096) samples in `LevainInstance::new` and never
+    // resized; `BLOCK` (128) is within it, it was filled by the `process` call
+    // above, and nothing has touched the instance since.
+    let right = unsafe { read_output(instance.get_right_ptr(), BLOCK) };
+
+    assert_all_finite(&left, "levain stereo left");
+    assert_all_finite(&right, "levain stereo right");
+    assert!(
+        peak(&left) > 1e-6,
+        "levain stereo left channel fell silent during guarded render"
+    );
+    assert!(
+        peak(&right) > 1e-6,
+        "levain stereo right channel fell silent during guarded render"
+    );
+    let divergence = left
+        .iter()
+        .zip(right.iter())
+        .fold(0.0_f32, |acc, (l, r)| acc.max((l - r).abs()));
+    assert!(
+        divergence > 1e-4,
+        "levain stereo channels collapsed to identical output (max divergence {divergence:.3e})"
+    );
+}
+
+#[test]
 fn levain_render_spans_keep_both_channels_audible_without_allocating() {
     use daw_dsp::levain::LevainInstance;
 

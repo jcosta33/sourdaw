@@ -8,6 +8,7 @@ import { projectDirectoryBinding } from '../../../repositories/project/projectDi
 import { type buildProjectData } from '../fileIO/buildProjectData';
 import { collectProjectFreezeOnlyBufferIds } from '../helpers/collectProjectFreezeOnlyBufferIds';
 import { collectProjectOriginalHashes } from '../helpers/collectProjectOriginalHashes';
+import { pausedProjectDirectoryWrites } from '../helpers/pausedProjectDirectoryWrites';
 
 import { collectProjectDirectoryPcm } from './collectProjectDirectoryPcm';
 import { folderSaveFailureNotice, ProjectFolderSaveError } from './folderSaveFailureNotice';
@@ -15,7 +16,8 @@ import { ProjectSnapshotSupersededError } from './ProjectSnapshotSupersededError
 
 const { bindProjectDirectoryRoot, loadProjectDirectoryRoot, openProjectDirectory } = projectDirectoryBinding;
 
-export type DirectoryCommitOutcome = 'none' | 'written' | 'bookmark-unreadable' | 'selection-cancelled';
+export type DirectoryCommitOutcome =
+    'none' | 'written' | 'bookmark-unreadable' | 'selection-cancelled' | 'folder-writes-paused';
 
 type DirectoryRootSelection =
     | { status: 'none' }
@@ -91,6 +93,9 @@ export async function commitProjectDirectory({
     built: NonNullable<Awaited<ReturnType<typeof buildProjectData>>>;
     assertSnapshotContinuation: () => void;
 }): Promise<DirectoryCommitOutcome> {
+    if (!selectedRoot && !requireFolderSelection && pausedProjectDirectoryWrites.isPaused(projectId)) {
+        return 'folder-writes-paused';
+    }
     const selection = await selectProjectDirectoryRoot({ projectId, selectedRoot, requireFolderSelection });
     if (selection.status !== 'selected') {
         // No folder was offered, chosen or bound, so the named save is the whole save;
@@ -138,6 +143,7 @@ export async function commitProjectDirectory({
     );
     assertSnapshotContinuation();
     await bindProjectDirectoryRoot(projectId, root, recentKey);
+    pausedProjectDirectoryWrites.resume(projectId);
     assertSnapshotContinuation();
     return 'written';
 }

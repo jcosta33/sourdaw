@@ -5,14 +5,14 @@
 //! open-string sympathetic resonators, bow-noise + release noise burst,
 //! breath/reed air noise, and frequency-dependent damping.
 //!
-//! Topology: the engine sums all voices into a mono bridge signal, applies
-//! `RealismEngine::tick` to that signal, then feeds the result into the mic
-//! mixer for stereo placement. The realism layer is always on; it
-//! configures itself from the instrument identity that the engine receives
-//! from the loader and runs hard-wired afterwards. There are no user-facing
-//! tunables — every level here is a fixed property of "this is a violin"
-//! (or cello, or trumpet, …). All processing is allocation-free and safe
-//! to call from the audio hot path.
+//! Topology: per mic position, the engine sums all voices into a stereo
+//! signal, applies `StereoRealism::tick` (one `RealismEngine` per channel),
+//! runs `ToneTilt::tick_stereo`, then feeds the result into the mic mixer
+//! for stereo placement. The realism layer is always on; it configures itself
+//! from the instrument identity that the engine receives from the loader and
+//! runs hard-wired afterwards. There are no user-facing tunables — every level
+//! here is a fixed property of "this is a violin" (or cello, or trumpet, …).
+//! All processing is allocation-free and safe to call from the audio hot path.
 
 pub mod biquad;
 pub mod body;
@@ -305,6 +305,62 @@ impl RealismEngine {
 
         // Sympathetic resonance excited by the bridge signal.
         self.sympathetic.tick(bodied)
+    }
+}
+
+/// Stereo pair of [`RealismEngine`] instances so each channel of a stereo
+/// sample receives independent body, sympathetic, damping, and noise state
+/// per mic position.
+pub struct StereoRealism {
+    left: RealismEngine,
+    right: RealismEngine,
+}
+
+impl StereoRealism {
+    pub fn new(sample_rate: f32) -> Self {
+        Self {
+            left: RealismEngine::new(sample_rate),
+            right: RealismEngine::new(sample_rate),
+        }
+    }
+
+    pub fn configure_for(&mut self, instrument_id: &str) {
+        self.left.configure_for(instrument_id);
+        self.right.configure_for(instrument_id);
+    }
+
+    pub fn reset(&mut self) {
+        self.left.reset();
+        self.right.reset();
+    }
+
+    pub fn note_on(&mut self, note: u8) {
+        self.left.note_on(note);
+        self.right.note_on(note);
+    }
+
+    pub fn note_off(&mut self, note: u8) {
+        self.left.note_off(note);
+        self.right.note_off(note);
+    }
+
+    pub fn update_expression(&mut self, cc1_normalized: f32, cc11_normalized: f32) {
+        self.left.update_expression(cc1_normalized, cc11_normalized);
+        self.right
+            .update_expression(cc1_normalized, cc11_normalized);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_bowed_string_for_test(&self) -> bool {
+        self.left.is_bowed_string_for_test() && self.right.is_bowed_string_for_test()
+    }
+
+    #[inline]
+    pub fn tick(&mut self, stereo_in: (f32, f32), voices_active: bool) -> (f32, f32) {
+        (
+            self.left.tick(stereo_in.0, voices_active),
+            self.right.tick(stereo_in.1, voices_active),
+        )
     }
 }
 

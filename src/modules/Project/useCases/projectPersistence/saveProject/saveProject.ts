@@ -17,10 +17,11 @@ import { getRecentProjects } from '../../recentProjects/helpers';
 import { exportProjectFile } from '../fileIO/exportProjectFile';
 import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
 import { staleJoinIdentityCleanup } from '../helpers/clearStaleJoinIdentity';
+import { pausedProjectDirectoryWrites } from '../helpers/pausedProjectDirectoryWrites';
 import { savedProjectWitness } from '../helpers/savedProjectWitness';
-import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
 import { migrateActiveProjectIdentity } from '../migrateActiveProjectIdentity';
 
+import { applyLockedSnapshotResult } from './applyLockedSnapshotResult';
 import { buildPreparedProjectSaveData } from './buildPreparedProjectSaveData';
 import { buildRecentProjectBranchBundle } from './buildRecentProjectBranchBundle';
 import { captureExternalPluginStates } from './captureExternalPluginStates';
@@ -82,39 +83,6 @@ type LockedSnapshotContext = {
 
 function canNotifyFolderFailure(outgoing: OutgoingSave | undefined, isCurrent: () => boolean): boolean {
     return shouldNotifyOutgoingSaveFailure(outgoing) && isCurrent() && projectLoadFailureStore.value === null;
-}
-
-function applyLockedSnapshotResult(
-    folderOutcome: Exclude<DirectoryCommitOutcome, 'selection-cancelled'>,
-    context: LockedSnapshotContext
-): boolean {
-    const latest = projectStore.value!;
-    if (folderOutcome === 'bookmark-unreadable') {
-        projectStore.set({ ...latest, dirty: true, identityPersistencePending: false });
-        unsavedClosedTakes.markSavedThrough(context.settledTakesAtSnapshot);
-        if (canNotifyFolderFailure(context.outgoing, context.isCurrent)) {
-            folderSaveFailureNotice.reportLinkUnreadable({
-                projectId: context.projectId,
-                sessionIdentity: context.sessionIdentity,
-                explicitUserSave: context.explicitUserSave,
-                chooseFolder: () => saveProject({ requestFolderSelection: true, forceFolderSelection: true }),
-                downloadCopy: exportProjectFile,
-            });
-        }
-        return false;
-    }
-
-    folderSaveFailureNotice.clear(context.sessionIdentity);
-    // The CRDT snapshot and named project file establish the same
-    // durable project identity and exact PCM set. A plugin edit
-    // missing from it keeps the project dirty for the next save.
-    projectStore.set({
-        ...latest,
-        dirty: !context.everyPluginCaptured || pluginStateEditCount.read() !== context.pluginEditsAtCapture,
-        identityPersistencePending: false,
-    });
-    unsavedClosedTakes.markSavedThrough(context.settledTakesAtSnapshot);
-    return true;
 }
 
 async function prepareLockedSnapshotDurability(input: {
@@ -218,7 +186,17 @@ async function commitLockedProjectSnapshot(input: {
         addToRecentProjects(built.data.meta.name, recentKey, built.data.meta.projectId);
         assertSnapshotContinuation(audioDurabilityReceipt);
 
-        const committed = applyLockedSnapshotResult(folderOutcome, context);
+        const committed = applyLockedSnapshotResult({
+            folderOutcome,
+            projectId: context.projectId,
+            sessionIdentity: context.sessionIdentity,
+            settledTakesAtSnapshot: context.settledTakesAtSnapshot,
+            everyPluginCaptured: context.everyPluginCaptured,
+            pluginEditsAtCapture: context.pluginEditsAtCapture,
+            explicitUserSave: context.explicitUserSave,
+            canNotifyFailure: canNotifyFolderFailure(context.outgoing, context.isCurrent),
+            chooseFolder: () => saveProject({ requestFolderSelection: true, forceFolderSelection: true }),
+        });
         if (committed && projectStore.value?.dirty === false) {
             const savedWitness = savedProjectWitness.captureCleanProjectWitness();
             await savedProjectWitness.recordCleanProjectWitness(context.projectId, savedWitness);
@@ -337,6 +315,9 @@ function requestProjectFolderSelection(forceFolderSelection = false): Promise<Fi
     }
     const project = projectStore.value;
     if (!project) {
+        return null;
+    }
+    if (!forceFolderSelection && project.projectId && pausedProjectDirectoryWrites.isPaused(project.projectId)) {
         return null;
     }
     const existing = resolveExistingFolderSelection(project.projectId, forceFolderSelection);

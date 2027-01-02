@@ -4,6 +4,7 @@ import { releaseCheckpointAudioRetention } from '#/modules/AudioEngine/useCases'
 import { deleteProjectBackupRecord } from '../../repositories/projectBackups/deleteProjectBackupRecord';
 import { deleteProjectFolderBackup } from '../../repositories/projectBackups/deleteProjectFolderBackup';
 import { listProjectBackupMetadata } from '../../repositories/projectBackups/listProjectBackupMetadata';
+import { pausedProjectDirectoryWrites } from '../projectPersistence/helpers/pausedProjectDirectoryWrites';
 
 import { pinnedProjectBackups } from './pinnedProjectBackups';
 
@@ -28,7 +29,7 @@ async function pruneSingleExcessBackup(old: ProjectBackupMetadata): Promise<void
         return;
     }
 
-    if (old.folderFileName) {
+    if (old.folderFileName && !pausedProjectDirectoryWrites.isPaused(old.projectId)) {
         try {
             await deleteProjectFolderBackup({ projectId: old.projectId, fileName: old.folderFileName });
         } catch (folderError) {

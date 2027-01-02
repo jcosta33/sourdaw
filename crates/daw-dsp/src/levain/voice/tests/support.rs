@@ -141,7 +141,7 @@ pub(super) fn render_until_playback_spent(
 ) -> Vec<f32> {
     let mut out = Vec::with_capacity(cap);
     while voice.playback[0].active {
-        out.push(voice.tick(pool)[0]);
+        out.push(voice.tick(pool)[0].0);
         assert!(out.len() <= cap, "playback never ended within {cap} frames");
     }
     out

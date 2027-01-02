@@ -1,7 +1,8 @@
 use super::super::super::humanize::NoteHumanization;
 use super::super::super::mic::MAX_MIC_POSITIONS;
-use super::super::super::types::LoopMode;
-use super::super::{LevainVoice, NoteOnEvent, NoteZones};
+use super::super::super::types::{LoopMode, SampleRef};
+use super::super::super::zone::SamplePool;
+use super::super::{LevainVoice, NoteOnEvent, NoteZones, SamplePlayback};
 use super::support::*;
 
 #[test]
@@ -215,5 +216,250 @@ fn secondary_streams_inherit_the_rate_ratio() {
         (voice.layer_secondary[0].base_speed - expected).abs() < 1e-9,
         "dynamic-layer base speed {} missing the ratio",
         voice.layer_secondary[0].base_speed
+    );
+}
+
+// -----------------------------------------------------------------------
+// Stereo sample playback
+// -----------------------------------------------------------------------
+
+fn stereo_sample_ref(sample_id: u32, frames: u32) -> SampleRef {
+    SampleRef {
+        sample_id,
+        root_key: 60,
+        tune_cents: 0,
+        start: 0,
+        end: frames,
+        loop_mode: LoopMode::NoLoop,
+        loop_start: 0,
+        loop_end: frames,
+        loop_crossfade: 0,
+    }
+}
+
+fn tone_correlation(samples: &[f32], hz: f32, sample_rate: f32) -> f32 {
+    let omega = std::f32::consts::TAU * hz / sample_rate;
+    let (mut sine, mut cosine) = (0.0_f32, 0.0_f32);
+    for (idx, sample) in samples.iter().enumerate() {
+        let phase = omega * idx as f32;
+        sine += sample * phase.sin();
+        cosine += sample * phase.cos();
+    }
+    2.0 * (sine * sine + cosine * cosine).sqrt() / samples.len() as f32
+}
+
+#[test]
+fn stereo_playback_preserves_distinct_left_and_right_waveforms() {
+    const RATE: f32 = 48_000.0;
+    const FRAMES: u32 = 24_000;
+
+    let mut data = Vec::with_capacity(FRAMES as usize * 2);
+    for frame in 0..FRAMES {
+        let t = frame as f32 / RATE;
+        data.push((std::f32::consts::TAU * 220.0 * t).sin());
+        data.push((std::f32::consts::TAU * 660.0 * t).sin());
+    }
+
+    let mut pool = SamplePool::new();
+    let sample_id = pool
+        .add(data, FRAMES, 2, RATE)
+        .expect("stereo test sample should fit the pool");
+    let mut playback = SamplePlayback::new();
+    playback.configure_with_pool(&stereo_sample_ref(sample_id, FRAMES), 60, 1.0, &pool, RATE);
+
+    let mut left = Vec::with_capacity(FRAMES as usize);
+    let mut right = Vec::with_capacity(FRAMES as usize);
+    for _ in 0..FRAMES {
+        let (l, r) = playback.read_sample(&pool);
+        left.push(l);
+        right.push(r);
+    }
+
+    let l_220 = tone_correlation(&left, 220.0, RATE);
+    let l_660 = tone_correlation(&left, 660.0, RATE);
+    let r_220 = tone_correlation(&right, 220.0, RATE);
+    let r_660 = tone_correlation(&right, 660.0, RATE);
+
+    assert!(
+        l_220 > 0.9 && l_660 < 0.01,
+        "left: 220={l_220}, 660={l_660}"
+    );
+    assert!(
+        r_660 > 0.9 && r_220 < 0.01,
+        "right: 220={r_220}, 660={r_660}"
+    );
+    assert!((rendered_hz(&left, RATE) - 220.0).abs() < 220.0 * 0.05);
+    assert!((rendered_hz(&right, RATE) - 660.0).abs() < 660.0 * 0.05);
+}
+
+#[test]
+fn stereo_playback_keeps_single_channel_and_anticorrelated_content_isolated() {
+    const RATE: f32 = 48_000.0;
+    const FRAMES: u32 = 512;
+
+    // L-only
+    let mut l_only_data = Vec::with_capacity(FRAMES as usize * 2);
+    // R-only
+    let mut r_only_data = Vec::with_capacity(FRAMES as usize * 2);
+    // Anti-correlated L = -R
+    let mut anti_data = Vec::with_capacity(FRAMES as usize * 2);
+    for frame in 0..FRAMES {
+        let s = (std::f32::consts::TAU * 220.0 * frame as f32 / RATE).sin();
+        l_only_data.extend_from_slice(&[s, 0.0]);
+        r_only_data.extend_from_slice(&[0.0, s]);
+        anti_data.extend_from_slice(&[s, -s]);
+    }
+
+    let mut pool = SamplePool::new();
+    let l_id = pool.add(l_only_data, FRAMES, 2, RATE).unwrap();
+    let r_id = pool.add(r_only_data, FRAMES, 2, RATE).unwrap();
+    let anti_id = pool.add(anti_data, FRAMES, 2, RATE).unwrap();
+
+    let mut l_play = SamplePlayback::new();
+    l_play.configure_with_pool(&stereo_sample_ref(l_id, FRAMES), 60, 1.0, &pool, RATE);
+    let mut l_peak = 0.0_f32;
+    for _ in 0..FRAMES {
+        let (l, r) = l_play.read_sample(&pool);
+        l_peak = l_peak.max(l.abs());
+        assert_eq!(r, 0.0, "L-only sample leaked into right channel");
+    }
+    assert!(l_peak > 0.9);
+
+    let mut r_play = SamplePlayback::new();
+    r_play.configure_with_pool(&stereo_sample_ref(r_id, FRAMES), 60, 1.0, &pool, RATE);
+    let mut r_peak = 0.0_f32;
+    for _ in 0..FRAMES {
+        let (l, r) = r_play.read_sample(&pool);
+        r_peak = r_peak.max(r.abs());
+        assert_eq!(l, 0.0, "R-only sample leaked into left channel");
+    }
+    assert!(r_peak > 0.9);
+
+    let mut anti_play = SamplePlayback::new();
+    anti_play.configure_with_pool(&stereo_sample_ref(anti_id, FRAMES), 60, 1.0, &pool, RATE);
+    let mut anti_peak = 0.0_f32;
+    for _ in 0..FRAMES {
+        let (l, r) = anti_play.read_sample(&pool);
+        anti_peak = anti_peak.max(l.abs());
+        assert!(
+            (l + r).abs() < 1e-6,
+            "anti-correlated pair drifted: l={l}, r={r}"
+        );
+    }
+    assert!(anti_peak > 0.9);
+}
+
+#[test]
+fn stereo_forward_loop_crossfade_blends_channels_independently() {
+    const RATE: f32 = 48_000.0;
+    const FRAMES: u32 = 64;
+
+    let mut data = Vec::with_capacity(FRAMES as usize * 2);
+    for frame in 0..FRAMES {
+        if frame < 16 {
+            // Pre-roll: L=1.0, R=0.0
+            data.extend_from_slice(&[1.0, 0.0]);
+        } else {
+            // Loop body: L=0.0, R=0.8
+            data.extend_from_slice(&[0.0, 0.8]);
+        }
+    }
+
+    let mut pool = SamplePool::new();
+    let sample_id = pool.add(data, FRAMES, 2, RATE).unwrap();
+    let mut sample_ref = stereo_sample_ref(sample_id, FRAMES);
+    sample_ref.loop_mode = LoopMode::Forward;
+    sample_ref.loop_start = 16;
+    sample_ref.loop_end = FRAMES;
+    sample_ref.loop_crossfade = 8;
+
+    let mut playback = SamplePlayback::new();
+    playback.configure_with_pool(&sample_ref, 60, 1.0, &pool, RATE);
+    // Crossfade window is [56, 64); frame 60 sits at progress = 0.5 and
+    // crossfades with shadow frame 60 - 48 = 12 in the pre-roll.
+    playback.seek_to(60.0);
+    let (l, r) = playback.read_sample(&pool);
+    assert!((l - 0.5).abs() < 1e-6, "expected L=0.5, got {l}");
+    assert!((r - 0.4).abs() < 1e-6, "expected R=0.4, got {r}");
+}
+
+#[test]
+fn mono_playback_returns_identical_stereo_pair() {
+    const RATE: f32 = 48_000.0;
+    const FRAMES: u32 = 256;
+
+    let data: Vec<f32> = (0..FRAMES)
+        .map(|frame| (std::f32::consts::TAU * 220.0 * frame as f32 / RATE).sin())
+        .collect();
+
+    let mut pool = SamplePool::new();
+    let sample_id = pool.add(data, FRAMES, 1, RATE).unwrap();
+    let mut playback = SamplePlayback::new();
+    playback.configure_with_pool(&stereo_sample_ref(sample_id, FRAMES), 60, 0.75, &pool, RATE);
+
+    let mut peak = 0.0_f32;
+    for _ in 0..FRAMES {
+        let (l, r) = playback.read_sample(&pool);
+        assert_eq!(l, r, "mono playback must return identical L and R");
+        peak = peak.max(l.abs());
+    }
+    assert!(peak > 0.7);
+}
+
+#[test]
+fn stereo_transposed_playback_interpolates_channels_independently() {
+    const RATE: f32 = 48_000.0;
+    const FRAMES: u32 = 24_000;
+
+    let mut data = Vec::with_capacity(FRAMES as usize * 2);
+    for frame in 0..FRAMES {
+        let t = frame as f32 / RATE;
+        data.push((std::f32::consts::TAU * 220.0 * t).sin());
+        data.push((std::f32::consts::TAU * 660.0 * t).sin());
+    }
+
+    let mut pool = SamplePool::new();
+    let sample_id = pool
+        .add(data, FRAMES, 2, RATE)
+        .expect("stereo test sample should fit the pool");
+    let mut playback = SamplePlayback::new();
+    // +7 semitones (midi_note 67 vs root_key 60) drives fractional playback
+    // positions so cubic_hermite runs on non-integer frames for both channels.
+    playback.configure_with_pool(&stereo_sample_ref(sample_id, FRAMES), 67, 1.0, &pool, RATE);
+    assert!((playback.speed - 2.0_f64.powf(7.0 / 12.0)).abs() < 1e-9);
+
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    while playback.active && left.len() < FRAMES as usize {
+        let (l, r) = playback.read_sample(&pool);
+        left.push(l);
+        right.push(r);
+    }
+
+    let expected_l_hz = 220.0 * 2.0_f32.powf(7.0 / 12.0);
+    let expected_r_hz = 660.0 * 2.0_f32.powf(7.0 / 12.0);
+    let measured_l_hz = rendered_hz(&left, RATE);
+    let measured_r_hz = rendered_hz(&right, RATE);
+
+    assert!(
+        (measured_l_hz - expected_l_hz).abs() < expected_l_hz * 0.05,
+        "expected left ~{expected_l_hz:.1} Hz, got {measured_l_hz:.1} Hz"
+    );
+    assert!(
+        (measured_r_hz - expected_r_hz).abs() < expected_r_hz * 0.05,
+        "expected right ~{expected_r_hz:.1} Hz, got {measured_r_hz:.1} Hz"
+    );
+
+    let l_target = tone_correlation(&left, expected_l_hz, RATE);
+    let l_bleed = tone_correlation(&left, expected_r_hz, RATE);
+    let r_target = tone_correlation(&right, expected_r_hz, RATE);
+    let r_bleed = tone_correlation(&right, expected_l_hz, RATE);
+    assert!(
+        l_target > 0.9 && l_bleed < 0.02,
+        "left lost separation: target={l_target}, bleed={l_bleed}"
+    );
+    assert!(
+        r_target > 0.9 && r_bleed < 0.02,
+        "right lost separation: target={r_target}, bleed={r_bleed}"
     );
 }

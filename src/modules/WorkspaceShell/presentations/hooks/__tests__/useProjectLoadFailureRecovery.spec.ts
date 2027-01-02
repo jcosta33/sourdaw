@@ -1,7 +1,12 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { findNewestValidProjectBackup, openProjectBackupAsCopy } from '#/modules/Project/useCases';
+import {
+    findNewestValidProjectBackup,
+    openProjectBackupAsCopy,
+    openStartupBrowserCopy,
+    reconnectStartupProjectFolder,
+} from '#/modules/Project/useCases';
 
 import { useProjectLoadFailureRecovery } from '../useProjectLoadFailureRecovery';
 
@@ -10,6 +15,8 @@ import type { ProjectLoadFailureState } from '#/modules/Project/stores';
 vi.mock('#/modules/Project/useCases', () => ({
     findNewestValidProjectBackup: vi.fn(),
     openProjectBackupAsCopy: vi.fn(),
+    openStartupBrowserCopy: vi.fn(),
+    reconnectStartupProjectFolder: vi.fn(),
 }));
 
 const BACKUP = {
@@ -35,6 +42,8 @@ describe('useProjectLoadFailureRecovery', () => {
             projectName: 'Night Shift (Backup)',
             createdAt: 1_700_000_120_000,
         });
+        vi.mocked(reconnectStartupProjectFolder).mockResolvedValue({ status: 'opened' });
+        vi.mocked(openStartupBrowserCopy).mockResolvedValue({ status: 'opened' });
     });
 
     it('looks up the newest verified backup when projectId is present and opens it in recovery mode', async () => {
@@ -99,5 +108,167 @@ describe('useProjectLoadFailureRecovery', () => {
 
         expect(result.current.recoveryBackup).toBeNull();
         expect(result.current.recoveryError).toBeNull();
+    });
+
+    it('reconnects the startup folder, surfaces permission denial, and resets error when failure reason changes', async () => {
+        vi.mocked(reconnectStartupProjectFolder).mockResolvedValueOnce({
+            status: 'permission-denied',
+            message: 'Folder access was not granted.',
+        });
+
+        const { result, rerender } = renderHook<
+            ReturnType<typeof useProjectLoadFailureRecovery>,
+            { failure: ProjectLoadFailureState }
+        >(({ failure }) => useProjectLoadFailureRecovery(failure), {
+            initialProps: {
+                failure: {
+                    message: 'Permission needed',
+                    projectName: 'Night Shift',
+                    projectId: 'project-1',
+                    startupFolder: {
+                        reason: 'permission-needed',
+                        folderName: 'Night Shift Folder',
+                        hasUsableBrowserCopy: true,
+                    },
+                },
+            },
+        });
+
+        expect(result.current.canReconnectFolder).toBe(true);
+        expect(result.current.canOpenBrowserCopy).toBe(true);
+
+        await act(async () => {
+            result.current.onReconnectFolder();
+        });
+
+        await waitFor(() => expect(result.current.reconnectingFolder).toBe(false));
+        expect(reconnectStartupProjectFolder).toHaveBeenCalledOnce();
+        expect(result.current.recoveryError).toBe('Folder access was not granted.');
+
+        rerender({
+            failure: {
+                message: 'Folder missing',
+                projectName: 'Night Shift',
+                projectId: 'project-1',
+                startupFolder: {
+                    reason: 'folder-missing',
+                    folderName: 'Night Shift Folder',
+                    hasUsableBrowserCopy: true,
+                },
+            },
+        });
+
+        expect(result.current.canReconnectFolder).toBe(false);
+        expect(result.current.canOpenBrowserCopy).toBe(true);
+        expect(result.current.recoveryError).toBeNull();
+    });
+
+    it('opens the startup browser copy and reports failures', async () => {
+        vi.mocked(openStartupBrowserCopy).mockResolvedValueOnce({
+            status: 'failed',
+            message: 'Could not open the copy kept in this browser.',
+        });
+
+        const { result } = renderHook(() =>
+            useProjectLoadFailureRecovery({
+                message: 'Folder missing',
+                projectName: 'Night Shift',
+                projectId: 'project-1',
+                startupFolder: {
+                    reason: 'folder-missing',
+                    folderName: 'Night Shift Folder',
+                    hasUsableBrowserCopy: true,
+                },
+            })
+        );
+
+        await act(async () => {
+            result.current.onOpenBrowserCopy();
+        });
+
+        await waitFor(() => expect(result.current.openingBrowserCopy).toBe(false));
+        expect(openStartupBrowserCopy).toHaveBeenCalledOnce();
+        expect(result.current.recoveryError).toBe('Could not open the copy kept in this browser.');
+
+        await act(async () => {
+            result.current.onOpenBrowserCopy();
+        });
+
+        await waitFor(() => expect(result.current.openingBrowserCopy).toBe(false));
+        expect(openStartupBrowserCopy).toHaveBeenCalledTimes(2);
+        expect(result.current.recoveryError).toBeNull();
+    });
+
+    it('derives canOpenBrowserCopy=false when hasUsableBrowserCopy is false, guards concurrent actions, and catches rejections', async () => {
+        let resolveReconnect!: (value: { status: 'opened' }) => void;
+        vi.mocked(reconnectStartupProjectFolder).mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    resolveReconnect = resolve;
+                })
+        );
+
+        const { result, rerender } = renderHook<
+            ReturnType<typeof useProjectLoadFailureRecovery>,
+            { failure: ProjectLoadFailureState }
+        >(({ failure }) => useProjectLoadFailureRecovery(failure), {
+            initialProps: {
+                failure: {
+                    message: 'Permission needed',
+                    projectName: 'Night Shift',
+                    projectId: 'project-1',
+                    startupFolder: {
+                        reason: 'permission-needed',
+                        folderName: 'Night Shift Folder',
+                        hasUsableBrowserCopy: false,
+                    },
+                },
+            },
+        });
+
+        expect(result.current.canReconnectFolder).toBe(true);
+        expect(result.current.canOpenBrowserCopy).toBe(false);
+
+        await act(async () => {
+            result.current.onOpenBrowserCopy();
+        });
+        expect(openStartupBrowserCopy).not.toHaveBeenCalled();
+
+        rerender({
+            failure: {
+                message: 'Permission needed',
+                projectName: 'Night Shift',
+                projectId: 'project-1',
+                startupFolder: {
+                    reason: 'permission-needed',
+                    folderName: 'Night Shift Folder',
+                    hasUsableBrowserCopy: true,
+                },
+            },
+        });
+
+        act(() => {
+            result.current.onReconnectFolder();
+        });
+        expect(result.current.reconnectingFolder).toBe(true);
+
+        act(() => {
+            result.current.onOpenBrowserCopy();
+            result.current.onRecoverFromBackup();
+        });
+        expect(openStartupBrowserCopy).not.toHaveBeenCalled();
+        expect(openProjectBackupAsCopy).not.toHaveBeenCalled();
+
+        await act(async () => {
+            resolveReconnect({ status: 'opened' });
+        });
+        expect(result.current.reconnectingFolder).toBe(false);
+
+        vi.mocked(openStartupBrowserCopy).mockRejectedValueOnce(new Error('unexpected failure'));
+        await act(async () => {
+            result.current.onOpenBrowserCopy();
+        });
+        await waitFor(() => expect(result.current.openingBrowserCopy).toBe(false));
+        expect(result.current.recoveryError).toBe('Could not open the copy kept in this browser. Reload to try again.');
     });
 });
