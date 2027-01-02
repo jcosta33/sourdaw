@@ -1,12 +1,20 @@
 import { type ClapAuxReturn } from '#/modules/Routing/events';
 import { clapAuxReturnKey } from '#/modules/Routing/stores';
 
+import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 import {
     readNativeClapAuxReturnStatus,
     setNativeClapAuxReturnStatus,
 } from '../../stores/nativeClapAuxReturnStatusStore';
 
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
+
+function buildParkedDisconnectCommand(previous: ClapAuxReturn, engineIncarnation: string): AudioGraphCommand {
+    if ('portName' in previous) {
+        return { kind: 'disconnect-vst3-aux-return', busId: previous.busId, engineIncarnation };
+    }
+    return { kind: 'disconnect-clap-aux-return', busId: previous.busId, engineIncarnation };
+}
 
 /** Release the old live edge after a stopped project action commits. The next Play admits the new intent. */
 export function clearParkedNativeClapAuxReturn(previous: ClapAuxReturn): Promise<void> {
@@ -25,9 +33,7 @@ export function clearParkedNativeClapAuxReturn(previous: ClapAuxReturn): Promise
         }
         const result = await backend.apply({
             schemaVersion: 1,
-            commands: [
-                { kind: 'disconnect-clap-aux-return', busId, engineIncarnation: status.admission.engineIncarnation },
-            ],
+            commands: [buildParkedDisconnectCommand(previous, status.admission.engineIncarnation)],
         });
         if (result.application === 'applied' && readNativeClapAuxReturnStatus(busId) === status) {
             setNativeClapAuxReturnStatus(busId, undefined);

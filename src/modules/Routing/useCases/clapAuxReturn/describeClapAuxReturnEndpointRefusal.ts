@@ -26,7 +26,9 @@ export function describeClapAuxReturnEndpointRefusal(route: ClapAuxReturn, route
     );
     const device = source?.devices.find((candidate) => candidate.id === route.deviceId);
     if (!device?.externalInstanceId || device.externalPluginId !== route.pluginId) {
-        return 'The CLAP instrument is unavailable on its source track.';
+        return 'portName' in route
+            ? 'The VST3 instrument is unavailable on its source track.'
+            : 'The CLAP instrument is unavailable on its source track.';
     }
     if (!tracks.some((track) => track.id === route.busId && track.kind === 'bus')) {
         return 'The receiving Bus is unavailable.';

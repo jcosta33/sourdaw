@@ -382,8 +382,10 @@ export const handleSetClapAuxReturn = createHandler<'setClapAuxReturn'>({
         if (promotion) {
             promotionByInverse.set(inverseAction, promotion);
         }
+        const activeRoute = action.payload.route ?? action.payload.expectedRoute;
+        const format = activeRoute && 'portName' in activeRoute ? 'VST3' : 'CLAP';
         return {
-            label: action.payload.route ? 'Set CLAP auxiliary return' : 'Disconnect CLAP auxiliary return',
+            label: action.payload.route ? `Set ${format} auxiliary return` : `Disconnect ${format} auxiliary return`,
             inverseAction,
             redoAction: action,
         };

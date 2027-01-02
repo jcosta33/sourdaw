@@ -88,6 +88,7 @@ export const SOURDAW_COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> =
     ['read_clap_aux_outputs', ['instance_id']],
     ['read_file_bytes', ['path']],
     ['read_plugin_tails', ['instance_ids']],
+    ['read_vst3_aux_outputs', ['instance_id']],
     ['register_levain_sample', ['bank_key', 'sample_id', 'sample_rate', 'channels', 'pcm']],
     ['register_timeline_sample', ['sample_id', 'sample_rate', 'channels', 'pcm']],
     ['timeline_sample_lifecycle', ['request']],

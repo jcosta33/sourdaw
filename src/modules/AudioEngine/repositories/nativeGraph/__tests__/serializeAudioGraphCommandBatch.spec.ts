@@ -105,6 +105,53 @@ describe('serializeAudioGraphCommandBatch', () => {
         expect(wire.commands).toStrictEqual([{ kind: 'disconnect-clap-aux-return' }]);
     });
 
+    it('serializes VST3 auxiliary return connect, stopped disconnect, and rolling live disconnect', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'connect-vst3-aux-return',
+                    sourceTrackId: 'keys',
+                    busId: 'return',
+                    source: {
+                        deviceId: 'instrument',
+                        instanceId: 'active',
+                        layoutWitness: '57',
+                        portName: 'Mono Return',
+                    },
+                },
+                { kind: 'disconnect-vst3-aux-return', busId: 'return', engineIncarnation: 'test-incarnation' },
+                {
+                    kind: 'disconnect-vst3-aux-return',
+                    busId: 'return',
+                    engineIncarnation: 'test-incarnation',
+                    connectedBatch: 6,
+                },
+            ],
+        });
+
+        expect(wire.commands).toEqual([
+            {
+                kind: 'connect-vst3-aux-return',
+                sourceTrackId: 'keys',
+                busId: 'return',
+                source: {
+                    deviceId: 'instrument',
+                    instanceId: 'active',
+                    layoutWitness: '57',
+                    portName: 'Mono Return',
+                },
+            },
+            { kind: 'disconnect-vst3-aux-return', busId: 'return', engineIncarnation: 'test-incarnation' },
+            {
+                kind: 'disconnect-live-vst3-aux-return',
+                busId: 'return',
+                engineIncarnation: 'test-incarnation',
+                connectedBatch: 6,
+            },
+        ]);
+    });
+
     it.each([
         { missing: 'busId', expected: { kind: 'disconnect-clap-aux-return', engineIncarnation: 'active-engine' } },
         { missing: 'engineIncarnation', expected: { kind: 'disconnect-clap-aux-return', busId: 'return' } },

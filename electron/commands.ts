@@ -115,6 +115,7 @@ export const EXPOSED_COMMANDS = [
     'read_clap_aux_outputs',
     'read_file_bytes',
     'read_plugin_tails',
+    'read_vst3_aux_outputs',
     'register_levain_sample',
     'register_timeline_material',
     'register_timeline_sample',

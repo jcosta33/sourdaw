@@ -1,11 +1,20 @@
-export type ClapAuxReturn = Readonly<{
-    sourceTrackId: string;
-    deviceId: string;
-    pluginId: string;
-    direction: 'output';
-    portId: number;
-    busId: string;
-}>;
+export type ClapAuxReturn =
+    | Readonly<{
+          sourceTrackId: string;
+          deviceId: string;
+          pluginId: string;
+          direction: 'output';
+          portId: number;
+          busId: string;
+      }>
+    | Readonly<{
+          sourceTrackId: string;
+          deviceId: string;
+          pluginId: string;
+          direction: 'output';
+          portName: string;
+          busId: string;
+      }>;
 
 export type RoutingAppAction = {
     type: 'setClapAuxReturn';

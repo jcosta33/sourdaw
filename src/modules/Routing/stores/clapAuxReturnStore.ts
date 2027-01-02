@@ -3,7 +3,6 @@ import { getBackend, getConflicts, getHeads, getObjectId, type Doc } from '@auto
 import { createStore } from '#/infra/store/createStore';
 import { AutomergeStorageWriteConflictError } from '#/infra/store/storage/automergeStorageErrors';
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
-import { projectPendingFlush } from '#/infra/store/storage/projectPendingFlush';
 import { type CrdtSlotPresence } from '#/infra/store/storage/reconcileCrdtSlot';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
@@ -33,33 +32,65 @@ function isDeclaredPortId(value: unknown): boolean {
     return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 0xffffffff;
 }
 
-const STABLE_ROUTE_FIELDS = Object.entries({
+type ClapReturnRoute = Extract<ClapAuxReturn, { portId: number }>;
+type Vst3ReturnRoute = Extract<ClapAuxReturn, { portName: string }>;
+
+const STABLE_CLAP_ROUTE_FIELDS = Object.entries({
     sourceTrackId: isNonEmptyId,
     deviceId: isNonEmptyId,
     pluginId: isNonEmptyId,
     direction: (value) => value === 'output',
     portId: isDeclaredPortId,
     busId: isNonEmptyId,
-} satisfies Record<keyof ClapAuxReturn, (value: unknown) => boolean>);
+} satisfies Record<keyof ClapReturnRoute, (value: unknown) => boolean>);
+
+const STABLE_VST3_ROUTE_FIELDS = Object.entries({
+    sourceTrackId: isNonEmptyId,
+    deviceId: isNonEmptyId,
+    pluginId: isNonEmptyId,
+    direction: (value) => value === 'output',
+    portName: isNonEmptyId,
+    busId: isNonEmptyId,
+} satisfies Record<keyof Vst3ReturnRoute, (value: unknown) => boolean>);
+
+function matchesRouteFields(
+    value: Record<string, unknown>,
+    fields: readonly (readonly [string, (value: unknown) => boolean])[]
+): boolean {
+    return (
+        Reflect.ownKeys(value).length === fields.length &&
+        fields.every(([key, isValid]) => Object.hasOwn(value, key) && isValid(value[key]))
+    );
+}
 
 export function isClapAuxReturn(value: unknown): value is ClapAuxReturn {
     return (
         isRecord(value) &&
-        Reflect.ownKeys(value).length === STABLE_ROUTE_FIELDS.length &&
-        STABLE_ROUTE_FIELDS.every(([key, isValid]) => Object.hasOwn(value, key) && isValid(value[key]))
+        (matchesRouteFields(value, STABLE_CLAP_ROUTE_FIELDS) || matchesRouteFields(value, STABLE_VST3_ROUTE_FIELDS))
     );
 }
 
 function sameInstrument(left: ClapAuxReturn, right: ClapAuxReturn): boolean {
     return (
+        'portName' in left === 'portName' in right &&
         left.sourceTrackId === right.sourceTrackId &&
         left.deviceId === right.deviceId &&
         left.pluginId === right.pluginId
     );
 }
 
+function samePort(left: ClapAuxReturn, right: ClapAuxReturn): boolean {
+    if ('portName' in left && 'portName' in right) {
+        return left.portName === right.portName;
+    }
+    if (!('portName' in left) && !('portName' in right)) {
+        return left.portId === right.portId;
+    }
+    return false;
+}
+
 function isClapAuxReturnPair(first: ClapAuxReturn, second: ClapAuxReturn): boolean {
-    return first.busId !== second.busId && first.portId !== second.portId && sameInstrument(first, second);
+    return first.busId !== second.busId && !samePort(first, second) && sameInstrument(first, second);
 }
 
 export function isPersistedClapAuxReturn(value: unknown): value is PersistedClapAuxReturn {
@@ -113,14 +144,15 @@ export function readClapAuxReturn(
 
 export function describeClapAuxReturnPairRefusal(route: ClapAuxReturn, routes = getClapAuxReturns()): string | null {
     const siblings = routes.filter((other) => other.busId !== route.busId);
+    const format = 'portName' in route ? 'VST3' : 'CLAP';
     if (siblings.length >= 2) {
         return 'Only two auxiliary returns can be selected.';
     }
     if (siblings.some((other) => !sameInstrument(other, route))) {
-        return 'Select two auxiliary returns on the same CLAP instrument.';
+        return `Select two auxiliary returns on the same ${format} instrument.`;
     }
-    if (siblings.some((other) => other.portId === route.portId)) {
-        return 'This CLAP output is already assigned to another Bus.';
+    if (siblings.some((other) => samePort(other, route))) {
+        return `This ${format} output is already assigned to another Bus.`;
     }
     return null;
 }
@@ -257,7 +289,8 @@ function readOwnedRoute(
     }
     const id = owner[1];
     const { backend, heads } = storage;
-    return STABLE_ROUTE_FIELDS.every(([field]) => backend.getAll(id, field, heads).length === 1) ? id : null;
+    const fields = 'portName' in expected ? STABLE_VST3_ROUTE_FIELDS : STABLE_CLAP_ROUTE_FIELDS;
+    return fields.every(([field]) => backend.getAll(id, field, heads).length === 1) ? id : null;
 }
 
 function readSlotBusOwners(
@@ -355,11 +388,36 @@ function writeReturnRow(maps: Record<string, unknown>[], busId: string, route: C
     }
 }
 
+function readOwnRoute(routes: RoutesByBusId, busId: string): ClapAuxReturn | undefined {
+    return Object.hasOwn(routes, busId) ? routes[busId] : undefined;
+}
+
+function resolveRebasedRoute(input: {
+    busId: string;
+    baseRoute: ClapAuxReturn | undefined;
+    hydratedRoute: ClapAuxReturn | undefined;
+    pendingRoute: ClapAuxReturn | undefined;
+    presenceRoutes: RoutesByBusId | undefined;
+}): ClapAuxReturn | undefined {
+    const { busId, baseRoute, hydratedRoute, pendingRoute, presenceRoutes } = input;
+    if (valuesEqual(baseRoute, hydratedRoute)) {
+        return pendingRoute;
+    }
+    if (hydratedRoute !== undefined) {
+        return hydratedRoute;
+    }
+    if (presenceRoutes !== undefined && !Object.hasOwn(presenceRoutes, busId)) {
+        // Stranded seed: base came only from the local cache, never from the document snapshot.
+        return pendingRoute;
+    }
+    return undefined;
+}
+
 /**
- * The pending routes rebased over the document's authority by the flush's own
- * three-way reconcile (issue 5521): a route the peer changed and another the
- * write changed both survive, because the `routesByBusId` map is keyed by its
- * row identity.
+ * The pending routes rebased atomically per `busId` over the document's
+ * authority: a route the peer changed wins whole, a route only the local
+ * write changed survives, and routes never merge field-by-field across
+ * CLAP and VST3 variants.
  */
 function rebasePendingClapAuxReturns(input: {
     baseValue: ClapAuxReturnState | null;
@@ -374,22 +432,26 @@ function rebasePendingClapAuxReturns(input: {
     if (input.baseValue === null || input.flushBaseUnknown) {
         return input.hydratedValue;
     }
-    let documentPresence: CrdtSlotPresence | undefined;
-    if (input.baseDocumentPresence !== undefined) {
-        documentPresence = { slot: sanitize(input.baseDocumentPresence.slot) };
+    const baseRoutes = input.baseValue.routesByBusId;
+    const hydratedRoutes = input.hydratedValue.routesByBusId;
+    const pendingRoutes = input.pendingValue.routesByBusId;
+    const presenceRoutes =
+        input.baseDocumentPresence !== undefined ? sanitize(input.baseDocumentPresence.slot).routesByBusId : undefined;
+    const rebased: Record<string, ClapAuxReturn> = {};
+    const busIds = new Set([...Object.keys(baseRoutes), ...Object.keys(hydratedRoutes), ...Object.keys(pendingRoutes)]);
+    for (const busId of busIds) {
+        const resolved = resolveRebasedRoute({
+            busId,
+            baseRoute: readOwnRoute(baseRoutes, busId),
+            hydratedRoute: readOwnRoute(hydratedRoutes, busId),
+            pendingRoute: readOwnRoute(pendingRoutes, busId),
+            presenceRoutes,
+        });
+        if (resolved !== undefined) {
+            rebased[busId] = resolved;
+        }
     }
-    return (
-        projectPendingFlush({
-            key: 'clapAuxReturn',
-            baseValue: input.baseValue,
-            pendingValue: input.hydratedValue,
-            authorityValue: input.pendingValue,
-            replayable: true,
-            toDurable: (value) => value,
-            identityByField: undefined,
-            documentPresence,
-        }) ?? input.hydratedValue
-    );
+    return { routesByBusId: rebased };
 }
 
 export const clapAuxReturnStore = createStore<ClapAuxReturnState>({

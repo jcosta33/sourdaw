@@ -14,6 +14,7 @@ export { isFaustInstrumentModule } from './faustEngine/isFaustInstrumentModule';
 export { getPluginHostHandlers } from './getPluginHostHandlers';
 
 export { listClapAuxOutputs } from './pluginLifecycle/listClapAuxOutputs';
+export { listVst3AuxOutputs } from './pluginLifecycle/listVst3AuxOutputs';
 export { loadPlugin } from './pluginLifecycle/loadPlugin';
 export { unloadPlugin } from './pluginLifecycle/unloadPlugin';
 export { unloadPluginCarryingLiveState } from './pluginLifecycle/unloadPluginCarryingLiveState';

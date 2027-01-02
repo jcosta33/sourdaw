@@ -14,7 +14,9 @@ import { clapAuxReturnStore } from '../clapAuxReturnStore';
 type RootDocument = Record<string, unknown> & { clapAuxReturn?: unknown };
 type TestPort = NonNullable<Parameters<typeof configureAutomergeStoragePort>[0]>;
 
-const route: ClapAuxReturn = {
+type ClapRoute = Extract<ClapAuxReturn, { portId: number }>;
+
+const route: ClapRoute = {
     sourceTrackId: 'keys',
     deviceId: 'instrument',
     busId: 'return',
@@ -23,7 +25,7 @@ const route: ClapAuxReturn = {
     portId: 12,
 };
 
-const second: ClapAuxReturn = { ...route, busId: 'return-b', portId: 81 };
+const second: ClapRoute = { ...route, busId: 'return-b', portId: 81 };
 
 function createDocumentPort(initial: RootDocument) {
     let doc: Doc<RootDocument> = from<RootDocument>(initial);
@@ -75,7 +77,7 @@ describe('clapAuxReturnStore pending rebase over a peer change', () => {
             throw new Error('Expected the CLAP auxiliary return store to hold a value');
         }
         const localSecond = state.routesByBusId['return-b'];
-        if (!localSecond) {
+        if (!localSecond || !('portId' in localSecond)) {
             throw new Error('Expected the second route');
         }
         clapAuxReturnStore.set({
@@ -85,7 +87,7 @@ describe('clapAuxReturnStore pending rebase over a peer change', () => {
         expect(countPendingAutomergeStorageWrites()).toBe(1);
 
         document.applyPeerChange((draft) => {
-            const slot = draft.clapAuxReturn as { routesByBusId: Record<string, ClapAuxReturn> };
+            const slot = draft.clapAuxReturn as { routesByBusId: Record<string, ClapRoute> };
             const peerFirst = slot.routesByBusId.return;
             if (!peerFirst) {
                 throw new Error('Expected the first route');
@@ -94,12 +96,12 @@ describe('clapAuxReturnStore pending rebase over a peer change', () => {
         });
         clapAuxReturnStore.hydrate({ keepLocalRuntimeState: true });
 
-        expect(clapAuxReturnStore.value?.routesByBusId.return?.portId).toBe(13);
-        expect(clapAuxReturnStore.value?.routesByBusId['return-b']?.portId).toBe(82);
+        expect(clapAuxReturnStore.value?.routesByBusId.return).toEqual({ ...route, portId: 13 });
+        expect(clapAuxReturnStore.value?.routesByBusId['return-b']).toEqual({ ...second, portId: 82 });
 
         flushAutomergeStorageWrites();
-        expect(document.readRoutes().return?.portId).toBe(13);
-        expect(document.readRoutes()['return-b']?.portId).toBe(82);
+        expect(document.readRoutes().return).toEqual({ ...route, portId: 13 });
+        expect(document.readRoutes()['return-b']).toEqual({ ...second, portId: 82 });
     });
 
     it('keeps the document route when a peer changed the same bus route field', () => {
@@ -113,7 +115,7 @@ describe('clapAuxReturnStore pending rebase over a peer change', () => {
             throw new Error('Expected the CLAP auxiliary return store to hold a value');
         }
         const localFirst = state.routesByBusId.return;
-        if (!localFirst) {
+        if (!localFirst || !('portId' in localFirst)) {
             throw new Error('Expected the first route');
         }
         clapAuxReturnStore.set({
@@ -122,7 +124,7 @@ describe('clapAuxReturnStore pending rebase over a peer change', () => {
         });
 
         document.applyPeerChange((draft) => {
-            const slot = draft.clapAuxReturn as { routesByBusId: Record<string, ClapAuxReturn> };
+            const slot = draft.clapAuxReturn as { routesByBusId: Record<string, ClapRoute> };
             const peerFirst = slot.routesByBusId.return;
             if (!peerFirst) {
                 throw new Error('Expected the first route');
@@ -131,11 +133,41 @@ describe('clapAuxReturnStore pending rebase over a peer change', () => {
         });
         clapAuxReturnStore.hydrate({ keepLocalRuntimeState: true });
 
-        expect(clapAuxReturnStore.value?.routesByBusId.return?.portId).toBe(7);
+        expect(clapAuxReturnStore.value?.routesByBusId.return).toEqual({ ...route, portId: 7 });
 
         flushAutomergeStorageWrites();
-        expect(document.readRoutes().return?.portId).toBe(7);
-        expect(clapAuxReturnStore.value?.routesByBusId.return?.portId).toBe(7);
+        expect(document.readRoutes().return).toEqual({ ...route, portId: 7 });
+        expect(clapAuxReturnStore.value?.routesByBusId.return).toEqual({ ...route, portId: 7 });
+    });
+
+    it('keeps the peer CLAP route intact without mixing keys when a local pending write switches to VST3', () => {
+        const document = createDocumentPort({ clapAuxReturn: { routesByBusId: { return: route } } });
+        configureAutomergeStoragePort(document.port);
+        resetAutomergeStorageProjections('root');
+        clapAuxReturnStore.hydrate();
+
+        const vst3Pending: ClapAuxReturn = {
+            sourceTrackId: 'keys',
+            deviceId: 'instrument',
+            busId: 'return',
+            pluginId: 'vst3-harness',
+            direction: 'output',
+            portName: 'Mono Return',
+        };
+        clapAuxReturnStore.set({ routesByBusId: { return: vst3Pending } });
+
+        const peerClap: ClapRoute = { ...route, portId: 19 };
+        document.applyPeerChange((draft) => {
+            const slot = draft.clapAuxReturn as { routesByBusId: Record<string, ClapAuxReturn> };
+            slot.routesByBusId.return = peerClap;
+        });
+        clapAuxReturnStore.hydrate({ keepLocalRuntimeState: true });
+
+        expect(clapAuxReturnStore.value?.routesByBusId.return).toEqual(peerClap);
+        expect(clapAuxReturnStore.value?.routesByBusId.return).not.toHaveProperty('portName');
+
+        flushAutomergeStorageWrites();
+        expect(document.readRoutes().return).toEqual(peerClap);
     });
 
     it('deletes a route from a legacy slot while keeping a peer-added route', () => {

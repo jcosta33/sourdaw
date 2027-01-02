@@ -5,7 +5,8 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { nativeClapAuxReturnStatusStore } from '#/modules/AudioEngine/stores';
 import { executeAppAction, executeUserAppAction } from '#/modules/Command/useCases';
-import { listClapAuxOutputs } from '#/modules/PluginHost/useCases';
+import { defaultPluginScanState, pluginScanStore } from '#/modules/PluginHost/stores';
+import { listClapAuxOutputs, listVst3AuxOutputs } from '#/modules/PluginHost/useCases';
 import { readClapAuxReturnWitness } from '#/modules/Routing/stores';
 import {
     rememberClapAuxReturnWitness,
@@ -31,6 +32,7 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/PluginHost/useCases')>()),
     listClapAuxOutputs: vi.fn(),
+    listVst3AuxOutputs: vi.fn(),
 }));
 
 vi.mock('../../../hooks/useTracks', () => ({
@@ -101,12 +103,50 @@ function seedAuxReturnTracks() {
     return { bus, loadSource };
 }
 
+function seedVst3AuxReturnTracks() {
+    const source = createTrack({ id: 'keys', name: 'Keys', kind: 'midi', withoutDefaultDevice: true });
+    const device = {
+        id: 'instrument',
+        name: 'VST3 Harness',
+        type: 'external-plugin',
+        bypassed: false,
+        parameterValues: {},
+        externalPluginId: 'vst3-harness',
+        externalInstanceId: 'loaded-vst3',
+    };
+    const bus = createTrack({ id: 'bus-1', name: 'Bus', kind: 'bus' });
+    pluginScanStore.set({
+        ...defaultPluginScanState,
+        scannedPlugins: [
+            {
+                id: 'vst3-harness',
+                name: 'VST3 Harness',
+                vendor: 'Fixture',
+                format: 'vst3',
+                category: 'Instrument',
+                path: '/plugins/harness.vst3',
+                version: '1.0',
+                descriptor_id: 'vst3-harness-desc',
+                num_inputs: 0,
+                num_outputs: 4,
+                num_parameters: 0,
+                has_custom_ui: false,
+            },
+        ],
+    });
+    const tracks = [{ ...source, devices: [device] }, bus];
+    mocks.tracks = tracks;
+    trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
+    return { bus };
+}
+
 describe('IOSection', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.mocked(executeAppAction).mockResolvedValue(undefined);
         mocks.tracks = [];
         trackStore.set(null);
+        pluginScanStore.set(defaultPluginScanState);
         resetClapAuxReturnWitnesses();
         restoreClapAuxReturnFromProject(null);
         nativeClapAuxReturnStatusStore.set({});
@@ -498,4 +538,212 @@ describe('IOSection', () => {
 
         expect(screen.getAllByRole('menuitemradio').map((option) => option.textContent)).toEqual(['Master', 'Reverb']);
     });
+
+    it('discovers and selects a VST3 auxiliary output via listVst3AuxOutputs', async () => {
+        const { bus } = seedVst3AuxReturnTracks();
+        vi.mocked(listVst3AuxOutputs).mockResolvedValue({
+            outputs: [
+                { portName: 'Mono Return', layoutWitness: '57', channelCount: 1 },
+                { portName: 'Return B', layoutWitness: '57', channelCount: 2 },
+            ],
+            reason: null,
+        });
+
+        render(<IOSection track={bus} />);
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
+        const option = await screen.findByRole('menuitem', {
+            name: 'Keys / VST3 Harness / Mono Return (1 channel)',
+        });
+        await act(async () => fireEvent.keyDown(option, { key: 'Enter' }));
+
+        expect(listClapAuxOutputs).not.toHaveBeenCalled();
+        await vi.waitFor(() =>
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'setClapAuxReturn',
+                payload: {
+                    route: {
+                        busId: 'bus-1',
+                        sourceTrackId: 'keys',
+                        deviceId: 'instrument',
+                        pluginId: 'vst3-harness',
+                        direction: 'output',
+                        portName: 'Mono Return',
+                    },
+                    expectedRoute: null,
+                },
+            })
+        );
+        expect(
+            readClapAuxReturnWitness({
+                busId: 'bus-1',
+                sourceTrackId: 'keys',
+                deviceId: 'instrument',
+                pluginId: 'vst3-harness',
+                direction: 'output',
+                portName: 'Mono Return',
+            })
+        ).toEqual({ instanceId: 'loaded-vst3', layoutWitness: '57', name: 'Mono Return' });
+    });
+
+    it('refuses a VST3 selection when the layout witness changes during recheck', async () => {
+        const { bus } = seedVst3AuxReturnTracks();
+        const port = { portName: 'Mono Return', layoutWitness: '57', channelCount: 1 as const };
+        const live = { outputs: [port], reason: null };
+        const recheck = Promise.withResolvers<Awaited<ReturnType<typeof listVst3AuxOutputs>>>();
+        vi.mocked(listVst3AuxOutputs).mockResolvedValueOnce(live).mockReturnValueOnce(recheck.promise);
+
+        render(<IOSection track={bus} />);
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Keys / VST3 Harness / Mono Return (1 channel)' }));
+        expect(listVst3AuxOutputs).toHaveBeenNthCalledWith(2, 'loaded-vst3');
+
+        await act(async () => recheck.resolve({ outputs: [{ ...port, layoutWitness: '58' }], reason: null }));
+
+        expect(await screen.findByRole('status')).toHaveTextContent('The selected VST3 output changed');
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('disconnects a VST3 return while stopped and shows VST3-specific fallback label and status', async () => {
+        const { bus } = seedVst3AuxReturnTracks();
+        const route = {
+            busId: bus.id,
+            sourceTrackId: 'keys',
+            deviceId: 'instrument',
+            pluginId: 'vst3-harness',
+            direction: 'output',
+            portName: 'Mono Return',
+        } as const;
+        restoreClapAuxReturnFromProject(route);
+        vi.mocked(listVst3AuxOutputs).mockResolvedValue({ outputs: [], reason: null });
+
+        render(<IOSection track={bus} />);
+        expect(screen.getByRole('button', { name: 'Bus input routing' })).toHaveTextContent('Mono Return');
+        expect(screen.getByRole('status')).toHaveTextContent(
+            'Select an output on the currently loaded VST3 instrument.'
+        );
+
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
+        const disconnect = await screen.findByRole('menuitem', { name: 'Disconnect VST3 return' });
+        await act(async () => fireEvent.keyDown(disconnect, { key: 'Enter' }));
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setClapAuxReturn',
+            payload: { route: null, expectedRoute: route },
+        });
+    });
+
+    it('offers Disconnect VST3 return during ordinary playback when admitted', async () => {
+        const { bus } = seedVst3AuxReturnTracks();
+        const route = {
+            busId: bus.id,
+            sourceTrackId: 'keys',
+            deviceId: 'instrument',
+            pluginId: 'vst3-harness',
+            direction: 'output',
+            portName: 'Mono Return',
+        } as const;
+        const witness = { instanceId: 'loaded-vst3', layoutWitness: '57', name: 'Mono Return' };
+        restoreClapAuxReturnFromProject(route);
+        rememberClapAuxReturnWitness(route, witness);
+        nativeClapAuxReturnStatusStore.set({
+            [bus.id]: {
+                route,
+                witness,
+                active: true,
+                reason: null,
+                admission: {
+                    engineIncarnation: '12345678-1234-4234-8234-123456789abc:1',
+                    batchesApplied: 7,
+                    connectedBatch: 6,
+                },
+            },
+        });
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
+
+        render(<IOSection track={bus} />);
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
+
+        expect(await screen.findByRole('menuitem', { name: 'Disconnect VST3 return' })).toBeVisible();
+        expect(listVst3AuxOutputs).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        {
+            description: 'uppercase scanned VST3 format',
+            format: 'VST3',
+            externalPluginPortableId: undefined,
+        },
+        {
+            description: 'portable VST3 ID without a scanned row',
+            format: undefined,
+            externalPluginPortableId: 'vst3:com.example.synth',
+        },
+    ])(
+        'queries listVst3AuxOutputs for a device identified by $description',
+        async ({ format, externalPluginPortableId }) => {
+            const source = createTrack({ id: 'keys', name: 'Keys', kind: 'midi', withoutDefaultDevice: true });
+            const device = {
+                id: 'instrument',
+                name: 'VST3 Harness',
+                type: 'external-plugin',
+                bypassed: false,
+                parameterValues: {},
+                externalPluginId: 'vst3-harness',
+                externalPluginPortableId,
+                externalInstanceId: 'loaded-vst3',
+            };
+            const bus = createTrack({ id: 'bus-1', name: 'Bus', kind: 'bus' });
+            const scannedPlugins: typeof defaultPluginScanState.scannedPlugins = [];
+            if (format) {
+                scannedPlugins.push({
+                    id: 'vst3-harness',
+                    name: 'VST3 Harness',
+                    vendor: 'Fixture',
+                    format,
+                    category: 'Instrument',
+                    path: '/plugins/harness.vst3',
+                    version: '1.0',
+                    descriptor_id: 'vst3-harness-desc',
+                    num_inputs: 0,
+                    num_outputs: 4,
+                    num_parameters: 0,
+                    has_custom_ui: false,
+                });
+            }
+            pluginScanStore.set({ ...defaultPluginScanState, scannedPlugins });
+            const tracks = [{ ...source, devices: [device] }, bus];
+            mocks.tracks = tracks;
+            trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
+
+            vi.mocked(listVst3AuxOutputs).mockResolvedValue({
+                outputs: [{ portName: 'Mono Return', layoutWitness: '57', channelCount: 1 }],
+                reason: null,
+            });
+
+            render(<IOSection track={bus} />);
+            fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
+            const option = await screen.findByRole('menuitem', {
+                name: 'Keys / VST3 Harness / Mono Return (1 channel)',
+            });
+            await act(async () => fireEvent.keyDown(option, { key: 'Enter' }));
+
+            expect(listClapAuxOutputs).not.toHaveBeenCalled();
+            await vi.waitFor(() =>
+                expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                    type: 'setClapAuxReturn',
+                    payload: {
+                        route: {
+                            busId: 'bus-1',
+                            sourceTrackId: 'keys',
+                            deviceId: 'instrument',
+                            pluginId: 'vst3-harness',
+                            direction: 'output',
+                            portName: 'Mono Return',
+                        },
+                        expectedRoute: null,
+                    },
+                })
+            );
+        }
+    );
 });
