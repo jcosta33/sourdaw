@@ -135,7 +135,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
         typeof import('#/modules/CrdtDocument/useCases').stageCommandSourcePublication
     >(() => () => undefined),
     hasForeignPendingProjectWrites: vi.fn(() => false),
-    captureDurableDocumentWitness: vi.fn(),
+    captureDurableDocumentWitness: vi.fn(() => ''),
     durableDocumentMatchesLiveIgnoringSaveWrites: vi.fn(() => true),
     captureProjectMutationAuthorization: vi.fn<() => () => boolean>(() => () => false),
     captureProjectRevision: vi.fn(),

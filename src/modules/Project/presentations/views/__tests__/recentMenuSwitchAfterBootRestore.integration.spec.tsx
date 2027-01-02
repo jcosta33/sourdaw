@@ -51,7 +51,7 @@ vi.mock('#/infra/logger/appLogger', () => ({
 
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
-    captureDurableDocumentWitness: vi.fn(),
+    captureDurableDocumentWitness: vi.fn(() => ''),
     compactProject: vi.fn(() => Promise.resolve()),
     loadCrdtProject: mocks.loadCrdtProject,
     persistCrdtProject: mocks.persistCrdtProject,

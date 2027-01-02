@@ -97,7 +97,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
         typeof import('#/modules/CrdtDocument/useCases').stageCommandSourcePublication
     >(() => () => undefined),
     hasForeignPendingProjectWrites: vi.fn(() => false),
-    captureDurableDocumentWitness: vi.fn(),
+    captureDurableDocumentWitness: vi.fn(() => ''),
     captureProjectMutationAuthorization: vi.fn<() => () => boolean>(() => () => false),
     captureProjectRevision: vi.fn(),
     captureProjectRootIdentity: vi.fn<() => string>(() => 'root-identity'),

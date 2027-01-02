@@ -15,8 +15,11 @@ async function recordCleanProjectWitness(
     projectId: string | undefined,
     capturedWitness?: string | null
 ): Promise<void> {
+    if (!projectId) {
+        return;
+    }
     const witness = capturedWitness !== undefined ? capturedWitness : captureCleanProjectWitness();
-    if (!projectId || !witness) {
+    if (!witness) {
         return;
     }
     try {
