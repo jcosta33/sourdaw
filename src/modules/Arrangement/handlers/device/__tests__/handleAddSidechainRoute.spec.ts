@@ -247,4 +247,54 @@ describe('handleAddSidechainRoute', () => {
         }
         expect(mocks.addSidechainRouteSnapshot).not.toHaveBeenCalled();
     });
+
+    it('resolves omitted tap to post-fader during recorded history or redo replay without mutating on isNoop', () => {
+        mocks.addSidechainRouteSnapshot.mockReturnValue({ status: 'written' });
+        const buildLegacyAction = (): Extract<AppAction, { type: 'addSidechainRoute' }> => ({
+            type: 'addSidechainRoute',
+            payload: {
+                sourceTrackId: 'source',
+                targetTrackId: 'target',
+                routeId: 'legacy-route-1',
+                targetDeviceId: 'sidechain-device',
+                targetParameterId: 'threshold',
+                gain: 0.75,
+            },
+        });
+
+        const replayAction = buildLegacyAction();
+        expect(handleAddSidechainRoute.isNoop?.(replayAction, { replaysRecordedHistory: true })).toBe(false);
+        expect(replayAction.payload.tap).toBeUndefined();
+
+        const replayContext = { actions: [replayAction], actionIndex: 0, replaysRecordedHistory: true };
+        expect(handleAddSidechainRoute.validate?.(replayAction, replayContext)).toBe(true);
+        expect(replayAction.payload.tap).toBeUndefined();
+
+        const replayDescription = handleAddSidechainRoute.describe(replayAction, replayContext);
+        expect(replayDescription.inverseAction).toMatchObject({
+            type: 'removeSidechainRoute',
+            payload: { routeId: 'legacy-route-1', tap: 'post-fader' },
+        });
+        expect(handleAddSidechainRoute.execute(replayAction, replayContext)).toMatchObject({ status: 'written' });
+        expect(mocks.addSidechainRouteSnapshot).toHaveBeenLastCalledWith(
+            expect.objectContaining({ id: 'legacy-route-1', tap: 'post-fader' })
+        );
+
+        const redoAction = buildLegacyAction();
+        const redoContext = {
+            actions: [redoAction],
+            actionIndex: 0,
+            recordedRedo: { inverseAction: null, isCurrent: () => true },
+        };
+        expect(handleAddSidechainRoute.validate?.(redoAction, redoContext)).toBe(true);
+        expect(redoAction.payload.tap).toBeUndefined();
+        expect(handleAddSidechainRoute.describe(redoAction, redoContext).inverseAction).toMatchObject({
+            type: 'removeSidechainRoute',
+            payload: { routeId: 'legacy-route-1', tap: 'post-fader' },
+        });
+        expect(handleAddSidechainRoute.execute(redoAction, redoContext)).toMatchObject({ status: 'written' });
+        expect(mocks.addSidechainRouteSnapshot).toHaveBeenLastCalledWith(
+            expect.objectContaining({ id: 'legacy-route-1', tap: 'post-fader' })
+        );
+    });
 });

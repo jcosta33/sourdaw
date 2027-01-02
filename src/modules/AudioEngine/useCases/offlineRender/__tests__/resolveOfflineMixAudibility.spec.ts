@@ -69,9 +69,22 @@ function captureWithRoutes(tracks: Track[], sidechainRoutes: OfflineRenderProjec
     );
 }
 
+function makeSidechainDevice(id: string): Track['devices'][number] {
+    return {
+        id,
+        name: 'Sidechain',
+        type: 'builtin-sidechain-compressor',
+        bypassed: false,
+        parameterValues: {},
+    };
+}
+
 describe('resolveOfflineMixAudibility', () => {
     it('schedules muted pre-fader sidechain sources but omits muted post-fader sources', () => {
-        const target = makeTrack({ id: 'target' });
+        const target = makeTrack({
+            id: 'target',
+            devices: [makeSidechainDevice('comp-1'), makeSidechainDevice('comp-2')],
+        });
         const preKey = makeTrack({ id: 'pre-key', muted: true });
         const postKey = makeTrack({ id: 'post-key', muted: true });
         const input = captureWithRoutes(
@@ -104,7 +117,7 @@ describe('resolveOfflineMixAudibility', () => {
     });
 
     it('schedules a sidechain source when destination is soloed with directOutputMuted and gated sends', () => {
-        const target = makeTrack({ id: 'target', soloed: true });
+        const target = makeTrack({ id: 'target', soloed: true, devices: [makeSidechainDevice('comp-1')] });
         const key = makeTrack({
             id: 'key',
             sends: [{ busId: 'reverb', level: 0.5, preFader: false }],
@@ -148,5 +161,33 @@ describe('resolveOfflineMixAudibility', () => {
         expect(audibility.sendAudition.feederMutedByTrackId.size).toBe(0);
         expect(audibility.sendAudition.directOutputMutedTrackIds.size).toBe(0);
         expect(audibility.sendAudition.allowedSendBusIdsByTrackId.size).toBe(0);
+    });
+
+    it('returns an empty sendAudition for a dangling sidechain route with no wired compressor', () => {
+        const key = makeTrack({
+            id: 'key',
+            sends: [{ busId: 'reverb', level: 0.5, preFader: false }],
+        });
+        const target = makeTrack({ id: 'target', soloed: true });
+        const reverb = makeTrack({ id: 'reverb', kind: 'bus', soloSafe: true });
+        const input = captureWithRoutes(
+            [target, key, reverb],
+            [
+                {
+                    id: 'r-dangling',
+                    sourceTrackId: 'key',
+                    targetTrackId: 'target',
+                    targetDeviceId: 'missing-comp',
+                    targetParameterId: 'threshold',
+                    gain: 1,
+                    tap: 'pre-fader',
+                },
+            ]
+        );
+
+        const audibility = resolveOfflineMixAudibility(input);
+
+        expect(audibility.sendAudition.ungatedFeederTrackIds.size).toBe(0);
+        expect(audibility.sendAudition.directOutputMutedTrackIds.size).toBe(0);
     });
 });

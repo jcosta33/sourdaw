@@ -593,6 +593,15 @@ describe('buildOfflineWebAudioGraph master solo-safe', () => {
             kind: 'audio',
             outputId: 'master',
             soloed: true,
+            devices: [
+                {
+                    id: 'comp-1',
+                    name: 'Sidechain',
+                    type: 'builtin-sidechain-compressor',
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ],
         };
         adjustmentLayerStore.set({
             layers: [{ ...earlyLayer, affectedTrackIds: ['feeder', 'target'], regions: [] }],

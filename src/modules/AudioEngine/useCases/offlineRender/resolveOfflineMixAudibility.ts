@@ -3,6 +3,7 @@ import { type SendAuditionFeederPlan, deriveEffectiveAudibility } from '#/module
 import { hostsPadOutputs } from '../deviceCapabilities/hostsPadOutputs';
 
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
+import { collectWiredSidechainDetectorRoutes } from './collectWiredSidechainDetectorRoutes';
 import { shouldCreateOfflineStrip } from './shouldCreateOfflineStrip';
 
 /** Keep cue-send sources audible through the same mute/solo topology as live playback. */
@@ -33,9 +34,11 @@ export function resolveOfflineMixAudibility(input: ReturnType<typeof captureOffl
             .map((track) => track.id)
     );
     const renderableTrackIds = new Set(allRenderableTracks.map((track) => track.id));
-    const hasRenderableSidechainRoutes = input.scheduling.latency.routes.some(
-        (route) => renderableTrackIds.has(route.sourceTrackId) && renderableTrackIds.has(route.targetTrackId)
-    );
+    const wiredDetectorRoutes = collectWiredSidechainDetectorRoutes({
+        tracks: allRenderableTracks,
+        routes: input.scheduling.latency.routes,
+    });
+    const hasRenderableSidechainRoutes = wiredDetectorRoutes.length > 0;
     const {
         audibleByTrackId,
         soloGatedByTrackId,
