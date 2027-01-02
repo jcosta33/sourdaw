@@ -6,20 +6,26 @@ import { PerformanceSection } from '../PerformanceSection';
 
 const mocks = vi.hoisted(() => ({
     getEngineDiagnostics: vi.fn(),
+    isDesktopRuntime: vi.fn(() => false),
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     getEngineDiagnostics: mocks.getEngineDiagnostics,
 }));
 
+vi.mock('#/utils/desktopRuntime', () => ({
+    isDesktopRuntime: () => mocks.isDesktopRuntime(),
+}));
+
 const chosen = (name: string) => screen.getByRole('radio', { name });
 
 describe('PerformanceSection', () => {
     beforeEach(() => {
+        mocks.isDesktopRuntime.mockReturnValue(false);
         mocks.getEngineDiagnostics.mockReturnValue({ context: { latencyProfile: 'lowLatency' } });
     });
 
-    it('shows the selected named audio profile and its restart boundary', () => {
+    it('shows the selected named audio profile, browser explanation, and restart boundary on web', () => {
         render(
             <PerformanceSection
                 prefs={{ ...defaultPreferences, audioLatencyProfile: 'highCapacity' }}
@@ -33,6 +39,7 @@ describe('PerformanceSection', () => {
             /Chrome chooses the actual device latency\. Takes effect after reloading Sourdaw\.$/
         );
         expect(screen.getByRole('status')).toHaveTextContent('Waits for a reload of Sourdaw.');
+        expect(screen.getByText(/browser controls hardware buffer size and sample rate directly/i)).toBeInTheDocument();
         expect(screen.queryByRole('combobox', { name: 'Buffer size' })).not.toBeInTheDocument();
         expect(screen.queryByRole('combobox', { name: 'Sample rate' })).not.toBeInTheDocument();
     });
@@ -63,5 +70,14 @@ describe('PerformanceSection', () => {
         fireEvent.click(chosen('Low latency'));
 
         expect(update).not.toHaveBeenCalled();
+    });
+
+    it('hides the browser-only processing profile section on desktop', () => {
+        mocks.isDesktopRuntime.mockReturnValue(true);
+
+        const { container } = render(<PerformanceSection prefs={defaultPreferences} update={vi.fn()} />);
+
+        expect(container).toBeEmptyDOMElement();
+        expect(screen.queryByRole('radiogroup', { name: 'Audio processing profile' })).not.toBeInTheDocument();
     });
 });

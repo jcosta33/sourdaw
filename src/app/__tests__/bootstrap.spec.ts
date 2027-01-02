@@ -643,6 +643,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     getAudioContext: callbackWiring.getAudioContext,
     getMixLatencySeconds: noop,
     getPanLawValue: vi.fn(() => -3),
+    initNativeAudioSettings: vi.fn(() => Promise.resolve()),
     setPanLawValue: vi.fn(),
     getFinalFeatureHandlers: sentinelHandlers('FinalFeature'),
     configureAudioDeviceRuntimeSink: configureAudioDeviceRuntimeSinkMock,

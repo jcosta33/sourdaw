@@ -23,6 +23,12 @@
  * after the cascade drained the runtimes, it would tear down instances the
  * cascade already owns and leave the shell answering a retire mid-exit.
  *
+ * `set_preferred_buffer_frames`, `set_preferred_input_device`,
+ * `set_preferred_output_device`, and `set_preferred_sample_rate` close at quit
+ * alongside `retire_native_engine` for the same reason: each holds the plugin
+ * runtime gate and drains the live engine (and dormant plugins for sample-rate
+ * changes), closing editors and retiring runtimes as part of reconfiguration.
+ *
  * `render_graph_offline` is here for both reasons too: it borrows each live
  * runtime to capture its state and constructs offline instances of its own.
  * Admitted after the cascade drained the runtimes, it would borrow ones the
@@ -56,6 +62,10 @@ export const PLUGIN_RUNTIME_COMMANDS = [
     'set_plugin_bypass',
     'set_plugin_parameter',
     'set_plugin_state_bytes',
+    'set_preferred_buffer_frames',
+    'set_preferred_input_device',
+    'set_preferred_output_device',
+    'set_preferred_sample_rate',
     'unload_plugin',
 ] as const;
 
