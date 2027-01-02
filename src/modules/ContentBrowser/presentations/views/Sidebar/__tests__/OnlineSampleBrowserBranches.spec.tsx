@@ -75,7 +75,9 @@ describe('OnlineSampleBrowser — source rows', () => {
         expect(link).toHaveAttribute('href', 'https://github.com/LMMS/assets/tree/master/Samples');
         expect(link).toHaveAttribute('target', '_blank');
         expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-        expect(link).toHaveAccessibleDescription('Kicks, snares, hats, toms, percussion. FLAC 44.1kHz.');
+        expect(link).toHaveAccessibleDescription(
+            'Kicks, snares, hats, toms, percussion. FLAC 44.1kHz. LMMS lists CC0. Check each sample'
+        );
         expect(link).toHaveClass('h-8', 'pl-3', 'pr-2.5');
         expect(link.firstElementChild).toHaveTextContent('LMMS Drum Samples');
     });

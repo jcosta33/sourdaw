@@ -1,5 +1,5 @@
 /** Links to third-party sample collections. Terms vary by item and can change. */
-import { type ReactElement } from 'react';
+import { type ReactElement, useId } from 'react';
 
 import { DawBrowserLinkRow } from '#/components/daw/DawBrowserRow';
 import { Stack } from '#/components/layout';
@@ -184,6 +184,33 @@ const CATEGORIES: readonly { id: SampleCategory; label: string }[] = [
     { id: 'general', label: 'Collections' },
 ];
 
+const SampleSourceRow = ({ source }: { source: SampleSource }): ReactElement => {
+    const summaryId = useId();
+
+    return (
+        <div>
+            <DawBrowserLinkRow
+                label={source.name}
+                description={source.description}
+                href={source.url}
+                additionalDescriptionId={summaryId}
+            />
+            <p className="px-3 pb-2 text-[11px] leading-relaxed text-muted-foreground">
+                <span id={summaryId}>{source.terms.summary}</span>{' · '}
+                <a
+                    href={source.terms.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Source terms for ${source.name}, checked ${TERMS_CHECKED_DATE}`}
+                    className="underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                >
+                    Terms
+                </a>
+            </p>
+        </div>
+    );
+};
+
 type Props = { preview: PreviewHandle };
 
 export const OnlineSampleBrowser = (_props: Props): ReactElement => (
@@ -196,21 +223,7 @@ export const OnlineSampleBrowser = (_props: Props): ReactElement => (
         {CATEGORIES.map((category) => (
             <RouteGroup key={category.id} heading={category.label} tone="plain" className="pt-[11px]">
                 {SOURCES.filter((source) => source.category === category.id).map((source) => (
-                    <div key={source.id}>
-                        <DawBrowserLinkRow label={source.name} description={source.description} href={source.url} />
-                        <p className="px-3 pb-2 text-[11px] leading-relaxed text-muted-foreground">
-                            <span>{source.terms.summary}</span>{' · '}
-                            <a
-                                href={source.terms.href}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label={`Source terms for ${source.name}, checked ${TERMS_CHECKED_DATE}`}
-                                className="underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-                            >
-                                Terms
-                            </a>
-                        </p>
-                    </div>
+                    <SampleSourceRow key={source.id} source={source} />
                 ))}
             </RouteGroup>
         ))}
