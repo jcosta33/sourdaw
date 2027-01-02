@@ -93,6 +93,7 @@ const mocks = vi.hoisted(() => {
         audioClock,
         getAudioContext: vi.fn(() => audioClock),
         getCompensationDelay: vi.fn(() => 0),
+        getMixLatencySeconds: vi.fn(() => 0),
         cacheAudioBuffer: vi.fn(),
         startAudioRecording: vi.fn((_trackId, terminal) => {
             capturedAudioTerminal = terminal;
@@ -112,6 +113,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     cacheAudioBuffer: mocks.cacheAudioBuffer,
     getAudioContext: mocks.getAudioContext,
     getCompensationDelay: mocks.getCompensationDelay,
+    getMixLatencySeconds: mocks.getMixLatencySeconds,
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: mocks.stopAudioRecording,
 }));

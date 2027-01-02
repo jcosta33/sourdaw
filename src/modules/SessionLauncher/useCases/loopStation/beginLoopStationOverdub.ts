@@ -5,7 +5,7 @@ import {
     cacheAudioBuffer,
     getAudioContext,
     getCachedAudioBuffer,
-    getCompensationDelay,
+    getMixLatencySeconds,
     holdAudioBufferForSession,
     openCachedAudioBufferHold,
     startLoopStationCapture,
@@ -141,8 +141,7 @@ function snapshotSoundingLoop(slot: LoopSlot, owner: LoopSlotPlayback, sampleRat
     if (!base || base.sampleRate !== sampleRate || context.sampleRate !== sampleRate) {
         throw new Error('The existing loop does not match its playback clock.');
     }
-    const playbackDelay =
-        (context.baseLatency || 0) + (context.outputLatency || 0) + getCompensationDelay(slot.trackId);
+    const playbackDelay = (context.baseLatency || 0) + (context.outputLatency || 0) + getMixLatencySeconds();
     const snapshot = context.createBuffer(base.numberOfChannels, base.length, base.sampleRate);
     for (let channel = 0; channel < base.numberOfChannels; channel++) {
         snapshot.getChannelData(channel).set(base.getChannelData(channel));

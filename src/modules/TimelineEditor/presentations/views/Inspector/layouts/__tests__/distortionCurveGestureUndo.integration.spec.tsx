@@ -334,7 +334,7 @@ describe('actual registered Distortion curve through real project and history', 
         recordingContext = context;
         setAutomationRecordingDependencies({
             getAudioContext: getRecordingContext,
-            getCompensationDelay: getNoCompensationDelay,
+            getMixLatencySeconds: getNoCompensationDelay,
         });
         reconcileSessionUndoForProject({ projectId: PROJECT_ID, captureWitness: captureDurableDocumentWitness });
         settlePendingProjectWritesAndCaptureRevision();

@@ -122,6 +122,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: vi.fn(() => Promise.resolve()),
     getCompensationDelay: () => 0,
+    getMixLatencySeconds: () => 0,
     ensureTrackStrip: () => ({ gainNode: { connect: vi.fn() } }),
     getCurrentTime: () => 0,
     createBufferSource: () => ({

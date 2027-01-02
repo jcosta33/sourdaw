@@ -269,7 +269,7 @@ describe('processing-only parameter policy', () => {
         setArrangementEventBus({ emit: () => Promise.resolve() });
         setAutomationRecordingDependencies({
             getAudioContext: getZeroLatencyContext,
-            getCompensationDelay: getZeroCompensationDelay,
+            getMixLatencySeconds: getZeroCompensationDelay,
         });
         commandProjectRevisionPort.setProvider(() => REVISION);
         commandBatchPreflightPort.setProvider(() => ({

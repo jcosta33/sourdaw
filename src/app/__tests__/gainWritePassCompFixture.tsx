@@ -166,7 +166,7 @@ export function setupGainWritePassFixture(): void {
         baseLatency: { configurable: true, value: 0 },
         outputLatency: { configurable: true, value: 0 },
     });
-    setAutomationRecordingDependencies({ getAudioContext: () => engine.context, getCompensationDelay: () => 0 });
+    setAutomationRecordingDependencies({ getAudioContext: () => engine.context, getMixLatencySeconds: () => 0 });
     setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => cursorBeat });
     const track = createTrack({ id: 'track', name: 'Gain Comp', kind: 'audio', withoutDefaultDevice: true });
     trackStore.set({

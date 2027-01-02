@@ -196,6 +196,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCurrentTime: () => ctxTime.now,
         scheduleClick: vi.fn(),
         getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
         getDefaultBendRangeSemitones: () => 48,
         getNoteExpressionDimensions: () => [],
         getDrumKitByIndex: () => null,

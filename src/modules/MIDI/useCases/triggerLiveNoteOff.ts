@@ -28,7 +28,7 @@ export function triggerLiveNoteOff(channel: number, note: number, releaseVelocit
             channel,
             note,
             audioTime,
-            position: captureCompensatedRecordingPosition(opened.trackId, audioTime),
+            position: captureCompensatedRecordingPosition(audioTime),
         });
     }
     return handleWebMidiNoteOff(channel, note, releaseVelocity, { audioTime });

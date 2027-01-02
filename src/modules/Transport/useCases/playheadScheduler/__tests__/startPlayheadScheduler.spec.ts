@@ -155,6 +155,7 @@ const audioEngineMocks = {
         },
     })),
     getCompensationDelay: vi.fn(() => 0),
+    getMixLatencySeconds: vi.fn(() => 0),
     audioEngine: { setTransportInfo: vi.fn() },
     stopAllScheduled: vi.fn(),
     startAudioRecording:
@@ -389,6 +390,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getTrackStrip: vi.fn(),
         getCompensationDelay: (...args: unknown[]) =>
             (audioEngineMocks.getCompensationDelay as (...a: unknown[]) => unknown)(...args),
+        getMixLatencySeconds: (...args: unknown[]) =>
+            (audioEngineMocks.getMixLatencySeconds as (...a: unknown[]) => unknown)(...args),
         AudioEngineToken: {
             get context() {
                 return audioEngineMocks.getAudioContext();
@@ -661,6 +664,7 @@ describe('startPlayheadScheduler', () => {
             },
         }));
         audioEngineMocks.getCompensationDelay.mockImplementation(() => 0);
+        audioEngineMocks.getMixLatencySeconds.mockImplementation(() => 0);
         arrangementMocks.startRecording.mockImplementation(() => []);
         arrangementMocks.stopRecording.mockResolvedValue('closed');
         evaluateFollowActionsMock.mockImplementation(() => ({ jumpToPosition: null, shouldStop: false }));
@@ -2098,7 +2102,7 @@ describe('startPlayheadScheduler', () => {
         // beats of compensation the recorded notes have to be able to express.
         ctxLatency.base = 0.005;
         ctxLatency.output = 0.015;
-        audioEngineMocks.getCompensationDelay.mockImplementation(() => 0.01);
+        audioEngineMocks.getMixLatencySeconds.mockImplementation(() => 0.01);
         arrangementMocks.startRecording.mockReturnValueOnce([{ trackId: 'rec-1', id: 'clip-rec-1', startBeat: 0 }]);
         startPlayheadScheduler();
         ctxTime.now = 0.1;
@@ -2196,7 +2200,7 @@ describe('startPlayheadScheduler', () => {
         expect(notifyUserMock).not.toHaveBeenCalled();
     });
 
-    it('captures each track latency and mapped clock before recorder admission can await', async () => {
+    it('captures mix latency and mapped clock before recorder admission can await', async () => {
         trackStoreState.value = {
             tracks: [
                 recordingTrack({ id: 'rec-1', armed: true, kind: 'audio', clips: [] }),
@@ -2219,8 +2223,9 @@ describe('startPlayheadScheduler', () => {
         ctxLatency.base = 0.01;
         ctxLatency.output = 0.02;
         audioEngineMocks.getCompensationDelay.mockImplementation((...args: unknown[]) =>
-            args[0] === 'rec-1' ? 0.03 : 0.07
+            args[0] === 'rec-1' ? 0.03 : 0
         );
+        audioEngineMocks.getMixLatencySeconds.mockReturnValue(0.07);
         arrangementMocks.startRecording.mockReturnValueOnce([
             { trackId: 'rec-1', id: 'clip-rec-1', startBeat: 10 },
             { trackId: 'rec-2', id: 'clip-rec-2', startBeat: 10 },
@@ -2249,6 +2254,7 @@ describe('startPlayheadScheduler', () => {
         ctxTime.now = 900;
         ctxLatency.base = 0.8;
         audioEngineMocks.getCompensationDelay.mockReturnValue(0.9);
+        audioEngineMocks.getMixLatencySeconds.mockReturnValue(0.9);
         playheadClockRef.beat = 0;
         playheadClockRef.audioTimeSeconds = 0;
         tempoMapStoreState.value = { changes: [] };
@@ -2263,8 +2269,8 @@ describe('startPlayheadScheduler', () => {
             expect.objectContaining({ id: 'clip-rec-1' }),
             {
                 provisionalStartBeat: 10,
-                mediaOriginSeconds: expect.closeTo(6.115, 10),
-                sourceContextOriginSeconds: expect.closeTo(50.165, 10),
+                mediaOriginSeconds: expect.closeTo(6.075, 10),
+                sourceContextOriginSeconds: expect.closeTo(50.125, 10),
                 sourceDurationSeconds: completed.buffer.duration,
             },
             { shouldExecute: expect.any(Function) }
@@ -2282,6 +2288,37 @@ describe('startPlayheadScheduler', () => {
         );
         expect(arrangementMocks.commitRecording.mock.calls[0]?.[2]?.shouldExecute?.()).toBe(true);
         expect(arrangementMocks.commitRecording.mock.calls[1]?.[2]?.shouldExecute?.()).toBe(true);
+    });
+
+    it('uses session mix latency for MIDI punch lead-in and ignores per-track playback delay', async () => {
+        trackStoreState.value = { tracks: [recordingTrack({ id: 'rec-midi', armed: true, kind: 'midi', clips: [] })] };
+        transportStoreState.value = playingState({
+            playheadPosition: 15.9,
+            punchInEnabled: true,
+            punchInBeat: 16,
+            punchOutBeat: 24,
+        });
+        ctxLatency.base = 0.005;
+        ctxLatency.output = 0.015;
+        // Armed latent track has 0 playback delay, while mix latency is 0.025 s.
+        // Total = 0.045 s -> 0.09 beats at 120 BPM.
+        audioEngineMocks.getCompensationDelay.mockReturnValue(0);
+        audioEngineMocks.getMixLatencySeconds.mockReturnValue(0.025);
+        arrangementMocks.startRecording.mockReturnValueOnce([{ trackId: 'rec-midi', id: 'clip-rec-midi', startBeat: 16 }]);
+
+        startPlayheadScheduler();
+        ctxTime.now = 0.1;
+        const worker = schedulerSession.worker as unknown as SchedulerWorkerHarness;
+        emitSchedulerTick(worker);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        const [, updater] = arrangementMocks.updateClip.mock.calls.at(-1) as unknown as [
+            string,
+            (clip: Record<string, unknown>) => Record<string, unknown>,
+        ];
+        const updated = updater({ id: 'clip-rec-midi', startBeat: 16, endBeat: 24 });
+        expect(updated.midiOffsetBeats).toBeCloseTo(0.09, 6);
     });
 
     it('retires the punched take and tells the user when the recording commit fails', async () => {

@@ -115,6 +115,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getAudioContext: vi.fn(),
     getCachedAudioBuffer: vi.fn(),
     getCompensationDelay: vi.fn(),
+    getMixLatencySeconds: vi.fn(),
     getDefaultBendRangeSemitones: vi.fn(),
     getDeviceChainTailSeconds: vi.fn(),
     getEngineState: vi.fn(),
@@ -412,7 +413,7 @@ describe('Inspector continuous parameter gestures through real history', () => {
         recordingContext = context;
         setAutomationRecordingDependencies({
             getAudioContext: getRecordingContext,
-            getCompensationDelay: getNoCompensationDelay,
+            getMixLatencySeconds: getNoCompensationDelay,
         });
         settlePendingProjectWritesAndCaptureRevision();
     });

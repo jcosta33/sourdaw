@@ -1198,7 +1198,7 @@ describe('mix prompt workflow', () => {
             });
             setAutomationRecordingDependencies({
                 getAudioContext: getZeroLatencyContext,
-                getCompensationDelay: getZeroCompensationDelay,
+                getMixLatencySeconds: getZeroCompensationDelay,
             });
             startAutomationRecording();
             await sendChatMessage(PROMPT);

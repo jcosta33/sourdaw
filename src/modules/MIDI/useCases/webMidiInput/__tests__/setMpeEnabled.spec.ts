@@ -35,6 +35,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     AudioEngineToken: engine_double,
     readAudioEngine: () => engine_double,
     getCompensationDelay: () => 0,
+    getMixLatencySeconds: () => 0,
     getFactoryDrumKitByIndex: () => null,
     isDeviceCarriedByNativeSession: () => false,
     sendNativeLiveMidiChannel: async () => true,
@@ -65,7 +66,7 @@ function dependencies(isRecording = true): SetMpeEnabledDependencies {
             selectedTrackId: 'track-1',
         }),
         getTransportStoreValue: () => ({ isRecording, overdubEnabled: false, isLooping: false, tempo: 120 }),
-        getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
         bufferRecordedMidiCC,
         bufferRecordedMidiPitchBend,
     };

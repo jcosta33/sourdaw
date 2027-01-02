@@ -100,6 +100,7 @@ const mocks = vi.hoisted(() => {
         audioClock,
         getAudioContext: vi.fn(() => audioClock),
         getCompensationDelay: vi.fn(() => 0),
+        getMixLatencySeconds: vi.fn(() => 0),
         cacheAudioBuffer: vi.fn(),
         notifyUser: vi.fn<(message: string, level: string) => void>(),
         startPlayback: vi.fn<(onRoll?: (contextSeconds: number, beat: number) => void) => Promise<void>>(
@@ -132,6 +133,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     cacheAudioBuffer: mocks.cacheAudioBuffer,
     getAudioContext: mocks.getAudioContext,
     getCompensationDelay: mocks.getCompensationDelay,
+    getMixLatencySeconds: mocks.getMixLatencySeconds,
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: mocks.stopAudioRecording,
 }));
@@ -273,6 +275,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         mocks.notifyUser.mockClear();
         mocks.audioClock.currentTime = 0;
         mocks.getCompensationDelay.mockReturnValue(0);
+        mocks.getMixLatencySeconds.mockReturnValue(0);
         vi.mocked(processRealtimeMidiInput).mockClear();
     });
 
@@ -300,6 +303,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         recordedControllerTakeState.heldPedalSeeds.clear();
         recordedControllerTakeState.bendRangeSeeds.clear();
         recordedControllerTakeState.heldWheelSeeds.clear();
+        recordedControllerTakeState.takeMixLatencySeconds = null;
         activeNotes.clear();
         setMidiInputTrack(null);
         setMpeEnabledInternal(false);
@@ -346,7 +350,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
                 configurable: true,
                 get: () => mocks.audioClock.currentTime,
             });
-            mocks.getCompensationDelay.mockReturnValue(compensation);
+            mocks.getMixLatencySeconds.mockReturnValue(compensation);
             mocks.audioClock.currentTime = 0.085;
             const [clip] = startRecording(6);
             if (!clip) {
@@ -1278,7 +1282,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         // while its compensated 3.98 falls before loopStart, so the rescue picks
         // the loop clip nearest the compensated beat. Recording started on the
         // after-loop clip, the only target the old start-beat capture kept.
-        mocks.getCompensationDelay.mockReturnValue(0.02);
+        mocks.getMixLatencySeconds.mockReturnValue(0.02);
         expect(startRecording(9)).toEqual([]);
         transportStore.set({ ...transportStore.value!, isRecording: true });
 
@@ -1333,7 +1337,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
             loopEnd: 8,
             playheadPosition: 3.5,
         });
-        mocks.getCompensationDelay.mockReturnValue(0.02);
+        mocks.getMixLatencySeconds.mockReturnValue(0.02);
         expect(startRecording(9)).toEqual([]);
         transportStore.set({ ...transportStore.value!, isRecording: true });
         playheadWrapCountRef.current = 1;
@@ -1399,7 +1403,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
             loopEnd: 8,
             playheadPosition: 3.5,
         });
-        mocks.getCompensationDelay.mockReturnValue(0.02);
+        mocks.getMixLatencySeconds.mockReturnValue(0.02);
         expect(startRecording(6)).toEqual([]);
         transportStore.set({ ...transportStore.value!, isRecording: true });
 
@@ -1488,5 +1492,46 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         expect(notes).toHaveLength(1);
         expect(notes[0]?.startBeat).toBeCloseTo(1, 9);
         expect(notes[0]?.duration).toBeCloseTo(0.8, 9);
+    });
+
+    it('compensates notes and CCs by mix latency frozen at take start and clears it at take end', async () => {
+        const { clip, clock } = prepareExistingClipOverdub([{ id: 'take-clip', startBeat: 0, endBeat: 8 }]);
+        // Per-track compensation is 0 on a latent armed track; mix latency is 0.05 s (0.10 beats at 120 BPM).
+        mocks.getCompensationDelay.mockReturnValue(0);
+        mocks.getMixLatencySeconds.mockReturnValue(0.05);
+        expect(startRecording(0)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+
+        expect(recordedControllerTakeState.takeMixLatencySeconds).toBe(0.05);
+
+        // Mid-take change to mix latency must not shift notes or controllers within the take.
+        mocks.getMixLatencySeconds.mockReturnValue(0.5);
+
+        clock.beat = 2;
+        mocks.audioClock.currentTime = 1;
+        playheadPositionRef.current = 2;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+
+        clock.beat = 2.2;
+        mocks.audioClock.currentTime = 1.1;
+        playheadPositionRef.current = 2.2;
+        await handleWebMidiMessage(midiEvent([0xb1, 1, 64]));
+
+        clock.beat = 3;
+        mocks.audioClock.currentTime = 1.5;
+        playheadPositionRef.current = 3;
+        await handleWebMidiMessage(midiEvent([0x81, 60, 0]));
+
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        expect(recordedControllerTakeState.takeMixLatencySeconds).toBeNull();
+        const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
+        expect(notes).toHaveLength(1);
+        expect(notes[0]?.startBeat).toBeCloseTo(1.9, 9);
+        expect(notes[0]?.duration).toBeCloseTo(1, 9);
+        const ccs = midiStore.value?.ccByClipId[clip.id] ?? [];
+        expect(ccs).toHaveLength(1);
+        expect(ccs[0]?.beat).toBeCloseTo(2.1, 9);
     });
 });

@@ -37,7 +37,7 @@ export function triggerLiveNoteOn(channel: number, note: number, velocity: numbe
             note,
             velocity,
             audioTime,
-            position: captureCompensatedRecordingPosition(trackId, audioTime),
+            position: captureCompensatedRecordingPosition(audioTime),
             initialExpression: captureRecordingMemberExpression(channel),
             // Same raw admitted beat and placement call as the Web MIDI path.
             overdubPlacement:

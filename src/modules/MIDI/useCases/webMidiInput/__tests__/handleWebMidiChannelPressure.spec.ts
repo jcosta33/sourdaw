@@ -26,6 +26,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     readAudioEngine: () => engine_double,
     applyNoteExpression: apply_note_expression,
     getCompensationDelay: () => 0,
+    getMixLatencySeconds: () => 0,
     getFactoryDrumKitByIndex: () => null,
     isDeviceCarriedByNativeSession: () => false,
     sendNativeLiveMidiChannel: async () => true,

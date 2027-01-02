@@ -90,7 +90,7 @@ describe('recordAutomationValue', () => {
         outputLatencySeconds = 0;
         setAutomationRecordingDependencies({
             getAudioContext: getRecordingContext,
-            getCompensationDelay: getZeroCompensationDelay,
+            getMixLatencySeconds: getZeroCompensationDelay,
         });
     });
 
@@ -191,6 +191,27 @@ describe('recordAutomationValue', () => {
         recordAutomationValue('t1', 'gain', 0.6, 8); // still uses 60 BPM -> offset 0.5 -> 7.5
 
         expect(session?.tempoAtStart).toBe(60);
+        expect(pendingPoints.get(key)?.map((point) => point.beat)).toEqual([3.5, 7.5]);
+    });
+
+    it('captures mix latency at the first value and ignores mid-session mix latency changes', () => {
+        let mixLatencySec = 0.25; // 0.5 beats at 120 BPM
+        setAutomationRecordingDependencies({
+            getAudioContext: getRecordingContext,
+            getMixLatencySeconds: () => mixLatencySec,
+        });
+        setTracks([{ id: 't1', kind: 'audio', automationMode: 'write' }]);
+        transportSnapshot.value = { tempo: 120 };
+
+        recordAutomationValue('t1', 'gain', 0.5, 4);
+        const key = 't1::gain';
+        const session = activeRecording.get(key);
+        expect(session?.mixLatencyAtStartSec).toBe(0.25);
+
+        mixLatencySec = 1.0; // would give offset 2 beats if re-read
+        recordAutomationValue('t1', 'gain', 0.6, 8);
+
+        expect(session?.mixLatencyAtStartSec).toBe(0.25);
         expect(pendingPoints.get(key)?.map((point) => point.beat)).toEqual([3.5, 7.5]);
     });
 });

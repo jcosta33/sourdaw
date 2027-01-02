@@ -78,6 +78,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     AudioEngineToken: { context: audio_clock },
     readAudioEngine: () => ({ context: audio_clock }),
     getCompensationDelay: () => 0,
+    getMixLatencySeconds: () => 0,
     getDefaultBendRangeSemitones: () => 48,
     getFactoryDrumKitByIndex: () => null,
     isDeviceCarriedByNativeSession: () => false,

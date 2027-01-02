@@ -7,6 +7,7 @@ import {
     DEFAULT_TEMPO_BPM,
 } from '#/modules/Transport/stores';
 
+import { recordedControllerTakeState } from '../../repositories/webMidi/recordedControllerTakeState';
 import { clipMediaOriginBeat } from '../../services/clipMediaOriginBeat';
 
 import { isRecordingOnArmedTrack } from './isRecordingOnArmedTrack';
@@ -136,9 +137,9 @@ export function resolveRecordingPlacement(
         return null;
     }
 
-    const trackLatencySec = deps.getCompensationDelay(trackId);
+    const mixLatencySec = recordedControllerTakeState.takeMixLatencySeconds ?? deps.getMixLatencySeconds();
     const context = readAudioEngine().context;
-    const totalLatencySec = (context.baseLatency || 0) + (context.outputLatency || 0) + trackLatencySec;
+    const totalLatencySec = (context.baseLatency || 0) + (context.outputLatency || 0) + mixLatencySec;
 
     const tempoChanges = tempoMapStore.value?.changes ?? [];
     const defaultTempo = transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM;

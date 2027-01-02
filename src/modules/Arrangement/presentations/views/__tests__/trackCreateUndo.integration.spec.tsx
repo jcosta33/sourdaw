@@ -246,6 +246,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
         holdAudioBufferForSession: vi.fn(),
         getCompensationDelay: vi.fn(() => 0),
+        getMixLatencySeconds: vi.fn(() => 0),
         getDeviceChainTailSeconds: vi.fn(() => 0),
         getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getMasterAnalyser: vi.fn(() => null),

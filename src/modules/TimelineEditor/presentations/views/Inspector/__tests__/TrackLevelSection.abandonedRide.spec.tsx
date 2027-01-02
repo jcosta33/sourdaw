@@ -66,7 +66,7 @@ describe('TrackLevelSection — a drag that is taken away', () => {
         vi.clearAllMocks();
         fillTransportRegisteredPorts();
         const context = new AudioContext();
-        setAutomationRecordingDependencies({ getAudioContext: () => context, getCompensationDelay: () => 0 });
+        setAutomationRecordingDependencies({ getAudioContext: () => context, getMixLatencySeconds: () => 0 });
         transportStore.set({ ...defaultTransportState, isPlaying: true });
         automationStore.set({ lanes: [] });
     });

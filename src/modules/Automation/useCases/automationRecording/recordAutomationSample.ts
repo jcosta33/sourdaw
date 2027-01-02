@@ -13,6 +13,7 @@ import { finishGainWriteSession } from './finishGainWriteSession';
 import { finishOrdinaryGainSession } from './finishOrdinaryGainSession';
 import { latencyCompensatedBeat } from './latencyCompensatedBeat';
 import { makeKey } from './makeKey';
+import { automationRecordingDependenciesPort } from './recordingDependencies';
 import {
     type RecordingLanePin,
     type RecordingSession,
@@ -139,9 +140,12 @@ function positionRecordingSample(input: {
     if (session.tempoAtStart === null || session.tempoAtStart === undefined) {
         session.tempoAtStart = tempoAtSample;
     }
+    if (session.mixLatencyAtStartSec === null || session.mixLatencyAtStartSec === undefined) {
+        session.mixLatencyAtStartSec = automationRecordingDependenciesPort.read().getMixLatencySeconds();
+    }
     const tempo = session.tempoAtStart;
 
-    const compensatedBeat = latencyCompensatedBeat(beat, trackId, tempo);
+    const compensatedBeat = latencyCompensatedBeat(beat, tempo, session.mixLatencyAtStartSec);
 
     // A loop wrap flushes this gesture's earlier lap into the lane, so the
     // return must sample the curve the gesture began from.

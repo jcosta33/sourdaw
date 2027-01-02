@@ -2,5 +2,5 @@ import { type midiMessageHandlerDependencies } from './midiMessageHandlerDepende
 
 export type RecordingPlacementDependencies = Pick<
     typeof midiMessageHandlerDependencies,
-    'getTrackStoreState' | 'getTransportStoreValue' | 'getCompensationDelay'
+    'getTrackStoreState' | 'getTransportStoreValue' | 'getMixLatencySeconds'
 >;

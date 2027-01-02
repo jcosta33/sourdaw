@@ -364,6 +364,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
         holdAudioBufferForSession: vi.fn(),
         getCompensationDelay: vi.fn(),
+        getMixLatencySeconds: vi.fn(),
         getCurrentTime: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getNoteExpressionDimensions: vi.fn(),
@@ -586,7 +587,7 @@ function strip(): HTMLElement {
 function armGainAutomation(mode: 'write' | 'latch' | 'touch'): void {
     setAutomationRecordingDependencies({
         getAudioContext: () => zeroLatencyContext,
-        getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
     });
     reportedCursorBeat = 0;
     setGestureClockSource({

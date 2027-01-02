@@ -115,6 +115,7 @@ const mocks = vi.hoisted(() => {
         audioClock,
         getAudioContext: vi.fn(() => audioClock),
         getCompensationDelay: vi.fn(() => 0),
+        getMixLatencySeconds: vi.fn(() => 0),
         cacheAudioBuffer: vi.fn(),
         notifyUser: vi.fn<(message: string, level: string) => void>(),
         startPlayback: vi.fn<(onRoll?: (contextSeconds: number, beat: number) => void) => Promise<void>>(
@@ -147,6 +148,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     cacheAudioBuffer: mocks.cacheAudioBuffer,
     getAudioContext: mocks.getAudioContext,
     getCompensationDelay: mocks.getCompensationDelay,
+    getMixLatencySeconds: mocks.getMixLatencySeconds,
     startAudioRecording: mocks.startAudioRecording,
     stopAudioRecording: mocks.stopAudioRecording,
 }));
@@ -389,6 +391,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         mocks.notifyUser.mockClear();
         mocks.audioClock.currentTime = 0;
         mocks.getCompensationDelay.mockReturnValue(0);
+        mocks.getMixLatencySeconds.mockReturnValue(0);
     });
 
     afterEach(() => {
@@ -807,7 +810,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
             configurable: true,
             get: () => mocks.audioClock.currentTime,
         });
-        mocks.getCompensationDelay.mockReturnValue(0.25);
+        mocks.getMixLatencySeconds.mockReturnValue(0.25);
         const worker = Promise.withResolvers<void>();
         liveMidiGate.pending = worker.promise;
 

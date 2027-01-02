@@ -63,6 +63,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         AudioEngineToken: engine_double,
         readAudioEngine: () => engine_double,
         getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
         getDefaultBendRangeSemitones: () => 48,
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,
@@ -141,7 +142,7 @@ const trackState = {
 
 function makeNoteOffDependencies(): NoteOffDependencies {
     return {
-        getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
         getTrackStoreState: () => trackState.value,
         getTransportStoreValue: () => ({ isRecording: false }),
         playheadPositionRef: { current: 0 },

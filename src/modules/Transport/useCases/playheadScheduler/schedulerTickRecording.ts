@@ -6,7 +6,7 @@ import {
     startRecording,
     updateClip,
 } from '#/modules/Arrangement/useCases';
-import { getCompensationDelay, startAudioRecording } from '#/modules/AudioEngine/useCases';
+import { getMixLatencySeconds, startAudioRecording } from '#/modules/AudioEngine/useCases';
 import { getSettledProjectId } from '#/modules/Project/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -49,6 +49,7 @@ type RecordingPhase = {
 };
 type PunchSetup = {
     punchAnchorBeat: number;
+    mixLatencySeconds: number;
     captureClocks: ReturnType<typeof createRecordingCaptureClocks>;
     nativeEntry: ReturnType<typeof nativeRecordingEntry> | null;
     punch: ReturnType<typeof createAutomaticPunchEnding>;
@@ -175,6 +176,7 @@ function startPunchCapture(phase: RecordingPhase): PunchSession | null {
     schedulerSession.automaticPunch = punch;
     const setup: PunchSetup = {
         punchAnchorBeat,
+        mixLatencySeconds: getMixLatencySeconds(),
         captureClocks,
         nativeEntry: nativePunchEntry(tick.captureRead),
         punch,
@@ -189,7 +191,8 @@ function admitMidiPunchTrack(
     tick: SchedulerTickContext,
     ctx: SchedulerRuntime['ctx'],
     track: MidiRecordingTrack,
-    clips: ReturnType<typeof startRecording>
+    clips: ReturnType<typeof startRecording>,
+    mixLatencySeconds: number
 ): void {
     const recClip = clips.find((context) => context.trackId === track.id);
     if (!recClip) {
@@ -198,7 +201,7 @@ function admitMidiPunchTrack(
     captureRecordingCommitRetirement(recClip.id);
     // Input-latency compensation shifts a recorded note earlier by the
     // round-trip time; the media lead-in keeps that compensation representable.
-    const totalLatencySec = (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + getCompensationDelay(track.id);
+    const totalLatencySec = (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + mixLatencySeconds;
     const leadInBeats = (totalLatencySec * tick.currentTempo) / 60;
     if (leadInBeats > 0) {
         updateClip(recClip.id, (clip) => ({ ...clip, midiOffsetBeats: leadInBeats }));
@@ -227,7 +230,8 @@ function audioCaptureAnchorFor(
     runtime: SchedulerRuntime,
     tick: SchedulerTickContext,
     recClip: RecordingClip | undefined,
-    nativeEntry: ReturnType<typeof nativeRecordingEntry> | null
+    nativeEntry: ReturnType<typeof nativeRecordingEntry> | null,
+    mixLatencySeconds: number
 ): AudioCaptureAnchor | null {
     if (!recClip) {
         return null;
@@ -245,7 +249,7 @@ function audioCaptureAnchorFor(
             tick.current.tempo
         ),
         contextSeconds: nativeEntry?.contextSeconds ?? playheadClockRef.audioTimeSeconds,
-        latencySeconds: (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + getCompensationDelay(recClip.trackId),
+        latencySeconds: (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + mixLatencySeconds,
     };
 }
 
@@ -256,15 +260,15 @@ function createAudioPunchAdmission(
 ): AudioTrackAdmission {
     const { runtime, tick } = phase;
     const { ctx } = runtime;
-    const { captureClocks, nativeEntry } = punchSession;
+    const { captureClocks, nativeEntry, mixLatencySeconds } = punchSession;
     const recClip = punchSession.clips.find((context) => context.trackId === track.id);
     const retireCommit = recClip ? captureRecordingCommitRetirement(recClip.id) : () => {};
-    const latencySeconds = (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + getCompensationDelay(track.id);
+    const latencySeconds = (ctx.baseLatency || 0) + (ctx.outputLatency || 0) + mixLatencySeconds;
     const captureClock = captureClocks.create(track.id, latencySeconds);
     if (recClip) {
         captureClock.bind(recClip.id);
     }
-    const captureAnchor = audioCaptureAnchorFor(runtime, tick, recClip, nativeEntry);
+    const captureAnchor = audioCaptureAnchorFor(runtime, tick, recClip, nativeEntry, mixLatencySeconds);
     return {
         trackId: track.id,
         inputId: track.inputId,
@@ -363,7 +367,7 @@ function admitPunchTrackInputs(phase: RecordingPhase, punchSession: PunchSession
     const armedTracks = trackStore.value?.tracks.filter(isTakeTargetTrack) ?? [];
     for (const track of armedTracks) {
         if (track.kind === 'midi') {
-            admitMidiPunchTrack(phase.tick, phase.runtime.ctx, track, punchSession.clips);
+            admitMidiPunchTrack(phase.tick, phase.runtime.ctx, track, punchSession.clips, punchSession.mixLatencySeconds);
         }
         if (track.kind === 'audio') {
             admitAudioPunchTrack(phase, punchSession, track);

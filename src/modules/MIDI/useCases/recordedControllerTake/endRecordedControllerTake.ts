@@ -22,6 +22,7 @@ import { readLiveClipIds } from './readLiveClipIds';
  * rows adds no history entry.
  */
 export function endRecordedControllerTake(): Promise<void> {
+    recordedControllerTakeState.takeMixLatencySeconds = null;
     const { buffers, openedClipIds, carriedOverClips, heldPedalSeeds, bendRangeSeeds, heldWheelSeeds } =
         recordedControllerTakeState;
     const liveClipIds = readLiveClipIds();

@@ -249,7 +249,7 @@ describe('recorded ride replay against actual peer lane changes', () => {
         recordingContext = context;
         setAutomationRecordingDependencies({
             getAudioContext: getRecordingContext,
-            getCompensationDelay: getNoCompensationDelay,
+            getMixLatencySeconds: getNoCompensationDelay,
         });
         flushAutomergeStorageWrites();
         await executeAppAction({

@@ -193,7 +193,7 @@ describe('automation recording committed through the transport stop boundary', (
         registerCrdtStorageRuntime();
         setAutomationRecordingDependencies({
             getAudioContext: getZeroLatencyContext,
-            getCompensationDelay: getZeroCompensationDelay,
+            getMixLatencySeconds: getZeroCompensationDelay,
         });
         transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 0 });
     });

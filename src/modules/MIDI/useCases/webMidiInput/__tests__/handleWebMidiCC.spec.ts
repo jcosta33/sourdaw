@@ -54,6 +54,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         applyNoteExpression: apply_note_expression,
         getDefaultBendRangeSemitones: () => 48,
         getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,
         sendNativeLiveMidiChannel: async () => true,
@@ -106,7 +107,7 @@ function make_dependencies(overrides: Partial<HandleWebMidiCCDependencies> = {})
         releaseNativeLiveHolds: async () => undefined,
         sendNativeLiveMidiControl: send_native_live_midi_control,
         getTransportStoreValue: () => ({ isRecording: false, overdubEnabled: false, isLooping: false, tempo: 120 }),
-        getCompensationDelay: () => 0,
+        getMixLatencySeconds: () => 0,
         bufferRecordedMidiCC,
         bufferRecordedMidiPitchBend,
         ...overrides,
@@ -1130,7 +1131,7 @@ describe('handleWebMidiCC', () => {
                 ],
             });
             audio_clock.outputLatency = 0.25;
-            const dependencies = recording_dependencies({ getCompensationDelay: () => 0.125 });
+            const dependencies = recording_dependencies({ getMixLatencySeconds: () => 0.125 });
             const create_midi_note = vi.fn((pitch: number, startBeat: number, duration: number, velocity: number) => ({
                 id: 'note-1',
                 pitch,
