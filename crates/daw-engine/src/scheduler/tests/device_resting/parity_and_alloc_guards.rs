@@ -1,7 +1,5 @@
 use super::*;
 
-#[cfg(debug_assertions)]
-use assert_no_alloc::assert_no_alloc;
 use crate::midi::note_store::MidiNoteStore;
 use crate::offline::OfflineRenderer;
 use crate::plugin_slot::TransportState;
@@ -13,6 +11,8 @@ use crate::timeline::ClipPlayback;
 use crate::timeline::DeviceParam;
 use crate::timeline::TimelineClip;
 use crate::timeline::TimelineTrack;
+#[cfg(debug_assertions)]
+use assert_no_alloc::assert_no_alloc;
 
 #[test]
 fn offline_render_export_parity_between_resting_and_forced_active() {
