@@ -3,7 +3,6 @@ import { beforeEach, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
-
 export type FactoryPresetMock = {
     id: string;
     name: string;
