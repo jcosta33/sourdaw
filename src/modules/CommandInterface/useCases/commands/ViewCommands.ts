@@ -10,6 +10,7 @@ import {
     getToolShortcutHint,
 } from '#/modules/WorkspaceShell/useCases';
 
+import { diagnosticReportOpenerPort } from '../../ports/diagnosticReportOpenerPort';
 import { executeCommandAction } from '../executeCommandAction';
 import { onboardingTourLauncher } from '../onboardingTourLauncher';
 import { type CallableCommandEntry } from '../searchCommandRegistry';
@@ -253,6 +254,16 @@ export const viewCommands: CallableCommandEntry[] = [
         category: 'Help',
         action: (onCommitted?: () => void) => {
             onboardingTourLauncher.read('show-onboarding-tour').startTour();
+            onCommitted?.();
+        },
+    },
+    {
+        id: 'save-diagnostic-report',
+        label: 'Save Diagnostic Report…',
+        description: 'Inspect and save a privacy-redacted diagnostic report for troubleshooting',
+        category: 'Help',
+        action: (onCommitted?: () => void) => {
+            diagnosticReportOpenerPort.read('save-diagnostic-report').open();
             onCommitted?.();
         },
     },

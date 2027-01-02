@@ -61,6 +61,57 @@ type SourdawSafeStartProjectOpenInput = {
     readonly projectName?: string;
 };
 
+type SourdawDiagnosticLogEntry = {
+    readonly timestamp: string;
+    readonly level: 'warn' | 'error';
+    readonly message: string;
+};
+
+type SourdawCrashDumpSummary = {
+    readonly fileName: string;
+    readonly sizeBytes: number;
+    readonly modifiedAt: string;
+};
+
+type SourdawCrashDumpsInfo = {
+    readonly enabled: boolean;
+    readonly excludedByDefaultReason: string;
+    readonly dumps: readonly SourdawCrashDumpSummary[];
+};
+
+type SourdawDiagnosticReportCrashContext = {
+    readonly crashedPreviously: boolean;
+    readonly startedAt?: string;
+    readonly projectOpen?: boolean;
+    readonly loadingPlugins: readonly SourdawSafeStartPluginEntry[];
+};
+
+type SourdawDiagnosticReportShellSnapshot = {
+    readonly collectedAt: string;
+    readonly appVersion: string;
+    readonly versions: {
+        readonly electron: string;
+        readonly chrome: string;
+        readonly node: string;
+        readonly v8: string;
+    };
+    readonly system: {
+        readonly platform: string;
+        readonly release: string;
+        readonly arch: string;
+        readonly cpuModel: string;
+        readonly cpuCores: number;
+        readonly totalMemoryBytes: number;
+        readonly gpuMemoryBudget: { readonly state: 'known'; readonly bytes: number } | { readonly state: 'unknown' };
+    };
+    readonly crashContext: SourdawDiagnosticReportCrashContext;
+    readonly crashDumps: SourdawCrashDumpsInfo;
+    readonly recentMainErrors: readonly SourdawDiagnosticLogEntry[];
+};
+
+type SourdawDiagnosticReportSaveResult =
+    { readonly status: 'cancelled' } | { readonly status: 'saved'; readonly fileName: string };
+
 type SourdawNativeMenuAction =
     | 'project:new'
     | 'project:import-project'
@@ -91,7 +142,8 @@ type SourdawNativeMenuAction =
     | 'view:zoom-selection'
     | 'view:zoom-in'
     | 'view:zoom-out'
-    | 'help:show-tour';
+    | 'help:show-tour'
+    | 'help:save-diagnostic-report';
 
 type SourdawDesktopBridge = {
     /** The platform the shell runs on (`process.platform`), published synchronously. */
@@ -195,5 +247,9 @@ type SourdawDesktopBridge = {
         readonly endProjectOpen: () => Promise<void>;
         readonly beginPluginLoad: (input: SourdawSafeStartPluginEntry) => Promise<void>;
         readonly endPluginLoad: (instanceId: string) => Promise<void>;
+    };
+    diagnosticReport: {
+        readonly collect: () => Promise<SourdawDiagnosticReportShellSnapshot>;
+        readonly save: (content: string, defaultFileName?: string) => Promise<SourdawDiagnosticReportSaveResult>;
     };
 };

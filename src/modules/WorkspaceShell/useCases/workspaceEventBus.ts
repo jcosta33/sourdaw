@@ -17,6 +17,7 @@ type WorkspaceEvents = {
     'bottomDock.showEditor': VoidPayload;
     'bottomDock.showAgent': VoidPayload;
     'dialog.openAllProjects': VoidPayload;
+    'dialog.openDiagnosticReport': VoidPayload;
     'dialog.openExport': VoidPayload;
     'dialog.openPreferences': OpenPreferencesPayload;
     'midi.out': MidiOutPayload;

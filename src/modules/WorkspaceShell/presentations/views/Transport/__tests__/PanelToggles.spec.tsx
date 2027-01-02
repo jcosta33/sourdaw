@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     toggleVirtualKeyboard: vi.fn(),
     toggleChatPanel: vi.fn(),
     toggleAiPanel: vi.fn(),
+    openDiagnosticReportDialog: vi.fn(),
     openPreferencesDialog: vi.fn(),
     openBrowserMacrosTab: vi.fn(),
 }));
@@ -40,6 +41,9 @@ vi.mock('#/modules/AiGeneration/useCases', () => ({
     toggleAiPanel: mocks.toggleAiPanel,
 }));
 
+vi.mock('#/modules/WorkspaceShell/useCases/dialogs/openDiagnosticReportDialog', () => ({
+    openDiagnosticReportDialog: mocks.openDiagnosticReportDialog,
+}));
 vi.mock('#/modules/WorkspaceShell/useCases/dialogs/openPreferencesDialog', () => ({
     openPreferencesDialog: mocks.openPreferencesDialog,
 }));
@@ -167,6 +171,7 @@ describe('PanelToggles', () => {
             'Generate…',
             'Macros…',
             'Preferences…⌘ ,',
+            'Save Diagnostic Report…',
         ]);
     });
 
@@ -201,6 +206,7 @@ describe('PanelToggles', () => {
         { role: 'menuitemcheckbox', entry: 'Generate…', useCase: mocks.toggleAiPanel },
         { role: 'menuitem', entry: 'Macros…', useCase: mocks.openBrowserMacrosTab },
         { role: 'menuitem', entry: 'Preferences…⌘ ,', useCase: mocks.openPreferencesDialog },
+        { role: 'menuitem', entry: 'Save Diagnostic Report…', useCase: mocks.openDiagnosticReportDialog },
     ])('reaches the use case behind $entry', ({ role, entry, useCase }) => {
         renderToggles();
 

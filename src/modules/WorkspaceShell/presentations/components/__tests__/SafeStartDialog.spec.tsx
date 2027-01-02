@@ -131,4 +131,35 @@ describe('SafeStartDialog', () => {
         expect(dialog).not.toHaveTextContent('while opening');
         expect(dialog).not.toHaveTextContent('Stale Project');
     });
+
+    it('shows Save diagnostic report… on crash and omits it on user-requested safe start', () => {
+        const handlers = createHandlers();
+        const onSaveDiagnosticReport = vi.fn();
+
+        render(
+            <SafeStartDialog
+                prompt={{
+                    reason: 'crash',
+                    loadingPlugins: [{ instanceId: 'inst-1', pluginId: 'vst3:crasher', pluginName: 'CrashSynth' }],
+                }}
+                {...handlers}
+                onSaveDiagnosticReport={onSaveDiagnosticReport}
+            />
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Save diagnostic report…' }));
+        expect(onSaveDiagnosticReport).toHaveBeenCalledTimes(1);
+
+        cleanup();
+
+        render(
+            <SafeStartDialog
+                prompt={{ reason: 'user-requested', loadingPlugins: [] }}
+                {...handlers}
+                onSaveDiagnosticReport={onSaveDiagnosticReport}
+            />
+        );
+
+        expect(screen.queryByRole('button', { name: 'Save diagnostic report…' })).not.toBeInTheDocument();
+    });
 });

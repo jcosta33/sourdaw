@@ -8,6 +8,7 @@ import {
 import { midiNoteEditSource } from '#/modules/BrowserAi/useCases';
 import { collaborationStore } from '#/modules/Collaboration/stores';
 import { getAssetTransfer } from '#/modules/Collaboration/useCases';
+import { diagnosticReportOpenerPort } from '#/modules/CommandInterface/ports';
 import { COMMAND_PALETTE_LABELS, onboardingTourLauncher } from '#/modules/CommandInterface/useCases';
 import { midiLearnStore } from '#/modules/ControlSurface/stores';
 import { completeMidiLearn, getMidiLearnState, handleMidiMessage } from '#/modules/ControlSurface/useCases';
@@ -33,6 +34,7 @@ import { searchAgentCatalog } from '#/modules/SampleLibrary/useCases';
 import { committedLoopStationStore, readLoopStationRecordingEngaged } from '#/modules/SessionLauncher/stores';
 import { setlistStore } from '#/modules/Setlist/stores';
 import { loopStationCapturePort } from '#/modules/Transport/ports';
+import { openDiagnosticReportDialog } from '#/modules/WorkspaceShell/useCases';
 import {
     isSameYeastProcessorSnapshot,
     isYeastScalarControlValue,
@@ -49,6 +51,7 @@ type SupportingServicePorts = {
     setlistProjection: Parameters<typeof setlistProjection.configure>[0];
     midiNoteEditSource: Parameters<typeof midiNoteEditSource.configure>[0];
     onboardingTourLauncher: Parameters<typeof onboardingTourLauncher.configure>[0];
+    diagnosticReportOpener: Parameters<typeof diagnosticReportOpenerPort.configure>[0];
     sampleDiscoverySource: Parameters<typeof sampleDiscoverySource.configure>[0];
     loopStationCapture: Parameters<typeof loopStationCapturePort.configure>[0];
     committedLoopSlots: Parameters<typeof committedLoopSlotsPort.configure>[0];
@@ -73,6 +76,7 @@ function buildProductionPorts(): SupportingServicePorts {
         setlistProjection: { readSetlist: () => setlistStore.value },
         midiNoteEditSource: { subscribe: (listener) => midiStore.subscribe(listener) },
         onboardingTourLauncher: { startTour: startOnboardingTour },
+        diagnosticReportOpener: { open: openDiagnosticReportDialog },
         sampleDiscoverySource: {
             readLibrary: () => libraryStore.value,
             searchCatalog: searchAgentCatalog,
@@ -115,6 +119,7 @@ export function registerSupportingServicePorts(): void {
     setlistProjection.configure(productionPorts.setlistProjection);
     midiNoteEditSource.configure(productionPorts.midiNoteEditSource);
     onboardingTourLauncher.configure(productionPorts.onboardingTourLauncher);
+    diagnosticReportOpenerPort.configure(productionPorts.diagnosticReportOpener);
     sampleDiscoverySource.configure(productionPorts.sampleDiscoverySource);
     loopStationCapturePort.configure(productionPorts.loopStationCapture);
     committedLoopSlotsPort.configure(productionPorts.committedLoopSlots);

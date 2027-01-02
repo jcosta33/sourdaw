@@ -439,6 +439,11 @@ export function desktopSafeStart(): SourdawDesktopBridge['safeStart'] {
     return sourdawBridge().safeStart;
 }
 
+/** Diagnostic report snapshot collection and save dialog bridge in the Electron main process. */
+export function desktopDiagnosticReport(): SourdawDesktopBridge['diagnosticReport'] {
+    return sourdawBridge().diagnosticReport;
+}
+
 /**
  * True on the Linux desktop build, where the shell window is frameless and the
  * app draws its own minimize/maximize/close in the header. macOS chrome comes

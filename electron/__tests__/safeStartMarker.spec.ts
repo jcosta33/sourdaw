@@ -254,4 +254,69 @@ describe('safeStartMarker', () => {
             loadingPlugins: [{ instanceId: 'inst-mid', pluginId: 'vst3:mid', pluginName: 'MidSessionSynth' }],
         });
     });
+
+    it('retains getLastCrashMarker across dismissLaunchState and beginProjectOpen for diagnostic reports', () => {
+        const markerPath = makeMarkerPath();
+        const priorRun = createSafeStartMarkerStore({ markerPath, now });
+        priorRun.beginProjectOpen({ projectId: 'proj-crash', projectName: 'Private Song' });
+        priorRun.beginPluginLoad({
+            instanceId: 'inst-crash',
+            pluginId: 'vst3:faulty',
+            pluginName: 'FaultySynth',
+        });
+
+        const launchStore = createSafeStartMarkerStore({ markerPath, now });
+        expect(launchStore.getLastCrashMarker()?.loadingPlugins).toEqual([
+            { instanceId: 'inst-crash', pluginId: 'vst3:faulty', pluginName: 'FaultySynth' },
+        ]);
+
+        launchStore.dismissLaunchState();
+        expect(launchStore.getLaunchState().crashMarker).toBeNull();
+        expect(launchStore.getLastCrashMarker()?.loadingPlugins).toEqual([
+            { instanceId: 'inst-crash', pluginId: 'vst3:faulty', pluginName: 'FaultySynth' },
+        ]);
+
+        launchStore.beginProjectOpen({ projectId: 'proj-next', projectName: 'Next Song' });
+        expect(launchStore.getLastCrashMarker()?.startedAtMs).toBe(1_700_000_000_100);
+        expect(launchStore.getLastCrashMarker()?.loadingPlugins).toEqual([
+            { instanceId: 'inst-crash', pluginId: 'vst3:faulty', pluginName: 'FaultySynth' },
+        ]);
+
+        launchStore.beginPluginLoad({
+            instanceId: 'inst-live-crash',
+            pluginId: 'vst3:midfault',
+            pluginName: 'MidFault',
+        });
+        launchStore.promoteActiveMarkerOnRendererCrash();
+        expect(launchStore.getLastCrashMarker()?.loadingPlugins).toEqual([
+            { instanceId: 'inst-live-crash', pluginId: 'vst3:midfault', pluginName: 'MidFault' },
+        ]);
+    });
+
+    it('promotes a mid-session plugin crash into getLastCrashMarker after a clean start', () => {
+        const markerPath = makeMarkerPath();
+        const store = createSafeStartMarkerStore({ markerPath, now });
+
+        expect(store.getLastCrashMarker()).toBeNull();
+
+        store.beginPluginLoad({
+            instanceId: 'inst-clean-mid',
+            pluginId: 'clap:com.example.mid',
+            pluginName: 'CleanMidCrash',
+        });
+        store.promoteActiveMarkerOnRendererCrash();
+
+        expect(store.getLastCrashMarker()).toEqual({
+            version: 1,
+            startedAtMs: 1_700_000_000_100,
+            projectOpen: false,
+            loadingPlugins: [
+                {
+                    instanceId: 'inst-clean-mid',
+                    pluginId: 'clap:com.example.mid',
+                    pluginName: 'CleanMidCrash',
+                },
+            ],
+        });
+    });
 });
