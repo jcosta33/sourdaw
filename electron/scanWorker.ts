@@ -93,6 +93,7 @@ export const publishScanWorkerLaunch = (env: NodeJS.ProcessEnv, helperPath: stri
 export type ScanWorkerRequest = {
     readonly paths: readonly string[];
     readonly retryQuarantined?: boolean;
+    readonly startOffset?: number;
 };
 
 /** Parse a supervisor request. An unrecognised message is answered, never obeyed. */
@@ -106,6 +107,7 @@ export const asScanWorkerRequest = (message: unknown): ScanWorkerRequest | undef
     ) {
         return undefined;
     }
+    let retryQuarantined: boolean | undefined;
     if ('retryQuarantined' in message) {
         // A present-but-wrong-typed field is refused along with the rest of
         // the message rather than silently dropped: a caller whose flag never
@@ -114,9 +116,24 @@ export const asScanWorkerRequest = (message: unknown): ScanWorkerRequest | undef
         if (typeof message.retryQuarantined !== 'boolean') {
             return undefined;
         }
-        return { paths: message.paths, retryQuarantined: message.retryQuarantined };
+        retryQuarantined = message.retryQuarantined;
     }
-    return { paths: message.paths };
+    let startOffset: number | undefined;
+    if ('startOffset' in message) {
+        if (
+            typeof message.startOffset !== 'number' ||
+            !Number.isSafeInteger(message.startOffset) ||
+            message.startOffset < 0
+        ) {
+            return undefined;
+        }
+        startOffset = message.startOffset;
+    }
+    return {
+        paths: message.paths,
+        ...(retryQuarantined === undefined ? {} : { retryQuarantined }),
+        ...(startOffset === undefined ? {} : { startOffset }),
+    };
 };
 
 /**
@@ -156,7 +173,11 @@ export const handleScanRequest = async (message: unknown, scanPlugins: NativeCom
         return { ok: false, error: 'The plugin scan request was malformed' };
     }
     try {
-        return { ok: true, result: await scanPlugins(request.paths, request.retryQuarantined ?? false) };
+        const result =
+            request.startOffset !== undefined
+                ? await scanPlugins(request.paths, request.retryQuarantined ?? false, request.startOffset)
+                : await scanPlugins(request.paths, request.retryQuarantined ?? false);
+        return { ok: true, result };
     } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }

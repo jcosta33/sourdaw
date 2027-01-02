@@ -2,27 +2,23 @@ use super::plugin_error::PluginCommandError;
 use super::scan_budget::{
     covers_a_whole_candidate, retain_first_candidate_per_path, retain_first_plugin_per_identity,
     scanned_path_key, ScanBudget, ScanFingerprints, MAX_SCAN_CANDIDATES, MAX_SCAN_REQUEST_PATHS,
-    MAX_SCAN_ROOTS, PLUGIN_SCAN_PERMIT, PRODUCTION_SCAN_BUDGET,
+    PLUGIN_SCAN_PERMIT, PRODUCTION_SCAN_BUDGET,
 };
 use super::scan_registry::{
     apply_instance_scan_result, bind_scan_candidate, hydrate_plugin_registry,
-    persist_scanned_plugins, publish_scan_results_in_registry, quarantine_if_process_failure,
-    quarantine_timestamp_ms, validated_bundle, validated_instance, CandidateErrors,
-    SIBLING_INSPECTION_STOPPED_REASON,
+    persist_scanned_plugins, publish_scan_results_in_registry_with_present_paths,
+    quarantine_if_process_failure, quarantine_timestamp_ms, validated_bundle, validated_instance,
+    CandidateErrors, SIBLING_INSPECTION_STOPPED_REASON,
 };
+use super::scan_roots::authorize_scan_roots;
 use crate::host::plugin_registry_store::plugin_file_fingerprint;
 use crate::host::plugin_registry_store::PersistedQuarantineEntry;
 use crate::host::plugin_registry_store::PluginRegistryStore;
-use crate::host::plugin_scan_policy::AuthorizedDirectory;
-use crate::host::plugin_scan_policy::AuthorizedScanRoot;
 use crate::host::plugin_scan_policy::PluginScanPolicy;
-use crate::host::plugin_scan_policy::ScanRootOpenError;
 use crate::host::plugin_scan_worker;
 use crate::host::plugin_scan_worker::ScanAttempt;
 use crate::host::plugin_scan_worker::ScanFailure;
 use crate::state::AppState;
-use daw_plugin_host::pinned_directory::PinRefusal;
-use daw_plugin_host::pinned_directory::PinnedDirectory;
 use daw_plugin_host::scanner;
 use daw_plugin_host::scanner::PluginFormat;
 use daw_plugin_host::scanner::QuarantinedPlugin;
@@ -51,11 +47,13 @@ use std::time::Duration;
 pub async fn scan_plugins(
     paths: Vec<String>,
     retry_quarantined: bool,
+    start_offset: Option<u32>,
     state: &AppState,
 ) -> Result<ScanResult, String> {
-    scan_plugins_with_policy(
+    scan_plugins_with_policy_from_offset(
         paths,
         retry_quarantined,
+        start_offset.unwrap_or(0) as usize,
         PluginScanPolicy::production(),
         state,
     )
@@ -67,17 +65,29 @@ pub async fn scan_plugins(
 /// touching the platform's real plugin folders. Production reaches this only
 /// through [`scan_plugins`], which always supplies
 /// [`PluginScanPolicy::production`].
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) async fn scan_plugins_with_policy(
     paths: Vec<String>,
     retry_quarantined: bool,
     scan_policy: PluginScanPolicy,
     state: &AppState,
 ) -> Result<ScanResult, PluginCommandError> {
+    scan_plugins_with_policy_from_offset(paths, retry_quarantined, 0, scan_policy, state).await
+}
+
+pub(crate) async fn scan_plugins_with_policy_from_offset(
+    paths: Vec<String>,
+    retry_quarantined: bool,
+    start_offset: usize,
+    scan_policy: PluginScanPolicy,
+    state: &AppState,
+) -> Result<ScanResult, PluginCommandError> {
     let descriptor_store = Arc::clone(&state.plugin_registry_store);
     let instance_store = Arc::clone(&state.plugin_registry_store);
-    scan_plugins_with_backend(
+    scan_plugins_with_backend_from_offset(
         paths,
         retry_quarantined,
+        start_offset,
         scan_policy,
         PRODUCTION_SCAN_BUDGET,
         state,
@@ -145,9 +155,38 @@ pub(crate) fn remembering_scan_consumption<T>(
 /// scan does. `budget.candidate` is indivisible: a candidate reached with less
 /// than that left is skipped rather than handed a truncated bound, because a
 /// helper killed early is quarantined for a timeout the walk caused.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) async fn scan_plugins_with_backend(
     paths: Vec<String>,
     retry_quarantined: bool,
+    scan_policy: PluginScanPolicy,
+    budget: ScanBudget,
+    state: &AppState,
+    scan_descriptor: impl Fn(PluginFormat, &Path, Duration) -> Result<Vec<ScannedDescriptor>, ScanFailure>
+        + Send
+        + 'static,
+    scan_instance: impl Fn(PluginFormat, &Path, &str, Duration) -> Result<ScannedInstance, ScanFailure>
+        + Send
+        + 'static,
+) -> Result<ScanResult, PluginCommandError> {
+    scan_plugins_with_backend_from_offset(
+        paths,
+        retry_quarantined,
+        0,
+        scan_policy,
+        budget,
+        state,
+        scan_descriptor,
+        scan_instance,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn scan_plugins_with_backend_from_offset(
+    paths: Vec<String>,
+    retry_quarantined: bool,
+    start_offset: usize,
     scan_policy: PluginScanPolicy,
     budget: ScanBudget,
     state: &AppState,
@@ -174,68 +213,97 @@ pub(crate) async fn scan_plugins_with_backend(
     let registry_store = Arc::clone(&state.plugin_registry_store);
 
     let deadline = start + budget.walk;
-    let (plugins, fingerprints, errors, notices, scanned_paths, scan_complete, authorized_paths) =
-        tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            let mut reported_errors = CandidateErrors::default();
-            // Authorization is filesystem work — an existence check, a symlink
-            // check per path component, and `canonicalize` — on paths a caller
-            // supplied, so it belongs on the blocking pool beside the walk it
-            // gates rather than on the async runtime's thread.
-            let (scan_roots, mut scan_errors) =
-                authorize_scan_roots(&scan_policy, requested_paths, &mut reported_errors);
-            let authorized_paths: Vec<PathBuf> = scan_roots
-                .iter()
-                .map(|root| root.path().to_path_buf())
-                .collect();
-            let mut candidates = Vec::new();
-            let mut notices = Vec::new();
-            let mut scan_complete = true;
-            for root in scan_roots {
-                let root_begins_at = candidates.len();
-                let root_completed = scanner::scan_directory_bounded(
-                    &root,
-                    &mut candidates,
-                    reported_errors.walk_errors_mut(),
-                    &mut notices,
-                    (MAX_SCAN_CANDIDATES, deadline),
-                );
-                // Sorted within the root and never across roots. Directory order
-                // is whatever the filesystem hands back, so a root has to be
-                // sorted to scan the same way twice; the roots themselves are
-                // ranked by priority, and a global sort would throw that ranking
-                // away and let an alphabetically earlier folder shadow the
-                // per-user one.
-                candidates[root_begins_at..].sort();
-                if !root_completed {
-                    let message = if candidates.len() >= MAX_SCAN_CANDIDATES {
-                        "Plugin scan candidate limit exceeded"
-                    } else {
-                        "Plugin scan time limit exceeded"
-                    };
-                    scan_errors.push(message.to_string());
-                    scan_complete = false;
-                    break;
-                }
+    let (
+        plugins,
+        fingerprints,
+        errors,
+        notices,
+        scanned_paths,
+        still_present_vec,
+        scan_complete,
+        authorized_paths,
+        total_candidates,
+        scanned_candidates,
+        next_offset,
+    ) = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let mut reported_errors = CandidateErrors::default();
+        // Authorization is filesystem work — an existence check, a symlink
+        // check per path component, and `canonicalize` — on paths a caller
+        // supplied, so it belongs on the blocking pool beside the walk it
+        // gates rather than on the async runtime's thread.
+        let (scan_roots, mut scan_errors) =
+            authorize_scan_roots(&scan_policy, requested_paths, &mut reported_errors);
+        let authorized_paths: Vec<PathBuf> = scan_roots
+            .iter()
+            .map(|root| root.path().to_path_buf())
+            .collect();
+        let mut candidates = Vec::new();
+        let mut notices = Vec::new();
+        let mut walk_complete = true;
+        for root in scan_roots {
+            let root_begins_at = candidates.len();
+            let root_completed = scanner::scan_directory_bounded(
+                &root,
+                &mut candidates,
+                reported_errors.walk_errors_mut(),
+                &mut notices,
+                (MAX_SCAN_CANDIDATES, deadline),
+            );
+            // Sorted within the root and never across roots. Directory order
+            // is whatever the filesystem hands back, so a root has to be
+            // sorted to scan the same way twice; the roots themselves are
+            // ranked by priority, and a global sort would throw that ranking
+            // away and let an alphabetically earlier folder shadow the
+            // per-user one.
+            candidates[root_begins_at..].sort();
+            if !root_completed {
+                let message = if candidates.len() >= MAX_SCAN_CANDIDATES {
+                    "Plugin scan candidate limit exceeded"
+                } else {
+                    "Plugin scan time limit exceeded"
+                };
+                scan_errors.push(message.to_string());
+                walk_complete = false;
+                break;
             }
-            retain_first_candidate_per_path(&mut candidates);
-            // Every path this walk actually found, regardless of whether its
-            // helper ran — the removal predicate below needs the full set to
-            // tell "gone from disk" from "skipped because quarantined".
-            let still_present_candidate_paths: HashSet<PathBuf> = candidates
-                .iter()
-                .map(|candidate| candidate.path.clone())
-                .collect();
-            let mut plugins = Vec::new();
-            let mut fingerprints = ScanFingerprints::new();
-            let mut scanned_paths = Vec::new();
-            for candidate in candidates {
-                if !covers_a_whole_candidate(deadline, budget) {
-                    scan_errors.push("Plugin scan time limit exceeded".to_string());
-                    scan_complete = false;
-                    break;
-                }
-                scanned_paths.push(candidate.path.clone());
+        }
+        retain_first_candidate_per_path(&mut candidates);
+        let total_candidates = candidates.len();
+        let effective_start = start_offset.min(total_candidates);
+        // Every path this walk actually found, regardless of chunk offset or
+        // whether its helper ran — both registry retention and quarantine
+        // removal need the full set across chunks.
+        let still_present_vec: Vec<PathBuf> = candidates
+            .iter()
+            .map(|candidate| candidate.path.clone())
+            .collect();
+        let still_present_candidate_paths: HashSet<PathBuf> =
+            still_present_vec.iter().cloned().collect();
+        let mut plugins = Vec::new();
+        let mut fingerprints = ScanFingerprints::new();
+        let mut scanned_paths = Vec::new();
+        let mut processed_in_chunk = 0usize;
+        let mut next_offset: Option<usize> = None;
+        let mut stopped_early = false;
+        for (offset, candidate) in candidates.into_iter().enumerate().skip(effective_start) {
+            if processed_in_chunk >= budget.chunk_candidates {
+                next_offset = Some(offset);
+                stopped_early = true;
+                break;
+            }
+            if !covers_a_whole_candidate(deadline, budget) {
+                scan_errors.push("Plugin scan time limit exceeded".to_string());
+                next_offset = if processed_in_chunk > 0 {
+                    Some(offset)
+                } else {
+                    None
+                };
+                stopped_early = true;
+                break;
+            }
+            processed_in_chunk += 1;
+            scanned_paths.push(candidate.path.clone());
 
                 if !retry_quarantined && registry_store.is_quarantined(&candidate.path).is_some() {
                     // Skipped, not retried: a binary whose helper already
@@ -380,6 +448,11 @@ pub(crate) async fn scan_plugins_with_backend(
                     }
                 }
             }
+            let (scan_complete, scanned_candidates) = if !stopped_early {
+                (walk_complete, total_candidates)
+            } else {
+                (false, next_offset.unwrap_or(effective_start))
+            };
             scan_errors.extend(reported_errors.into_entries());
             retain_first_plugin_per_identity(&mut plugins);
             // Deliberately not `publish_scan_results_in_registry`'s predicate:
@@ -400,8 +473,12 @@ pub(crate) async fn scan_plugins_with_backend(
                 scan_errors,
                 notices,
                 scanned_paths,
+                still_present_vec,
                 scan_complete,
                 authorized_paths,
+                total_candidates,
+                scanned_candidates,
+                next_offset,
             )
         })
         .await
@@ -410,11 +487,12 @@ pub(crate) async fn scan_plugins_with_backend(
     // Populate the plugin registry so load_plugin can find them. The scanner
     // already read every CLAP descriptor; this used to re-`dlopen` each one to
     // recover the id it had thrown away.
-    publish_scan_results_in_registry(
+    publish_scan_results_in_registry_with_present_paths(
         &state.plugin_registry,
         &state.plugin_registry_store,
         &authorized_paths,
         &scanned_paths,
+        &still_present_vec,
         scan_complete,
         &plugins,
         &fingerprints,
@@ -446,144 +524,8 @@ pub(crate) async fn scan_plugins_with_backend(
             .iter()
             .map(|path| path.display().to_string())
             .collect(),
+        total_candidates,
+        scanned_candidates,
+        next_offset,
     })
-}
-
-pub async fn get_default_plugin_paths() -> Result<Vec<String>, String> {
-    Ok(PluginScanPolicy::platform_defaults().allowed_roots_as_strings())
-}
-
-/// The scan roots this policy allows, in the platform's own priority order,
-/// paired with the reasons the rest were refused.
-///
-/// The path kept is the canonical one the policy authorized, not the caller's
-/// spelling of it: the checks are made against the canonical path, so walking
-/// anything else walks a directory the policy never looked at.
-///
-/// The ranking is the point of the sort. Which copy of a plugin installed in two
-/// folders wins is decided by the order the roots are walked in, and that
-/// decision belongs to the platform's priority order — per-user, then
-/// machine-wide, then network — not to the order a caller happened to list them.
-/// The sort is stable, so roots the platform does not list keep the caller's
-/// order among themselves and come last.
-///
-/// A platform default root that is not a directory is skipped in silence,
-/// because every scan requests all of them and a machine that has never
-/// installed a format has none of that format's folders. Reporting those would
-/// make the ordinary state of a machine look like a failed scan. A root under
-/// one — a folder the user added — is still refused by name: the user typed it,
-/// so its absence is theirs to see and fix.
-///
-/// Two requested roots that authorize to the same canonical folder — a Linux
-/// distribution's `/usr/lib64 -> /usr/lib` symlink hands out exactly this —
-/// keep only the first: pushing both would walk that folder's bundles twice
-/// before `retain_first_candidate_per_path` runs, and a large-enough folder
-/// walked twice exhausts `MAX_SCAN_CANDIDATES` on its own duplicate and drops
-/// every root behind it.
-pub(crate) fn prepare_authorized_scan_roots(
-    policy: &PluginScanPolicy,
-    requested: Vec<PathBuf>,
-    reported_errors: &mut CandidateErrors,
-) -> (Vec<(PathBuf, AuthorizedScanRoot)>, Vec<String>) {
-    let mut ranked = Vec::new();
-    let mut already_authorized = HashSet::new();
-    let mut limit_errors = Vec::new();
-
-    if requested.len() > MAX_SCAN_REQUEST_PATHS {
-        limit_errors.push(format!(
-            "Plugin scan request path limit exceeded: only the first {MAX_SCAN_REQUEST_PATHS} requested paths are considered"
-        ));
-    }
-
-    for path in requested.into_iter().take(MAX_SCAN_REQUEST_PATHS) {
-        let authorized = match policy.authorize_scan_root_with_identity(&path) {
-            Ok(authorized) => authorized,
-            Err(ScanRootOpenError::Policy(error)) => {
-                reported_errors.push(|| error.to_string());
-                continue;
-            }
-            Err(ScanRootOpenError::Pin(refusal)) => {
-                reported_errors
-                    .push(|| format!("Cannot open plugin scan path {}: {refusal}", path.display()));
-                continue;
-            }
-        };
-        if already_authorized.insert(authorized.canonical.clone()) {
-            ranked.push((path, authorized));
-        }
-    }
-    // Ranked before the limit applies, so the folders dropped are the
-    // lowest-ranked ones, never the platform's own ahead of a user's.
-    ranked.sort_by_key(|(_, root)| policy.root_rank(&root.canonical).unwrap_or(usize::MAX));
-    (ranked, limit_errors)
-}
-
-pub(crate) fn open_authorized_scan_roots(
-    policy: &PluginScanPolicy,
-    ranked: Vec<(PathBuf, AuthorizedScanRoot)>,
-    limit_errors: &mut Vec<String>,
-    reported_errors: &mut CandidateErrors,
-) -> Vec<PinnedDirectory> {
-    let mut authorized = Vec::new();
-    for (path, root) in ranked {
-        if authorized.len() == MAX_SCAN_ROOTS {
-            limit_errors.push(format!(
-                "Plugin scan path limit exceeded: only the first {MAX_SCAN_ROOTS} folders are scanned"
-            ));
-            break;
-        }
-        // Re-open the directory and verify it carries the exact platform
-        // identity recorded when the policy authorized it.
-        let open_result = match root.directory {
-            AuthorizedDirectory::Present(expected) => {
-                PinnedDirectory::open_with_identity(&root.canonical, expected)
-            }
-            AuthorizedDirectory::Absent => match PinnedDirectory::open(&root.canonical) {
-                Ok(_) => Err(PinRefusal::Moved),
-                Err(error) => Err(error),
-            },
-        };
-        let pinned = match open_result {
-            Ok(pinned) => pinned,
-            Err(PinRefusal::NotFound | PinRefusal::NotADirectory) => {
-                if !policy.is_platform_default_root(&root.canonical) {
-                    reported_errors.push(|| format!("Not a directory: {}", path.display()));
-                }
-                continue;
-            }
-            Err(refusal) => {
-                reported_errors
-                    .push(|| format!("Cannot open plugin scan path {}: {refusal}", path.display()));
-                continue;
-            }
-        };
-        authorized.push(pinned);
-    }
-    authorized
-}
-
-pub(crate) fn authorize_scan_roots(
-    policy: &PluginScanPolicy,
-    requested: Vec<PathBuf>,
-    reported_errors: &mut CandidateErrors,
-) -> (Vec<PinnedDirectory>, Vec<String>) {
-    let (ranked, mut limit_errors) =
-        prepare_authorized_scan_roots(policy, requested, reported_errors);
-    let authorized = open_authorized_scan_roots(policy, ranked, &mut limit_errors, reported_errors);
-    (authorized, limit_errors)
-}
-
-/// Whether the production scan policy would authorize `path` as a scan root.
-///
-/// The settings UI's add-a-folder action runs on this verdict, so it can only
-/// offer what a scan can honor — the same authority `scan_plugins` enforces,
-/// asked before the path is saved instead of being rejected on every scan
-/// after. Every refusal reason (empty, relative, symlinked, outside the
-/// platform roots and the granted folders) collapses to `false`: the caller
-/// needs the verdict, and the user-facing wording is the renderer's, which
-/// names the roots.
-pub async fn is_scan_path_authorized(path: String) -> Result<bool, String> {
-    Ok(PluginScanPolicy::production()
-        .authorize_scan_root(Path::new(&path))
-        .is_ok())
 }

@@ -9,7 +9,12 @@ import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { pluginScanStore, defaultPluginScanState, type PluginScanState } from '#/modules/PluginHost/stores';
-import { SUPPORTED_PLUGIN_FORMATS, isSupportedPluginFormat, startPluginScan } from '#/modules/PluginHost/useCases';
+import {
+    SUPPORTED_PLUGIN_FORMATS,
+    cancelPluginScan,
+    isSupportedPluginFormat,
+    startPluginScan,
+} from '#/modules/PluginHost/useCases';
 import { getPlatformCapabilities } from '#/utils/platformCapabilities';
 
 // A scanned-plugin row. The Plugin model type stays private to its module, so this
@@ -77,10 +82,20 @@ const RescanKey = ({ isScanning }: { isScanning: boolean }): ReactElement => (
     </Button>
 );
 
-const ScanningLine = (): ReactElement => (
+const ScanningLine = ({ progress }: { progress?: PluginScanState['scanProgress'] }): ReactElement => (
     <Row gap={2} className="h-[26px] px-1 text-[11px] leading-[1.3] text-text-secondary">
         <RefreshCw className="size-3 shrink-0" aria-hidden="true" />
-        <span>Scanning for plugins…</span>
+        <span className="min-w-0 flex-1 truncate">
+            {progress ? `Scanning for plugins (${progress.scanned}/${progress.total})…` : 'Scanning for plugins…'}
+        </span>
+        <Button
+            size="sm"
+            onClick={() => {
+                void cancelPluginScan();
+            }}
+        >
+            Cancel
+        </Button>
     </Row>
 );
 
@@ -253,7 +268,7 @@ export const PluginBrowser = ({ selectedTrackId, searchQuery }: PluginBrowserPro
 
     return (
         <PluginGroup action={hasRescanKey ? <RescanKey isScanning={state.isScanning} /> : null}>
-            {state.isScanning ? <ScanningLine /> : null}
+            {state.isScanning ? <ScanningLine progress={state.scanProgress} /> : null}
             {hasRescanKey ? null : <NoPluginsFound />}
             {hasPlugins ? (
                 <PluginList

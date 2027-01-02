@@ -93,6 +93,7 @@ describe('the published surface', () => {
             'paths',
             'platform',
             'pluginFolders',
+            'pluginScan',
             'stream',
             'system',
             'voiceDictation',
@@ -101,6 +102,7 @@ describe('the published surface', () => {
         expect(Object.keys(bridge.dialog).sort()).toEqual(['message', 'open', 'save']);
         expect(Object.keys(bridge.paths).sort()).toEqual(['join', 'samplesBase']);
         expect(Object.keys(bridge.pluginFolders)).toEqual(['add']);
+        expect(Object.keys(bridge.pluginScan ?? {})).toEqual(['cancel']);
         expect(Object.keys(bridge.system)).toEqual(['totalMemoryBytes', 'gpuMemoryBudgetBytes']);
         expect(Object.keys(bridge.display)).toEqual(['setZoomFactor']);
         expect(Object.keys(bridge.windowControls).sort()).toEqual([

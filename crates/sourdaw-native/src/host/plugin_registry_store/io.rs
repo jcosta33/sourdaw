@@ -225,9 +225,17 @@ pub(super) fn parse_entries_within_bound(
     location: &Path,
     rows: serde_json::Value,
 ) -> Option<BTreeMap<String, PersistedPluginEntry>> {
+    parse_entries_within_row_bound(location, rows, MAX_REGISTRY_ENTRIES)
+}
+
+pub(super) fn parse_entries_within_row_bound(
+    location: &Path,
+    rows: serde_json::Value,
+    max_entries: usize,
+) -> Option<BTreeMap<String, PersistedPluginEntry>> {
     if rows
         .as_object()
-        .is_some_and(|object| object.len() > MAX_REGISTRY_ENTRIES)
+        .is_some_and(|object| object.len() > max_entries)
     {
         eprintln!(
             "[Plugin] Ignoring a plugin scan registry with more rows than a scan can produce at {}",
@@ -280,11 +288,18 @@ pub(super) fn overlay_touched_keys<V: Clone>(
 
 /// Read the registry document, or nothing.
 pub(super) fn read_registry_document(location: &Path) -> Option<PersistedScanRegistry> {
+    read_registry_document_within_row_bound(location, MAX_REGISTRY_ENTRIES)
+}
+
+pub(super) fn read_registry_document_within_row_bound(
+    location: &Path,
+    max_entries: usize,
+) -> Option<PersistedScanRegistry> {
     let document: PersistedScanRegistry = read_bounded_registry_file(location)?;
     if document.schema_version != SCAN_REGISTRY_SCHEMA_VERSION {
         return None;
     }
-    if document.entries.len() > MAX_REGISTRY_ENTRIES {
+    if document.entries.len() > max_entries {
         // Absent, not truncated, for the reason a corrupt file is absent: a
         // registry this build reads in part is a lookup table that says "no
         // such plugin" for plugins the user has already scanned, and nothing

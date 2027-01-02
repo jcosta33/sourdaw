@@ -188,6 +188,20 @@ describe('the supervisor request', () => {
         }
     });
 
+    it('accepts a valid non-negative integer startOffset and refuses invalid ones', () => {
+        expect(asScanWorkerRequest({ paths: ['/CLAP'], startOffset: 0 })).toStrictEqual({
+            paths: ['/CLAP'],
+            startOffset: 0,
+        });
+        expect(asScanWorkerRequest({ paths: ['/CLAP'], startOffset: 128 })).toStrictEqual({
+            paths: ['/CLAP'],
+            startOffset: 128,
+        });
+        for (const startOffset of [-1, 1.5, '64', null, Number.NaN]) {
+            expect(asScanWorkerRequest({ paths: ['/CLAP'], startOffset })).toBeUndefined();
+        }
+    });
+
     it('refuses anything else rather than scanning a guess', () => {
         // The worker answers a malformed request; it never obeys one. A message
         // that is not a scan request reaching native scanning would hand it paths
@@ -214,6 +228,15 @@ describe('handling one supervisor request end to end', () => {
         await handleScanRequest({ paths: ['/CLAP'] }, scanPlugins);
 
         expect(scanPlugins).toHaveBeenCalledWith(['/CLAP'], false);
+    });
+
+    it('forwards startOffset to the native call when provided', async () => {
+        const scanPlugins = vi.fn().mockResolvedValue(['chunk2']);
+
+        const response = await handleScanRequest({ paths: ['/CLAP'], startOffset: 64 }, scanPlugins);
+
+        expect(scanPlugins).toHaveBeenCalledWith(['/CLAP'], false, 64);
+        expect(response).toEqual({ ok: true, result: ['chunk2'] });
     });
 
     it('answers a malformed message without calling the native addon at all', async () => {

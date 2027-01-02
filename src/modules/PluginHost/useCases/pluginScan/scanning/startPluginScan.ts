@@ -1,13 +1,17 @@
-import { type ScannedPlugin } from '../../../models/ScannedPlugin';
+import { type QuarantinedPlugin, type ScannedPlugin } from '../../../models/ScannedPlugin';
 import { getDefaultPluginPaths } from '../../../repositories/pluginBridge/getDefaultPluginPaths';
 import { getPluginFolderGrants } from '../../../repositories/pluginBridge/getPluginFolderGrants';
 import { isScanPathAuthorized } from '../../../repositories/pluginBridge/isScanPathAuthorized';
 import { scanPlugins } from '../../../repositories/pluginBridge/scanPlugins';
 import { type ScanResult } from '../../../repositories/pluginBridge/types';
-import { pluginScanStore } from '../../../stores/pluginScanStore';
+import { type PluginScanState, pluginScanStore } from '../../../stores/pluginScanStore';
 
 import { getState } from './helpers';
 import { isWithinFolder } from './isWithinFolder';
+import { beginScanCancellation, endScanCancellation, type ScanCancellationToken } from './scanCancellation';
+
+const TIME_LIMIT_EXCEEDED_ERROR = 'Plugin scan time limit exceeded';
+const CANCELLED_NOTICE = 'Plugin scan cancelled';
 
 /** A plugin's format-scoped identity, the key the native list is unique on. */
 function pluginIdentity(plugin: ScannedPlugin): string {
@@ -17,34 +21,181 @@ function pluginIdentity(plugin: ScannedPlugin): string {
 }
 
 /**
- * The rows the browser holds once this result is applied.
+ * The rows the browser holds once accumulated scan chunks are applied.
  *
  * A complete walk enumerated everything installed, so it replaces the list.
- *
- * An incomplete one is authoritative only for the candidates it reached, so a
- * previous row survives it — the retention the native registry applies to its
- * own rows, which is what keeps the browser and the registry from disagreeing
- * about an installed plugin. Two things end that survival. The walk reached
- * the row's path, so this result restated it. Or a fresh row claims the row's
- * format-scoped identity, which is the same plugin found under another root:
- * the native list never carries two rows for one identity, and consumers rely
- * on that — a descriptor- or name-addressed load resolves the first row of an
- * identity, and the agent device manifest refuses two records for one factory
- * identity. Fresh rows win either way.
- *
- * An empty descriptor id is never an identity: an absent id is no evidence
- * that two files are the same plugin.
+ * An incomplete one is authoritative only for `reachedPaths` and claimed
+ * format-scoped identities, preserving every unreached row.
  */
-function mergeScanResultIntoList(previous: ScannedPlugin[], result: ScanResult): ScannedPlugin[] {
-    if (result.complete) {
-        return result.plugins;
+function mergeScanChunksIntoList(
+    previous: ScannedPlugin[],
+    accumulatedPlugins: ScannedPlugin[],
+    reachedPaths: readonly string[],
+    complete: boolean
+): ScannedPlugin[] {
+    if (complete) {
+        return accumulatedPlugins;
     }
-    const reachedPaths = new Set(result.scanned_paths);
-    const freshIdentities = new Set(result.plugins.filter((plugin) => plugin.descriptor_id !== '').map(pluginIdentity));
-    const survivors = previous.filter(
-        (plugin) => !reachedPaths.has(plugin.path) && !freshIdentities.has(pluginIdentity(plugin))
+    const reachedSet = new Set(reachedPaths);
+    const freshIdentities = new Set(
+        accumulatedPlugins.filter((plugin) => plugin.descriptor_id !== '').map(pluginIdentity)
     );
-    return [...survivors, ...result.plugins];
+    const survivors = previous.filter(
+        (plugin) => !reachedSet.has(plugin.path) && !freshIdentities.has(pluginIdentity(plugin))
+    );
+    return [...survivors, ...accumulatedPlugins];
+}
+
+function appendUniquePlugins(
+    accumulatedPlugins: ScannedPlugin[],
+    accumulatedIdentities: Set<string>,
+    incoming: readonly ScannedPlugin[]
+): void {
+    for (const plugin of incoming) {
+        if (plugin.descriptor_id === '') {
+            accumulatedPlugins.push(plugin);
+            continue;
+        }
+        const identity = pluginIdentity(plugin);
+        if (!accumulatedIdentities.has(identity)) {
+            accumulatedIdentities.add(identity);
+            accumulatedPlugins.push(plugin);
+        }
+    }
+}
+
+function appendUniqueStrings(target: string[], incoming: readonly string[]): void {
+    for (const item of incoming) {
+        if (!target.includes(item)) {
+            target.push(item);
+        }
+    }
+}
+
+type ChunkAccumulation = {
+    plugins: ScannedPlugin[];
+    identities: Set<string>;
+    reachedPaths: string[];
+    errors: string[];
+    notices: string[];
+    quarantined: QuarantinedPlugin[];
+    lastResult: ScanResult | null;
+    abortedReason: string | null;
+};
+
+async function runChunkedScan(
+    allPaths: string[],
+    retryQuarantined: boolean,
+    availableGrantPaths: readonly string[],
+    cancellation: ScanCancellationToken,
+    accumulated: ChunkAccumulation
+): Promise<void> {
+    let offset = 0;
+
+    while (!cancellation.isCancelled()) {
+        const attempt =
+            offset === 0
+                ? retryQuarantined
+                    ? await scanPlugins(allPaths, true)
+                    : await scanPlugins(allPaths)
+                : await scanPlugins(allPaths, retryQuarantined, offset);
+        if (!attempt.ran) {
+            accumulated.abortedReason = attempt.reason;
+            return;
+        }
+
+        const { result } = attempt;
+        accumulated.lastResult = result;
+        appendUniquePlugins(accumulated.plugins, accumulated.identities, result.plugins);
+        accumulated.reachedPaths.push(...result.scanned_paths);
+        appendUniqueStrings(accumulated.notices, result.notices);
+        accumulated.quarantined = result.quarantined;
+
+        const hasMoreChunks = !result.complete && typeof result.next_offset === 'number' && result.next_offset > offset;
+        if (!hasMoreChunks) {
+            accumulated.errors.push(...result.errors);
+            return;
+        }
+
+        for (const err of result.errors) {
+            if (err !== TIME_LIMIT_EXCEEDED_ERROR) {
+                accumulated.errors.push(err);
+            }
+        }
+        if (cancellation.isCancelled()) {
+            return;
+        }
+
+        const scanned = result.scanned_candidates ?? result.next_offset!;
+        const total = result.total_candidates ?? result.next_offset!;
+        pluginScanStore.update((current) => {
+            const currentState = current ?? getState();
+            const stillGranted = new Set(currentState.grantedFolders.map((folder) => folder.path));
+            const removedFolders = availableGrantPaths.filter((folder) => !stillGranted.has(folder));
+            return {
+                ...currentState,
+                scanProgress: { scanned, total },
+                quarantined: accumulated.quarantined,
+                scannedPlugins: mergeScanChunksIntoList(
+                    currentState.scannedPlugins,
+                    accumulated.plugins,
+                    accumulated.reachedPaths,
+                    false
+                ).filter((plugin) => !removedFolders.some((folder) => isWithinFolder(plugin.path, folder))),
+            };
+        });
+        offset = result.next_offset!;
+    }
+}
+
+function applySettledScanToStore(params: {
+    currentState: PluginScanState;
+    scanPathsBeforeScan: readonly string[];
+    defaultPaths: readonly string[];
+    availableGrantPaths: readonly string[];
+    refusedPathNotice: readonly string[];
+    accumulated: ChunkAccumulation;
+    cancelled: boolean;
+}): PluginScanState {
+    const {
+        currentState,
+        scanPathsBeforeScan,
+        defaultPaths,
+        availableGrantPaths,
+        refusedPathNotice,
+        accumulated,
+        cancelled,
+    } = params;
+    const removedScanPaths = new Set(
+        scanPathsBeforeScan.filter((scan_path) => !currentState.scanPaths.includes(scan_path))
+    );
+    const scanPaths = [...new Set([...currentState.scanPaths, ...defaultPaths])].filter(
+        (scan_path) => !removedScanPaths.has(scan_path)
+    );
+    const stillGranted = new Set(currentState.grantedFolders.map((folder) => folder.path));
+    const removedFolders = availableGrantPaths.filter((folder) => !stillGranted.has(folder));
+    const scanComplete = !cancelled && accumulated.lastResult?.complete === true;
+    const notices = cancelled
+        ? [...refusedPathNotice, ...accumulated.notices, CANCELLED_NOTICE]
+        : [...refusedPathNotice, ...accumulated.notices];
+
+    return {
+        ...currentState,
+        scanPaths,
+        isScanning: false,
+        scanProgress: null,
+        errors: accumulated.errors,
+        notices,
+        quarantined: accumulated.lastResult !== null ? accumulated.quarantined : currentState.quarantined,
+        scannedPlugins: mergeScanChunksIntoList(
+            currentState.scannedPlugins,
+            accumulated.plugins,
+            accumulated.reachedPaths,
+            scanComplete
+        ).filter((plugin) => !removedFolders.some((folder) => isWithinFolder(plugin.path, folder))),
+        lastScanTime: accumulated.lastResult !== null ? Date.now() : currentState.lastScanTime,
+        scanComplete,
+    };
 }
 
 export type StartPluginScanOptions = {
@@ -66,42 +217,42 @@ export async function startPluginScan(options: StartPluginScanOptions = {}): Pro
     if (state.isScanning) {
         return;
     }
-    pluginScanStore.set({ ...state, isScanning: true, errors: [], notices: [] });
+    pluginScanStore.set({ ...state, isScanning: true, scanProgress: null, errors: [], notices: [] });
+    const cancellation = beginScanCancellation();
+    const accumulated: ChunkAccumulation = {
+        plugins: [],
+        identities: new Set(),
+        reachedPaths: [],
+        errors: [],
+        notices: [],
+        quarantined: [],
+        lastResult: null,
+        abortedReason: null,
+    };
+    let scanPathsBeforeScan: string[] = [];
+    let defaultPaths: string[] = [];
+    let availableGrantPaths: string[] = [];
+    let refusedPathNotice: string[] = [];
 
     try {
-        const defaultPaths = await getDefaultPluginPaths();
-        const scanPathsBeforeScan = getState().scanPaths;
-        // Saved paths the policy refuses are left out of the request rather
-        // than sent to fail: a path saved before the add was policy-gated
-        // comes back from the native scan as an unauthorized error on every
-        // run — red, destructive, and never fixable from the scan itself.
-        // They are named once, on the notice channel, and stay in settings
-        // for the user to remove. A query that fails aborts the scan: the
-        // partition decides what gets scanned, and guessing either way would
-        // silently skip or silently send a path.
+        defaultPaths = await getDefaultPluginPaths();
+        scanPathsBeforeScan = getState().scanPaths;
         const authorizations = await Promise.all(
             scanPathsBeforeScan.map(async (scan_path) => ({
                 path: scan_path,
                 authorized: await isScanPathAuthorized(scan_path),
             }))
         );
-        const refusedPaths = authorizations
-            .filter((authorization) => !authorization.authorized)
-            .map((authorization) => authorization.path);
-        const authorizedScanPaths = authorizations
-            .filter((authorization) => authorization.authorized)
-            .map((authorization) => authorization.path);
-        // Granted folders join the request only while the native side reports
-        // them available: an unavailable one (a removed drive) would come back
-        // as a scan error every run, and its reason is already listed in
-        // settings beside the folder. A failed query aborts, like the
-        // authorization query above.
+        const refusedPaths = authorizations.filter((item) => !item.authorized).map((item) => item.path);
+        const authorizedScanPaths = authorizations.filter((item) => item.authorized).map((item) => item.path);
+        refusedPathNotice =
+            refusedPaths.length > 0
+                ? [
+                      `Skipped ${refusedPaths.length} saved scan path(s) the app is not allowed to scan: ${refusedPaths.join(', ')}`,
+                  ]
+                : [];
         const grants = await getPluginFolderGrants();
-        const availableGrantPaths = grants
-            .filter((grant) => grant.unavailable_reason === null)
-            .map((grant) => grant.path);
-        // The store mirrors this answer so that, when the result lands, a
-        // folder missing from it was removed while the scan ran.
+        availableGrantPaths = grants.filter((grant) => grant.unavailable_reason === null).map((grant) => grant.path);
         pluginScanStore.update((current) => ({
             ...(current ?? getState()),
             grantedFolders: grants.map((grant) => ({ path: grant.path, unavailableReason: grant.unavailable_reason })),
@@ -112,89 +263,101 @@ export async function startPluginScan(options: StartPluginScanOptions = {}): Pro
             pluginScanStore.update((current) => ({
                 ...(current ?? getState()),
                 isScanning: false,
+                scanProgress: null,
                 errors: ['No plugin paths configured'],
                 notices: [],
             }));
             return;
         }
 
-        // Called with one argument by default, matching every call site
-        // before this flag existed — existing assertions on the request
-        // pin an exact argument list, and a call arity that never changes
-        // for an ordinary scan is what keeps that pin meaningful.
-        const attempt =
-            options.retryQuarantined === true ? await scanPlugins(allPaths, true) : await scanPlugins(allPaths);
-        if (!attempt.ran) {
-            // No scan ran, so there is no result to apply: everything a scan
-            // restates — the plugin list, the paths it merged, the time it
-            // finished — stays as it is, and the reason reaches the error
-            // channel the scan UI already renders.
+        await runChunkedScan(
+            allPaths,
+            options.retryQuarantined === true,
+            availableGrantPaths,
+            cancellation,
+            accumulated
+        );
+
+        if (cancellation.isCancelled()) {
+            pluginScanStore.update((current) =>
+                applySettledScanToStore({
+                    currentState: current ?? getState(),
+                    scanPathsBeforeScan,
+                    defaultPaths,
+                    availableGrantPaths,
+                    refusedPathNotice,
+                    accumulated,
+                    cancelled: true,
+                })
+            );
+            return;
+        }
+
+        if (accumulated.abortedReason !== null && accumulated.lastResult === null) {
             pluginScanStore.update((current) => ({
                 ...(current ?? getState()),
                 isScanning: false,
-                errors: [attempt.reason],
+                scanProgress: null,
+                errors: [accumulated.abortedReason!],
                 notices: [],
             }));
             return;
         }
-        const { result } = attempt;
-        const refusedPathNotice =
-            refusedPaths.length > 0
-                ? [
-                      `Skipped ${refusedPaths.length} saved scan path(s) the app is not allowed to scan: ${refusedPaths.join(', ')}`,
-                  ]
-                : [];
-        pluginScanStore.update((current) => {
-            const currentState = current ?? getState();
-            const removedScanPaths = new Set(
-                scanPathsBeforeScan.filter((scan_path) => !currentState.scanPaths.includes(scan_path))
-            );
-            const scanPaths = [...new Set([...currentState.scanPaths, ...defaultPaths])].filter(
-                (scan_path) => !removedScanPaths.has(scan_path)
-            );
-            const stillGranted = new Set(currentState.grantedFolders.map((folder) => folder.path));
-            const removedFolders = availableGrantPaths.filter((folder) => !stillGranted.has(folder));
 
-            return {
-                ...currentState,
-                scanPaths,
-                isScanning: false,
-                errors: result.errors,
-                notices: [...refusedPathNotice, ...result.notices],
-                // Registry state, not this run's own output: the native side
-                // is authoritative for what is quarantined right now, whether
-                // this scan reported errors or not.
-                quarantined: result.quarantined,
-                // A complete result is authoritative for everything installed
-                // and replaces the list. An incomplete one is authoritative
-                // only for the paths it reached, so a row under a path it
-                // never got to survives — exactly the row the native registry
-                // keeps, and the registry activation reads from is already
-                // rebuilt on that rule. A candidate that failed is reported
-                // beside the list, never in front of it — withholding the list
-                // over one error hid every other plugin the scan found (#3497).
-                // A scan that did not run or threw leaves the list alone, above
-                // and below. `lastScanTime` dates the list the store holds, so
-                // it advances with this write.
-                // A folder removed while the scan ran already dropped its
-                // rows, and the loader no longer accepts them; this result
-                // must not put them back.
-                scannedPlugins: mergeScanResultIntoList(currentState.scannedPlugins, result).filter(
-                    (plugin) => !removedFolders.some((folder) => isWithinFolder(plugin.path, folder))
-                ),
-                lastScanTime: Date.now(),
-                scanComplete: result.complete,
-            };
-        });
+        if (accumulated.abortedReason !== null) {
+            accumulated.errors.push(accumulated.abortedReason);
+        }
+
+        pluginScanStore.update((current) =>
+            applySettledScanToStore({
+                currentState: current ?? getState(),
+                scanPathsBeforeScan,
+                defaultPaths,
+                availableGrantPaths,
+                refusedPathNotice,
+                accumulated,
+                cancelled: false,
+            })
+        );
     } catch (error) {
+        if (cancellation.isCancelled()) {
+            pluginScanStore.update((current) =>
+                applySettledScanToStore({
+                    currentState: current ?? getState(),
+                    scanPathsBeforeScan,
+                    defaultPaths,
+                    availableGrantPaths,
+                    refusedPathNotice,
+                    accumulated,
+                    cancelled: true,
+                })
+            );
+            return;
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        if (accumulated.lastResult !== null) {
+            accumulated.errors.push(message);
+            pluginScanStore.update((current) =>
+                applySettledScanToStore({
+                    currentState: current ?? getState(),
+                    scanPathsBeforeScan,
+                    defaultPaths,
+                    availableGrantPaths,
+                    refusedPathNotice,
+                    accumulated,
+                    cancelled: false,
+                })
+            );
+            return;
+        }
         pluginScanStore.update((current) => ({
             ...(current ?? getState()),
             isScanning: false,
-            errors: [error instanceof Error ? error.message : String(error)],
-            // The scan produced no result, so it has nothing to say beyond the
-            // failure. Carrying the previous run's notices forward would
-            // attribute them to a scan that never reported anything.
+            scanProgress: null,
+            errors: [message],
             notices: [],
         }));
+    } finally {
+        endScanCancellation(cancellation);
     }
 }

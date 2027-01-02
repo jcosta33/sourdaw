@@ -513,10 +513,19 @@ fn persisting_does_not_resurrect_a_row_a_completed_scan_removed() {
 
 #[test]
 fn a_registry_file_with_more_rows_than_a_scan_can_produce_reads_as_absent() {
+    assert_eq!(
+        MAX_REGISTRY_ENTRIES,
+        MAX_SCAN_CANDIDATES
+            * scanner::MAX_SCANNED_BUNDLE_PLUGINS as usize
+            * SCANNED_PLUGIN_KEY_CAPACITY
+    );
+    assert!(MAX_SCAN_CANDIDATES >= 4096);
+
     let test_root = TestRegistryRoot::create("registry-row-cap");
     let plugin_path = test_root.write_plugin_file("Reverb.clap", b"clap-bytes");
+    let row_bound = 4usize;
     let mut entries = BTreeMap::new();
-    for index in 0..=MAX_REGISTRY_ENTRIES {
+    for index in 0..row_bound {
         entries.insert(
             format!("key-{index:05}"),
             PersistedPluginEntry {
@@ -529,8 +538,37 @@ fn a_registry_file_with_more_rows_than_a_scan_can_produce_reads_as_absent() {
             },
         );
     }
+    let location = test_root.root.join(REGISTRY_FILE_NAME);
     fs::write(
-        test_root.root.join(REGISTRY_FILE_NAME),
+        &location,
+        serde_json::to_vec(&PersistedScanRegistry {
+            schema_version: SCAN_REGISTRY_SCHEMA_VERSION,
+            generation: 0,
+            entries: entries.clone(),
+            quarantine: BTreeMap::new(),
+            scan_consumption: BTreeMap::new(),
+        })
+        .expect("the bounded registry should serialize"),
+    )
+    .expect("the bounded registry should be written");
+    assert!(
+        read_registry_document_within_row_bound(&location, row_bound).is_some(),
+        "a document at the exact row bound must be accepted"
+    );
+
+    entries.insert(
+        format!("key-{row_bound:05}"),
+        PersistedPluginEntry {
+            plugin: scanned_plugin(&plugin_path, &format!("key-{row_bound:05}")),
+            bundle_position: 0,
+            file_size_bytes: 10,
+            file_modified_ms: 0,
+            file_identity: None,
+            written_generation: 0,
+        },
+    );
+    fs::write(
+        &location,
         serde_json::to_vec(&PersistedScanRegistry {
             schema_version: SCAN_REGISTRY_SCHEMA_VERSION,
             generation: 0,
@@ -542,11 +580,8 @@ fn a_registry_file_with_more_rows_than_a_scan_can_produce_reads_as_absent() {
     )
     .expect("the oversized registry should be written");
 
-    let store = test_root.store();
-    store.hydrate_into(&Mutex::new(HashMap::new()), &test_root.scan_policy());
-
     assert!(
-        store.last_known_entry("key-00000").is_none(),
+        read_registry_document_within_row_bound(&location, row_bound).is_none(),
         "a document past the row cap must be read as absent, not in part"
     );
 }

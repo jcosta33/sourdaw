@@ -41,6 +41,8 @@ export type ScanProcess = {
     readonly kill: () => void;
 };
 
+export const PLUGIN_SCAN_CANCELLED_MESSAGE = 'Plugin scan cancelled';
+
 export type ScanRequest = {
     readonly paths: readonly string[];
     /**
@@ -51,6 +53,7 @@ export type ScanRequest = {
      * record.
      */
     readonly retryQuarantined?: boolean;
+    readonly startOffset?: number;
 };
 
 export type ForkScanProcess = () => ScanProcess;
@@ -73,6 +76,8 @@ export const SCAN_TIMEOUT_MS = 120_000;
 
 export type ScanSupervisor = {
     readonly scan: (request: ScanRequest) => Promise<unknown>;
+    /** Cancel any active worker, rejecting its pending scan as cancelled. */
+    readonly cancel: () => boolean;
     /** Whether a worker is currently alive. */
     readonly isRunning: () => boolean;
     /**
@@ -106,8 +111,9 @@ export const createScanSupervisor = ({
     timers,
 }: CreateScanSupervisorInput): ScanSupervisor => {
     let worker: ScanProcess | undefined;
+    let cancelActive: (() => void) | undefined;
 
-    const scan = async ({ paths, retryQuarantined }: ScanRequest): Promise<unknown> => {
+    const scan = async ({ paths, retryQuarantined, startOffset }: ScanRequest): Promise<unknown> => {
         if (worker !== undefined) {
             throw new Error('A plugin scan is already running');
         }
@@ -127,6 +133,7 @@ export const createScanSupervisor = ({
                 // scan from its own `.then` finds the slot free.
                 if (worker === current) {
                     worker = undefined;
+                    cancelActive = undefined;
                 }
                 settle();
             };
@@ -135,6 +142,11 @@ export const createScanSupervisor = ({
                 current.kill();
                 finish(() => reject(new Error('The plugin scan worker timed out')));
             }, timeoutMs);
+
+            cancelActive = () => {
+                current.kill();
+                finish(() => reject(new Error(PLUGIN_SCAN_CANCELLED_MESSAGE)));
+            };
 
             current.onMessage((message) => {
                 const parsed = asWorkerMessage(message);
@@ -161,16 +173,33 @@ export const createScanSupervisor = ({
             // rather than dropping it the way `JSON.stringify` would, and the
             // worker's parser refuses a present-but-wrong-typed field along
             // with the rest of the message.
-            current.postMessage(retryQuarantined === undefined ? { paths } : { paths, retryQuarantined });
+            const payload: {
+                readonly paths: readonly string[];
+                readonly retryQuarantined?: boolean;
+                readonly startOffset?: number;
+            } = {
+                paths,
+                ...(retryQuarantined === undefined ? {} : { retryQuarantined }),
+                ...(startOffset === undefined ? {} : { startOffset }),
+            };
+            current.postMessage(payload);
         });
     };
 
     return {
         scan,
+        cancel: () => {
+            if (cancelActive === undefined) {
+                return false;
+            }
+            cancelActive();
+            return true;
+        },
         isRunning: () => worker !== undefined,
         dispose: () => {
             worker?.kill();
             worker = undefined;
+            cancelActive = undefined;
         },
     };
 };

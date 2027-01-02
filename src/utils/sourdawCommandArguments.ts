@@ -93,7 +93,7 @@ export const SOURDAW_COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> =
     ['render_graph_offline', ['batch', 'frames', 'sample_rate', 'render_id', 'prints_compensation_head']],
     ['retire_native_engine', []],
     ['revoke_plugin_folder_grant', ['path']],
-    ['scan_plugins', ['paths', 'retry_quarantined']],
+    ['scan_plugins', ['paths', 'retry_quarantined', 'start_offset']],
     ['seal_export_file', ['token']],
     ['send_push_midi', ['bytes']],
     ['set_crumbs_mode', ['instance_id', 'mode']],

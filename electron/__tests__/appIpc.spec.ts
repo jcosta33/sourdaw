@@ -109,6 +109,7 @@ describe('the scan command', () => {
 
     const supervisorSpy = (scan: ScanSupervisor['scan']): ScanSupervisor => ({
         scan,
+        cancel: () => false,
         isRunning: () => false,
         dispose: () => undefined,
     });

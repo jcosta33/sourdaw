@@ -25,6 +25,7 @@ import {
     PATHS_JOIN_CHANNEL,
     PATHS_SAMPLES_BASE_CHANNEL,
     PLUGIN_FOLDER_ADD_CHANNEL,
+    PLUGIN_SCAN_CANCEL_CHANNEL,
     SYSTEM_GPU_MEMORY_BUDGET_CHANNEL,
     SYSTEM_TOTAL_MEMORY_CHANNEL,
     STREAM_CHANNEL,
@@ -433,6 +434,16 @@ export const createSourdawBridge = (
         pluginFolders: {
             // No arguments cross: main grants only the folder its own picker returns.
             add: async () => toPluginFolderAddResult(await ipc.invoke(PLUGIN_FOLDER_ADD_CHANNEL)),
+        },
+
+        pluginScan: {
+            cancel: async () => {
+                const result = await ipc.invoke(PLUGIN_SCAN_CANCEL_CHANNEL);
+                if (typeof result !== 'boolean') {
+                    throw new TypeError('pluginScan.cancel returned a non-boolean payload');
+                }
+                return result;
+            },
         },
 
         paths: {

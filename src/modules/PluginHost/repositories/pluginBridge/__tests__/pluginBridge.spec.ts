@@ -1,8 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { isDesktopRuntime, desktopAddPluginFolder, desktopInvoke, desktopListen } from '#/utils/desktopBridge';
+import {
+    isDesktopRuntime,
+    desktopAddPluginFolder,
+    desktopCancelPluginScan,
+    desktopInvoke,
+    desktopListen,
+} from '#/utils/desktopBridge';
 
 import { addPluginFolder } from '../addPluginFolder';
+import { cancelPluginScan } from '../cancelPluginScan';
 import { getPluginFolderGrants } from '../getPluginFolderGrants';
 import { isScanPathAuthorized } from '../isScanPathAuthorized';
 import { loadPlugin } from '../loadPlugin';
@@ -19,6 +26,7 @@ vi.mock('#/utils/desktopBridge', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/utils/desktopBridge')>()),
     isDesktopRuntime: vi.fn(),
     desktopAddPluginFolder: vi.fn(),
+    desktopCancelPluginScan: vi.fn(),
     desktopInvoke: vi.fn(),
     desktopListen: vi.fn(),
 }));
@@ -150,6 +158,28 @@ describe('pluginBridge repository', () => {
             vi.mocked(desktopInvoke).mockResolvedValue({ plugins: [], errors: [], scan_duration_ms: 10 });
             await scanPlugins(['/path'], true);
             expect(desktopInvoke).toHaveBeenCalledWith('scan_plugins', { paths: ['/path'], retryQuarantined: true });
+        });
+
+        it('forwards startOffset when provided', async () => {
+            vi.mocked(isDesktopRuntime).mockReturnValue(true);
+            vi.mocked(desktopInvoke).mockResolvedValue({ plugins: [], errors: [], scan_duration_ms: 10 });
+            await scanPlugins(['/path'], false, 64);
+            expect(desktopInvoke).toHaveBeenCalledWith('scan_plugins', { paths: ['/path'], startOffset: 64 });
+        });
+    });
+
+    describe('cancelPluginScan', () => {
+        it('returns false outside desktop runtime', async () => {
+            vi.mocked(isDesktopRuntime).mockReturnValue(false);
+            await expect(cancelPluginScan()).resolves.toBe(false);
+            expect(desktopCancelPluginScan).not.toHaveBeenCalled();
+        });
+
+        it('delegates to desktopCancelPluginScan on desktop runtime', async () => {
+            vi.mocked(isDesktopRuntime).mockReturnValue(true);
+            vi.mocked(desktopCancelPluginScan).mockResolvedValue(true);
+            await expect(cancelPluginScan()).resolves.toBe(true);
+            expect(desktopCancelPluginScan).toHaveBeenCalledTimes(1);
         });
     });
 
