@@ -215,6 +215,7 @@ pub(in crate::commands::graph) fn render_offline_batch(
         OfflineRenderHead::EngineFrameZero,
         sample_rate,
         None,
+        &[],
         &InFlightRender::uncancellable(),
     )
     .map_err(|refusal| refusal.to_string())?;
@@ -388,6 +389,7 @@ pub(crate) async fn render_graph_offline_with(
         head,
         sample_rate as f32,
         Some(&plugins),
+        hosted.offline_vst3_detectors(),
         &render,
     )?;
     drop(plugins);

@@ -40,6 +40,7 @@ fn fader_parity_maps_gestures_to_stereo_pcm_at_each_rate() {
                 OfflineRenderHead::EngineFrameZero,
                 rate as f32,
                 None,
+                &[],
                 &InFlightRender::uncancellable(),
             )
             .expect("mapped live command renders through the scheduler");

@@ -1,5 +1,5 @@
 use super::super::detector::{DetectorEndpointPort, DetectorTarget};
-use super::super::device::{HostedBindingLaw, HostedInstances};
+use super::super::device::{HostedBindingLaw, HostedInstances, OfflineVst3DetectorRequest};
 use super::super::registry::{AdmittedDetectorRoute, DeviceOrigin, GraphRegistry};
 use super::super::wire::{
     ClapDetectorTargetPayload, DetectorChannelPayload, GraphCommandPayload,
@@ -150,17 +150,30 @@ pub(in crate::commands::graph) fn connect_vst3_detector(
     source_channel: &DetectorChannelPayload,
     target: &Vst3DetectorTargetPayload,
 ) -> Result<(), GraphRefusal> {
-    if hosted.law == HostedBindingLaw::Offline {
+    if hosted.law == HostedBindingLaw::Offline && target.project_endpoint.is_none() {
         return Err(GraphRefusal::DetectorOfflineVst3);
     }
+    let resolved = hosted.vst3_detector_target(target, registry)?;
     connect_detector(
         source_strip_id,
         *source_channel,
-        hosted.vst3_detector_target(target, registry)?,
+        resolved.clone(),
         registry,
         hosted,
         ops,
-    )
+    )?;
+    if hosted.law == HostedBindingLaw::Offline {
+        if let (Some(project), DetectorEndpointPort::Vst3Project(port_name)) =
+            (&target.project_endpoint, resolved.port)
+        {
+            hosted.record_offline_vst3_detector(OfflineVst3DetectorRequest {
+                effect_id: resolved.engine_plugin_id,
+                descriptor_id: project.descriptor_id.clone(),
+                port_name,
+            });
+        }
+    }
+    Ok(())
 }
 
 pub(in crate::commands::graph) fn disconnect_clap_detector(
@@ -183,7 +196,7 @@ pub(in crate::commands::graph) fn disconnect_vst3_detector(
     ops: &mut Vec<GraphCommand>,
     target: &Vst3DetectorTargetPayload,
 ) -> Result<(), GraphRefusal> {
-    if hosted.law == HostedBindingLaw::Offline {
+    if hosted.law == HostedBindingLaw::Offline && target.project_endpoint.is_none() {
         return Err(GraphRefusal::DetectorOfflineVst3);
     }
     let saved_route = target.project_endpoint.is_some();

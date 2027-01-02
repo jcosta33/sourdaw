@@ -90,6 +90,13 @@ pub(in crate::commands::graph) enum HostedBindingLaw {
     Offline,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OfflineVst3DetectorRequest {
+    pub(crate) effect_id: usize,
+    pub(crate) descriptor_id: String,
+    pub(crate) port_name: String,
+}
+
 /// The hosted plugin instances a batch's devices may bind to, under one
 /// [`HostedBindingLaw`], and — offline — the ones the batch bound.
 ///
@@ -102,6 +109,7 @@ pub(crate) struct HostedInstances {
     pub(in crate::commands::graph) law: HostedBindingLaw,
     pub(in crate::commands::graph) instances: HashMap<String, HostedInstance>,
     project_detector_effect: Option<ProjectDetectorEffect>,
+    offline_vst3_detectors: Vec<OfflineVst3DetectorRequest>,
     pub(in crate::commands::graph) engine_incarnation: Option<String>,
     /// Instance id → the first device that bound it. Offline only.
     pub(in crate::commands::graph) bound: BTreeMap<String, String>,
@@ -122,6 +130,8 @@ struct ProjectDetectorEffect {
 pub(in crate::commands::graph) struct HostedInstance {
     pub(in crate::commands::graph) device: EngineOwnedDevice,
     pub(in crate::commands::graph) plugin_name: String,
+    pub(in crate::commands::graph) format: String,
+    pub(in crate::commands::graph) descriptor_id: String,
     pub(in crate::commands::graph) touch_generation: Option<u64>,
     pub(in crate::commands::graph) touch_parameters: Vec<u32>,
     /// Weak, so the snapshot never keeps a runtime alive or becomes the one
@@ -178,6 +188,8 @@ impl HostedInstances {
                         HostedInstance {
                             device,
                             plugin_name: String::new(),
+                            format: String::new(),
+                            descriptor_id: String::new(),
                             touch_generation: None,
                             touch_parameters: Vec::new(),
                             live_runtime: Weak::new(),
@@ -188,6 +200,7 @@ impl HostedInstances {
             engine_incarnation: None,
             bound: BTreeMap::new(),
             project_detector_effect: None,
+            offline_vst3_detectors: Vec::new(),
         }
     }
 
@@ -210,6 +223,8 @@ impl HostedInstances {
                                 chain_kind: instance.chain_kind,
                             },
                             plugin_name: instance.name.clone(),
+                            format: instance.load_resolution.entry.format.clone(),
+                            descriptor_id: instance.load_resolution.entry.descriptor_id.clone(),
                             touch_generation: (instance.load_resolution.entry.format == "vst3")
                                 .then(|| instance.runtime.parameter_event_generation()),
                             touch_parameters: instance
@@ -227,7 +242,21 @@ impl HostedInstances {
                 .collect(),
             bound: BTreeMap::new(),
             project_detector_effect: None,
+            offline_vst3_detectors: Vec::new(),
         }
+    }
+
+    pub(in crate::commands::graph) fn record_offline_vst3_detector(
+        &mut self,
+        request: OfflineVst3DetectorRequest,
+    ) {
+        self.offline_vst3_detectors.push(request);
+    }
+
+    pub(in crate::commands::graph) fn offline_vst3_detectors(
+        &self,
+    ) -> &[OfflineVst3DetectorRequest] {
+        &self.offline_vst3_detectors
     }
 
     /// Set the expected identity for a standalone saved-route detector edit.
@@ -298,15 +327,35 @@ impl HostedInstances {
                 if device.strip_id() != project.track_id.as_str() {
                     return Err(GraphRefusal::DetectorStale);
                 }
-                let effect = self
-                    .project_detector_effect
-                    .as_ref()
-                    .filter(|effect| effect.format == "vst3")
-                    .ok_or(GraphRefusal::DetectorStale)?;
-                (
-                    effect.engine_plugin_id,
-                    DetectorEndpointPort::Vst3Project(project.port_name.clone()),
-                )
+                match self.law {
+                    HostedBindingLaw::Engine => {
+                        let effect = self
+                            .project_detector_effect
+                            .as_ref()
+                            .filter(|effect| effect.format == "vst3")
+                            .ok_or(GraphRefusal::DetectorStale)?;
+                        (
+                            effect.engine_plugin_id,
+                            DetectorEndpointPort::Vst3Project(project.port_name.clone()),
+                        )
+                    }
+                    HostedBindingLaw::Offline => {
+                        let instance = self
+                            .instances
+                            .get(&target.instance_id)
+                            .ok_or(GraphRefusal::DetectorEndpoint)?;
+                        if instance.format != "vst3"
+                            || project.descriptor_id.is_empty()
+                            || instance.descriptor_id != project.descriptor_id
+                        {
+                            return Err(GraphRefusal::DetectorStale);
+                        }
+                        (
+                            instance.device.engine_plugin_id,
+                            DetectorEndpointPort::Vst3Project(project.port_name.clone()),
+                        )
+                    }
+                }
             }
             _ => return Err(GraphRefusal::DetectorStale),
         };
@@ -371,21 +420,44 @@ impl HostedInstances {
             DetectorEndpointPort::Vst3(identity) => Ok(DetectorPort::Vst3 {
                 token: identity.token(),
             }),
-            DetectorEndpointPort::Vst3Project(_) => runtime
-                .try_with_control(Duration::from_millis(20), |plugin| {
-                    let Some(effect) = self
-                        .project_detector_effect
-                        .as_ref()
-                        .filter(|effect| effect.format == "vst3")
-                    else {
-                        return Err(GraphRefusal::DetectorStale);
-                    };
-                    if plugin.vst3_descriptor_id() != Some(effect.descriptor_id.as_str()) {
-                        return Err(GraphRefusal::DetectorStale);
-                    }
-                    Ok(DetectorPort::Vst3 { token: 0 })
-                })
-                .map_err(detector_control_refusal),
+            DetectorEndpointPort::Vst3Project(port_name) => match self.law {
+                HostedBindingLaw::Engine => runtime
+                    .try_with_control(Duration::from_millis(20), |plugin| {
+                        let Some(effect) = self
+                            .project_detector_effect
+                            .as_ref()
+                            .filter(|effect| effect.format == "vst3")
+                        else {
+                            return Err(GraphRefusal::DetectorStale);
+                        };
+                        if plugin.vst3_descriptor_id() != Some(effect.descriptor_id.as_str()) {
+                            return Err(GraphRefusal::DetectorStale);
+                        }
+                        Ok(DetectorPort::Vst3 { token: 0 })
+                    })
+                    .map_err(detector_control_refusal),
+                HostedBindingLaw::Offline => {
+                    let instance = self
+                        .instances
+                        .get(&target.instance_id)
+                        .ok_or(GraphRefusal::DetectorEndpoint)?;
+                    runtime
+                        .try_with_control(Duration::from_millis(20), |plugin| {
+                            if plugin.vst3_descriptor_id() != Some(instance.descriptor_id.as_str())
+                            {
+                                return Err(GraphRefusal::DetectorStale);
+                            }
+                            if plugin
+                                .resolve_vst3_detector_input_by_name(port_name)
+                                .is_none()
+                            {
+                                return Err(GraphRefusal::DetectorPort);
+                            }
+                            Ok(DetectorPort::Vst3 { token: 0 })
+                        })
+                        .map_err(detector_control_refusal)
+                }
+            },
         }
     }
 

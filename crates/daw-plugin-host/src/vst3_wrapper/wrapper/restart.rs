@@ -225,7 +225,8 @@ impl super::Vst3Wrapper {
         self.activated
             && !self.is_instrument
             && self.layout_refusal.is_none()
-            && self.process_mode == ProcessModes_::kRealtime as int32
+            && (self.process_mode == ProcessModes_::kRealtime as int32
+                || self.process_mode == ProcessModes_::kOffline as int32)
             && !self.instance.host.state.component_restart_pending()
             && self
                 .input_programme
