@@ -750,7 +750,7 @@ describe('Gluten Amount survives save and reopen', () => {
             saved: { amount: 80, threshold: -12, ratio: 3 },
             away: 90,
             back: 80,
-            final: [80, -33, 2 + 6 * 0.8],
+            final: [80, -33, 6.8],
             first: [90, -36.5, 2 + 6 * 0.9],
         },
         {
