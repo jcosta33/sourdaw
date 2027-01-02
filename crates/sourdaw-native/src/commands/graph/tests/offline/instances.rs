@@ -199,7 +199,7 @@ async fn native_timeline_residency_fifty_mapped_clips_keep_one_allocation_until_
         OfflineRenderHead::EngineFrameZero,
         48000.0,
         None,
-        &[],
+        None,
         &InFlightRender::uncancellable(),
     )
     .unwrap();

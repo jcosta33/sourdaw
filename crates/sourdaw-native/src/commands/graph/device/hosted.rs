@@ -109,7 +109,7 @@ pub(crate) struct HostedInstances {
     pub(in crate::commands::graph) law: HostedBindingLaw,
     pub(in crate::commands::graph) instances: HashMap<String, HostedInstance>,
     project_detector_effect: Option<ProjectDetectorEffect>,
-    offline_vst3_detectors: Vec<OfflineVst3DetectorRequest>,
+    offline_vst3_detector: Option<OfflineVst3DetectorRequest>,
     pub(in crate::commands::graph) engine_incarnation: Option<String>,
     /// Instance id → the first device that bound it. Offline only.
     pub(in crate::commands::graph) bound: BTreeMap<String, String>,
@@ -200,7 +200,7 @@ impl HostedInstances {
             engine_incarnation: None,
             bound: BTreeMap::new(),
             project_detector_effect: None,
-            offline_vst3_detectors: Vec::new(),
+            offline_vst3_detector: None,
         }
     }
 
@@ -242,21 +242,30 @@ impl HostedInstances {
                 .collect(),
             bound: BTreeMap::new(),
             project_detector_effect: None,
-            offline_vst3_detectors: Vec::new(),
+            offline_vst3_detector: None,
         }
     }
 
-    pub(in crate::commands::graph) fn record_offline_vst3_detector(
+    pub(in crate::commands::graph) fn set_offline_vst3_detector(
         &mut self,
-        request: OfflineVst3DetectorRequest,
+        request: Option<OfflineVst3DetectorRequest>,
     ) {
-        self.offline_vst3_detectors.push(request);
+        self.offline_vst3_detector = request;
     }
 
-    pub(in crate::commands::graph) fn offline_vst3_detectors(
+    pub(in crate::commands::graph) fn offline_vst3_detector(
         &self,
-    ) -> &[OfflineVst3DetectorRequest] {
-        &self.offline_vst3_detectors
+    ) -> Option<&OfflineVst3DetectorRequest> {
+        self.offline_vst3_detector.as_ref()
+    }
+
+    pub(in crate::commands::graph) fn instance_descriptor_id(
+        &self,
+        instance_id: &str,
+    ) -> Option<&str> {
+        self.instances
+            .get(instance_id)
+            .map(|instance| instance.descriptor_id.as_str())
     }
 
     /// Set the expected identity for a standalone saved-route detector edit.

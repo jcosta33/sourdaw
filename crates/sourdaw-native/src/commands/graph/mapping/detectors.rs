@@ -1,5 +1,5 @@
 use super::super::detector::{DetectorEndpointPort, DetectorTarget};
-use super::super::device::{HostedBindingLaw, HostedInstances, OfflineVst3DetectorRequest};
+use super::super::device::{HostedBindingLaw, HostedInstances};
 use super::super::registry::{AdmittedDetectorRoute, DeviceOrigin, GraphRegistry};
 use super::super::wire::{
     ClapDetectorTargetPayload, DetectorChannelPayload, GraphCommandPayload,
@@ -153,27 +153,14 @@ pub(in crate::commands::graph) fn connect_vst3_detector(
     if hosted.law == HostedBindingLaw::Offline && target.project_endpoint.is_none() {
         return Err(GraphRefusal::DetectorOfflineVst3);
     }
-    let resolved = hosted.vst3_detector_target(target, registry)?;
     connect_detector(
         source_strip_id,
         *source_channel,
-        resolved.clone(),
+        hosted.vst3_detector_target(target, registry)?,
         registry,
         hosted,
         ops,
-    )?;
-    if hosted.law == HostedBindingLaw::Offline {
-        if let (Some(project), DetectorEndpointPort::Vst3Project(port_name)) =
-            (&target.project_endpoint, resolved.port)
-        {
-            hosted.record_offline_vst3_detector(OfflineVst3DetectorRequest {
-                effect_id: resolved.engine_plugin_id,
-                descriptor_id: project.descriptor_id.clone(),
-                port_name,
-            });
-        }
-    }
-    Ok(())
+    )
 }
 
 pub(in crate::commands::graph) fn disconnect_clap_detector(

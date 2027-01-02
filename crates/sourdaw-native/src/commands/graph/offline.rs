@@ -1,4 +1,8 @@
-use super::device::{native_grinder_inputs, AttachedCrumbs, HostedBindingLaw, HostedInstances};
+use super::detector::DetectorEndpointPort;
+use super::device::{
+    native_grinder_inputs, AttachedCrumbs, HostedBindingLaw, HostedInstances,
+    OfflineVst3DetectorRequest,
+};
 use super::mapping::{grand_boule_preview_addresses, map_batch, parse_batch};
 use super::registry::GraphRegistry;
 use super::wire::{GraphBatchPayload, GraphCommandPayload};
@@ -96,6 +100,38 @@ pub(in crate::commands::graph) fn map_offline_batch(
     )?
     .ops;
     size_offline_note_stores(&mut ops)?;
+    match registry.detector_route() {
+        None => {
+            ops.retain(|op| !matches!(op, GraphCommand::SetDetectorRoute(_)));
+            hosted.set_offline_vst3_detector(None);
+        }
+        Some(admitted) => {
+            let final_route_index = ops
+                .iter()
+                .rposition(|op| matches!(op, GraphCommand::SetDetectorRoute(Some(_))));
+            let mut index = 0usize;
+            ops.retain(|op| {
+                let keep = !matches!(op, GraphCommand::SetDetectorRoute(_))
+                    || Some(index) == final_route_index;
+                index += 1;
+                keep
+            });
+            if let DetectorEndpointPort::Vst3Project(port_name) = &admitted.target().port {
+                let descriptor_id = hosted
+                    .instance_descriptor_id(&admitted.target().instance_id)
+                    .map(str::to_owned);
+                hosted.set_offline_vst3_detector(descriptor_id.map(|descriptor_id| {
+                    OfflineVst3DetectorRequest {
+                        effect_id: admitted.target().engine_plugin_id,
+                        descriptor_id,
+                        port_name: port_name.clone(),
+                    }
+                }));
+            } else {
+                hosted.set_offline_vst3_detector(None);
+            }
+        }
+    }
     Ok(ops)
 }
 
@@ -215,7 +251,7 @@ pub(in crate::commands::graph) fn render_offline_batch(
         OfflineRenderHead::EngineFrameZero,
         sample_rate,
         None,
-        &[],
+        None,
         &InFlightRender::uncancellable(),
     )
     .map_err(|refusal| refusal.to_string())?;
@@ -389,7 +425,7 @@ pub(crate) async fn render_graph_offline_with(
         head,
         sample_rate as f32,
         Some(&plugins),
-        hosted.offline_vst3_detectors(),
+        hosted.offline_vst3_detector(),
         &render,
     )?;
     drop(plugins);

@@ -27,10 +27,10 @@ pub(in crate::commands::graph) fn render_offline_ops(
     head: OfflineRenderHead,
     sample_rate: f32,
     plugins: Option<&OfflinePluginInstances>,
-    vst3_detectors: &[OfflineVst3DetectorRequest],
+    vst3_detector: Option<&OfflineVst3DetectorRequest>,
     render: &InFlightRender,
 ) -> Result<(Vec<f32>, Vec<f32>), GraphRefusal> {
-    let mut renderer = build_offline_renderer(ops, sample_rate, plugins, vst3_detectors)?;
+    let mut renderer = build_offline_renderer(ops, sample_rate, plugins, vst3_detector)?;
     let head_frames = settle_offline_head(&mut renderer, head);
     let rendered_frames = frames + head_frames;
     if rendered_frames > MAX_OFFLINE_RENDER_FRAMES {
@@ -64,7 +64,7 @@ pub(in crate::commands::graph) fn build_offline_renderer(
     ops: Vec<GraphCommand>,
     sample_rate: f32,
     plugins: Option<&OfflinePluginInstances>,
-    vst3_detectors: &[OfflineVst3DetectorRequest],
+    vst3_detector: Option<&OfflineVst3DetectorRequest>,
 ) -> Result<OfflineRenderer, GraphRefusal> {
     let plugin_commands = plugins.map_or(0, OfflinePluginInstances::command_count);
     // A render is playback by construction: the transport rolls from frame 0
@@ -84,8 +84,7 @@ pub(in crate::commands::graph) fn build_offline_renderer(
             .register(&mut renderer, &scheduled_note_events(&ops))
             .map_err(GraphRefusal::OfflineRender)?;
     }
-    let mut pending_vst3_detectors: Vec<&OfflineVst3DetectorRequest> =
-        vst3_detectors.iter().collect();
+    let mut pending_vst3_detector = vst3_detector;
     for mut op in ops {
         if let GraphCommand::SetDetectorRoute(Some(route)) = &mut op {
             match &mut route.port {
@@ -101,11 +100,10 @@ pub(in crate::commands::graph) fn build_offline_renderer(
                     *channel = binding.channel;
                 }
                 DetectorPort::Vst3 { token } => {
-                    let index = pending_vst3_detectors
-                        .iter()
-                        .position(|request| request.effect_id == route.effect_id)
+                    let request = pending_vst3_detector
+                        .take()
+                        .filter(|request| request.effect_id == route.effect_id)
                         .ok_or(GraphRefusal::DetectorOfflineVst3)?;
-                    let request = pending_vst3_detectors.remove(index);
                     let DetectorPort::Vst3 { token: prepared } = plugins
                         .ok_or(GraphRefusal::DetectorOfflinePort)?
                         .prepare_vst3_detector(

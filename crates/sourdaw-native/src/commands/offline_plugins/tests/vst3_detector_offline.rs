@@ -313,7 +313,7 @@ fn native_vst3_saved_detector_renders_offline_matching_live_with_unequal_latency
     assert_detector_callback_pcm::<BLOCK>(&mut fixture.output, &expected_raw_wet);
 
     let mut offline_wet = arrangement.clone();
-    offline_wet.push(connect_cmd);
+    offline_wet.push(connect_cmd.clone());
     let render_offline = |commands: Vec<Value>, head: OfflineRenderHead| {
         block_on_test(render_graph_offline_with(
             fixture.with_lease(commands),
@@ -370,8 +370,23 @@ fn native_vst3_saved_detector_renders_offline_matching_live_with_unequal_latency
 
     let expected_trimmed_dry =
         expected_unequal_latency_pcm(&programme, &key, FRAMES, LATENCY_FRAMES, false);
-    let dry_bytes = render_offline(arrangement, OfflineRenderHead::MasterCompensationTrimmed);
+    let dry_bytes = render_offline(arrangement.clone(), OfflineRenderHead::MasterCompensationTrimmed);
     assert_stereo_bytes_equal(&dry_bytes, &expected_trimmed_dry, "offline trimmed dry");
+
+    let mut superseded = arrangement;
+    superseded.push(connect_cmd);
+    superseded.push(json!({
+        "kind": "disconnect-vst3-detector",
+        "target": {
+            "deviceId": "d-fx", "instanceId": INSTANCE, "engineIncarnation": incarnation,
+            "projectEndpoint": {
+                "trackId": "programme", "descriptorId": fixture.descriptor,
+                "portName": "Key B", "stoppedFence": setup_fence,
+            },
+        },
+    }));
+    let superseded_bytes = render_offline(superseded, OfflineRenderHead::MasterCompensationTrimmed);
+    assert_stereo_bytes_equal(&superseded_bytes, &expected_trimmed_dry, "offline superseded dry");
 
     fixture.teardown(Some(echo_hosted));
 }

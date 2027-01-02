@@ -484,7 +484,7 @@ fn an_initially_solo_gated_return_is_silent_from_engine_frame_zero() {
             FRAMES,
             OfflineRenderHead::EngineFrameZero,
             RATE,
-            None, &[],
+            None, None,
             &InFlightRender::uncancellable(),
         )
         .unwrap_or_else(|refusal| panic!("{name} must render offline: {refusal}"));

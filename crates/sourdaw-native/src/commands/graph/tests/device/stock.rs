@@ -180,7 +180,7 @@ fn stock_gain_applies_default_saved_immediate_and_stamped_db_values_offline() {
             OfflineRenderHead::EngineFrameZero,
             RATE,
             None,
-            &[],
+            None,
             &InFlightRender::uncancellable(),
         )
         .unwrap();
@@ -253,7 +253,7 @@ fn stock_eq_clamps_saved_immediate_and_stamped_values_before_narrowing() {
             OfflineRenderHead::EngineFrameZero,
             48_000.0,
             None,
-            &[],
+            None,
             &InFlightRender::uncancellable(),
         )
         .unwrap();

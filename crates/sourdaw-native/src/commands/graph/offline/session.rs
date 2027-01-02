@@ -118,7 +118,7 @@ pub(crate) async fn begin_graph_offline_with(
         ops,
         sample_rate as f32,
         Some(&plugins),
-        hosted.offline_vst3_detectors(),
+        hosted.offline_vst3_detector(),
     )?;
     let head_frames = settle_offline_head(&mut renderer, head);
     // The session may have been cancelled, or its renderer replaced, while it
