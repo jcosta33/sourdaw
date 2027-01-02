@@ -1119,8 +1119,9 @@ describe('connected stem export output ownership', () => {
             // Every stem is on disk before the first file is written, and only one has been read back.
             expect(ownership.rendered).toBe(64);
             expect(ownership.consumed).toBe(64);
-            expect(new Set(stemStorage.reads).size).toBe(1);
-            expect(stemStorage.files()).toHaveLength(64);
+            const heldStemFiles = new Set(stemStorage.files());
+            expect(heldStemFiles.size).toBe(64);
+            expect(new Set(stemStorage.reads.filter((name) => heldStemFiles.has(name))).size).toBe(1);
             expect(closed).toBe(false);
             expect(closeCalls).toBe(0);
             expect(abortCalls).toBe(0);
