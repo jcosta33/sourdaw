@@ -103,7 +103,7 @@ async function routeOfflineStrips(
             trackStripIds: trackStripsById,
         });
 
-        const allowedSends = plan.sendAudition?.allowedSendBusIdsByTrackId.get(track.id);
+        const allowedSends = plan.sendAudition.allowedSendBusIdsByTrackId.get(track.id);
         const routingResult = await backend.apply({
             schemaVersion: 1,
             commands: [
@@ -111,17 +111,21 @@ async function routeOfflineStrips(
                 ...track.sends
                     .filter((send) => !disabledSinkIds.has(send.busId))
                     .map((send): AudioGraphCommand => {
-                        const command: AudioGraphCommand = {
-                            kind: 'add-send',
+                        let tap: 'pre-fader' | 'post-fader' = 'post-fader';
+                        if (send.preFader) {
+                            tap = 'pre-fader';
+                        }
+                        const base = {
+                            kind: 'add-send' as const,
                             trackId: track.id,
                             busId: send.busId,
-                            tap: send.preFader ? 'pre-fader' : 'post-fader',
+                            tap,
                             level: send.level,
                         };
                         if (allowedSends && !allowedSends.has(send.busId)) {
-                            command.soloGated = true;
+                            return { ...base, soloGated: true };
                         }
-                        return command;
+                        return base;
                     }),
             ],
         });
@@ -229,7 +233,7 @@ function insertAdjustmentBusChains({
     const sum = offlineDeterministicSum(offlineCtx);
     let warnedMovingDsp = false;
     for (const track of plan.allRenderableTracks) {
-        if (plan.sendAudition?.directOutputMutedTrackIds.has(track.id)) {
+        if (plan.sendAudition.directOutputMutedTrackIds.has(track.id)) {
             continue;
         }
         const strip = trackStripsById.get(track.id);

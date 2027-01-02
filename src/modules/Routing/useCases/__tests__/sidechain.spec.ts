@@ -255,7 +255,7 @@ describe('sidechain use cases', () => {
         };
         mockStoreValue.value = { routes: [oldRoute] };
 
-        setSidechainRoutes([newRoute] as unknown as Parameters<typeof setSidechainRoutes>[0]);
+        setSidechainRoutes([newRoute]);
 
         expect(mocks.unwireSidechainRoute).toHaveBeenCalledWith('a', 'devA');
         expect(mocks.storeSet).toHaveBeenCalledWith({ routes: [newRoute] });
@@ -274,7 +274,7 @@ describe('sidechain use cases', () => {
             tap: 'pre-fader' as const,
         };
 
-        setSidechainRoutes([newRoute] as unknown as Parameters<typeof setSidechainRoutes>[0]);
+        setSidechainRoutes([newRoute]);
 
         expect(mocks.unwireSidechainRoute).not.toHaveBeenCalled();
         expect(mocks.storeSet).toHaveBeenCalledWith({ routes: [newRoute] });

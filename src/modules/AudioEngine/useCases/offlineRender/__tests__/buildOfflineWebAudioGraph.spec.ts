@@ -134,6 +134,7 @@ function context() {
     return {
         currentTime: 0,
         createGain: () => ({ ...node(), gain: param(1) }),
+        createDelay: () => ({ ...node(), delayTime: param(0) }),
         createStereoPanner: () => ({ ...node(), pan: param(0) }),
         createBiquadFilter: vi.fn(() => ({
             ...node(),

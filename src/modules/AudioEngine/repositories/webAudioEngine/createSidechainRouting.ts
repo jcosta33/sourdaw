@@ -202,8 +202,9 @@ function applyRoute(state: SidechainState, route: SidechainRoute): boolean {
     const endpoint = resolveRouteEndpoint(state, route);
     if (
         endpoint.state === 'ready' &&
-        previous?.sourceNode === endpoint.sourceNode &&
-        previous?.targetNode === endpoint.targetNode
+        previous &&
+        previous.sourceNode === endpoint.sourceNode &&
+        previous.targetNode === endpoint.targetNode
     ) {
         pendingRoutes.delete(key);
         return false;

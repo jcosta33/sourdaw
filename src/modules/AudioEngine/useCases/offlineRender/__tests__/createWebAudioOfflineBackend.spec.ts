@@ -928,7 +928,7 @@ describe('web offline backend solo audition directOutputMuted and gated sends', 
                 },
                 {
                     kind: 'create-bus-strip',
-                    trackId: 'unsoloed-bus',
+                    busId: 'unsoloed-bus',
                     name: 'Unsoloed Bus',
                     state: REST,
                     devices: [],

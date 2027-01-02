@@ -499,7 +499,6 @@ describe('native live send-audition solo wiring', () => {
             { kind: 'add-send', trackId: 'kick', busId: 'room', tap: 'post-fader', level: 0.4, soloGated: true },
         ]);
 
-        const installedSends = sends as AudioGraphAddSendCommand[];
         prepared.backend.dispose();
 
         const { backend, batches } = makeRecordingBackend();
@@ -507,7 +506,7 @@ describe('native live send-audition solo wiring', () => {
 
         armNativeLiveAutomationWriter({
             stripTracks: tracks,
-            installedSends,
+            installedSends: sends,
             sampleRate: SAMPLE_RATE,
             programmeEndSeconds: 8,
             positionSeconds: 0,

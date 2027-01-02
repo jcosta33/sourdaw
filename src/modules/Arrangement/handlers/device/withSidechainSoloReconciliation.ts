@@ -9,8 +9,8 @@ export function isValidSidechainTap(tap: unknown): tap is 'pre-fader' | 'post-fa
 function chainSoloReconciliation(callback: (() => void | Promise<void>) | undefined): () => void | Promise<void> {
     return () => {
         const pending = callback?.();
-        if (pending && typeof (pending as Promise<void>).then === 'function') {
-            return (pending as Promise<void>).then(() => applySoloLogic());
+        if (pending && typeof pending.then === 'function') {
+            return pending.then(() => applySoloLogic());
         }
         applySoloLogic();
     };
@@ -20,9 +20,11 @@ export function withSidechainSoloReconciliation(result: HandlerExecutionResult):
     if (result.status !== 'written') {
         return result;
     }
+    const { afterRuntimeExecution: _ignored, ...rest } = result;
     return {
-        ...result,
+        ...rest,
         afterCommit: chainSoloReconciliation(result.afterCommit),
         afterAmbiguousCommit: chainSoloReconciliation(result.afterAmbiguousCommit),
+        afterRuntimeExecution: undefined,
     };
 }

@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Track } from '#/modules/Arrangement/stores';
 import { defaultTransportState } from '#/modules/Transport/stores';
+import { projectPpqEndpoints, resolveTempoAtBeat } from '#/modules/Transport/useCases';
 
 import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
+import { configureOfflinePpqEndpointProjection } from '../../configureOfflinePpqEndpointProjection';
 import { captureOfflineRenderInput } from '../captureOfflineRenderInput';
 import { type OfflineRenderProjectSource } from '../OfflineRenderSource';
 import { resolveOfflineMixAudibility } from '../resolveOfflineMixAudibility';
@@ -80,6 +82,11 @@ function makeSidechainDevice(id: string): Track['devices'][number] {
 }
 
 describe('resolveOfflineMixAudibility', () => {
+    beforeEach(() => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+        configureOfflinePpqEndpointProjection({ project: projectPpqEndpoints, resolveTempoAtBeat });
+    });
+
     it('schedules muted pre-fader sidechain sources but omits muted post-fader sources', () => {
         const target = makeTrack({
             id: 'target',

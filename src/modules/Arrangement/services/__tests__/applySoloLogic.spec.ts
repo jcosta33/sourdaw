@@ -1195,9 +1195,10 @@ describe('applySoloLogic', () => {
                 sidechainRoutes: [{ sourceTrackId: 'kick', targetTrackId: 'bass' }],
             });
 
-            expect(result.actions).toContainEqual({ type: 'setMute', trackId: 'kick', muted: false });
+            expect(result.actions).toContainEqual({ type: 'setMute', trackId: 'kick', muted: true });
             expect(result.actions).toContainEqual({ type: 'setMute', trackId: 'other', muted: true });
             expect(result.sendAudition.ungatedFeederTrackIds).toEqual(new Set(['kick']));
+            expect(result.sendAudition.feederMutedByTrackId.get('kick')).toBe(false);
             expect(result.sendAudition.directOutputMutedTrackIds).toEqual(new Set(['kick']));
             expect(result.sendAudition.allowedSendBusIdsByTrackId.get('kick')?.has('reverb')).toBe(false);
             expect(result.soloGatedTrackIds.has('kick')).toBe(true);
