@@ -29,8 +29,7 @@ import { readSampleOutline, type SampleOutline } from '#/utils/sampleOutline';
 import { addBrowserSample } from '../../../../useCases/addBrowserSample';
 import { executePresetLoad } from '../../../../useCases/executePresetLoad';
 import { type SampleItem } from '../../../components/Sidebar/sidebarConstants';
-import { previewImportedSample } from '../../../hooks/previewImportedSample';
-import { type PreviewHandle, type usePreviewAudio } from '../../../hooks/usePreviewAudio';
+import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
 import { addDeviceThroughAction } from '../effectsTabHelpers';
 import {
     type InstrumentPresetActions,
@@ -47,9 +46,10 @@ import {
     buildSearchSections,
     getVisibleSearchItems,
 } from './buildSearchSections';
+import { readSampleSearchPeaks } from './readSampleSearchPeaks';
 
 export type CrossKindPreviewHandle = PreviewHandle & {
-    library?: { auditioned: SampleOutline | null; begin?: ReturnType<typeof usePreviewAudio>['library']['begin'] };
+    library?: { auditioned: SampleOutline | null };
 };
 
 type LibraryRoot = LibraryState['roots'][number];
@@ -250,8 +250,12 @@ async function startLibrarySamplePreview({
     }
 }
 
-function playUserSamplePreview(sample: SampleItem, preview: CrossKindPreviewHandle): void {
-    if (previewImportedSample(sample.id, sample.name, preview)) {
+function playUserSamplePreview(
+    sample: SampleItem,
+    preview: PreviewHandle,
+    onPreviewImported: (sample: SampleItem) => boolean
+): void {
+    if (onPreviewImported(sample)) {
         return;
     }
     let buffer: AudioBuffer | null | undefined;
@@ -377,6 +381,7 @@ export type UseCrossKindSearchInput = {
     userSamples: readonly SampleItem[];
     favorites: ReadonlySet<string>;
     preview: CrossKindPreviewHandle;
+    onPreviewImported: (sample: SampleItem) => boolean;
     panelActions?: SidebarPanelActions;
 };
 
@@ -399,18 +404,20 @@ function toggleSearchSamplePreview({
     roots,
     preview,
     isCurrent,
+    onPreviewImported,
 }: {
     item: SampleSearchItem;
     roots: readonly LibraryRoot[];
     preview: CrossKindPreviewHandle;
     isCurrent: () => boolean;
+    onPreviewImported: (sample: SampleItem) => boolean;
 }): void {
     if (preview.playingId === item.sample.id) {
         preview.stop();
         return;
     }
     if (item.kind === 'user-sample') {
-        playUserSamplePreview(item.sample, preview);
+        playUserSamplePreview(item.sample, preview, onPreviewImported);
         return;
     }
     void startLibrarySamplePreview({
@@ -421,22 +428,6 @@ function toggleSearchSamplePreview({
     }).catch((error: unknown) => {
         logger.warn('Sample search preview failed:', error);
     });
-}
-
-function readSampleSearchPeaks({
-    item,
-    auditioned,
-    peaksByBufferId,
-}: {
-    item: SampleSearchItem;
-    auditioned: SampleOutline | null | undefined;
-    peaksByBufferId: Record<string, readonly number[]>;
-}): readonly number[] | undefined {
-    const bufferId = item.kind === 'library-sample' ? item.sample.id : item.sample.audioBufferId;
-    if (!bufferId) {
-        return undefined;
-    }
-    return auditioned?.id === bufferId ? auditioned.peaks : peaksByBufferId[bufferId];
 }
 
 function useSearchNavigationState(query: string, activeTab: BrowserSearchTab) {
@@ -470,6 +461,7 @@ export function useCrossKindSearch({
     userSamples,
     favorites,
     preview,
+    onPreviewImported,
     panelActions,
 }: UseCrossKindSearchInput): CrossKindSearchController {
     const libraryState = useStore(libraryStore, defaultLibraryState);
@@ -530,6 +522,7 @@ export function useCrossKindSearch({
                 item,
                 roots: libraryState.roots,
                 preview,
+                onPreviewImported,
                 isCurrent: () => previewRequestRef.current === requestId,
             });
         },

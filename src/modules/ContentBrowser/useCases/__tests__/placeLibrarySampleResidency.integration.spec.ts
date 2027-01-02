@@ -517,7 +517,7 @@ describe('imported sample placement after real cache eviction', () => {
         if (!decodedId) {
             throw new Error('Expected decoded cache identity');
         }
-        expect(projectedTracks()[0]!.clips[0]?.audioBufferId).toBe(decodedId);
+        expect(projectedTracks()[0]?.clips[0]?.audioBufferId).toBe(decodedId);
         await undo({ stepOverConflicts: false });
         evictUnprotected();
         expect(audioBufferCache.has(decodedId)).toBe(false);

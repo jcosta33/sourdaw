@@ -4,6 +4,7 @@ import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createImportedSampleStorage } from '../importedSampleStorage';
+import { openDb } from '../helpers';
 
 beforeEach(() => {
     vi.stubGlobal('indexedDB', new IDBFactory());
@@ -38,7 +39,10 @@ async function seedLegacy(): Promise<void> {
 }
 
 const makeRow = () => ({
-    id: 'imported:123', filename: 'kick.wav', durationSeconds: 1.25, importedAt: 42,
+    id: 'imported:123',
+    filename: 'kick.wav',
+    durationSeconds: 1.25,
+    importedAt: 42,
     source: new Blob(['original audio'], { type: 'audio/wav' }),
 });
 let row: ReturnType<typeof makeRow>;
@@ -70,9 +74,9 @@ describe('imported sample storage', () => {
     });
 
     it('rejects an aborted write and a failed read rather than reporting an empty library', async () => {
-        const put = IDBObjectStore.prototype.put;
-        vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
-            const request = put.apply(this, args);
+        const add = IDBObjectStore.prototype.add;
+        vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (this: IDBObjectStore, ...args) {
+            const request = add.apply(this, args);
             if (this.name === 'importedSamples') {
                 request.addEventListener('success', () => this.transaction.abort(), { once: true });
             }
@@ -81,18 +85,50 @@ describe('imported sample storage', () => {
         await expect(createImportedSampleStorage().save(row)).rejects.toThrow();
         vi.restoreAllMocks();
         await expect(createImportedSampleStorage().list()).resolves.toEqual([]);
-        vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementation(() => { throw new Error('read failed'); });
+        vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementation(() => {
+            throw new Error('read failed');
+        });
         await expect(createImportedSampleStorage().list()).rejects.toThrow('read failed');
     });
 
     it('removes only the requested library copy after commit', async () => {
         const storage = createImportedSampleStorage();
-        const other = { ...row, id: 'imported:456', filename: 'other.wav' };
+        const other = { ...row, id: 'imported:456', filename: 'other.wav', importedAt: 43 };
         await storage.save(row);
         await storage.save(other);
         await storage.remove(row.id);
         expect(await storage.get(row.id)).toBeNull();
-        expect(await storage.list()).toEqual([{ ...other, importedAt: 43 }]);
+        expect(await storage.list()).toEqual([other]);
+    });
+
+    it('saves a new source without reading or replacing a damaged older row', async () => {
+        const db = await openDb();
+        await new Promise<void>((resolve, reject) => {
+            const tx = db.transaction('importedSamples', 'readwrite');
+            tx.objectStore('importedSamples').add({ id: 'imported:broken', source: 'damaged' });
+            tx.oncomplete = () => resolve();
+            tx.onabort = () => reject(tx.error);
+        });
+        db.close();
+
+        const storage = createImportedSampleStorage();
+        await storage.save(row);
+        expect(await storage.get(row.id)).toEqual(row);
+        await expect(storage.list()).rejects.toThrow('Invalid imported sample data');
+    });
+
+    it('orders by import time and uses the stable identity for ties', async () => {
+        const storage = createImportedSampleStorage();
+        const earlier = { ...row, id: 'imported:earlier', importedAt: 41 };
+        const tied = { ...row, id: 'imported:000' };
+        await storage.save(row);
+        await storage.save(earlier);
+        await storage.save(tied);
+        expect((await storage.list()).map((sample) => sample.id)).toEqual([
+            earlier.id,
+            tied.id,
+            row.id,
+        ]);
     });
 });
 

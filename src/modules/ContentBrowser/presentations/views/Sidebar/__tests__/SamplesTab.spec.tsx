@@ -112,6 +112,7 @@ const renderSamplesTab = ({ preview = createPreview(), samples = mockSamples }: 
             onToggleFavorite={vi.fn<(id: string) => void>()}
             onImport={onImport}
             preview={preview}
+            onPreviewImported={() => false}
         />
     );
 
@@ -253,6 +254,7 @@ describe('SamplesTab', () => {
                 onToggleFavorite={onToggleFavorite}
                 onImport={vi.fn<() => void>()}
                 preview={createPreview()}
+                onPreviewImported={() => false}
             />
         );
 
@@ -303,7 +305,7 @@ describe('SamplesTab', () => {
         renderSamplesTab();
 
         expect(screen.getByText('2 samples')).toBeInTheDocument();
-        expect(screen.getByText(/Stored on this browser profile/)).toBeInTheDocument();
+        expect(screen.getByText(/Saved in this app profile/)).toBeInTheDocument();
     });
 
     it('says once that there are no samples, with no box, icon or repeated instruction', () => {
@@ -314,7 +316,7 @@ describe('SamplesTab', () => {
         expect(sentence.tagName).toBe('P');
         expect(sentence.querySelector('svg')).toBeNull();
         expect(sentence.parentElement?.querySelector('svg, .daw-empty-state-surface')).toBeNull();
-        expect(screen.getByText(/Stored on this browser profile/)).toBeInTheDocument();
+        expect(screen.getByText(/Saved in this app profile/)).toBeInTheDocument();
         expect(screen.queryByText(/drag audio files/i)).not.toBeInTheDocument();
     });
 

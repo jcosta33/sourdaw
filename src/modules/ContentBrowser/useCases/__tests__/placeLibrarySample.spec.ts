@@ -155,6 +155,26 @@ describe('placeLibrarySample', () => {
         expect(mocks.discardDecodedAudioFileIfCurrent).toHaveBeenCalledWith('decoded', buffer);
     });
 
+    it('decides imported placement duration once before staging', async () => {
+        const file = new File(['source'], 'kick.wav', { type: 'audio/wav' });
+        const buffer = bufferOf(2);
+        mocks.readImported.mockResolvedValue(file);
+        mocks.decodeAudioFile.mockResolvedValue({ id: 'decoded', buffer });
+        mocks.getCachedAudioBuffer.mockReturnValue(buffer);
+        const readTempo = vi.fn().mockReturnValueOnce(120).mockReturnValue(240);
+
+        await placeLibrarySample({
+            sample: { id: 'imported:123', name: 'Kick' },
+            placement: { trackId: 't1', startBeat: 8 },
+            authority,
+            origin: 'browser-add',
+            readTempo,
+        });
+
+        expect(readTempo).toHaveBeenCalledOnce();
+        expect(clipPayload()).toEqual(expect.objectContaining({ startBeat: 8, endBeat: 12 }));
+    });
+
     it('refuses commit admission when preflight replaces the exact cached PCM', async () => {
         const original = mocks.getCachedAudioBuffer({ bufferId: 'b1' });
         const replacement = bufferOf(2);

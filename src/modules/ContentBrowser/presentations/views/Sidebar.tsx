@@ -20,6 +20,8 @@ import { addBrowserSample } from '../../useCases/addBrowserSample';
 import { loadSidebarFavorites } from '../../useCases/sidebar-favorites/load-sidebar-favorites';
 import { saveSidebarFavorites } from '../../useCases/sidebar-favorites/save-sidebar-favorites';
 import { RailBackBar } from '../components/Sidebar/RailBackBar';
+import { type SampleItem } from '../components/Sidebar/sidebarConstants';
+import { previewImportedSample } from '../hooks/previewImportedSample';
 import { useImportedSamples } from '../hooks/useImportedSamples';
 import { usePreviewAudio } from '../hooks/usePreviewAudio';
 import { useTracks } from '../hooks/useTracks';
@@ -320,8 +322,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
         });
     };
 
-    const allSamples = userSamples;
-    const filteredSamples = allSamples.filter(
+    const filteredSamples = userSamples.filter(
         (state) =>
             !searchQuery.trim() ||
             state.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -333,6 +334,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
     );
 
     const selectedTrack = tracks.find((track) => track.id === selectedTrackId) ?? null;
+    const onPreviewImported = (sample: SampleItem): boolean => previewImportedSample(sample.id, sample.name, preview);
     const crossKindSearch = useCrossKindSearch({
         query: crossKindQuery,
         activeTab,
@@ -341,6 +343,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
         userSamples,
         favorites,
         preview,
+        onPreviewImported,
         panelActions,
     });
     const libraryFillsPanel =
@@ -388,6 +391,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
                         onRemove={(sample) => void imported.remove(sample)}
                         status={imported.status}
                         preview={preview}
+                        onPreviewImported={onPreviewImported}
                     />
                 </div>
             );
@@ -411,7 +415,10 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
                     idPrefix={LIBRARY_SUB_TAB_ID_PREFIX}
                     activeId={libSubTab}
                     items={LIBRARY_SUB_TAB_ITEMS}
-                    onChange={setLibSubTab}
+                    onChange={(tab) => {
+                        preview.stop();
+                        setLibSubTab(tab);
+                    }}
                     className="shrink-0 pb-2 [--daw-tab-strip-arrow-ground:var(--surface-plate-top)]"
                     size="browser"
                     equalWidth

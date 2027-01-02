@@ -21,15 +21,15 @@ import { EmptyState } from '../../components/Sidebar/EmptyState';
 import { PreviewButton } from '../../components/Sidebar/PreviewButton';
 import { RouteGroup } from '../../components/Sidebar/RouteGroup';
 import { type SampleItem } from '../../components/Sidebar/sidebarConstants';
-import { previewImportedSample } from '../../hooks/previewImportedSample';
-import { type PreviewHandle, type usePreviewAudio } from '../../hooks/usePreviewAudio';
+import { type PreviewHandle } from '../../hooks/usePreviewAudio';
 
 type SamplesTabProps = {
     samples: SampleItem[];
     favorites: Set<string>;
     onToggleFavorite: (id: string) => void;
     onImport: () => void;
-    preview: PreviewHandle & { library?: ReturnType<typeof usePreviewAudio>['library'] };
+    preview: PreviewHandle;
+    onPreviewImported: (sample: SampleItem) => boolean;
     onRemove?: (sample: SampleItem) => void;
     status?: 'loading' | 'ready' | 'failed';
 };
@@ -40,13 +40,18 @@ type SampleRowProps = {
     onToggleFavorite: (id: string) => void;
     preview: SamplesTabProps['preview'];
     onRemove?: (sample: SampleItem) => void;
+    onPreviewImported: (sample: SampleItem) => boolean;
 };
 
 /** The category every imported sample gets; alone, it needs no heading. */
 const DEFAULT_IMPORT_CATEGORY = 'Imported';
 
-const playSamplePreview = (sample: SampleItem, preview: SamplesTabProps['preview']): void => {
-    if (previewImportedSample(sample.id, sample.name, preview)) {
+const playSamplePreview = (
+    sample: SampleItem,
+    preview: PreviewHandle,
+    onPreviewImported: SamplesTabProps['onPreviewImported']
+): void => {
+    if (onPreviewImported(sample)) {
         return;
     }
     const buffer = sample.audioBufferId ? getCachedAudioBuffer({ bufferId: sample.audioBufferId }) : undefined;
@@ -69,7 +74,14 @@ const writeSampleDragData = (event: DragEvent<HTMLDivElement>, sample: SampleIte
     event.dataTransfer.effectAllowed = 'copy';
 };
 
-const SampleRow = ({ sample, isFavorite, onToggleFavorite, preview, onRemove }: SampleRowProps): ReactElement => (
+const SampleRow = ({
+    sample,
+    isFavorite,
+    onToggleFavorite,
+    preview,
+    onRemove,
+    onPreviewImported,
+}: SampleRowProps): ReactElement => (
     <div
         draggable
         className={cn('group', BROWSER_ROW_EDGE_CLASS_NAME, BROWSER_ROW_HOVER_CLASS_NAME, FORCED_EDGE_CLASS_NAME)}
@@ -80,7 +92,7 @@ const SampleRow = ({ sample, isFavorite, onToggleFavorite, preview, onRemove }: 
             <PreviewButton
                 isPlaying={preview.playingId === sample.id}
                 itemName={sample.name}
-                onPlay={() => playSamplePreview(sample, preview)}
+                onPlay={() => playSamplePreview(sample, preview, onPreviewImported)}
                 onStop={preview.stop}
             />
             <Button
@@ -152,6 +164,7 @@ export const SamplesTab = ({
     preview,
     onRemove,
     status = 'ready',
+    onPreviewImported,
 }: SamplesTabProps): ReactElement => {
     const categories = [...new Set(samples.map((state) => state.category))];
     const onlyDefaultCategory = categories.length === 1 && categories[0] === DEFAULT_IMPORT_CATEGORY;
@@ -167,6 +180,7 @@ export const SamplesTab = ({
                     onToggleFavorite={onToggleFavorite}
                     preview={preview}
                     onRemove={onRemove}
+                    onPreviewImported={onPreviewImported}
                 />
             ));
 
@@ -203,7 +217,7 @@ export const SamplesTab = ({
                 })}
             </div>
             <p className="px-1 pt-1 text-[11px] text-muted-foreground">
-                Stored on this browser profile; clearing local data removes these copies. Drop audio files here, or use Import.
+                Saved in this app profile. Clearing local data removes these copies. Drop audio files here, or use Import.
             </p>
         </Stack>
     );

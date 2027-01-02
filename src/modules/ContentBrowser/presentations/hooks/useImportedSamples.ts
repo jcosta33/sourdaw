@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { decodeAudioFileBuffer } from '#/modules/AudioEngine/useCases';
 import { importedSampleLibrary } from '#/modules/SampleLibrary/useCases';
-import { isAudioFile } from '#/utils/audioFileExtensions';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { importLibrarySample } from '../../useCases/importLibrarySample';
 import { type SampleItem } from '../components/Sidebar/sidebarConstants';
 
 type ImportedRow = Awaited<ReturnType<ReturnType<typeof importedSampleLibrary>['list']>>[number];
@@ -29,16 +28,19 @@ export function useImportedSamples() {
     useEffect(() => {
         let current = true;
         mounted.current = true;
-        void importedSampleLibrary().list().then((rows) => {
-            if (current) {
-                setSamples(rows.map(toSample));
-                setStatus('ready');
-            }
-        }).catch(() => {
-            if (current) {
-                setStatus('failed');
-            }
-        });
+        void importedSampleLibrary()
+            .list()
+            .then((rows) => {
+                if (current) {
+                    setSamples(rows.map(toSample));
+                    setStatus('ready');
+                }
+            })
+            .catch(() => {
+                if (current) {
+                    setStatus('failed');
+                }
+            });
         return () => {
             current = false;
             mounted.current = false;
@@ -46,44 +48,42 @@ export function useImportedSamples() {
     }, []);
 
     const importFiles = async (files: ArrayLike<File> | null): Promise<void> => {
-        if (!files || status !== 'ready') {
+        if (!files || files.length === 0) {
+            return;
+        }
+        if (status !== 'ready') {
+            notifyUser(
+                status === 'loading'
+                    ? 'Imported samples are still loading. Try again when loading finishes.'
+                    : 'Imported samples could not be read. Reload before importing.',
+                'error'
+            );
             return;
         }
         for (const file of Array.from(files)) {
             if (!mounted.current) {
                 return;
             }
-            if (!file.type.startsWith('audio/') && !isAudioFile(file.name)) {
+            const result = await importLibrarySample(file, () => mounted.current);
+            if (!mounted.current || result.status === 'cancelled') {
+                return;
+            }
+            if (result.status === 'invalid') {
                 notifyUser(`Failed to import "${file.name}" — unsupported format or corrupt file`, 'error');
                 continue;
             }
-            let duration: number;
-            try {
-                duration = (await decodeAudioFileBuffer(file)).duration;
-            } catch {
-                if (mounted.current) {
-                    notifyUser(`Failed to import "${file.name}" — unsupported format or corrupt file`, 'error');
-                }
+            if (result.status === 'save-failed') {
+                notifyUser(`Could not save "${file.name}" to your imported library.`, 'error');
                 continue;
             }
-            if (!mounted.current) {
-                return;
-            }
-            try {
-                const row = await importedSampleLibrary().import(file, duration);
-                if (mounted.current) {
-                    setSamples((previous) => [...previous, toSample(row)]);
-                }
-            } catch {
-                notifyUser(`Could not save "${file.name}" to your imported library.`, 'error');
-            }
+            setSamples((previous) => [...previous, toSample(result.row)]);
         }
     };
 
     const remove = async (sample: SampleItem): Promise<void> => {
         const confirmed = await confirmUser({
             title: `Remove "${sample.name}" from Imported?`,
-            message: 'This removes the local library copy. Clips already in projects remain unchanged.',
+            message: 'This removes the local library copy. Clips you already placed keep their audio.',
             confirmLabel: 'Remove',
             variant: 'danger',
         });

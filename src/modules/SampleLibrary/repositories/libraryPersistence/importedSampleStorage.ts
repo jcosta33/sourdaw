@@ -20,10 +20,19 @@ function validMetadata(value: unknown): value is Omit<ImportedSample, 'source'> 
         return false;
     }
     return (
-        'id' in value && typeof value.id === 'string' && isImportedSampleId(value.id) &&
-        'filename' in value && validFilename(value.filename) &&
-        'durationSeconds' in value && typeof value.durationSeconds === 'number' && Number.isFinite(value.durationSeconds) && value.durationSeconds > 0 &&
-        'importedAt' in value && typeof value.importedAt === 'number' && Number.isSafeInteger(value.importedAt) && value.importedAt >= 0
+        'id' in value &&
+        typeof value.id === 'string' &&
+        isImportedSampleId(value.id) &&
+        'filename' in value &&
+        validFilename(value.filename) &&
+        'durationSeconds' in value &&
+        typeof value.durationSeconds === 'number' &&
+        Number.isFinite(value.durationSeconds) &&
+        value.durationSeconds > 0 &&
+        'importedAt' in value &&
+        typeof value.importedAt === 'number' &&
+        Number.isSafeInteger(value.importedAt) &&
+        value.importedAt >= 0
     );
 }
 
@@ -40,25 +49,7 @@ export function createImportedSampleStorage() {
             const db = await openDb();
             try {
                 const tx = db.transaction(IMPORTED_SAMPLES_STORE, 'readwrite');
-                const store = tx.objectStore(IMPORTED_SAMPLES_STORE);
-                const existing: IDBRequest<unknown[]> = store.getAll();
-                existing.onsuccess = () => {
-                    const rows: unknown[] = existing.result;
-                    if (!rows.every(validRow)) {
-                        tx.abort();
-                        return;
-                    }
-                    const last = rows.reduce((latest, candidate) => Math.max(latest, candidate.importedAt), -1);
-                    if (last >= Number.MAX_SAFE_INTEGER) {
-                        tx.abort();
-                        return;
-                    }
-                    try {
-                        store.put({ ...row, importedAt: Math.max(row.importedAt, last + 1) });
-                    } catch {
-                        tx.abort();
-                    }
-                };
+                tx.objectStore(IMPORTED_SAMPLES_STORE).add(row);
                 await awaitTransaction(tx);
             } finally {
                 db.close();

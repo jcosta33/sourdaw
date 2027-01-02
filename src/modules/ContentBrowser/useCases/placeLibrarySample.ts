@@ -131,15 +131,28 @@ async function prepareCachedSample(
     authority: Authority,
     readTempo: () => number
 ): Promise<Preparation> {
-    const durationBeats = beatsForSeconds(buffer.duration, sample.timing, readTempo);
+    return stagePreparedSample(
+        sample,
+        {
+            audioBuffer: buffer,
+            audioBufferId,
+            durationBeats: beatsForSeconds(buffer.duration, sample.timing, readTempo),
+        },
+        authority
+    );
+}
+
+async function stagePreparedSample(
+    sample: LibrarySamplePayload,
+    decoded: PreparedSample,
+    authority: Authority
+): Promise<Preparation> {
     try {
-        const staged = await stageClipAudioAsset(buffer, sample.name);
+        const staged = await stageClipAudioAsset(decoded.audioBuffer, sample.name);
         return {
             status: 'ready',
             prepared: {
-                audioBuffer: buffer,
-                audioBufferId,
-                durationBeats,
+                ...decoded,
                 assetHash: staged?.hash,
                 assetLeaseId: staged?.leaseId,
                 getAssetRefusal: staged?.getRefusal,
@@ -265,7 +278,13 @@ async function prepareLibraryFileSample(
     }
 }
 
-async function prepareImportedSample({ sample, authority, assetTransfer, readTempo, hold }: {
+async function prepareImportedSample({
+    sample,
+    authority,
+    assetTransfer,
+    readTempo,
+    hold,
+}: {
     sample: LibrarySamplePayload;
     authority: Authority;
     assetTransfer: AssetTransfer;
@@ -294,12 +313,11 @@ async function prepareImportedSample({ sample, authority, assetTransfer, readTem
         releasePrepared(decoded, assetTransfer);
         return ABANDONED;
     }
-    const result = await prepareCachedSample(sample, decoded.audioBufferId, decoded.audioBuffer, authority, readTempo);
+    const result = await stagePreparedSample(sample, decoded, authority);
     if (result.status === 'abandoned') {
         releasePrepared(decoded, assetTransfer);
         return result;
     }
-    result.prepared.decodedAudioBufferId = decoded.decodedAudioBufferId;
     return result;
 }
 
