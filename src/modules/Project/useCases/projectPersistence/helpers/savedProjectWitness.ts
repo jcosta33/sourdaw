@@ -7,8 +7,8 @@ import {
 import { lastSavedProjectWitnessStore } from '../../../repositories/project/lastSavedProjectWitnessStore';
 
 function captureCleanProjectWitness(): string | null {
-    const witness = typeof captureDurableDocumentWitness === 'function' ? captureDurableDocumentWitness() : '';
-    return typeof witness === 'string' && witness.length > 0 ? witness : null;
+    const witness = captureDurableDocumentWitness();
+    return witness.length > 0 ? witness : null;
 }
 
 async function recordCleanProjectWitness(
@@ -28,7 +28,7 @@ async function recordCleanProjectWitness(
 
 async function checkUnsavedChangesAgainstCleanWitness(
     projectId: string | undefined
-): Promise<'dirty' | 'clean' | 'absent'> {
+): Promise<'dirty' | 'clean' | 'absent' | 'read-error'> {
     if (!projectId) {
         return 'absent';
     }
@@ -37,13 +37,10 @@ async function checkUnsavedChangesAgainstCleanWitness(
         storedWitness = await lastSavedProjectWitnessStore.read(projectId);
     } catch (error) {
         logger.warn('[savedProjectWitness] Failed to read clean project witness:', error);
-        return 'absent';
+        return 'read-error';
     }
     if (!storedWitness) {
         return 'absent';
-    }
-    if (typeof durableDocumentMatchesLiveIgnoringSaveWrites !== 'function') {
-        return 'clean';
     }
     return durableDocumentMatchesLiveIgnoringSaveWrites(storedWitness) ? 'clean' : 'dirty';
 }

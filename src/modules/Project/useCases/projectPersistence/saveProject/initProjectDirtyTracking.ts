@@ -6,10 +6,6 @@ import { markDirty } from './markDirty';
 
 const EXCLUDED_ROOT_SLOTS: ReadonlySet<string> = new Set(['actionHistory', 'commandBatchIdempotency', 'projectMeta']);
 
-function readRootHeads(): readonly string[] {
-    return typeof captureRootDocumentHeads === 'function' ? (captureRootDocumentHeads() ?? []) : [];
-}
-
 function headsEqual(left: readonly string[], right: readonly string[]): boolean {
     if (left.length !== right.length) {
         return false;
@@ -33,13 +29,13 @@ export function initProjectDirtyTracking(
     subscribeLoopStationEdits?: (onCommit: () => void) => () => void,
     subscribeSetlistEdits?: (onCommit: () => void) => () => void
 ): () => void {
-    let lastRootHeads = readRootHeads();
+    let lastRootHeads = captureRootDocumentHeads();
     const unsubscribeCrdt = subscribeToCrdtChanges((docId, hint) => {
         if (docId !== undefined && docId !== DOC_PREFIX_ROOT) {
             return;
         }
         const previousHeads = lastRootHeads;
-        const currentHeads = readRootHeads();
+        const currentHeads = captureRootDocumentHeads();
         lastRootHeads = currentHeads;
         if (previousHeads.length > 0 && currentHeads.length > 0 && headsEqual(previousHeads, currentHeads)) {
             return;
@@ -58,7 +54,7 @@ export function initProjectDirtyTracking(
     const unsubscribeSetlist = subscribeSetlistEdits?.(() => markDirty());
     const unsubscribeMixerSnapshots = mixerSnapshotProjectRevisionStore.subscribe(() => markDirty());
     return () => {
-        unsubscribeCrdt?.();
+        unsubscribeCrdt();
         unsubscribeMixerSnapshots();
         unsubscribeTracks();
         unsubscribeTakeLanes();

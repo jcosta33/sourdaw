@@ -156,6 +156,7 @@ async function executeTemplateBuildAndPersist(
     // false), so a track the user clicks the instant the workspace paints is
     // not clobbered by a late template write (CC-10). Monotonic per #687: this
     // is the single ready latch on the template path and is never un-set.
+    flushAutomergeStorageWrites();
     const readyProject = projectStore.value;
     if (readyProject) {
         projectStore.set({ ...readyProject, loading: false, initialized: true });

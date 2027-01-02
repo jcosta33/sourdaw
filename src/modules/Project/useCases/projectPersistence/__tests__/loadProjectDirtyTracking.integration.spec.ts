@@ -125,7 +125,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
     sanitizeIncomingCrdtDocument: vi.fn(),
     setupProjectionBridge: vi.fn(),
     startCrdtAutoSave: mocks.startCrdtAutoSave,
-    subscribeToCrdtChanges: vi.fn(),
+    subscribeToCrdtChanges: vi.fn(() => () => undefined),
     waitForCrdtDocumentTransition: vi.fn(),
 }));
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({

@@ -506,6 +506,47 @@ describe('CRDT root dirty tracking integration', () => {
         expect(projectStore.value?.dirty).toBe(false);
     });
 
+    it('keeps pressing Play or toggling Overdub local when doc.transport is absent or partial', () => {
+        mutateCrdtDoc<{ transport?: Record<string, unknown> }>({
+            id: DOC_PREFIX_ROOT,
+            changeFn: (draft) => {
+                delete draft.transport;
+            },
+        });
+        markClean();
+        expect(getCrdtDoc<{ transport?: unknown }>(DOC_PREFIX_ROOT)?.transport).toBeUndefined();
+
+        transportStore.set({ ...transportStore.value!, isPlaying: true, playheadPosition: 4 });
+        flushAutomergeStorageWrites();
+        expect(getCrdtDoc<{ transport?: unknown }>(DOC_PREFIX_ROOT)?.transport).toBeUndefined();
+        expect(projectStore.value?.dirty).toBe(false);
+
+        transportStore.set({ ...transportStore.value!, overdubEnabled: true });
+        flushAutomergeStorageWrites();
+        expect(getCrdtDoc<{ transport?: unknown }>(DOC_PREFIX_ROOT)?.transport).toBeUndefined();
+        expect(projectStore.value?.dirty).toBe(false);
+
+        mutateCrdtDoc<{ transport?: Record<string, unknown> }>({
+            id: DOC_PREFIX_ROOT,
+            changeFn: (draft) => {
+                draft.transport = { tempo: 120 };
+            },
+        });
+        markClean();
+
+        transportStore.set({
+            ...transportStore.value!,
+            isPlaying: false,
+            playheadPosition: 0,
+            overdubEnabled: false,
+        });
+        flushAutomergeStorageWrites();
+        expect(getCrdtDoc<{ transport?: Record<string, unknown> }>(DOC_PREFIX_ROOT)?.transport).toEqual({
+            tempo: 120,
+        });
+        expect(projectStore.value?.dirty).toBe(false);
+    });
+
     it('marks dirty on peer merges into root while ignoring non-root merges', () => {
         const currentRoot = getCrdtDoc<Record<string, unknown>>(DOC_PREFIX_ROOT);
         if (!currentRoot) {
