@@ -56,18 +56,18 @@ export function prepareMidiNoteTransformUndo({
     if (!baseGuard) {
         return { description: { label }, isNoop: false };
     }
-    const noteTransformReplayGuard: {
+    let noteTransformReplayGuard: {
         trackId: string;
         expectedTrackFrozen: false;
         expectedClipLocked: false;
         expectedGridOriginBeat?: number;
-    } = { ...baseGuard };
+    } = baseGuard;
     if (
         expectedGridOriginBeat !== undefined &&
         Number.isFinite(expectedGridOriginBeat) &&
         expectedGridOriginBeat !== 0
     ) {
-        noteTransformReplayGuard.expectedGridOriginBeat = expectedGridOriginBeat;
+        noteTransformReplayGuard = { ...baseGuard, expectedGridOriginBeat };
     }
 
     return {

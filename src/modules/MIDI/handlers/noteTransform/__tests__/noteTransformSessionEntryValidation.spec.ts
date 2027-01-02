@@ -361,6 +361,7 @@ describe('quantizeNotes song grid origin (#11425)', () => {
         midiStore.set({
             probabilitySeed: 1,
             notesByClipId: {
+                [CLIP_ID]: structuredClone(MELODY_NOTES),
                 [offGridClipId]: [
                     { id: 'n-late', pitch: 60, startBeat: 0.65, duration: 0.5, velocity: 100, channel: 0 },
                 ],
@@ -402,6 +403,7 @@ describe('quantizeNotes song grid origin (#11425)', () => {
         midiStore.set({
             probabilitySeed: 1,
             notesByClipId: {
+                [CLIP_ID]: structuredClone(MELODY_NOTES),
                 [offGridClipId]: [
                     { id: 'n-late', pitch: 60, startBeat: 0.65, duration: 0.5, velocity: 100, channel: 0 },
                 ],
@@ -423,10 +425,13 @@ describe('quantizeNotes song grid origin (#11425)', () => {
         restorePair(nonFinite).redo.noteTransformReplayGuard!.expectedGridOriginBeat = Number.NaN;
         expect(validateWith(handleQuantizeNotes, nonFinite)).toBe(false);
 
-        const infinite = cloneEntry(entry);
-        restorePair(infinite).inverse.noteTransformReplayGuard!.expectedGridOriginBeat = Number.POSITIVE_INFINITY;
-        restorePair(infinite).redo.noteTransformReplayGuard!.expectedGridOriginBeat = Number.POSITIVE_INFINITY;
-        expect(validateWith(handleQuantizeNotes, infinite)).toBe(false);
+        const infiniteEntry = describedEntry(handleQuantizeNotes, {
+            type: 'quantizeNotes',
+            payload: { clipId: CLIP_ID, gridSize: 0.25, strength: 1, swing: 0 },
+        });
+        restorePair(infiniteEntry).inverse.noteTransformReplayGuard!.expectedGridOriginBeat = Number.POSITIVE_INFINITY;
+        restorePair(infiniteEntry).redo.noteTransformReplayGuard!.expectedGridOriginBeat = Number.POSITIVE_INFINITY;
+        expect(validateWith(handleQuantizeNotes, infiniteEntry)).toBe(false);
     });
 });
 
