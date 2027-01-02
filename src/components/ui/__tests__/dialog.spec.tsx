@@ -1,5 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../dialog';
 
@@ -201,4 +201,50 @@ describe('Dialog focus return', () => {
             expect(screen.getByText('Workspace')).toHaveFocus();
         });
     });
+
+    it.each([
+        ['removed', false],
+        ['still mounted', true],
+    ] as const)(
+        'preserves live focus when focus moves before the close timer runs while the opener is %s',
+        async (_label, keepOpener) => {
+            const renderChildren = (includeOpener: boolean) => (
+                <>
+                    {includeOpener ? <button type="button">Opener</button> : null}
+                    <button type="button">Survivor</button>
+                </>
+            );
+            const { rerender } = render(<Harness open={false}>{renderChildren(true)}</Harness>);
+
+            screen.getByRole('button', { name: 'Opener' }).focus();
+            rerender(<Harness open>{renderChildren(true)}</Harness>);
+
+            await waitFor(() => {
+                expect(screen.getByRole('button', { name: 'Inside' })).toHaveFocus();
+            });
+
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+            try {
+                rerender(<Harness open={false}>{renderChildren(keepOpener)}</Harness>);
+                expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+                const survivor = screen.getByRole('button', { name: 'Survivor' });
+                survivor.focus();
+                expect(survivor).toHaveFocus();
+
+                act(() => {
+                    vi.runOnlyPendingTimers();
+                });
+                expect(vi.getTimerCount()).toBe(0);
+
+                expect(survivor).toHaveFocus();
+                expect(screen.getByText('Workspace')).not.toHaveFocus();
+                if (keepOpener) {
+                    expect(screen.getByRole('button', { name: 'Opener' })).not.toHaveFocus();
+                }
+            } finally {
+                vi.useRealTimers();
+            }
+        }
+    );
 });
