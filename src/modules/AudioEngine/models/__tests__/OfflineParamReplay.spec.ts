@@ -15,18 +15,19 @@ const SAMPLE_RATE = 48_000;
 const BLOCK_FRAMES = 128;
 const BLOCKS = 300;
 
-let glue: typeof import('../../wasm/daw_dsp.js');
-let memory: WebAssembly.Memory;
+let wasmModule: WebAssembly.Module;
 
-beforeAll(async () => {
-    glue = await import('../../wasm/daw_dsp.js');
-    memory = glue.initSync({ module: shippedWasmModule('/wasm/daw-dsp/daw_dsp_bg.wasm') }).memory;
+beforeAll(() => {
+    wasmModule = shippedWasmModule('/wasm/daw-dsp/daw_dsp_bg.wasm');
 });
 
 type Rendered = { output: Float32Array; nonFiniteFlushes: number };
 
 /** Writes `writes` through the replay function, then renders a voiced tone block by block. */
-function render(writes: readonly number[]): Rendered {
+async function render(writes: readonly number[]): Promise<Rendered> {
+    vi.resetModules();
+    const glue = await import('../../wasm/daw_dsp.js');
+    const memory = glue.initSync({ module: wasmModule }).memory;
     const engine: KneadInstance = new glue.KneadInstance(SAMPLE_RATE);
     try {
         for (const value of writes) {
@@ -69,11 +70,11 @@ describe('listOfflineReplayedParameters', () => {
 });
 
 describe('applyKneadParam', () => {
-    it('ignores a non-finite shift, leaving the engine as if it was never sent', () => {
-        const reference = render([7]);
+    it('ignores a non-finite shift, leaving the engine as if it was never sent', async () => {
+        const reference = await render([7]);
         expect(reference.output.some((sample) => sample !== 0)).toBe(true);
         for (const poison of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
-            const poisoned = render([7, poison]);
+            const poisoned = await render([7, poison]);
             expect(poisoned.nonFiniteFlushes).toBe(0);
             expect(poisoned.output).toEqual(reference.output);
         }
