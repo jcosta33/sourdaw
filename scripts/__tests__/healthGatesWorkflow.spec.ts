@@ -6285,9 +6285,10 @@ print('fixture passed')
             const jobs = toObject(validation.jobs, 'validation.yml jobs');
             for (const [jobId, rawJob] of Object.entries(jobs)) {
                 const job = toObject(rawJob, `validation.yml job ${jobId}`);
-                const steps = Array.isArray(job.steps)
-                    ? job.steps.map((step) => toObject(step, `validation.yml ${jobId} step`))
-                    : [];
+                let steps: JsonObject[] = [];
+                if (Array.isArray(job.steps)) {
+                    steps = job.steps.map((step) => toObject(step, `validation.yml ${jobId} step`));
+                }
                 const checkoutIndices: number[] = [];
                 let index = 0;
                 while (index < steps.length) {
@@ -6400,16 +6401,13 @@ print('fixture passed')
             return step;
         };
 
-        it(
-            'bounds and retries every remaining validation.yml checkout and covers every checkout across the workflow',
-            () => {
-                for (const spec of REMAINING_CHECKOUT_SPECS) {
-                    expect(() => assertRemainingCheckoutBounds(workflows, spec)).not.toThrow();
-                }
-                expect(() => assertAllValidationCheckoutsRetried(workflows)).not.toThrow();
-                expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
+        it('bounds and retries every remaining validation.yml checkout and all workflow checkouts', () => {
+            for (const spec of REMAINING_CHECKOUT_SPECS) {
+                expect(() => assertRemainingCheckoutBounds(workflows, spec)).not.toThrow();
             }
-        );
+            expect(() => assertAllValidationCheckoutsRetried(workflows)).not.toThrow();
+            expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
+        });
 
         it.each(REMAINING_CHECKOUT_SPECS)(
             '$jobId rejects missing, widened, unpinned, softened, or misordered checkout retries and altered inputs/env',
@@ -6504,10 +6502,11 @@ print('fixture passed')
                     assertRemainingCheckoutBounds(
                         mutateJobSteps(spec.jobId, (steps) => {
                             const checkout = stepNamed(steps, 'Checkout');
-                            checkout.with =
-                                spec.expectedWith === undefined
-                                    ? { 'persist-credentials': false }
-                                    : { ...toObject(checkout.with, 'with'), 'persist-credentials': true };
+                            if (spec.expectedWith === undefined) {
+                                checkout.with = { 'persist-credentials': false };
+                            } else {
+                                checkout.with = { ...toObject(checkout.with, 'with'), 'persist-credentials': true };
+                            }
                         }),
                         spec
                     )
@@ -6561,10 +6560,11 @@ print('fixture passed')
                     assertRemainingCheckoutBounds(
                         mutateJobSteps(spec.jobId, (steps) => {
                             const retry = stepNamed(steps, RETRY_STEP_NAME);
-                            retry.with =
-                                spec.expectedWith === undefined
-                                    ? { 'persist-credentials': false }
-                                    : { ...toObject(retry.with, 'with'), 'fetch-depth': 1 };
+                            if (spec.expectedWith === undefined) {
+                                retry.with = { 'persist-credentials': false };
+                            } else {
+                                retry.with = { ...toObject(retry.with, 'with'), 'fetch-depth': 1 };
+                            }
                         }),
                         spec
                     )
