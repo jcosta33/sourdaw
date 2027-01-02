@@ -84,12 +84,10 @@ describe('versioned .sdaw project sound and structure regression', () => {
                     });
 
                     expect(opened.sound.durationSeconds).toBeLessThanOrEqual(20);
-                    if (entry.id === 'mix') {
-                        expect(opened.warnings).toHaveLength(1);
-                        expect(opened.warnings[0]).toContain('sidechain-compressor-processor');
-                    } else {
-                        expect(opened.warnings).toEqual([]);
-                    }
+                    const isMix = entry.id === 'mix';
+                    const sidechainSnippet = 'sidechain-compressor-processor';
+                    expect(opened.warnings).toHaveLength(isMix ? 1 : 0);
+                    expect(opened.warnings.some((warning) => warning.includes(sidechainSnippet))).toBe(isMix);
                     expect(compareProjectStructure(opened.structure, entry.structure)).toEqual([]);
                     expect(compareAcousticMeasurement(opened.sound, entry.sound, manifest.tolerances)).toEqual([]);
                 });
