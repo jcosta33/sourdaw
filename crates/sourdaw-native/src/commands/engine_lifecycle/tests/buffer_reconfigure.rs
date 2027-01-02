@@ -165,7 +165,10 @@ fn zero_buffer_frames_is_rejected_without_touching_preference_or_engine() {
         }
     );
     assert_eq!(
-        *state.preferred_buffer_frames.lock().expect("preference lock"),
+        *state
+            .preferred_buffer_frames
+            .lock()
+            .expect("preference lock"),
         Some(256)
     );
     assert!(slot_holds_an_engine(&state));
