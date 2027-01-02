@@ -423,7 +423,9 @@ describe('drawing a Bacteria drive curve', () => {
             expect(corner).toHaveProperty('band0_drive');
             expect(Object.keys(corner).filter((key) => key.includes('driveCurve'))).toEqual([]);
         } finally {
-            await runProjectLoadTransaction().prepare();
+            const cleanup = runProjectLoadTransaction();
+            await cleanup.prepare();
+            cleanup.abandon();
         }
     });
 });
