@@ -67,6 +67,7 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
     },
     'guest-kernel-cache.yml': { seed: ['Checkout'] },
     'ledger-measurement.yml': { measure: ['Checkout the measured main'] },
+    'soak.yml': { soak: ['Checkout'] },
     'nightly.yml': {
         unit: ['Checkout'],
         'unit-coverage': ['Checkout'],

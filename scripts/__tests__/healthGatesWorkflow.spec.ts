@@ -70,6 +70,7 @@ const WORKFLOW_PERMISSION_PINS: Readonly<Record<string, Readonly<Record<string, 
     'cargo-dependency-seed.yml': { contents: 'read' },
     'guest-kernel-cache.yml': { contents: 'read' },
     'ledger-measurement.yml': { contents: 'read' },
+    'soak.yml': { contents: 'read' },
 };
 
 const CONTINUE_ON_ERROR_STEP_ALLOWLIST = new Set<string>([
@@ -3378,6 +3379,29 @@ print('fixture passed')
                 .find((step) => step.name === 'Merge into one report');
             expect(mergeStep).toBeDefined();
             expect(mergeStep?.run).toBe('pnpm exec playwright merge-reports --reporter=html all-blob-reports');
+        });
+    });
+
+    describe('scheduled soak workflow contract', () => {
+        it('triggers only on schedule/workflow_dispatch, bounds timeout, and runs pnpm soak:run without Gate', () => {
+            const soakWorkflow = toObject(workflows['soak.yml'], 'soak.yml');
+            const triggers = toObject(soakWorkflow.on, 'soak.yml on');
+            expect(Object.keys(triggers).sort()).toEqual(['schedule', 'workflow_dispatch']);
+            expect(triggers.schedule).toBeDefined();
+            expect(triggers.workflow_dispatch).toBeDefined();
+            expect(triggers.pull_request).toBeUndefined();
+            expect(triggers.pull_request_target).toBeUndefined();
+            expect(triggers.push).toBeUndefined();
+
+            const soakJob = getJob(workflows, 'soak.yml', 'soak');
+            expect(typeof soakJob['timeout-minutes']).toBe('number');
+            expect(Number(soakJob['timeout-minutes'])).toBeGreaterThan(0);
+            expect(Number(soakJob['timeout-minutes'])).toBeLessThanOrEqual(360);
+            expect(soakJob.name).not.toBe('Gate');
+
+            const steps = toArray(soakJob.steps, 'soak steps').map((step) => toObject(step, 'soak step'));
+            const runStep = steps.find((step) => typeof step.run === 'string' && step.run.includes('pnpm soak:run'));
+            expect(runStep).toBeDefined();
         });
     });
 
