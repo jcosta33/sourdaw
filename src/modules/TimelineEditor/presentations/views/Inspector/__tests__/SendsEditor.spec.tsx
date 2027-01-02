@@ -14,9 +14,8 @@ const mockPreviewSend = vi.fn();
 const mockExecuteAppAction = vi.fn().mockResolvedValue(undefined);
 
 const mockExecuteUserAppAction = vi.fn().mockResolvedValue(undefined);
-// The action-routed graph pulls more of the barrel in than the view itself
-// calls, so the mock has to supply every name the graph imports.
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
