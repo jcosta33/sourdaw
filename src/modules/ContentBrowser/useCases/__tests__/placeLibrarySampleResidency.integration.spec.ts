@@ -51,6 +51,7 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { libraryStore } from '#/modules/SampleLibrary/stores';
+import { importedSampleLibrary } from '#/modules/SampleLibrary/useCases';
 import { tempoMapStore } from '#/modules/Transport/stores';
 import {
     setNotificationEventBus,
@@ -66,11 +67,10 @@ beforeEach(() => {
     fillCommandRegisteredPorts();
 });
 
-const filesystem = vi.hoisted(() => ({ read: vi.fn(), readImported: vi.fn() }));
+const filesystem = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock('#/modules/SampleLibrary/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/SampleLibrary/useCases')>()),
     resolveDroppedSampleFile: filesystem.read,
-    importedSampleLibrary: () => ({ read: filesystem.readImported }),
 }));
 
 const factoryRender = vi.hoisted(() => vi.fn());
@@ -305,6 +305,7 @@ describe('imported sample placement after real cache eviction', () => {
     beforeAll(() => {
         vi.stubGlobal('AudioBuffer', PcmBuffer);
         vi.stubGlobal('Blob', NodeBlob);
+        vi.stubGlobal('File', NodeFile);
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         storage = installTransactionalIndexedDb();
         unsubscribe = bus.on('ui.notify', (event) => {
@@ -319,7 +320,6 @@ describe('imported sample placement after real cache eviction', () => {
         batchAdmission.actions = [];
         factoryRender.mockReset();
         filesystem.read.mockReset();
-        filesystem.readImported.mockReset();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('library sample residency');
         removeCrdtDoc('root');
@@ -473,10 +473,11 @@ describe('imported sample placement after real cache eviction', () => {
         }
     );
 
-    it('holds decoded imported PCM through staging and releases it after Undo', async () => {
+    it('keeps placed imported audio through library removal and Undo/Redo', async () => {
         const original = originalPcm();
         const bytes = await audioBufferToWav(original, 32);
-        filesystem.readImported.mockResolvedValue(new NodeFile([bytes], 'Imported.wav', { type: 'audio/wav' }));
+        const library = importedSampleLibrary();
+        const imported = await library.import(new File([bytes], 'Imported.wav', { type: 'audio/wav' }), original.duration);
         const context = getAudioContext();
         const previousDecode = context.decodeAudioData;
         context.decodeAudioData = vi.fn().mockResolvedValue(original);
@@ -489,7 +490,7 @@ describe('imported sample placement after real cache eviction', () => {
             return stageAudioBufferAsset(buffer, name);
         });
         const placement = placeLibrarySample({
-            sample: { id: 'imported:123', name: NAME },
+            sample: { id: imported.id, name: NAME },
             placement: { trackId: 'target', startBeat: 8 },
             authority: { isCurrent: () => true },
             origin: 'browser-add',
@@ -519,10 +520,16 @@ describe('imported sample placement after real cache eviction', () => {
         if (!decodedId) {
             throw new Error('Expected decoded cache identity');
         }
-        expect(projectedTracks()[0]?.clips[0]?.audioBufferId).toBe(decodedId);
+        const placed = structuredClone(projectedTracks()[0]?.clips[0]);
+        expect(placed?.audioBufferId).toBe(decodedId);
+        await library.remove(imported.id);
+        await expect(library.read(imported.id)).resolves.toBeNull();
+        expectOriginalPcm(original, decodedId);
         await undo({ stepOverConflicts: false });
-        evictUnprotected();
-        expect(audioBufferCache.has(decodedId)).toBe(false);
+        expect(projectedTracks()[0]?.clips).toEqual([]);
+        await redo({ stepOverConflicts: false });
+        expect(projectedTracks()[0]?.clips[0]).toEqual(placed);
+        expectOriginalPcm(original, decodedId);
     });
 
     it('protects a newly decoded library file before staging and releases its hold after Undo', async () => {

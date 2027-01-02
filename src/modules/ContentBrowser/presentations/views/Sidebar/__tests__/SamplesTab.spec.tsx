@@ -138,6 +138,22 @@ const cachedBuffer: AudioBuffer = {
 };
 
 describe('SamplesTab', () => {
+    it('shows an unreadable notice while retaining healthy entries and import', () => {
+        renderWithTooltip(
+            <SamplesTab
+                samples={mockSamples}
+                favorites={new Set()}
+                onToggleFavorite={vi.fn()}
+                onImport={vi.fn()}
+                preview={createPreview()}
+                onPreviewImported={() => false}
+                unreadableCount={1}
+            />
+        );
+        expect(screen.getByText('Some imported samples could not be read.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Add Kick to timeline' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Import' })).toBeEnabled();
+    });
     it('shows the sample count beside an Import key that opens the file picker', () => {
         const { onImport } = renderSamplesTab();
 

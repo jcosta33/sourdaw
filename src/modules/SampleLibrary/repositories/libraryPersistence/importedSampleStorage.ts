@@ -59,16 +59,15 @@ export function createImportedSampleStorage() {
                 db.close();
             }
         },
-        async list(): Promise<ImportedSample[]> {
+        async list(): Promise<{ rows: ImportedSample[]; unreadableCount: number }> {
             const db = await openDb();
             try {
                 const tx = db.transaction(IMPORTED_SAMPLES_STORE, 'readonly');
                 const request: IDBRequest<unknown[]> = tx.objectStore(IMPORTED_SAMPLES_STORE).getAll();
                 const [rows] = await Promise.all([awaitRequest(request), awaitTransaction(tx)]);
-                if (!rows.every(validRow)) {
-                    throw new Error('Invalid imported sample data');
-                }
-                return rows.sort((a, b) => a.importedAt - b.importedAt || a.id.localeCompare(b.id));
+                const healthy = rows.filter(validRow);
+                healthy.sort((a, b) => a.importedAt - b.importedAt || a.id.localeCompare(b.id));
+                return { rows: healthy, unreadableCount: rows.length - healthy.length };
             } finally {
                 db.close();
             }

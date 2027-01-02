@@ -15,8 +15,11 @@ export function importedSampleLibrary() {
             return { id: row.id, filename: row.filename, durationSeconds: row.durationSeconds };
         },
         async list() {
-            const rows = await storage.list();
-            return rows.map(({ id, filename, durationSeconds }) => ({ id, filename, durationSeconds }));
+            const result = await storage.list();
+            return {
+                rows: result.rows.map(({ id, filename, durationSeconds }) => ({ id, filename, durationSeconds })),
+                unreadableCount: result.unreadableCount,
+            };
         },
         async read(id: string): Promise<File | null> {
             const row = await storage.get(id);

@@ -7,7 +7,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { importLibrarySample } from '../../useCases/importLibrarySample';
 import { type SampleItem } from '../components/Sidebar/sidebarConstants';
 
-type ImportedRow = Awaited<ReturnType<ReturnType<typeof importedSampleLibrary>['list']>>[number];
+type ImportedRow = Awaited<ReturnType<ReturnType<typeof importedSampleLibrary>['list']>>['rows'][number];
 
 function toSample(row: ImportedRow): SampleItem {
     const seconds = Math.round(row.durationSeconds);
@@ -23,6 +23,7 @@ function toSample(row: ImportedRow): SampleItem {
 export function useImportedSamples() {
     const [samples, setSamples] = useState<SampleItem[]>([]);
     const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+    const [unreadableCount, setUnreadableCount] = useState(0);
     const mounted = useRef(false);
 
     useEffect(() => {
@@ -30,9 +31,10 @@ export function useImportedSamples() {
         mounted.current = true;
         void importedSampleLibrary()
             .list()
-            .then((rows) => {
+            .then((result) => {
                 if (current) {
-                    setSamples(rows.map(toSample));
+                    setSamples(result.rows.map(toSample));
+                    setUnreadableCount(result.unreadableCount);
                     setStatus('ready');
                 }
             })
@@ -100,5 +102,5 @@ export function useImportedSamples() {
         }
     };
 
-    return { samples, status, importFiles, remove };
+    return { samples, status, unreadableCount, importFiles, remove };
 }

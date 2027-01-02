@@ -25,11 +25,27 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notify }))
 const row = { id: 'imported:123', filename: 'kick.wav', durationSeconds: 1.25 };
 beforeEach(() => {
     vi.resetAllMocks();
-    mocks.list.mockResolvedValue([row]);
+    mocks.list.mockResolvedValue({ rows: [row], unreadableCount: 0 });
     mocks.confirm.mockResolvedValue(true);
 });
 
 describe('imported library binding', () => {
+    it('keeps healthy entries removable when other entries are unreadable', async () => {
+        mocks.list.mockResolvedValue({ rows: [row], unreadableCount: 1 });
+        mocks.remove.mockResolvedValue(undefined);
+        const { result } = renderHook(() => useImportedSamples());
+        await waitFor(() => expect(result.current.status).toBe('ready'));
+        expect(result.current.unreadableCount).toBe(1);
+        const sample = result.current.samples[0];
+        if (!sample) {
+            throw new Error('Expected healthy sample');
+        }
+        await act(async () => {
+            await result.current.remove(sample);
+        });
+        expect(result.current.samples).toEqual([]);
+        expect(mocks.remove).toHaveBeenCalledWith(row.id);
+    });
     it('restores the durable row and hides it only after deletion commits', async () => {
         let finish!: () => void;
         mocks.remove.mockReturnValue(new Promise<void>((resolve) => {

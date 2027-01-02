@@ -140,7 +140,7 @@ const importedRows = vi.hoisted(() => [] as { id: string; filename: string; dura
 vi.mock('#/modules/SampleLibrary/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/SampleLibrary/useCases')>()),
     importedSampleLibrary: () => ({
-        list: async () => [...importedRows],
+        list: async () => ({ rows: [...importedRows], unreadableCount: 0 }),
         import: async (file: File, durationSeconds: number) => {
             const row = { id: `imported:${file.name}`, filename: file.name, durationSeconds };
             importedRows.push(row);

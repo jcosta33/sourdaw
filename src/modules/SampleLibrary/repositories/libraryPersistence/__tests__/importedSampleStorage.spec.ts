@@ -53,7 +53,7 @@ describe('imported sample storage', () => {
         await createImportedSampleStorage().save(row);
         const first = await createImportedSampleStorage().list();
         const second = await createImportedSampleStorage().get(row.id);
-        expect(first).toEqual([row]);
+        expect(first).toEqual({ rows: [row], unreadableCount: 0 });
         expect(second?.id).toBe(row.id);
         expect(second?.durationSeconds).toBe(1.25);
         expect(await second?.source.text()).toBe('original audio');
@@ -84,7 +84,7 @@ describe('imported sample storage', () => {
         });
         await expect(createImportedSampleStorage().save(row)).rejects.toThrow();
         vi.restoreAllMocks();
-        await expect(createImportedSampleStorage().list()).resolves.toEqual([]);
+        await expect(createImportedSampleStorage().list()).resolves.toEqual({ rows: [], unreadableCount: 0 });
         vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementation(() => {
             throw new Error('read failed');
         });
@@ -98,7 +98,7 @@ describe('imported sample storage', () => {
         await storage.save(other);
         await storage.remove(row.id);
         expect(await storage.get(row.id)).toBeNull();
-        expect(await storage.list()).toEqual([other]);
+        expect(await storage.list()).toEqual({ rows: [other], unreadableCount: 0 });
     });
 
     it('saves a new source without reading or replacing a damaged older row', async () => {
@@ -114,7 +114,7 @@ describe('imported sample storage', () => {
         const storage = createImportedSampleStorage();
         await storage.save(row);
         expect(await storage.get(row.id)).toEqual(row);
-        await expect(storage.list()).rejects.toThrow('Invalid imported sample data');
+        await expect(storage.list()).resolves.toEqual({ rows: [row], unreadableCount: 1 });
     });
 
     it('orders by import time and uses the stable identity for ties', async () => {
@@ -124,7 +124,7 @@ describe('imported sample storage', () => {
         await storage.save(row);
         await storage.save(earlier);
         await storage.save(tied);
-        expect((await storage.list()).map((sample) => sample.id)).toEqual([
+        expect((await storage.list()).rows.map((sample) => sample.id)).toEqual([
             earlier.id,
             tied.id,
             row.id,

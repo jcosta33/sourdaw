@@ -27,6 +27,23 @@ function createPreview() {
 }
 
 describe('imported preview', () => {
+    it('does not start an original whose intent is superseded during decode', async () => {
+        let finish!: (buffer: { duration: number }) => void;
+        const decoding = new Promise<{ duration: number }>((resolve) => {
+            finish = resolve;
+        });
+        mocks.read.mockResolvedValue(new File(['source'], 'kick.wav'));
+        mocks.decode.mockReturnValue(decoding);
+        const { request, preview } = createPreview();
+        let current = true;
+        request.isCurrent = vi.fn(() => current);
+        previewImportedSample('imported:123', 'kick', preview);
+        await vi.waitFor(() => expect(mocks.decode).toHaveBeenCalledOnce());
+        current = false;
+        finish({ duration: 1 });
+        await vi.waitFor(() => expect(request.isCurrent).toHaveBeenCalledTimes(2));
+        expect(request.play).not.toHaveBeenCalled();
+    });
     it('plays the stored source through the admitted intent', async () => {
         const file = new File(['source'], 'kick.wav');
         const buffer = { duration: 1 };

@@ -390,6 +390,7 @@ const SidebarContent = ({ style, panelActions, requestedTab, onRequestedTabShown
                         onImport={() => fileInputRef.current?.click()}
                         onRemove={(sample) => void imported.remove(sample)}
                         status={imported.status}
+                        unreadableCount={imported.unreadableCount}
                         preview={preview}
                         onPreviewImported={onPreviewImported}
                     />
