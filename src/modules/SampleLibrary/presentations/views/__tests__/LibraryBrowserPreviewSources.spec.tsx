@@ -7,12 +7,7 @@ import { FACTORY_LIBRARY_ROOT_ID } from '#/modules/FactorySynthesis/useCases';
 
 import { LibraryBrowser } from '../LibraryBrowser';
 
-import {
-    mocks,
-    render,
-    createLibraryState,
-    resetLibraryBrowserFixtures,
-} from './libraryBrowserFixtures';
+import { mocks, render, createLibraryState, resetLibraryBrowserFixtures } from './libraryBrowserFixtures';
 
 describe('LibraryBrowser', () => {
     beforeEach(resetLibraryBrowserFixtures);

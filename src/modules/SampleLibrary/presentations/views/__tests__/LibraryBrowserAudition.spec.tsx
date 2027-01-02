@@ -7,12 +7,7 @@ import { describe, beforeEach, it, expect, vi } from 'vitest';
 
 import { LibraryBrowser } from '../LibraryBrowser';
 
-import {
-    mocks,
-    render,
-    createLibraryState,
-    resetLibraryBrowserFixtures,
-} from './libraryBrowserFixtures';
+import { mocks, render, createLibraryState, resetLibraryBrowserFixtures } from './libraryBrowserFixtures';
 
 function LayoutStopProbe({ onLayout }: { onLayout: () => void }): null {
     useLayoutEffect(() => {

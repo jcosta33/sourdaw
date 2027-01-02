@@ -7,12 +7,7 @@ import { setEmbedding } from '../../../stores/embeddingStore';
 import { libraryStore } from '../../../stores/libraryStore';
 import { LibraryBrowser } from '../LibraryBrowser';
 
-import {
-    mocks,
-    render,
-    createLibraryState,
-    resetLibraryBrowserFixtures,
-} from './libraryBrowserFixtures';
+import { mocks, render, createLibraryState, resetLibraryBrowserFixtures } from './libraryBrowserFixtures';
 
 describe('LibraryBrowser', () => {
     beforeEach(resetLibraryBrowserFixtures);

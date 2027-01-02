@@ -6,12 +6,7 @@ import { describe, beforeEach, it, expect, vi } from 'vitest';
 import { toBpm } from '../../../models/LibraryTypes';
 import { LibraryBrowser } from '../LibraryBrowser';
 
-import {
-    mocks,
-    render,
-    createLibraryState,
-    resetLibraryBrowserFixtures,
-} from './libraryBrowserFixtures';
+import { mocks, render, createLibraryState, resetLibraryBrowserFixtures } from './libraryBrowserFixtures';
 
 const toggleSync = () => fireEvent.click(screen.getByRole('button', { name: 'Sync to project tempo' }));
 const sourceBpmFigure = () => screen.getByRole('button', { name: /^Source BPM .*, type to change$/ });
