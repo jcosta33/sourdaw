@@ -90,6 +90,11 @@ pub struct GrinderBody {
     engine: GrinderEngine,
     gate_enabled: bool,
     gate_release_ms: f32,
+    pre_comp_enabled: bool,
+    pre_comp_release_ms: f32,
+    post_comp_enabled: bool,
+    post_comp_release_ms: f32,
+    sag_recovery_ms: f32,
 }
 
 impl GrinderBody {
@@ -101,20 +106,40 @@ impl GrinderBody {
             engine: GrinderEngine::new(sample_rate),
             gate_enabled: false,
             gate_release_ms: 90.0,
+            pre_comp_enabled: false,
+            pre_comp_release_ms: 200.0,
+            post_comp_enabled: false,
+            post_comp_release_ms: 200.0,
+            sag_recovery_ms: 200.0,
         }
     }
 
     pub(in crate::scheduler::devices) fn rest_policy(&self, sample_rate: f32) -> EffectRestPolicy {
         let rate = sample_rate.max(1.0);
-        if !self.gate_enabled {
-            return EffectRestPolicy::QuietHoldover {
-                holdover_frames: rate.ceil() as usize,
-            };
-        }
-        if self.gate_release_ms > 5000.0 {
+        let max_tau_ms = [
+            self.sag_recovery_ms * 2.10,
+            if self.gate_enabled {
+                self.gate_release_ms.max(5.0)
+            } else {
+                0.0
+            },
+            if self.pre_comp_enabled {
+                self.pre_comp_release_ms
+            } else {
+                0.0
+            },
+            if self.post_comp_enabled {
+                self.post_comp_release_ms
+            } else {
+                0.0
+            },
+        ]
+        .into_iter()
+        .fold(0.0_f32, f32::max);
+        if max_tau_ms > 5000.0 {
             return EffectRestPolicy::AlwaysActive;
         }
-        let secs = (self.gate_release_ms.max(5.0) * 0.001 * 18.0 + 0.05).max(1.0);
+        let secs = (max_tau_ms * 0.001 * 18.0 + 0.1).max(1.0);
         EffectRestPolicy::QuietHoldover {
             holdover_frames: (rate * secs).ceil() as usize,
         }
@@ -207,6 +232,11 @@ impl GrinderBody {
             match name {
                 "gateEnabled" => self.gate_enabled = value > 0.5,
                 "gateRelease" => self.gate_release_ms = value.max(5.0),
+                "preCompressorEnabled" => self.pre_comp_enabled = value > 0.5,
+                "preCompressorRelease" => self.pre_comp_release_ms = value.max(1.0),
+                "postCompressorEnabled" => self.post_comp_enabled = value > 0.5,
+                "postCompressorRelease" => self.post_comp_release_ms = value.max(1.0),
+                "sagRecovery" => self.sag_recovery_ms = value.max(1.0),
                 _ => {}
             }
         }

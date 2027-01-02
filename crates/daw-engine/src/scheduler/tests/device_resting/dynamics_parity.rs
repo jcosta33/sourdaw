@@ -2,9 +2,11 @@ use super::*;
 
 use crate::offline::OfflineRenderer;
 use crate::plugin_slot::TransportState;
+use crate::scheduler::devices::builtin_type::BuiltinEffectType;
 use crate::scheduler::devices::registry::PluginCore;
 use crate::scheduler::tests::support::*;
 use crate::timeline::ClipPlayback;
+use crate::timeline::DeviceParam;
 use crate::timeline::TimelineClip;
 use crate::timeline::TimelineTrack;
 
@@ -211,8 +213,8 @@ fn dynamics_devices_export_parity_and_scaled_holdovers() {
     assert!(!auto_gate.is_resting());
     assert_eq!(auto_gate.rested_blocks, 0);
 
-    // 4. Grinder with gateEnabled = 1, gateRelease = 100ms (~1.85s holdover) rests cleanly,
-    //    while gateRelease = 1000ms (~18.05s holdover) stays awake past 2s.
+    // 4. Grinder with gateEnabled = 1, gateRelease = 100ms, sagRecovery = 10ms (~1.9s holdover)
+    //    rests cleanly, while gateRelease = 1000ms (~18.1s holdover) stays awake past 2s.
     let second_burst = 48_000 * 3;
     let total = second_burst + 4096;
     let (rest_l, rest_r, rest_r_eng) = render_two_bursts_with_effect(
@@ -220,7 +222,11 @@ fn dynamics_devices_export_parity_and_scaled_holdovers() {
         || {
             PluginCore::grinder_with_patch(
                 RATE,
-                &patch(&[("gateEnabled", 1.0), ("gateRelease", 100.0)]),
+                &patch(&[
+                    ("gateEnabled", 1.0),
+                    ("gateRelease", 100.0),
+                    ("sagRecovery", 10.0),
+                ]),
             )
         },
         2048,
@@ -233,7 +239,11 @@ fn dynamics_devices_export_parity_and_scaled_holdovers() {
         || {
             PluginCore::grinder_with_patch(
                 RATE,
-                &patch(&[("gateEnabled", 1.0), ("gateRelease", 100.0)]),
+                &patch(&[
+                    ("gateEnabled", 1.0),
+                    ("gateRelease", 100.0),
+                    ("sagRecovery", 10.0),
+                ]),
             )
         },
         2048,
@@ -263,4 +273,140 @@ fn dynamics_devices_export_parity_and_scaled_holdovers() {
     let slow_gate = &effect_by_id(&slow_gate_eng.scheduler().effects, 50).rest_gate;
     assert!(!slow_gate.is_resting());
     assert_eq!(slow_gate.rested_blocks, 0);
+
+    // 5. Grinder with gateEnabled = 0, preCompressorEnabled = 1, preCompressorRelease = 200ms,
+    //    and active sagRecovery = 80ms (~3.70s holdover) rests cleanly and matches; while default
+    //    sagRecovery = 200ms (~7.66s holdover) stays awake past 4s.
+    let second_burst = 48_000 * 5;
+    let total = second_burst + 4096;
+    let (rest_l, rest_r, rest_r_eng) = render_two_bursts_with_effect(
+        true,
+        || {
+            PluginCore::grinder_with_patch(
+                RATE,
+                &patch(&[
+                    ("gateEnabled", 0.0),
+                    ("preCompressorEnabled", 1.0),
+                    ("preCompressorThreshold", -30.0),
+                    ("preCompressorRelease", 200.0),
+                    ("sagRecovery", 80.0),
+                ]),
+            )
+        },
+        2048,
+        second_burst as u64,
+        total,
+        0.5,
+    );
+    let (act_l, act_r, _) = render_two_bursts_with_effect(
+        false,
+        || {
+            PluginCore::grinder_with_patch(
+                RATE,
+                &patch(&[
+                    ("gateEnabled", 0.0),
+                    ("preCompressorEnabled", 1.0),
+                    ("preCompressorThreshold", -30.0),
+                    ("preCompressorRelease", 200.0),
+                    ("sagRecovery", 80.0),
+                ]),
+            )
+        },
+        2048,
+        second_burst as u64,
+        total,
+        0.5,
+    );
+    assert_eq!(rest_l, act_l);
+    assert_eq!(rest_r, act_r);
+    assert!(rest_l[second_burst..].iter().any(|s| *s != 0.0));
+    let comp_gate = &effect_by_id(&rest_r_eng.scheduler().effects, 50).rest_gate;
+    assert!(comp_gate.rested_blocks > 0);
+
+    let (_, _, sag_eng) = render_two_bursts_with_effect(
+        true,
+        || {
+            PluginCore::grinder_with_patch(
+                RATE,
+                &patch(&[("gateEnabled", 0.0), ("sagRecovery", 200.0)]),
+            )
+        },
+        2048,
+        48_000 * 4 + 2048,
+        48_000 * 4 + 2048,
+        0.5,
+    );
+    let sag_gate = &effect_by_id(&sag_eng.scheduler().effects, 50).rest_gate;
+    assert!(!sag_gate.is_resting());
+    assert_eq!(sag_gate.rested_blocks, 0);
+}
+
+#[test]
+fn shifted_knead_stays_awake_across_non_aligned_gap_and_matches_forced_active() {
+    let second_burst = 48_000 + 317;
+    let total = second_burst + 8192;
+
+    let render = |resting_enabled: bool| {
+        let mut renderer = OfflineRenderer::new(RATE, 32);
+        renderer.set_device_resting_enabled(resting_enabled);
+        let knead = PluginCore::builtin(BuiltinEffectType::Knead, RATE).unwrap();
+        let knead_latency = match &knead {
+            PluginCore::Knead(engine) => engine.latency_samples() as usize,
+            _ => unreachable!(),
+        };
+        renderer
+            .push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+            .unwrap();
+        renderer
+            .push(GraphCommand::AddDetachedEffect(50, knead, None))
+            .unwrap();
+        renderer
+            .push(insert_track_device(1, effect(50), 0))
+            .unwrap();
+        renderer
+            .push(GraphCommand::SetParam(50, DeviceParam::ShiftSemitones, 2.0))
+            .unwrap();
+        renderer
+            .push(GraphCommand::AddClip(
+                1,
+                TimelineClip::new(
+                    1,
+                    burst_material(2048, 0.5).into(),
+                    [].into(),
+                    placement(0, 0, 2048),
+                    ClipPlayback::at_gain(1.0),
+                ),
+            ))
+            .unwrap();
+        renderer
+            .push(GraphCommand::AddClip(
+                1,
+                TimelineClip::new(
+                    2,
+                    burst_material(2048, 0.5).into(),
+                    [].into(),
+                    placement(second_burst as u64, 0, 2048),
+                    ClipPlayback::at_gain(1.0),
+                ),
+            ))
+            .unwrap();
+        renderer
+            .push(GraphCommand::SetTransport(TransportState {
+                is_playing: true,
+                ..TransportState::default()
+            }))
+            .unwrap();
+        let output = renderer.render(total);
+        (output, renderer, knead_latency)
+    };
+
+    let ((rest_l, rest_r), rest_eng, knead_latency) = render(true);
+    let ((act_l, act_r), _, _) = render(false);
+    assert_eq!(rest_l, act_l);
+    assert_eq!(rest_r, act_r);
+    let knead_tail = &rest_l[second_burst + knead_latency..];
+    assert!(knead_tail.iter().any(|s| *s != 0.0));
+    let knead_gate = &effect_by_id(&rest_eng.scheduler().effects, 50).rest_gate;
+    assert!(!knead_gate.is_resting());
+    assert_eq!(knead_gate.rested_blocks, 0);
 }

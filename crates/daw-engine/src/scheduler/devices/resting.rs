@@ -137,9 +137,16 @@ impl PluginCore {
             Self::Crust(body) => EffectRestPolicy::QuietHoldover {
                 holdover_frames: body.quiet_holdover_frames(rate),
             },
-            Self::Knead(engine) => EffectRestPolicy::QuietHoldover {
-                holdover_frames: engine.latency_samples() as usize + (rate * 0.25).ceil() as usize,
-            },
+            Self::Knead(engine) => {
+                if engine.shift_semitones != 0.0 || engine.applied_shift_semitones() != 0.0 {
+                    EffectRestPolicy::AlwaysActive
+                } else {
+                    EffectRestPolicy::QuietHoldover {
+                        holdover_frames: engine.latency_samples() as usize
+                            + (rate * 0.25).ceil() as usize,
+                    }
+                }
+            }
             Self::Grinder(body) => body.rest_policy(rate),
             Self::Proof(body) => EffectRestPolicy::QuietHoldover {
                 holdover_frames: body.quiet_holdover_frames(rate),
