@@ -32,6 +32,7 @@ import { SET_FALLBACK_PARAM_COMMAND } from '../models/RuntimeDeviceControl';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, ProofInstance } from '../wasm/daw_dsp.js';
 
+import { EffectRestGate, ProofRestTracker, isBlockSilent, isOutputQuiet } from './effectRestGate';
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { WasmView } from './wasmView';
 import { createProcessFault, reportProcessFault } from './workletProcessFault';
@@ -163,6 +164,8 @@ class ProofProcessor extends AudioWorkletProcessor {
     _fallbackControlTarget: { trackId: string; deviceId: string; parameterIds: readonly string[] } | null = null;
     _lastFallbackControlSequence = 0;
     _paramAutomation: ProofParamAutomationSchedule[] = [];
+    _restGate = new EffectRestGate();
+    _restTracker = new ProofRestTracker();
     // Cached WASM linear-memory views — reused across render quanta so process()
     // performs no per-block Float32Array allocation; each revalidates on a
     // memory.grow() buffer-identity change.
@@ -170,6 +173,14 @@ class ProofProcessor extends AudioWorkletProcessor {
     _inRightView = new WasmView();
     _outLeftView = new WasmView();
     _outRightView = new WasmView();
+
+    get isResting(): boolean {
+        return this._restGate.isResting;
+    }
+
+    get restedBlocks(): number {
+        return this._restGate.restedBlocks;
+    }
 
     constructor(...args: unknown[]) {
         super();
@@ -327,6 +338,7 @@ class ProofProcessor extends AudioWorkletProcessor {
                     return;
                 }
                 this._lastFallbackControlSequence = controlSequence;
+                this._restGate.wake();
                 inst.reset_integrated();
                 return;
             }
@@ -341,6 +353,7 @@ class ProofProcessor extends AudioWorkletProcessor {
                     return;
                 }
                 this._lastFallbackControlSequence = controlSequence;
+                this._restGate.wake();
                 inst.reorder(order[0], order[1], order[2], order[3], order[4]);
                 return;
             }
@@ -376,6 +389,8 @@ class ProofProcessor extends AudioWorkletProcessor {
             }
             this._lastFallbackControlSequence = msg.correlation.controlSequence;
             const oldLatency = inst.get_latency_samples();
+            this._restGate.wake();
+            this._restTracker.updateParam(msg.target.parameterId, msg.value);
             applyProofParam(inst, msg.target.parameterId, msg.value, 'live');
             const newLatency = inst.get_latency_samples();
             if (newLatency !== oldLatency) {
@@ -385,6 +400,7 @@ class ProofProcessor extends AudioWorkletProcessor {
         }
 
         const oldLatency = inst.get_latency_samples();
+        this._restGate.wake();
 
         switch ((msg as ProofMsg).type) {
             case INIT_SAB_MESSAGE_TYPE:
@@ -392,6 +408,7 @@ class ProofProcessor extends AudioWorkletProcessor {
                 break;
             case 'param': {
                 if (boundedId(msg.name)) {
+                    this._restTracker.updateParam(msg.name, Number(msg.value));
                     applyProofParam(inst, msg.name, msg.value);
                 }
                 break;
@@ -463,6 +480,7 @@ class ProofProcessor extends AudioWorkletProcessor {
             if (value !== schedule.lastValue) {
                 inst.set_param_by_id(schedule.paramId, value);
                 schedule.lastValue = value;
+                this._restGate.wake();
             }
         }
     }
@@ -476,6 +494,36 @@ class ProofProcessor extends AudioWorkletProcessor {
         if (output[1] && in1) {
             output[1].set(in1);
         }
+    }
+
+    _publishMeters(inst: ProofInstance, forcePublish: boolean): void {
+        this._meterCounter++;
+        if (!forcePublish && this._meterCounter < 8) {
+            return;
+        }
+        this._meterCounter = 0;
+        if (!this._sabView) {
+            return;
+        }
+        beginTelemetryPublish(this._sabSeqView);
+        this._sabView[0] = inst.get_input_lufs();
+        this._sabView[1] = inst.get_output_lufs();
+        this._sabView[2] = inst.get_output_st_lufs();
+        this._sabView[3] = inst.get_integrated_lufs();
+        this._sabView[4] = inst.get_true_peak_db();
+        this._sabView[5] = inst.get_lra();
+        this._sabView[6] = inst.get_correlation();
+        this._sabView[7] = inst.get_limiter_gr_db();
+        this._sabView[8] = inst.get_dynamics_gr(0);
+        this._sabView[9] = inst.get_dynamics_gr(1);
+        this._sabView[10] = inst.get_dynamics_gr(2);
+        this._sabView[11] = inst.get_dynamics_gr(3);
+        for (let tap = 0; tap < 6; tap++) {
+            this._sabView[12 + tap * 2] = inst.get_tap_peak_l(tap);
+            this._sabView[13 + tap * 2] = inst.get_tap_peak_r(tap);
+        }
+        this._sabView[24] = inst.get_latency_samples();
+        endTelemetryPublish(this._sabSeqView);
     }
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
@@ -509,22 +557,24 @@ class ProofProcessor extends AudioWorkletProcessor {
             }
 
             this._applyParamAutomation(this._clock.frame);
+            const in1 = input[1] ?? in0;
+            const inputSilent = isBlockSilent(in0, in1, frames);
+            const holdover = this._restTracker.holdoverFrames(sampleRate, inst.get_latency_samples());
+            if (this._restGate.skipIfSilent(holdover, inputSilent, output)) {
+                return true;
+            }
 
             const inLeftPtr = inst.get_input_left_ptr();
             const inRightPtr = inst.get_input_right_ptr();
             this._inLeftView.get(mem, inLeftPtr, frames).set(in0);
-            this._inRightView.get(mem, inRightPtr, frames).set(input[1] ?? in0);
+            this._inRightView.get(mem, inRightPtr, frames).set(in1);
 
             const outLeftPtr = inst.process(frames);
             const outRightPtr = inst.get_right_ptr();
 
             // Re-read the live buffer AFTER process(): a Rust-side allocation can
             // grow the linear memory mid-call and detach the buffer the inputs were
-            // written into, so output views must map the post-grow buffer. Reusing
-            // the pre-call `mem` here would let the cache hand back a view over a
-            // detached (zero-length) buffer and silently emit stale samples.
-            // Steady state (no grow) leaves the identity unchanged and reuses the
-            // cached view with no allocation.
+            // written into, so output views must map the post-grow buffer.
             const outMem = this._memory?.buffer ?? mem;
 
             out0.set(this._outLeftView.get(outMem, outLeftPtr, frames));
@@ -533,45 +583,9 @@ class ProofProcessor extends AudioWorkletProcessor {
                 out1.set(this._outRightView.get(outMem, outRightPtr, frames));
             }
 
-            this._meterCounter++;
-            if (this._meterCounter >= 8) {
-                this._meterCounter = 0;
-                if (this._sabView) {
-                    // Seqlock publish: bump the counter odd (write in progress),
-                    // write the 25 fields, then bump it even (write complete). A
-                    // reader that samples an odd or changed counter around its read
-                    // retries, so it never consumes a snapshot torn across these
-                    // non-atomic float writes.
-                    beginTelemetryPublish(this._sabSeqView);
-                    this._sabView[0] = inst.get_input_lufs();
-                    this._sabView[1] = inst.get_output_lufs();
-                    this._sabView[2] = inst.get_output_st_lufs();
-                    this._sabView[3] = inst.get_integrated_lufs();
-                    this._sabView[4] = inst.get_true_peak_db();
-                    this._sabView[5] = inst.get_lra();
-                    this._sabView[6] = inst.get_correlation();
-                    this._sabView[7] = inst.get_limiter_gr_db();
-                    this._sabView[8] = inst.get_dynamics_gr(0);
-                    this._sabView[9] = inst.get_dynamics_gr(1);
-                    this._sabView[10] = inst.get_dynamics_gr(2);
-                    this._sabView[11] = inst.get_dynamics_gr(3);
-                    this._sabView[12] = inst.get_tap_peak_l(0);
-                    this._sabView[13] = inst.get_tap_peak_r(0);
-                    this._sabView[14] = inst.get_tap_peak_l(1);
-                    this._sabView[15] = inst.get_tap_peak_r(1);
-                    this._sabView[16] = inst.get_tap_peak_l(2);
-                    this._sabView[17] = inst.get_tap_peak_r(2);
-                    this._sabView[18] = inst.get_tap_peak_l(3);
-                    this._sabView[19] = inst.get_tap_peak_r(3);
-                    this._sabView[20] = inst.get_tap_peak_l(4);
-                    this._sabView[21] = inst.get_tap_peak_r(4);
-                    this._sabView[22] = inst.get_tap_peak_l(5);
-                    this._sabView[23] = inst.get_tap_peak_r(5);
-                    this._sabView[24] = inst.get_latency_samples();
-                    // Close the seqlock: counter back to even (write complete).
-                    endTelemetryPublish(this._sabSeqView);
-                }
-            }
+            const outputQuiet = isOutputQuiet(out0, out1 ?? out0, frames);
+            const enteredRest = this._restGate.recordProcessed(holdover, inputSilent && outputQuiet, frames);
+            this._publishMeters(inst, enteredRest);
         } catch {
             this._faulted = true;
             reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');

@@ -6,6 +6,7 @@ import { SET_FALLBACK_PARAM_COMMAND } from '../models/RuntimeDeviceControl';
 import { APPLY_GRINDER_PRESET_COMMAND, GRINDER_PRESET_RESULT } from '../models/RuntimeGrinderPreset';
 import { type GrinderInstance } from '../wasm/daw_dsp.js';
 
+import { type EffectRestGate, type GrinderRestTracker } from './effectRestGate';
 import {
     APPLY_GRINDER_NEURAL_PATCH_COMMAND,
     COMPLETE_OFFLINE_GRINDER_SETUP_COMMAND,
@@ -43,6 +44,8 @@ export type GrinderRuntimeControlHost = {
     readonly _clock: WorkletFrameClock;
     readonly _loadedNeuralModelDigest: LoadedNeuralModelDigest;
     readonly presetAutomation: GrinderPresetAutomation;
+    readonly _restGate: EffectRestGate;
+    readonly _restTracker: GrinderRestTracker;
     _refreshWasmViewsIfMemoryChanged(): void;
     _postLatencyChanged(latency: number): void;
     _applyFallbackControl(parameterId: string, value: number, reportLatency: boolean): void;
@@ -245,6 +248,7 @@ export function handleNeuralPatch(host: GrinderRuntimeControlHost, message: Unkn
     recordFallbackControlSequence(host, control.controlSequence);
     const oldLatency = instance.get_latency_samples();
     applyNeuralPatch(instance, control.patch, host._loadedNeuralModelDigest);
+    host._restGate.wake();
     const newLatency = instance.get_latency_samples();
     host._refreshWasmViewsIfMemoryChanged();
     if (newLatency !== oldLatency) {
@@ -269,6 +273,8 @@ export function applyFallbackControl(
     if (instance === null || host._faulted) {
         return;
     }
+    host._restGate.wake();
+    host._restTracker.updateParam(parameterId, value);
     if (host.presetAutomation.setManualTarget(parameterId, value)) {
         return;
     }
@@ -358,6 +364,22 @@ export function handlePreset(host: GrinderRuntimeControlHost, message: UnknownRe
         loadedModelDigest: host._loadedNeuralModelDigest,
         automation: host.presetAutomation,
     });
+    if (rejection === null) {
+        syncRestTrackerForPreset(host, message);
+    }
     host._refreshWasmViewsIfMemoryChanged();
     replyToPreset(host, address, rejection ?? instance.get_latency_samples());
+}
+
+function syncRestTrackerForPreset(host: GrinderRuntimeControlHost, preset: RuntimeGrinderPreset): void {
+    host._restGate.wake();
+    for (const entry of preset.parameters) {
+        host._restTracker.updateParam(entry.parameterId, entry.value);
+    }
+    for (const id of preset.resetParameterIds) {
+        host._restTracker.restoreParam(id);
+    }
+    for (const entry of preset.overrides) {
+        host._restTracker.updateParam(entry.parameterId, entry.value);
+    }
 }

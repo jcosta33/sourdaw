@@ -18,6 +18,7 @@ import { isLatencyReportRequest } from '../models/OfflineLatencyReport';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, GrinderInstance } from '../wasm/daw_dsp.js';
 
+import { EffectRestGate, GrinderRestTracker, isBlockSilent, isOutputQuiet } from './effectRestGate';
 import {
     GRINDER_AUDIO_PARAM_DESCRIPTORS,
     GRINDER_AUTOMATABLE_PARAM_COUNT,
@@ -90,6 +91,17 @@ class GrinderProcessor extends AudioWorkletProcessor {
         () => null
     );
     private _wasmModule: WebAssembly.Module | null = null;
+    readonly _restGate = new EffectRestGate();
+    readonly _restTracker = new GrinderRestTracker();
+    private readonly _lastParamValues = new Float32Array(GRINDER_AUTOMATABLE_PARAM_COUNT).fill(Number.NaN);
+
+    get isResting(): boolean {
+        return this._restGate.isResting;
+    }
+
+    get restedBlocks(): number {
+        return this._restGate.restedBlocks;
+    }
 
     constructor(...args: unknown[]) {
         super();
@@ -154,6 +166,7 @@ class GrinderProcessor extends AudioWorkletProcessor {
         }
         if (message.type === 'reset' && this._instance !== null && !this._faulted) {
             this._instance.reset();
+            this._restGate.wake();
             return true;
         }
         return false;
@@ -374,10 +387,17 @@ class GrinderProcessor extends AudioWorkletProcessor {
         }
 
         const in1 = input[1] ?? in0;
+        this._writeAutomation(wasmAutomationValues, parameters, frames);
+        this._observeAutomationWake(wasmAutomationValues);
+
+        const inputSilent = isBlockSilent(in0, in1, frames);
+        const holdover = this._restTracker.holdoverFrames(sampleRate);
+        if (this._restGate.skipIfSilent(holdover, inputSilent, output)) {
+            return;
+        }
+
         wasmInputLeft.set(in0);
         wasmInputRight.set(in1);
-
-        this._writeAutomation(wasmAutomationValues, parameters, frames);
 
         if (!inst.process_automated(frames)) {
             this._passthrough(input, output);
@@ -391,7 +411,28 @@ class GrinderProcessor extends AudioWorkletProcessor {
         // would read from a detached, zero-length view and emit silence.
         this._refreshWasmViewsIfMemoryChanged();
         if (this._copyProcessedOutput(input, output, out0, frames)) {
-            this._publishMeters(inst);
+            const outputQuiet = isOutputQuiet(out0, output[1] ?? out0, frames);
+            const enteredRest = this._restGate.recordProcessed(holdover, inputSilent && outputQuiet, frames);
+            this._publishMeters(inst, enteredRest);
+        }
+    }
+
+    private _observeAutomationWake(automation: Float32Array): void {
+        for (let index = 0; index < GRINDER_AUTOMATABLE_PARAM_COUNT; index++) {
+            const count = automation[index] ?? 0;
+            if (count === 0) {
+                continue;
+            }
+            if (count > 1) {
+                this._restGate.wake();
+                continue;
+            }
+            const offset = GRINDER_AUTOMATABLE_PARAM_COUNT + index * MAX_GRINDER_BLOCK_SIZE;
+            const value = automation[offset] ?? 0;
+            if (value !== this._lastParamValues[index]) {
+                this._lastParamValues[index] = value;
+                this._restGate.wake();
+            }
         }
     }
 
@@ -417,9 +458,9 @@ class GrinderProcessor extends AudioWorkletProcessor {
         return true;
     }
 
-    private _publishMeters(inst: GrinderInstance): void {
+    private _publishMeters(inst: GrinderInstance, forcePublish: boolean): void {
         this._meterCounter++;
-        if (this._meterCounter < 8) {
+        if (!forcePublish && this._meterCounter < 8) {
             return;
         }
         this._meterCounter = 0;

@@ -27,6 +27,14 @@ import { SET_FALLBACK_PARAM_COMMAND } from '../models/RuntimeDeviceControl';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, CrustInstance } from '../wasm/daw_dsp.js';
 
+import {
+    ALWAYS_ACTIVE_HOLDOVER,
+    CrustRestTracker,
+    EffectRestGate,
+    fillSilentChannels,
+    isBlockSilent,
+    isOutputQuiet,
+} from './effectRestGate';
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { WasmView } from './wasmView';
 import { createProcessFault, reportProcessFault } from './workletProcessFault';
@@ -99,6 +107,16 @@ class CrustProcessor extends AudioWorkletProcessor {
     _sabView: Float32Array | null = null;
     /** Int32 view over the same slot bytes — carries the seqlock counter. */
     _sabSeqView: Int32Array | null = null;
+    _restGate = new EffectRestGate();
+    _restTracker = new CrustRestTracker();
+
+    get isResting(): boolean {
+        return this._restGate.isResting;
+    }
+
+    get restedBlocks(): number {
+        return this._restGate.restedBlocks;
+    }
     _fallbackControlGeneration: number | null = null;
     _fallbackControlTarget: {
         trackId: string;
@@ -255,6 +273,7 @@ class CrustProcessor extends AudioWorkletProcessor {
         this._automationInstance = instance;
         this._automationPtr = ptr;
         this._segments = segments;
+        this._restGate.wake();
         this.port.postMessage({ type: CRUST_OFFLINE_AUTOMATION_READY });
     }
 
@@ -367,6 +386,8 @@ class CrustProcessor extends AudioWorkletProcessor {
         if (!this._instance || this._faulted) {
             return;
         }
+        this._restGate.wake();
+        this._restTracker.updateParam(parameterId, value);
         // The look-ahead, true-peak switch and ceiling can move the delay line,
         // so latency is re-read after every accepted control.
         const oldLatency = this._instance.get_latency_samples();
@@ -431,6 +452,41 @@ class CrustProcessor extends AudioWorkletProcessor {
         return automation.process_with_sat_mix_automation(frames, first);
     }
 
+    _holdoverFrames(frames: number): number {
+        const firstSegment = this._segments?.[0];
+        if (firstSegment && this._clock.frame + frames > firstSegment.startFrame) {
+            return ALWAYS_ACTIVE_HOLDOVER;
+        }
+        return this._restTracker.holdoverFrames(sampleRate);
+    }
+
+    _publishMeters(inst: CrustInstance, forcePublish: boolean): void {
+        this._meterCounter++;
+        if (!forcePublish && this._meterCounter < 8) {
+            return;
+        }
+        this._meterCounter = 0;
+        if (!this._sabView) {
+            return;
+        }
+        // Seqlock publish: counter odd, the field stores, counter
+        // even. A main-thread poll that lands inside this window
+        // retries instead of consuming a snapshot torn across two
+        // meter blocks.
+        beginTelemetryPublish(this._sabSeqView);
+        this._sabView[0] = inst.get_gr_db();
+        this._sabView[1] = inst.get_input_db();
+        this._sabView[2] = inst.get_output_db();
+        this._sabView[3] = inst.get_lufs_integrated();
+        this._sabView[4] = inst.get_lufs_short_term();
+        this._sabView[5] = inst.get_lufs_momentary();
+        this._sabView[6] = inst.get_lra();
+        this._sabView[7] = inst.get_true_peak_max();
+        this._sabView[8] = inst.get_true_peak_exceeded();
+        this._sabView[9] = inst.get_latency_samples();
+        endTelemetryPublish(this._sabSeqView);
+    }
+
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
         this._renderStarted = true;
         advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
@@ -450,6 +506,13 @@ class CrustProcessor extends AudioWorkletProcessor {
             return true;
         }
         const frames = out0.length;
+        const in1 = input[1] ?? in0;
+        const inputSilent = isBlockSilent(in0, in1, frames);
+        const holdover = this._holdoverFrames(frames);
+        if (this._restGate.shouldSkip(holdover, inputSilent)) {
+            fillSilentChannels(output);
+            return true;
+        }
 
         try {
             const inst = this._instance;
@@ -461,7 +524,7 @@ class CrustProcessor extends AudioWorkletProcessor {
             const inLeftPtr = inst.get_input_left_ptr();
             const inRightPtr = inst.get_input_right_ptr();
             this._inLeftView.get(mem, inLeftPtr, frames).set(in0);
-            this._inRightView.get(mem, inRightPtr, frames).set(input[1] ?? in0);
+            this._inRightView.get(mem, inRightPtr, frames).set(in1);
 
             const outLeftPtr = this._processBlock(inst, mem, frames);
             const outRightPtr = inst.get_right_ptr();
@@ -477,28 +540,9 @@ class CrustProcessor extends AudioWorkletProcessor {
                 out1.set(this._outRightView.get(outMem, outRightPtr, frames));
             }
 
-            this._meterCounter++;
-            if (this._meterCounter >= 8) {
-                this._meterCounter = 0;
-                if (this._sabView) {
-                    // Seqlock publish: counter odd, the field stores, counter
-                    // even. A main-thread poll that lands inside this window
-                    // retries instead of consuming a snapshot torn across two
-                    // meter blocks.
-                    beginTelemetryPublish(this._sabSeqView);
-                    this._sabView[0] = inst.get_gr_db();
-                    this._sabView[1] = inst.get_input_db();
-                    this._sabView[2] = inst.get_output_db();
-                    this._sabView[3] = inst.get_lufs_integrated();
-                    this._sabView[4] = inst.get_lufs_short_term();
-                    this._sabView[5] = inst.get_lufs_momentary();
-                    this._sabView[6] = inst.get_lra();
-                    this._sabView[7] = inst.get_true_peak_max();
-                    this._sabView[8] = inst.get_true_peak_exceeded();
-                    this._sabView[9] = inst.get_latency_samples();
-                    endTelemetryPublish(this._sabSeqView);
-                }
-            }
+            const outputQuiet = isOutputQuiet(out0, out1 ?? out0, frames);
+            const enteredRest = this._restGate.recordProcessed(holdover, inputSilent && outputQuiet, frames);
+            this._publishMeters(inst, enteredRest);
         } catch {
             this._faulted = true;
             reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');

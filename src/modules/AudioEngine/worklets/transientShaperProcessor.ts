@@ -14,6 +14,8 @@ import {
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, TransientShaperInstance } from '../wasm/daw_dsp.js';
 
+import { EffectRestGate, fillSilentChannels, isBlockSilent, isOutputQuiet } from './effectRestGate';
+
 const RESET_FAULT_EPOCH = 16_777_215;
 
 type ImmediateGain = { value: number; frame: number };
@@ -50,6 +52,17 @@ class TransientShaperProcessor extends AudioWorkletProcessor {
     private faulted = false;
     private readonly clock = createWorkletFrameClock();
     private resetEpoch = 0;
+    private readonly restGate = new EffectRestGate();
+    private lastAttackGain = 1;
+    private lastSustainGain = 1;
+
+    get isResting(): boolean {
+        return this.restGate.isResting;
+    }
+
+    get restedBlocks(): number {
+        return this.restGate.restedBlocks;
+    }
     // The host writes every bypass reset and immediate gain to the shared
     // control block as well as to its AudioParam. Chromium lands an AudioParam
     // event at a `currentTime` that sits above its integer frame one sample late
@@ -142,9 +155,43 @@ class TransientShaperProcessor extends AudioWorkletProcessor {
         if (epoch !== this.resetEpoch) {
             instance.reset();
             this.resetEpoch = epoch;
+            this.restGate.wake();
         }
         this.render(instance, inputs, output, parameters);
         return true;
+    }
+
+    private hasParamWake(parameters: Record<string, Float32Array>, frames: number): boolean {
+        const blockStart = this.clock.frame;
+        const attackIndex = this.shared.attackGain.frame - blockStart;
+        const sustainIndex = this.shared.sustainGain.frame - blockStart;
+        let woke =
+            (attackIndex >= 0 && attackIndex < frames) || (sustainIndex >= 0 && sustainIndex < frames);
+
+        const attackGain = parameters.attackGain;
+        if (attackGain && attackGain.length > 1) {
+            this.lastAttackGain = attackGain[attackGain.length - 1] ?? this.lastAttackGain;
+            woke = true;
+        } else if (attackGain && attackGain.length === 1) {
+            const next = attackGain[0] ?? 1;
+            if (next !== this.lastAttackGain) {
+                this.lastAttackGain = next;
+                woke = true;
+            }
+        }
+
+        const sustainGain = parameters.sustainGain;
+        if (sustainGain && sustainGain.length > 1) {
+            this.lastSustainGain = sustainGain[sustainGain.length - 1] ?? this.lastSustainGain;
+            woke = true;
+        } else if (sustainGain && sustainGain.length === 1) {
+            const next = sustainGain[0] ?? 1;
+            if (next !== this.lastSustainGain) {
+                this.lastSustainGain = next;
+                woke = true;
+            }
+        }
+        return woke;
     }
 
     private render(
@@ -160,6 +207,15 @@ class TransientShaperProcessor extends AudioWorkletProcessor {
         const attackGain = parameters.attackGain;
         const sustainGain = parameters.sustainGain;
         const frames = Math.max(left?.length ?? 0, right?.length ?? 0);
+        if (this.hasParamWake(parameters, frames)) {
+            this.restGate.wake();
+        }
+        const holdoverFrames = Math.ceil(Math.max(1, sampleRate));
+        const inputSilent = isBlockSilent(inLeft, inRight, frames);
+        if (this.restGate.shouldSkip(holdoverFrames, inputSilent)) {
+            fillSilentChannels(output);
+            return;
+        }
         const immediateAttack = this.shared.attackGain;
         const immediateSustain = this.shared.sustainGain;
         const blockStart = this.clock.frame;
@@ -177,6 +233,8 @@ class TransientShaperProcessor extends AudioWorkletProcessor {
                 right[frame] = instance.process_right(inRight?.[frame] ?? 0, attack, sustain);
             }
         }
+        const outputQuiet = isOutputQuiet(left, right, frames);
+        this.restGate.recordProcessed(holdoverFrames, inputSilent && outputQuiet, frames);
     }
 }
 

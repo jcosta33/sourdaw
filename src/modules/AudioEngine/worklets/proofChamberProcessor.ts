@@ -24,6 +24,12 @@ import { PROOF_CHAMBER_AUTOMATION_PARAM_IDS } from '../models/ProofChamberAutoma
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, ProofChamberInstance } from '../wasm/proof_chamber.js';
 
+import {
+    ALWAYS_ACTIVE_HOLDOVER,
+    EffectRestGate,
+    isBlockSilent,
+    isOutputQuiet,
+} from './effectRestGate';
 import { WasmView } from './wasmView';
 import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
@@ -91,10 +97,21 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
     _processFault = createProcessFault();
     _bypassed = false;
     _paramAutomation: ParamAutomationSchedule[] = [];
+    _restGate = new EffectRestGate();
+    _modDepth = 0.3;
+    _algorithm = 0;
     // Cached WASM channel views — reused for input and output across render
     // quanta, and revalidated on memory.grow().
     _leftView = new WasmView();
     _rightView = new WasmView();
+
+    get isResting(): boolean {
+        return this._restGate.isResting;
+    }
+
+    get restedBlocks(): number {
+        return this._restGate.restedBlocks;
+    }
 
     constructor(...args: unknown[]) {
         super();
@@ -113,10 +130,14 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
                     wasmModule = null;
                 } else if (msg.type === 'bypass') {
                     this._bypassed = msg.bypassed;
+                    this._restGate.wake();
                 } else if (msg.type === 'paramAutomation' && this._instance !== null && !this._faulted) {
                     this._setParamAutomation(msg.paramId, msg.segments);
+                    this._restGate.wake();
                 } else if (msg.type === 'param' && this._instance !== null && !this._faulted) {
                     applyProofChamberParam(this._instance, msg.name, msg.value);
+                    this._trackRestParam(msg.name, msg.value);
+                    this._restGate.wake();
                 } else if (msg.type === REPORT_LATENCY_MESSAGE_TYPE) {
                     this._reportLatency();
                 }
@@ -134,6 +155,17 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
                 });
             }
         };
+    }
+
+    _trackRestParam(name: string, value: number): void {
+        if (!Number.isFinite(value)) {
+            return;
+        }
+        if (name === 'mod_depth') {
+            this._modDepth = Math.min(1, Math.max(0, value));
+        } else if (name === 'algorithm') {
+            this._algorithm = Math.trunc(Math.min(255, Math.max(0, value)));
+        }
     }
 
     _reportLatency(): void {
@@ -195,6 +227,10 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
             if (value !== schedule.lastValue) {
                 inst.set_param_by_id(schedule.paramId, value);
                 schedule.lastValue = value;
+                if (schedule.paramId === PROOF_CHAMBER_AUTOMATION_PARAM_IDS.mod_depth && Number.isFinite(value)) {
+                    this._modDepth = Math.min(1, Math.max(0, value));
+                }
+                this._restGate.wake();
             }
         }
     }
@@ -218,6 +254,13 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
         }
     }
 
+    _holdoverFrames(inst: ProofChamberInstance): number {
+        if (Math.abs(this._modDepth) > 0 || this._algorithm === 6) {
+            return ALWAYS_ACTIVE_HOLDOVER;
+        }
+        return inst.get_latency() + Math.ceil(Math.max(1, sampleRate) * 0.6);
+    }
+
     _processActiveBlock(
         inst: ProofChamberInstance,
         leftIn: Float32Array | undefined,
@@ -227,6 +270,13 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
         frames: number
     ): void {
         this._applyParamAutomation(this._clock.frame);
+        const holdoverFrames = this._holdoverFrames(inst);
+        const inputSilent = isBlockSilent(leftIn, rightIn, frames);
+        if (this._restGate.shouldSkip(holdoverFrames, inputSilent)) {
+            out0.fill(0);
+            out1.fill(0);
+            return;
+        }
 
         const leftPtr = inst.get_left_ptr();
         const rightPtr = inst.get_right_ptr();
@@ -253,6 +303,9 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
         const outputMemory = this._memory?.buffer ?? inputMemory;
         out0.set(this._leftView.get(outputMemory, leftPtr, frames));
         out1.set(this._rightView.get(outputMemory, rightPtr, frames));
+
+        const outputQuiet = isOutputQuiet(out0, out1, frames);
+        this._restGate.recordProcessed(holdoverFrames, inputSilent && outputQuiet, frames);
     }
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {

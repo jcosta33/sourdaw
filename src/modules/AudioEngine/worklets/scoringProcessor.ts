@@ -22,6 +22,7 @@ import {
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, ScoringInstance } from '../wasm/scoring.js';
 
+import { EffectRestGate, isBlockSilent, isOutputQuiet } from './effectRestGate';
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { WasmView } from './wasmView';
 import { createProcessFault, reportProcessFault } from './workletProcessFault';
@@ -85,6 +86,7 @@ class ScoringProcessor extends AudioWorkletProcessor {
     _hasAnalysis = false;
     _frameCount = 0;
     _telemetryInterval = 4; // send telemetry every N process calls (~21ms at 128 samples/48kHz)
+    _restGate = new EffectRestGate();
     _sabView: Float32Array | null = null;
     /** Int32 view over the same slot bytes — carries the seqlock counter (RT-2). */
     _sabSeqView: Int32Array | null = null;
@@ -92,6 +94,14 @@ class ScoringProcessor extends AudioWorkletProcessor {
     // quanta, and revalidated on memory.grow() (audit RT-1 / RT-7).
     _leftView = new WasmView();
     _rightView = new WasmView();
+
+    get isResting(): boolean {
+        return this._restGate.isResting;
+    }
+
+    get restedBlocks(): number {
+        return this._restGate.restedBlocks;
+    }
 
     constructor(...args: unknown[]) {
         super();
@@ -113,7 +123,9 @@ class ScoringProcessor extends AudioWorkletProcessor {
                     this._sabSeqView = new Int32Array(msg.sab, msg.byteOffset, 32);
                 } else if (msg.type === 'bypass') {
                     this._bypassed = msg.bypassed;
+                    this._restGate.wake();
                 } else if (msg.type === 'param') {
+                    this._restGate.wake();
                     // The poly gate is recorded even when it arrives before the
                     // instance exists — a param sent pre-init must still shape
                     // what gets published once telemetry starts.
@@ -124,6 +136,7 @@ class ScoringProcessor extends AudioWorkletProcessor {
                         this._instance.set_param(msg.name, msg.value);
                     }
                 } else if (msg.type === 'import-scala' || msg.type === 'import-tun') {
+                    this._restGate.wake();
                     if (!this._instance || this._faulted) {
                         this.port.postMessage({ type: 'scale-import-result', id: msg.id, ok: false });
                         return;
@@ -183,6 +196,70 @@ class ScoringProcessor extends AudioWorkletProcessor {
             endTelemetryPublish(this._sabSeqView);
             this._telemetryStale = false;
         }
+    }
+
+    _enterRest(inst: ScoringInstance): void {
+        this._clearTelemetry();
+        if (this._hasAnalysis) {
+            inst.reset_analysis();
+            this._hasAnalysis = false;
+        }
+    }
+
+    _publishTelemetry(inst: ScoringInstance): void {
+        // Send telemetry periodically
+        this._frameCount++;
+        if (this._frameCount < this._telemetryInterval) {
+            return;
+        }
+        this._frameCount = 0;
+        const active = inst.is_active();
+        if (!this._sabView) {
+            return;
+        }
+        // Seqlock publish (audit RT-2): the active flag and the six
+        // pitch fields must be consumed as one snapshot, or a poll can
+        // read active=1 next to a frequency/note from the previous
+        // detection. The bracket spans both branches so the flag flip
+        // is published under the same cycle — and the poly string
+        // block rides inside it too, so a poll never pairs a fresh
+        // mono read with the previous one's strings.
+        beginTelemetryPublish(this._sabSeqView);
+        if (active) {
+            this._sabView[0] = 1;
+            this._sabView[1] = inst.get_frequency();
+            this._sabView[2] = inst.get_cents();
+            this._sabView[3] = inst.get_confidence();
+            this._sabView[4] = inst.get_note_index();
+            this._sabView[5] = inst.get_octave();
+            this._sabView[6] = inst.get_midi_note();
+        } else {
+            this._sabView[0] = 0;
+        }
+        if (this._polyEnabled) {
+            // The poly tracker runs on its own schedule inside the
+            // instance and keeps reporting while the mono readout
+            // sits idle, so its block publishes in both mono
+            // branches. Slots past the tracker's configured string
+            // count are zeroed rather than left stale.
+            const strings = Math.min(inst.get_poly_string_count(), POLY_STRING_COUNT);
+            this._sabView[POLY_COUNT_IDX] = strings;
+            for (let i = 0; i < POLY_STRING_COUNT; i++) {
+                const base = POLY_BASE_IDX + i * 3;
+                if (i < strings) {
+                    this._sabView[base] = inst.is_poly_string_active(i) ? 1 : 0;
+                    this._sabView[base + 1] = inst.get_poly_string_cents(i);
+                    this._sabView[base + 2] = inst.get_poly_string_confidence(i);
+                } else {
+                    this._sabView[base] = 0;
+                    this._sabView[base + 1] = 0;
+                    this._sabView[base + 2] = 0;
+                }
+            }
+        } else {
+            this._sabView[POLY_COUNT_IDX] = 0;
+        }
+        endTelemetryPublish(this._sabSeqView);
     }
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
@@ -250,6 +327,13 @@ class ScoringProcessor extends AudioWorkletProcessor {
             return true;
         }
 
+        const holdover = Math.ceil(Math.max(1, sampleRate) * 1.5);
+        const inputSilent = isBlockSilent(in0, rightIn, frames);
+        if (this._restGate.skipIfSilent(holdover, inputSilent, output)) {
+            this._clearTelemetry();
+            return true;
+        }
+
         try {
             const leftPtr = inst.get_left_ptr();
             const rightPtr = inst.get_right_ptr();
@@ -279,57 +363,13 @@ class ScoringProcessor extends AudioWorkletProcessor {
                 out1.set(this._rightView.get(outputMemory, rightPtr, frames));
             }
 
-            // Send telemetry periodically
-            this._frameCount++;
-            if (this._frameCount >= this._telemetryInterval) {
-                this._frameCount = 0;
-                const active = inst.is_active();
-                if (this._sabView) {
-                    // Seqlock publish (audit RT-2): the active flag and the six
-                    // pitch fields must be consumed as one snapshot, or a poll can
-                    // read active=1 next to a frequency/note from the previous
-                    // detection. The bracket spans both branches so the flag flip
-                    // is published under the same cycle — and the poly string
-                    // block rides inside it too, so a poll never pairs a fresh
-                    // mono read with the previous one's strings.
-                    beginTelemetryPublish(this._sabSeqView);
-                    if (active) {
-                        this._sabView[0] = 1;
-                        this._sabView[1] = inst.get_frequency();
-                        this._sabView[2] = inst.get_cents();
-                        this._sabView[3] = inst.get_confidence();
-                        this._sabView[4] = inst.get_note_index();
-                        this._sabView[5] = inst.get_octave();
-                        this._sabView[6] = inst.get_midi_note();
-                    } else {
-                        this._sabView[0] = 0;
-                    }
-                    if (this._polyEnabled) {
-                        // The poly tracker runs on its own schedule inside the
-                        // instance and keeps reporting while the mono readout
-                        // sits idle, so its block publishes in both mono
-                        // branches. Slots past the tracker's configured string
-                        // count are zeroed rather than left stale.
-                        const strings = Math.min(inst.get_poly_string_count(), POLY_STRING_COUNT);
-                        this._sabView[POLY_COUNT_IDX] = strings;
-                        for (let i = 0; i < POLY_STRING_COUNT; i++) {
-                            const base = POLY_BASE_IDX + i * 3;
-                            if (i < strings) {
-                                this._sabView[base] = inst.is_poly_string_active(i) ? 1 : 0;
-                                this._sabView[base + 1] = inst.get_poly_string_cents(i);
-                                this._sabView[base + 2] = inst.get_poly_string_confidence(i);
-                            } else {
-                                this._sabView[base] = 0;
-                                this._sabView[base + 1] = 0;
-                                this._sabView[base + 2] = 0;
-                            }
-                        }
-                    } else {
-                        this._sabView[POLY_COUNT_IDX] = 0;
-                    }
-                    endTelemetryPublish(this._sabSeqView);
-                }
+            const outputQuiet = isOutputQuiet(out0, out1 ?? out0, frames);
+            if (this._restGate.recordProcessed(holdover, inputSilent && outputQuiet, frames)) {
+                this._enterRest(inst);
+                return true;
             }
+
+            this._publishTelemetry(inst);
         } catch {
             this._faulted = true;
             reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');

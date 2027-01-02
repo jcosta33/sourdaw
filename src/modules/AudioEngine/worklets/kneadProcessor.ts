@@ -16,6 +16,13 @@ import { applyKneadParam } from '../models/OfflineParamReplay';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, KneadInstance } from '../wasm/daw_dsp.js';
 
+import {
+    ALWAYS_ACTIVE_HOLDOVER,
+    EffectRestGate,
+    fillSilentChannels,
+    isBlockSilent,
+    isOutputQuiet,
+} from './effectRestGate';
 import { WasmView } from './wasmView';
 import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
@@ -130,6 +137,15 @@ class KneadProcessor extends AudioWorkletProcessor {
     _offlineSongTimeOffsetSeconds = 0;
 
     _clips: Record<string, KneadClip> = {};
+    _restGate = new EffectRestGate();
+
+    get isResting(): boolean {
+        return this._restGate.isResting;
+    }
+
+    get restedBlocks(): number {
+        return this._restGate.restedBlocks;
+    }
 
     // RT-safe WASM-memory views: each rebuilds itself only when its own backing
     // buffer, pointer, or length changes, so a memory.grow() buffer-identity
@@ -157,13 +173,16 @@ class KneadProcessor extends AudioWorkletProcessor {
                     wasmModule = null;
                 } else if (msg.type === 'update-state') {
                     this._clips = msg.clips;
+                    this._restGate.wake();
                 } else if (msg.type === 'offline-clock') {
                     this._offlineClock = true;
                     this._offlineSongTimeOffsetSeconds = msg.offsetSeconds;
                 } else if (msg.type === 'param' && this._instance !== null && this._ready && !this._faulted) {
                     applyKneadParam(this._instance, msg.name, msg.value);
+                    this._restGate.wake();
                 } else if (msg.type === 'bypass') {
                     this._bypassed = msg.bypassed;
+                    this._restGate.wake();
                 } else if (msg.type === REPORT_LATENCY_MESSAGE_TYPE) {
                     this._reportLatency();
                 }
@@ -349,6 +368,12 @@ class KneadProcessor extends AudioWorkletProcessor {
                 return true;
             }
 
+            const holdoverFrames = this._holdoverFrames(inst, currentShiftSemitones);
+            const inputSilent = isBlockSilent(in0, input?.[1] ?? in0, frames);
+            if (this._restGate.skipIfSilent(holdoverFrames, inputSilent, output)) {
+                return true;
+            }
+
             // Order matters: the retune speed decides how the shift written on
             // the next line is approached, so it must be current before the
             // target moves. Both are cheap setters on the instance, written
@@ -373,35 +398,6 @@ class KneadProcessor extends AudioWorkletProcessor {
 
             const resultPtr = inst.process(frames);
 
-            // Bypass swaps the OUTPUT only — the engine above has already been
-            // handed this quantum's input and has advanced its state.
-            //
-            // Knead buffers a 2048-sample analysis frame (2047 samples of group
-            // delay) and resynthesises across it, and KneadInstance exposes no
-            // reset. Starving the engine for the duration of a bypass would
-            // leave its ring buffer holding pre-bypass audio, so un-bypassing
-            // would splice ~43 ms of stale signal back in; resetting is not
-            // available and would cost a whole detector warm-up anyway. Keeping
-            // it fed makes resuming continuous — the same block it would have
-            // emitted had bypass never been engaged — at the cost of the DSP
-            // running while inaudible.
-            //
-            // Latency is deliberately untouched: the ready handshake reported
-            // the group delay once and PDC still holds that offset.
-            // Fully bypassed and the ramp has arrived: nothing to blend, and the
-            // dry path stays bit-exact. Any ramp still in flight falls through
-            // to the crossfade below, which needs the wet buffers.
-            if (this._bypassed && this._bypassRamp >= 1) {
-                if (input && input.length > 0) {
-                    this._passthrough(input, output);
-                } else {
-                    for (let channel = 0; channel < output.length; channel++) {
-                        output[channel]?.fill(0);
-                    }
-                }
-                return true;
-            }
-
             // Re-read the live buffer AFTER process(): a Rust-side allocation can
             // grow the linear memory mid-call and detach the pre-call `mem`, so the
             // output views must map the post-grow buffer. Building them over the
@@ -418,38 +414,17 @@ class KneadProcessor extends AudioWorkletProcessor {
             const wasmOutR =
                 resultRightPtr === undefined ? wasmOutL : this._outRightView.get(outMem, resultRightPtr, frames);
 
-            // Crossfade the swap rather than splicing it.
-            //
-            // The wet path lags the dry by the 2047-sample group delay, so the
-            // two are ~43 ms apart in the source material and decorrelated. A
-            // hard switch between them is a discontinuity in both directions —
-            // engaging bypass and leaving it — and reads as a click on any
-            // non-silent programme. Keeping the engine fed (above) prevents a
-            // *stale* frame bleeding back on resume; it does nothing for this.
-            //
-            // Equal power, because the two sides are decorrelated: a linear
-            // crossfade would dip ~3 dB through the middle of every toggle.
-            const target = this._bypassed ? 1 : 0;
-            const out0 = output[0];
-            const out1 = output[1];
-            for (let frame = 0; frame < frames; frame++) {
-                if (this._bypassRamp !== target) {
-                    const step = 1 / BYPASS_FADE_SAMPLES;
-                    this._bypassRamp =
-                        target > this._bypassRamp
-                            ? Math.min(target, this._bypassRamp + step)
-                            : Math.max(target, this._bypassRamp - step);
-                }
-                const dryGain = Math.sin((this._bypassRamp * Math.PI) / 2);
-                const wetGain = Math.cos((this._bypassRamp * Math.PI) / 2);
-                if (out0) {
-                    out0[frame] = (wasmOutL[frame] ?? 0) * wetGain + (in0?.[frame] ?? 0) * dryGain;
-                }
-                if (out1) {
-                    const dryRight = input?.[1]?.[frame] ?? in0?.[frame] ?? 0;
-                    out1[frame] = (wasmOutR[frame] ?? 0) * wetGain + dryRight * dryGain;
-                }
+            const outputQuiet = isOutputQuiet(wasmOutL, wasmOutR, frames);
+            this._restGate.recordProcessed(holdoverFrames, inputSilent && outputQuiet, frames);
+
+            // Bypass swaps the OUTPUT only — the engine above has already been
+            // handed this quantum's input and has advanced its state until quiet.
+            if (this._bypassed && this._bypassRamp >= 1) {
+                this._bypassedPassthrough(input, output);
+                return true;
             }
+
+            this._applyBypassCrossfade(input, output, wasmOutL, wasmOutR);
         } catch {
             this._faulted = true;
             reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
@@ -459,6 +434,52 @@ class KneadProcessor extends AudioWorkletProcessor {
         }
 
         return true;
+    }
+
+    _holdoverFrames(inst: KneadRuntimeInstance, shiftSemitones: number): number {
+        if (shiftSemitones !== 0 || this._bypassRamp !== (this._bypassed ? 1 : 0)) {
+            return ALWAYS_ACTIVE_HOLDOVER;
+        }
+        return inst.get_latency_samples() + Math.ceil(Math.max(1, sampleRate) * 0.25);
+    }
+
+    _bypassedPassthrough(input: Float32Array[] | undefined, output: Float32Array[]): void {
+        if (input && input.length > 0) {
+            this._passthrough(input, output);
+            return;
+        }
+        fillSilentChannels(output);
+    }
+
+    _applyBypassCrossfade(
+        input: Float32Array[] | undefined,
+        output: Float32Array[],
+        wasmOutL: Float32Array,
+        wasmOutR: Float32Array
+    ): void {
+        const frames = wasmOutL.length;
+        const in0 = input?.[0];
+        const target = this._bypassed ? 1 : 0;
+        const out0 = output[0];
+        const out1 = output[1];
+        for (let frame = 0; frame < frames; frame++) {
+            if (this._bypassRamp !== target) {
+                const step = 1 / BYPASS_FADE_SAMPLES;
+                this._bypassRamp =
+                    target > this._bypassRamp
+                        ? Math.min(target, this._bypassRamp + step)
+                        : Math.max(target, this._bypassRamp - step);
+            }
+            const dryGain = Math.sin((this._bypassRamp * Math.PI) / 2);
+            const wetGain = Math.cos((this._bypassRamp * Math.PI) / 2);
+            if (out0) {
+                out0[frame] = (wasmOutL[frame] ?? 0) * wetGain + (in0?.[frame] ?? 0) * dryGain;
+            }
+            if (out1) {
+                const dryRight = input?.[1]?.[frame] ?? in0?.[frame] ?? 0;
+                out1[frame] = (wasmOutR[frame] ?? 0) * wetGain + dryRight * dryGain;
+            }
+        }
     }
 
     _passthrough(input: Float32Array[], output: Float32Array[]): void {
