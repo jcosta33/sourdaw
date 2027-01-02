@@ -156,7 +156,6 @@ describe('EffectsTab', () => {
         createPlugin({ id: 'bacteria', name: 'Bacteria', category: 'effect' }),
     ];
 
-
     describe('Audio FX category placement', () => {
         // The real admitted catalog, not a fixture: the defect was the
         // classifier dropping the `native-scoring` descriptor the sidebar

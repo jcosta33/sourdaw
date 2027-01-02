@@ -502,5 +502,4 @@ describe('EffectsTab', () => {
 
         await waitFor(() => expect(panelActions.showProof).toHaveBeenCalledWith('device-77'));
     });
-
 });
