@@ -1,13 +1,13 @@
-export { mocks } from './libraryBrowserMocks';
 import { render as renderTestingLibrary } from '@testing-library/react';
 import { vi } from 'vitest';
 
-import { mocks } from './libraryBrowserMocks';
 import { LibrarySourceBpmDraftsProvider } from '../presentations/views/LibrarySourceBpmDrafts';
 import { embeddingStore } from '../stores/embeddingStore';
-import { setSearchQuery } from '../stores/libraryStore';
+import { setSearchQuery, type LibraryState } from '../stores/libraryStore';
 
-import { type LibraryState } from '../stores/libraryStore';
+import { mocks } from './libraryBrowserMocks';
+
+export { mocks };
 
 export const render = (ui: React.ReactElement) => renderTestingLibrary(ui, { wrapper: LibrarySourceBpmDraftsProvider });
 

@@ -105,4 +105,3 @@ vi.mock('../useCases/projectSpatialMap', () => ({
 vi.mock('../presentations/views/SpatialMapRenderer', () => ({
     SpatialMapRenderer: () => <div data-testid="spatial-map-renderer" />,
 }));
-
