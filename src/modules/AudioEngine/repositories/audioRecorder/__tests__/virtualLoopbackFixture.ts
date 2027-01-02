@@ -220,6 +220,10 @@ export function encodeWavFromSab(sab: SharedArrayBuffer, sampleRate: number): Ar
     view.setUint32(46, pub.sampleCount, true);
     view.setUint32(50, 0x64617461, false);
     view.setUint32(54, pcm.byteLength, true);
+    new Uint8Array(wav, WAV_HEADER_BYTES).set(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength));
+    return wav;
+}
+
 export function installRecordingEnvironmentStubs(options: {
     getSampleRate: () => number;
     recordingBackings: Map<string, ArrayBuffer>;

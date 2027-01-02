@@ -175,19 +175,18 @@ export function createLiveLoopbackAudioBackend(): LoopbackAudioBackend {
                     device
                 );
                 const controller = new AbortController();
+                let firstError: unknown = null;
                 const abortOnFailure = (promise: Promise<void>): Promise<void> =>
                     promise.catch((error: unknown) => {
+                        firstError ??= error;
                         controller.abort();
                         throw error;
                     });
                 const capturePromise = abortOnFailure(runCommand(command, args, controller.signal));
                 const playPromise = abortOnFailure(runCommand('afplay', [playbackPath], controller.signal));
-                const [captureResult, playResult] = await Promise.allSettled([capturePromise, playPromise]);
-                if (captureResult.status === 'rejected') {
-                    throw captureResult.reason;
-                }
-                if (playResult.status === 'rejected') {
-                    throw playResult.reason;
+                await Promise.allSettled([capturePromise, playPromise]);
+                if (firstError !== null) {
+                    throw firstError;
                 }
                 return loadCapturedMono(capturePath);
             } finally {

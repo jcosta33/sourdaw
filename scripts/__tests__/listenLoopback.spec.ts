@@ -395,15 +395,12 @@ describe('runListenLoopback CLI and host interlock', () => {
     it('runs live --drift-seconds 600 with sleep spy and enforces drift limits', async () => {
         const passLogs: string[] = [];
         const passSleep = vi.fn(async () => undefined);
-        const passCode = await runListenLoopback(
-            ['--reported-latency-samples', '128', '--drift-seconds', '600'],
-            {
-                backend: makeFakeBackend({ startDelaySamples: 128, endDelaySamples: 128 + 12 }),
-                sleep: passSleep,
-                log: (line) => passLogs.push(line),
-                errorLog: () => undefined,
-            }
-        );
+        const passCode = await runListenLoopback(['--reported-latency-samples', '128', '--drift-seconds', '600'], {
+            backend: makeFakeBackend({ startDelaySamples: 128, endDelaySamples: 128 + 12 }),
+            sleep: passSleep,
+            log: (line) => passLogs.push(line),
+            errorLog: () => undefined,
+        });
         expect(passCode).toBe(0);
         expect(passSleep).toHaveBeenCalledExactlyOnceWith(600_000);
         expect(passLogs.join('\n')).toContain('+0.25 ms');
