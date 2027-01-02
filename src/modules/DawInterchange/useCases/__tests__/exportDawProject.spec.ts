@@ -29,6 +29,7 @@ type SerializeProjectXmlInput = {
         };
     };
     audioPathByBufferId: Map<string, string>;
+    audioMetadataByBufferId?: Map<string, { channels: number; sampleRate: number; duration: number }>;
 };
 
 type SerializeMetadataXmlInput = {
@@ -162,6 +163,9 @@ describe('exportDawProject', () => {
         expect(mocks.serialize_project_xml).toHaveBeenCalledWith(
             expect.objectContaining({
                 audioPathByBufferId: new Map([['drum loop/1?', expectedPath]]),
+                audioMetadataByBufferId: new Map([
+                    ['drum loop/1?', { channels: 1, sampleRate: 48_000, duration: present_buffer.duration }],
+                ]),
             })
         );
         expect(mocks.serialize_project_xml.mock.calls[0]?.[0].project.arrangement.tracks[0]?.clips[0]?.bufferId).toBe(
@@ -179,6 +183,7 @@ describe('exportDawProject', () => {
             bytes: new Uint8Array([9, 8, 7]),
             fileName: 'Song_Name.dawproject',
             missingAudioCount: 1,
+            omittedFeatures: [],
         });
     });
 });

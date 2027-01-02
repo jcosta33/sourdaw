@@ -215,12 +215,19 @@ describe('serializeProjectXml — contentType mapping', () => {
         expect(serializeKind('midi')).toContain('contentType="notes"');
     });
 
-    it('maps master → contentType="mix"', () => {
-        expect(serializeKind('master')).toContain('contentType="mix"');
+    it('maps master → contentType="audio" with channel role="master"', () => {
+        const xml = serializeKind('master');
+        expect(xml).toContain('contentType="audio"');
+        expect(xml).toContain('role="master"');
+        expect(xml).not.toContain('contentType="mix"');
+        expect(xml).not.toContain('type="masterChannel"');
     });
 
-    it('maps bus → contentType="audio"', () => {
-        expect(serializeKind('bus')).toContain('contentType="audio"');
+    it('maps bus → contentType="audio" with channel role="submix"', () => {
+        const xml = serializeKind('bus');
+        expect(xml).toContain('contentType="audio"');
+        expect(xml).toContain('role="submix"');
+        expect(xml).not.toContain('type="bus"');
     });
 
     it('maps folder → contentType="tracks"', () => {
@@ -233,7 +240,7 @@ describe('serializeProjectXml — number formatting', () => {
         const project = buildProjectFixture();
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
         // tempo 128 → "128", not "128.0"
-        expect(xml).toContain('<Tempo value="128"/>');
+        expect(xml).toContain('<Tempo value="128" unit="bpm"/>');
     });
 
     it('rounds to 6 decimals and renders a whole-number duration without decimals', () => {
@@ -357,13 +364,17 @@ describe('serializeProjectXml — markers + devices + escaping', () => {
         const project = buildProjectFixture();
         const track = project.arrangement.tracks[0]!;
         track.devices = [
-            { id: 'dev-1', type: 'Reverb', name: 'Hall', bypassed: true, parameterValues: {} },
-            { id: 'dev-2', type: 'Delay', name: 'Tape', bypassed: false, parameterValues: {} },
+            { id: 'dev-1', type: 'builtin-synth', name: 'Lead', bypassed: true, parameterValues: {} },
+            { id: 'dev-2', type: 'builtin-eq', name: 'Tone', bypassed: false, parameterValues: {} },
+            { id: 'dev-3', type: 'Reverb', name: 'Hall', bypassed: false, parameterValues: {} },
         ];
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
         expect(xml).toContain('<Devices>');
-        expect(xml).toContain('deviceRole="Reverb" name="Hall" bypassed="true"');
-        expect(xml).toContain('deviceRole="Delay" name="Tape" bypassed="false"');
+        expect(xml).toContain('deviceRole="instrument" deviceName="Lead" deviceID="builtin-synth" name="Lead"');
+        expect(xml).toContain('<Enabled value="false"/>');
+        expect(xml).toContain('<Device deviceRole="audioFX" deviceName="Tone" deviceID="builtin-eq" name="Tone"/>');
+        expect(xml).toContain('<Device deviceRole="audioFX" deviceName="Hall" deviceID="Reverb" name="Hall"/>');
+        expect(xml).not.toContain('bypassed=');
     });
 
     it('escapes XML-special characters in names', () => {
@@ -381,8 +392,8 @@ describe('serializeProjectXml — markers + devices + escaping', () => {
         track.gain = 5; // clamps to the fader's +6 dB ceiling, not to unity
         track.pan = -2; // clamps to -1 → normalised (−1+1)/2 = 0
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
-        expect(xml).toContain(`<Volume value="${String(Math.round(FADER_MAX_GAIN * 1_000_000) / 1_000_000)}"/>`);
-        expect(xml).toContain('<Pan value="0"/>');
+        expect(xml).toContain(`<Volume value="${String(Math.round(FADER_MAX_GAIN * 1_000_000) / 1_000_000)}" unit="linear"/>`);
+        expect(xml).toContain('<Pan value="0" unit="normalized"/>');
     });
 
     /**
@@ -396,7 +407,7 @@ describe('serializeProjectXml — markers + devices + escaping', () => {
         const track = project.arrangement.tracks[0]!;
         track.gain = 1.5;
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
-        expect(xml).toContain('<Volume value="1.5"/>');
+        expect(xml).toContain('<Volume value="1.5" unit="linear"/>');
     });
 
     it('normalises interior gain/pan values that no clamp saturates', () => {
@@ -408,8 +419,8 @@ describe('serializeProjectXml — markers + devices + escaping', () => {
         track.gain = 0.5;
         track.pan = 0.5; // → (0.5 + 1) / 2 = 0.75
         const xml = serializeProjectXml({ project, audioPathByBufferId: new Map() });
-        expect(xml).toContain('<Volume value="0.5"/>');
-        expect(xml).toContain('<Pan value="0.75"/>');
+        expect(xml).toContain('<Volume value="0.5" unit="linear"/>');
+        expect(xml).toContain('<Pan value="0.75" unit="normalized"/>');
     });
 });
 

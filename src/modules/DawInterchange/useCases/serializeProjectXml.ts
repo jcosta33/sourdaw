@@ -1,3 +1,4 @@
+import { getPluginById } from '#/modules/Arrangement/useCases';
 import { clampFaderGain } from '#/utils/audioLevelLaw';
 import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
 import { breakTrackParentCycles } from '#/utils/trackParentCycles';
@@ -15,6 +16,7 @@ const {
     CLIPS,
     DEVICE,
     DEVICES,
+    ENABLED,
     FILE,
     LANES,
     MARKER,
@@ -23,13 +25,14 @@ const {
     NOTE,
     NOTES,
     PAN,
-    POINTS,
     PROJECT,
     REAL_POINT,
-    SOLO,
     STRUCTURE,
+    TARGET,
     TEMPO,
+    TEMPO_AUTOMATION,
     TIME_SIGNATURE,
+    TIME_SIGNATURE_AUTOMATION,
     TIME_SIGNATURE_POINT,
     TRACK,
     TRANSPORT,
@@ -44,10 +47,19 @@ const {
  */
 const DAWPROJECT_APPLICATION_VERSION = '0.1.0';
 
+export type DawProjectAudioMetadata = {
+    channels: number;
+    sampleRate: number;
+    duration: number;
+};
+
 export type SerializeProjectXmlInput = {
     project: ProjectData;
     audioPathByBufferId: Map<string, string>;
+    audioMetadataByBufferId?: Map<string, DawProjectAudioMetadata>;
 };
+
+const VALID_DEVICE_ROLES = new Set(['instrument', 'noteFX', 'audioFX', 'analyzer']);
 
 function escapeXml(value: string): string {
     return value
@@ -65,36 +77,37 @@ function contentTypeForKind(kind: ProjectTrack['kind']): string {
     if (kind === 'midi') {
         return 'notes';
     }
-    if (kind === 'master') {
-        return 'mix';
-    }
-    if (kind === 'bus') {
+    if (kind === 'master' || kind === 'bus') {
         return 'audio';
     }
     return 'tracks';
 }
 
-/**
- * The `type` attribute the parser reads to recover a channel role.
- *
- * `type` is not a DAWproject-standard attribute: the DAWproject spec puts the
- * role on `<Channel role=…>` instead, which would require the parser to read
- * that location as well. The parser already accepts these `type` values from
- * foreign files.
- *
- * `contentType` cannot carry it: master is "mix" and a bus is indistinguishable
- * from an audio track, so a round-trip would demote both to plain audio
- * tracks. Empty for the kinds `contentType` already identifies, so
- * ordinary tracks keep the exact element they had before.
- */
-function typeAttributeForKind(kind: ProjectTrack['kind']): string {
+function channelRoleForKind(kind: ProjectTrack['kind']): 'master' | 'submix' | 'regular' {
     if (kind === 'master') {
-        return ' type="masterChannel"';
+        return 'master';
     }
     if (kind === 'bus') {
-        return ' type="bus"';
+        return 'submix';
     }
-    return '';
+    return 'regular';
+}
+
+function resolveDeviceRole(deviceType: string): string {
+    const descriptor = getPluginById(deviceType);
+    if (descriptor) {
+        if (descriptor.category === 'instrument') {
+            return 'instrument';
+        }
+        if (descriptor.category === 'analyzer') {
+            return 'analyzer';
+        }
+        return 'audioFX';
+    }
+    if (VALID_DEVICE_ROLES.has(deviceType)) {
+        return deviceType;
+    }
+    return 'audioFX';
 }
 
 function formatNumber(value: number): string {
@@ -112,9 +125,16 @@ function renderDevicesXml(devices: ProjectTrack['devices'], indent: string): str
     const lines: string[] = [];
     lines.push(`${indent}<${DEVICES}>`);
     for (const device of devices) {
-        lines.push(
-            `${indent}    <${DEVICE} deviceRole="${escapeXml(device.type)}" name="${escapeXml(device.name)}" bypassed="${String(device.bypassed)}"/>`
-        );
+        const deviceRole = resolveDeviceRole(device.type);
+        const deviceName = device.name || device.type;
+        const attrs = `deviceRole="${escapeXml(deviceRole)}" deviceName="${escapeXml(deviceName)}" deviceID="${escapeXml(device.type)}" name="${escapeXml(device.name)}"`;
+        if (device.bypassed) {
+            lines.push(`${indent}    <${DEVICE} ${attrs}>`);
+            lines.push(`${indent}        <${ENABLED} value="false"/>`);
+            lines.push(`${indent}    </${DEVICE}>`);
+        } else {
+            lines.push(`${indent}    <${DEVICE} ${attrs}/>`);
+        }
     }
     lines.push(`${indent}</${DEVICES}>`);
     return lines.join('\n');
@@ -133,15 +153,16 @@ function renderChannelXml(track: ProjectTrack, indent: string): string {
     const pan = Math.max(-1, Math.min(1, track.pan));
     const normalizedPan = (pan + 1) / 2;
     const parts: string[] = [];
-    parts.push(`${indent}<${CHANNEL} id="${escapeXml(`${track.id}-channel`)}">`);
-    parts.push(`${indent}    <${VOLUME} value="${formatNumber(volume)}"/>`);
-    parts.push(`${indent}    <${PAN} value="${formatNumber(normalizedPan)}"/>`);
-    parts.push(`${indent}    <${MUTE} value="${String(track.muted)}"/>`);
-    parts.push(`${indent}    <${SOLO} value="${String(track.soloed)}"/>`);
+    parts.push(
+        `${indent}<${CHANNEL} id="${escapeXml(`${track.id}-channel`)}" role="${channelRoleForKind(track.kind)}" solo="${String(track.soloed)}">`
+    );
     const devicesXml = renderDevicesXml(track.devices, `${indent}    `);
     if (devicesXml) {
         parts.push(devicesXml);
     }
+    parts.push(`${indent}    <${MUTE} value="${String(track.muted)}"/>`);
+    parts.push(`${indent}    <${PAN} value="${formatNumber(normalizedPan)}" unit="normalized"/>`);
+    parts.push(`${indent}    <${VOLUME} value="${formatNumber(volume)}" unit="linear"/>`);
     parts.push(`${indent}</${CHANNEL}>`);
     return parts.join('\n');
 }
@@ -177,7 +198,7 @@ function renderTrackNode(node: TrackTreeNode, indent: string, ancestors: Set<Tra
         const { track, children } = node;
         const parts: string[] = [];
         parts.push(
-            `${indent}<${TRACK} id="${escapeXml(track.id)}" name="${escapeXml(track.name)}" contentType="${contentTypeForKind(track.kind)}"${typeAttributeForKind(track.kind)} color="${escapeXml(dawProjectTrackColor.serialize(track.color))}">`
+            `${indent}<${TRACK} id="${escapeXml(track.id)}" name="${escapeXml(track.name)}" contentType="${contentTypeForKind(track.kind)}" color="${escapeXml(dawProjectTrackColor.serialize(track.color))}">`
         );
         parts.push(renderChannelXml(track, `${indent}    `));
         for (const child of children) {
@@ -202,19 +223,39 @@ function renderNotesXml(notes: ProjectMidiNote[], indent: string): string {
     for (const note of notes) {
         const vel = Math.max(0, Math.min(1, note.velocity / 127));
         lines.push(
-            `${indent}    <${NOTE} time="${formatNumber(note.startBeat)}" duration="${formatNumber(note.duration)}" key="${String(note.pitch)}" vel="${formatNumber(vel)}"/>`
+            `${indent}    <${NOTE} time="${formatNumber(note.startBeat)}" duration="${formatNumber(note.duration)}" channel="0" key="${String(note.pitch)}" vel="${formatNumber(vel)}"/>`
         );
     }
     lines.push(`${indent}</${NOTES}>`);
     return lines.join('\n');
 }
 
-function renderClipXml(
-    clip: ProjectClip,
-    notesByClipId: Record<string, ProjectMidiNote[]>,
-    audioPathByBufferId: Map<string, string>,
-    indent: string
-): string {
+type RenderClipXmlInput = {
+    clip: ProjectClip;
+    notesByClipId: Record<string, ProjectMidiNote[]>;
+    audioPathByBufferId: Map<string, string>;
+    audioMetadataByBufferId: Map<string, DawProjectAudioMetadata> | undefined;
+    transportTempo: number;
+    indent: string;
+};
+
+function resolveAudioClipAttributes(
+    bufferId: string | undefined,
+    clipDurationBeats: number,
+    audioMetadataByBufferId: Map<string, DawProjectAudioMetadata> | undefined,
+    transportTempo: number
+): DawProjectAudioMetadata {
+    const meta = bufferId ? audioMetadataByBufferId?.get(bufferId) : undefined;
+    const channels = meta && Number.isFinite(meta.channels) ? Math.max(1, Math.round(meta.channels)) : 2;
+    const sampleRate = meta && Number.isFinite(meta.sampleRate) ? Math.max(1, Math.round(meta.sampleRate)) : 44100;
+    const safeTempo = Number.isFinite(transportTempo) && transportTempo > 0 ? transportTempo : 120;
+    const duration =
+        meta && Number.isFinite(meta.duration) ? Math.max(0, meta.duration) : (clipDurationBeats * 60) / safeTempo;
+    return { channels, sampleRate, duration };
+}
+
+function renderClipXml(input: RenderClipXmlInput): string {
+    const { clip, notesByClipId, audioPathByBufferId, audioMetadataByBufferId, transportTempo, indent } = input;
     const duration = Math.max(0, clip.endBeat - clip.startBeat);
     // `playStart` carries the content offset — where the clip starts reading
     // its media (a split right half, a left-trimmed clip). Written whenever it
@@ -229,9 +270,12 @@ function renderClipXml(
         if (!path) {
             return `${header}/>`;
         }
+        const audio = resolveAudioClipAttributes(clip.bufferId, duration, audioMetadataByBufferId, transportTempo);
         const lines: string[] = [];
         lines.push(`${header}>`);
-        lines.push(`${indent}    <${AUDIO}>`);
+        lines.push(
+            `${indent}    <${AUDIO} channels="${String(audio.channels)}" sampleRate="${String(audio.sampleRate)}" duration="${formatNumber(audio.duration)}">`
+        );
         lines.push(`${indent}        <${FILE} path="${escapeXml(path)}" external="false"/>`);
         lines.push(`${indent}    </${AUDIO}>`);
         lines.push(`${indent}</${CLIP}>`);
@@ -246,60 +290,76 @@ function renderClipXml(
     return lines.join('\n');
 }
 
-function renderClipsLane(
-    track: ProjectTrack,
-    notesByClipId: Record<string, ProjectMidiNote[]>,
-    audioPathByBufferId: Map<string, string>,
-    indent: string
-): string {
+type RenderClipsLaneInput = {
+    track: ProjectTrack;
+    notesByClipId: Record<string, ProjectMidiNote[]>;
+    audioPathByBufferId: Map<string, string>;
+    audioMetadataByBufferId: Map<string, DawProjectAudioMetadata> | undefined;
+    transportTempo: number;
+    indent: string;
+};
+
+function renderClipsLane(input: RenderClipsLaneInput): string {
+    const { track, notesByClipId, audioPathByBufferId, audioMetadataByBufferId, transportTempo, indent } = input;
     if (track.clips.length === 0) {
         return '';
     }
     const lines: string[] = [];
     lines.push(`${indent}<${CLIPS} track="${escapeXml(track.id)}" timeUnit="beats">`);
     for (const clip of track.clips) {
-        lines.push(renderClipXml(clip, notesByClipId, audioPathByBufferId, `${indent}    `));
+        lines.push(
+            renderClipXml({
+                clip,
+                notesByClipId,
+                audioPathByBufferId,
+                audioMetadataByBufferId,
+                transportTempo,
+                indent: `${indent}    `,
+            })
+        );
     }
     lines.push(`${indent}</${CLIPS}>`);
     return lines.join('\n');
 }
 
-function renderTempoPoints(project: ProjectData, indent: string): string {
+function renderTempoAutomation(project: ProjectData, indent: string): string {
     const tempoChanges = project.tempoMap?.changes ?? [];
-    if (tempoChanges.length === 0) {
-        return `${indent}<${POINTS} target="tempo" timeUnit="beats">
-${indent}    <${REAL_POINT} time="0" value="${formatNumber(project.transport.tempo)}"/>
-${indent}</${POINTS}>`;
-    }
     const lines: string[] = [];
-    lines.push(`${indent}<${POINTS} target="tempo" timeUnit="beats">`);
-    for (const change of tempoChanges) {
-        // `interpolation="linear"` ramps into the next point; omitted is the
-        // DAWproject default `hold`, an instant step.
-        const interpolation = change.curve === 'linear' ? ' interpolation="linear"' : '';
-        lines.push(
-            `${indent}    <${REAL_POINT} time="${formatNumber(change.beat)}" value="${formatNumber(change.tempo)}"${interpolation}/>`
-        );
+    lines.push(`${indent}<${TEMPO_AUTOMATION} timeUnit="beats" unit="bpm">`);
+    lines.push(`${indent}    <${TARGET}/>`);
+    if (tempoChanges.length === 0) {
+        lines.push(`${indent}    <${REAL_POINT} time="0" value="${formatNumber(project.transport.tempo)}"/>`);
+    } else {
+        for (const change of tempoChanges) {
+            // `interpolation="linear"` ramps into the next point; omitted is the
+            // DAWproject default `hold`, an instant step.
+            const interpolation = change.curve === 'linear' ? ' interpolation="linear"' : '';
+            lines.push(
+                `${indent}    <${REAL_POINT} time="${formatNumber(change.beat)}" value="${formatNumber(change.tempo)}"${interpolation}/>`
+            );
+        }
     }
-    lines.push(`${indent}</${POINTS}>`);
+    lines.push(`${indent}</${TEMPO_AUTOMATION}>`);
     return lines.join('\n');
 }
 
-function renderTimeSignaturePoints(project: ProjectData, indent: string): string {
+function renderTimeSignatureAutomation(project: ProjectData, indent: string): string {
     const changes = project.timeSignatureMap?.changes ?? [];
-    if (changes.length === 0) {
-        return `${indent}<${POINTS} target="timeSignature" timeUnit="beats">
-${indent}    <${TIME_SIGNATURE_POINT} time="0" numerator="${String(project.transport.timeSignatureNumerator)}" denominator="${String(project.transport.timeSignatureDenominator)}"/>
-${indent}</${POINTS}>`;
-    }
     const lines: string[] = [];
-    lines.push(`${indent}<${POINTS} target="timeSignature" timeUnit="beats">`);
-    for (const change of changes) {
+    lines.push(`${indent}<${TIME_SIGNATURE_AUTOMATION} timeUnit="beats">`);
+    lines.push(`${indent}    <${TARGET}/>`);
+    if (changes.length === 0) {
         lines.push(
-            `${indent}    <${TIME_SIGNATURE_POINT} time="${formatNumber(change.beat)}" numerator="${String(change.numerator)}" denominator="${String(change.denominator)}"/>`
+            `${indent}    <${TIME_SIGNATURE_POINT} time="0" numerator="${String(project.transport.timeSignatureNumerator)}" denominator="${String(project.transport.timeSignatureDenominator)}"/>`
         );
+    } else {
+        for (const change of changes) {
+            lines.push(
+                `${indent}    <${TIME_SIGNATURE_POINT} time="${formatNumber(change.beat)}" numerator="${String(change.numerator)}" denominator="${String(change.denominator)}"/>`
+            );
+        }
     }
-    lines.push(`${indent}</${POINTS}>`);
+    lines.push(`${indent}</${TIME_SIGNATURE_AUTOMATION}>`);
     return lines.join('\n');
 }
 
@@ -308,7 +368,7 @@ function renderMarkersXml(project: ProjectData, indent: string): string {
         return '';
     }
     const lines: string[] = [];
-    lines.push(`${indent}<${MARKERS}>`);
+    lines.push(`${indent}<${MARKERS} timeUnit="beats">`);
     for (const marker of project.markers) {
         lines.push(`${indent}    <${MARKER} time="${formatNumber(marker.beat)}" name="${escapeXml(marker.name)}"/>`);
     }
@@ -317,40 +377,52 @@ function renderMarkersXml(project: ProjectData, indent: string): string {
 }
 
 export function serializeProjectXml(input: SerializeProjectXmlInput): string {
-    const { project, audioPathByBufferId } = input;
+    const { project, audioPathByBufferId, audioMetadataByBufferId } = input;
     const tracks = breakTrackParentCycles(deduplicateTrackIds(project.arrangement.tracks));
     const notesByClipId = project.midi.notesByClipId;
 
     const structureTree = buildTrackTree(tracks);
     const structureXml = structureTree.map((node) => renderTrackNode(node, '        ')).join('\n');
 
-    const clipsLanes = tracks
-        .filter((track) => track.clips.length > 0)
-        .map((track) => renderClipsLane(track, notesByClipId, audioPathByBufferId, '            '))
-        .filter((lane) => lane.length > 0)
-        .join('\n');
+    const clipLaneBlocks: string[] = [];
+    for (const track of tracks) {
+        const lane = renderClipsLane({
+            track,
+            notesByClipId,
+            audioPathByBufferId,
+            audioMetadataByBufferId,
+            transportTempo: project.transport.tempo,
+            indent: '            ',
+        });
+        if (lane.length > 0) {
+            clipLaneBlocks.push(lane);
+        }
+    }
+    const clipsLanes = clipLaneBlocks.join('\n');
 
-    const tempoPoints = renderTempoPoints(project, '            ');
-    const tsPoints = renderTimeSignaturePoints(project, '            ');
+    const lanesXml = clipsLanes
+        ? `        <${LANES} timeUnit="beats">\n${clipsLanes}\n        </${LANES}>`
+        : `        <${LANES} timeUnit="beats"/>`;
     const markersXml = renderMarkersXml(project, '        ');
+    const tempoAutomationXml = renderTempoAutomation(project, '        ');
+    const timeSignatureAutomationXml = renderTimeSignatureAutomation(project, '        ');
+
+    const arrangementChildren = [lanesXml, markersXml, tempoAutomationXml, timeSignatureAutomationXml]
+        .filter((section) => section.length > 0)
+        .join('\n');
 
     return `<?xml version="1.0" encoding="UTF-8"?>
 <${PROJECT} version="1.0">
     <${APPLICATION} name="Sourdaw" version="${DAWPROJECT_APPLICATION_VERSION}"/>
     <${TRANSPORT}>
-        <${TEMPO} value="${formatNumber(project.transport.tempo)}"/>
+        <${TEMPO} value="${formatNumber(project.transport.tempo)}" unit="bpm"/>
         <${TIME_SIGNATURE} numerator="${String(project.transport.timeSignatureNumerator)}" denominator="${String(project.transport.timeSignatureDenominator)}"/>
     </${TRANSPORT}>
     <${STRUCTURE}>
 ${structureXml}
     </${STRUCTURE}>
-    <${ARRANGEMENT} timeUnit="beats">
-        <${LANES} timeUnit="beats">
-${clipsLanes}
-${tempoPoints}
-${tsPoints}
-        </${LANES}>
-${markersXml}
+    <${ARRANGEMENT}>
+${arrangementChildren}
     </${ARRANGEMENT}>
 </${PROJECT}>`;
 }

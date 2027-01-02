@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 
 import { tempoMapStore } from '#/modules/Transport/stores';
 import { restoreTimelineMapSnapshot } from '#/modules/Transport/useCases';
+import { dbToGain } from '#/utils/audioLevelLaw';
 
 import { mapToProjectData } from '../mapToProjectData';
 import { parseProjectXml } from '../parseProjectXml';
@@ -134,6 +135,20 @@ describe('parseProjectXml — track kind classification', () => {
         expect(result.tracks[0]?.kind).toBe('bus');
     });
 
+    it('classifies tracks by Channel role attribute (master, submix, effect) without legacy type attributes', () => {
+        const result = parseProjectXml(
+            project(
+                '<Structure>' +
+                    '<Track id="t0" contentType="audio"><Channel role="master"/></Track>' +
+                    '<Track id="t1" contentType="audio"><Channel role="submix"/></Track>' +
+                    '<Track id="t2" contentType="audio"><Channel role="effect"/></Track>' +
+                    '</Structure>'
+            )
+        );
+        expect(result.tracks.map((track) => track.kind)).toEqual(['master', 'bus', 'bus']);
+        expect(result.warnings).toEqual([]);
+    });
+
     it('falls back to audio for an unrecognised track with no children', () => {
         const result = parseProjectXml(project('<Structure><Track id="t0"/></Structure>'));
         expect(result.tracks[0]?.kind).toBe('audio');
@@ -155,11 +170,17 @@ describe('parseProjectXml — channel info parsing', () => {
         expect(result.tracks[0]).toMatchObject({ volume: 0.8, pan: 0, mute: false, solo: false, deviceTypes: [] });
     });
 
-    it('maps pan 0.5→0 (centre) and 1.0→1 (right), and reads mute/solo', () => {
-        const channel =
+    it('maps pan 0.5→0 (centre) and 1.0→1 (right), and reads mute/solo from both attribute and legacy element', () => {
+        const legacyChannel =
             '<Channel><Volume value="0.5"/><Pan value="1.0"/><Mute value="true"/><Solo value="true"/></Channel>';
-        const result = parseProjectXml(project(`<Structure><Track id="t0">${channel}</Track></Structure>`));
-        expect(result.tracks[0]).toMatchObject({ volume: 0.5, pan: 1, mute: true, solo: true });
+        const legacyResult = parseProjectXml(project(`<Structure><Track id="t0">${legacyChannel}</Track></Structure>`));
+        expect(legacyResult.tracks[0]).toMatchObject({ volume: 0.5, pan: 1, mute: true, solo: true });
+
+        const schemaChannel =
+            '<Channel role="regular" solo="true"><Mute value="false"/><Pan value="0.5" unit="normalized"/><Volume value="0.75" unit="linear"/></Channel>';
+        const schemaResult = parseProjectXml(project(`<Structure><Track id="t1">${schemaChannel}</Track></Structure>`));
+        expect(schemaResult.tracks[0]).toMatchObject({ volume: 0.75, pan: 0, mute: false, solo: true });
+        expect(schemaResult.warnings).toEqual([]);
     });
 
     it('maps pan 0.0→-1 (full left) and 0.25→-0.5 (off-centre, non-fixed-point)', () => {
@@ -173,10 +194,16 @@ describe('parseProjectXml — channel info parsing', () => {
         expect(offCentre.tracks[0]?.pan).toBe(-0.5);
     });
 
-    it('collects device role names from a Channel Devices list', () => {
-        const channel = '<Channel><Devices><Plugin deviceRole="Reverb"/><Effect role="Delay"/></Devices></Channel>';
+    it('collects device role names from a Channel Devices list and recovers builtin deviceID', () => {
+        const channel =
+            '<Channel><Devices>' +
+            '<Plugin deviceRole="Reverb"/>' +
+            '<Effect role="Delay"/>' +
+            '<Device deviceRole="audioFX" deviceName="EQ" deviceID="builtin-eq"/>' +
+            '<Vst3Plugin deviceRole="audioFX" deviceName="Nebula Verb" deviceID="example.verb"/>' +
+            '</Devices></Channel>';
         const result = parseProjectXml(project(`<Structure><Track id="t0">${channel}</Track></Structure>`));
-        expect(result.tracks[0]?.deviceTypes).toEqual(['reverb', 'delay']);
+        expect(result.tracks[0]?.deviceTypes).toEqual(['reverb', 'delay', 'builtin-eq', 'audiofx']);
     });
 });
 
@@ -555,7 +582,7 @@ describe('parseProjectXml — master-track automation', () => {
         expect(result.timeSignatureChanges).toEqual([]);
     });
 
-    it('reports named parameter automation and official top-level automation it cannot map', () => {
+    it('reports named parameter automation and unexpected nested Points inside TempoAutomation', () => {
         const xml =
             '<Structure><Track id="t0" name="Lead" contentType="notes"/></Structure>' +
             '<Arrangement><TempoAutomation name="Tempo shape"><Points><RealPoint time="0" value="140"/></Points></TempoAutomation><Lanes>' +
@@ -563,9 +590,41 @@ describe('parseProjectXml — master-track automation', () => {
             '</Lanes></Arrangement>';
         const result = parseProjectXml(project(xml));
         expect(result.warnings).toMatchObject([
-            { kind: 'unsupported-automation', name: 'Tempo shape', context: 'Arrangement' },
-            { kind: 'unsupported-automation', name: 'Cutoff', context: 'Lead' },
+            {
+                sourceType: 'TempoAutomation',
+                name: 'Tempo shape',
+                context: 'Arrangement',
+                handling: 'partial',
+                details: ['timeline name'],
+            },
+            {
+                kind: 'unsupported-automation',
+                sourceType: 'Points',
+                name: 'Tempo shape',
+                context: 'Arrangement',
+                handling: 'dropped',
+            },
+            { kind: 'unsupported-automation', sourceType: 'Points', name: 'Cutoff', context: 'Lead', handling: 'dropped' },
         ]);
+    });
+
+    it('parses top-level TempoAutomation and TimeSignatureAutomation directly under Arrangement even without Lanes', () => {
+        const xml =
+            '<Structure/>' +
+            '<Arrangement>' +
+            '<TempoAutomation timeUnit="beats" unit="bpm"><Target/><RealPoint time="0" value="120"/><RealPoint time="8" value="150" interpolation="linear"/></TempoAutomation>' +
+            '<TimeSignatureAutomation timeUnit="beats"><Target/><TimeSignaturePoint time="0" numerator="4" denominator="4"/><TimeSignaturePoint time="8" numerator="3" denominator="4"/></TimeSignatureAutomation>' +
+            '</Arrangement>';
+        const result = parseProjectXml(project(xml));
+        expect(result.tempoChanges).toEqual([
+            { beat: 0, tempo: 120, curve: 'instant' },
+            { beat: 8, tempo: 150, curve: 'linear' },
+        ]);
+        expect(result.timeSignatureChanges).toEqual([
+            { beat: 0, numerator: 4, denominator: 4 },
+            { beat: 8, numerator: 3, denominator: 4 },
+        ]);
+        expect(result.warnings).toEqual([]);
     });
 });
 
@@ -3306,7 +3365,7 @@ describe('DAWproject diagnostic accounting', () => {
     it('reports unconverted mixer units without changing the parsed mixer values', () => {
         const parsed = parseProjectXml(
             project(`<Structure><Track id="audio" name="Audio" contentType="audio"><Channel name="Mixer">
-            <Pan unit="percent" value="25"/><Volume unit="decibel" value="-6"/></Channel></Track></Structure>`)
+            <Pan unit="percent" value="25"/><Volume unit="percent" value="25"/></Channel></Track></Structure>`)
         );
         expect(parsed.warnings).toMatchObject([
             { sourceType: 'Channel', name: 'Mixer', context: 'Audio', handling: 'partial', details: ['channel name'] },
@@ -3325,7 +3384,31 @@ describe('DAWproject diagnostic accounting', () => {
                 details: ['parameter unit', 'volume range'],
             },
         ]);
-        expect(parsed.tracks[0]).toMatchObject({ volume: -6, pan: 49 });
+        expect(parsed.tracks[0]).toMatchObject({ volume: 25, pan: 49 });
+    });
+
+    it('converts decibel Volume units (including -inf) cleanly and warns only when outside the fader range', () => {
+        const parsed = parseProjectXml(
+            project(
+                '<Structure>' +
+                    '<Track id="a" name="Track A" contentType="audio"><Channel><Volume unit="decibel" value="-6"/></Channel></Track>' +
+                    '<Track id="b" name="Track B" contentType="audio"><Channel><Volume unit="decibel" value="-inf"/></Channel></Track>' +
+                    '<Track id="c" name="Track C" contentType="audio"><Channel><Volume unit="decibel" value="12"/></Channel></Track>' +
+                    '</Structure>'
+            )
+        );
+        expect(parsed.tracks[0]?.volume).toBeCloseTo(dbToGain(-6), 10);
+        expect(parsed.tracks[1]?.volume).toBe(0);
+        expect(parsed.tracks[2]?.volume).toBeCloseTo(dbToGain(12), 10);
+        expect(parsed.warnings).toMatchObject([
+            {
+                sourceType: 'Volume',
+                name: 'Volume',
+                context: 'Track C',
+                handling: 'partial',
+                details: ['volume range'],
+            },
+        ]);
     });
 
     it('recognizes a master destination and matching role as preserved channel defaults', () => {

@@ -6,7 +6,19 @@ import { projectXmlWarnings, type ParseContext } from './projectXmlWarnings';
 import type { DawProjectTempoChange, DawProjectTimeSignatureChange } from './dawProjectTypes';
 import type { XmlQuery } from './xmlHelpers';
 
-const { CLIP, LANES, NOTE, POINTS, REAL_POINT, TEMPO, TIME_SIGNATURE, TIME_SIGNATURE_POINT } = DAW_PROJECT_XML_TAGS;
+const {
+    CLIP,
+    LANES,
+    NOTE,
+    POINTS,
+    REAL_POINT,
+    TARGET,
+    TEMPO,
+    TEMPO_AUTOMATION,
+    TIME_SIGNATURE,
+    TIME_SIGNATURE_AUTOMATION,
+    TIME_SIGNATURE_POINT,
+} = DAW_PROJECT_XML_TAGS;
 
 // Match the owning Transport tempo-map store; its model bounds are private to that module.
 const MIN_TEMPO_MAP_BPM = 20;
@@ -259,21 +271,6 @@ type MasterAutomationState = {
     tempoPointsUseBeats: boolean;
 };
 
-function warnPlaceholderAutomations(context: ParseContext, arrangement: XmlQuery): void {
-    for (const direct of arrangement.children()) {
-        const tag = direct.element.tagName;
-        if ((tag === 'TempoAutomation' || tag === 'TimeSignatureAutomation') && direct.children().length > 0) {
-            const name = direct.attr('name') ?? tag;
-            projectXmlWarnings.warn(context, direct, {
-                kind: 'unsupported-automation',
-                name,
-                owner: 'Arrangement',
-            });
-            projectXmlWarnings.warnNamedDescendants(context, direct, name);
-        }
-    }
-}
-
 function hasHydratingTempoPoints(child: XmlQuery, unit: TimelineUnit, tempo: number): boolean {
     return child.children(REAL_POINT).some((point) => parseTempoAutomation(point, unit, tempo) !== null);
 }
@@ -339,9 +336,9 @@ function visitTempoAutomation(
     context: ParseContext,
     state: MasterAutomationState,
     child: XmlQuery,
-    options: { unit: TimelineUnit; contentScope: boolean }
+    options: { unit: TimelineUnit; contentScope: boolean; allowPoints?: boolean }
 ): void {
-    const { unit, contentScope } = options;
+    const { unit, contentScope, allowPoints = true } = options;
     projectXmlWarnings.warnTimelineMetadata(context, child, 'Arrangement', 'Tempo');
     const name = child.attr('name') ?? 'Tempo automation';
     if (contentScope && hasHydratingTempoPoints(child, unit, context.tempo)) {
@@ -354,7 +351,8 @@ function visitTempoAutomation(
         });
     }
     appendTempoAutomationPoints(context, state, child, unit);
-    warnUnexpectedAutomationChildren(context, child, name, [REAL_POINT, POINTS, 'Target']);
+    const allowed = allowPoints ? [REAL_POINT, POINTS, TARGET] : [REAL_POINT, TARGET];
+    warnUnexpectedAutomationChildren(context, child, name, allowed);
 }
 
 function hasMalformedTimeSignaturePoint(point: XmlQuery): boolean {
@@ -404,9 +402,9 @@ function visitTimeSignatureAutomation(
     context: ParseContext,
     state: MasterAutomationState,
     child: XmlQuery,
-    options: { unit: TimelineUnit; contentScope: boolean }
+    options: { unit: TimelineUnit; contentScope: boolean; allowPoints?: boolean }
 ): void {
-    const { unit, contentScope } = options;
+    const { unit, contentScope, allowPoints = true } = options;
     projectXmlWarnings.warnTimelineMetadata(context, child, 'Arrangement', 'Time Signature');
     const name = child.attr('name') ?? 'Time signature automation';
     if (contentScope && hasHydratingTimeSignaturePoints(child, unit, context.tempo)) {
@@ -419,7 +417,8 @@ function visitTimeSignatureAutomation(
         });
     }
     appendTimeSignatureAutomationPoints(context, state, child, unit);
-    warnUnexpectedAutomationChildren(context, child, name, [TIME_SIGNATURE_POINT, POINTS, 'Target']);
+    const allowed = allowPoints ? [TIME_SIGNATURE_POINT, POINTS, TARGET] : [TIME_SIGNATURE_POINT, TARGET];
+    warnUnexpectedAutomationChildren(context, child, name, allowed);
 }
 
 function warnOtherAutomation(
@@ -495,18 +494,32 @@ function parseMasterTrackAutomation(
         timeSignatureChanges: [],
         tempoPointsUseBeats: true,
     };
-    warnPlaceholderAutomations(context, arrangement);
     const lanesRoot = arrangement.child(LANES);
-    if (!lanesRoot) {
-        return state;
+    if (lanesRoot) {
+        const containerUnit = readTimeUnit(lanesRoot, context.defaultTimeUnit);
+        walkAutomation(context, state, {
+            node: lanesRoot,
+            unit: containerUnit,
+            inheritedOwner: lanesRoot.attr('track') ?? lanesRoot.attr('channel') ?? null,
+            contentScope: false,
+        });
     }
-    const containerUnit = readTimeUnit(lanesRoot, context.defaultTimeUnit);
-    walkAutomation(context, state, {
-        node: lanesRoot,
-        unit: containerUnit,
-        inheritedOwner: lanesRoot.attr('track') ?? lanesRoot.attr('channel') ?? null,
-        contentScope: false,
-    });
+    for (const direct of arrangement.children()) {
+        const tag = direct.element.tagName;
+        if (tag === TEMPO_AUTOMATION) {
+            visitTempoAutomation(context, state, direct, {
+                unit: readTimeUnit(direct, context.defaultTimeUnit),
+                contentScope: false,
+                allowPoints: false,
+            });
+        } else if (tag === TIME_SIGNATURE_AUTOMATION) {
+            visitTimeSignatureAutomation(context, state, direct, {
+                unit: readTimeUnit(direct, context.defaultTimeUnit),
+                contentScope: false,
+                allowPoints: false,
+            });
+        }
+    }
     return state;
 }
 
