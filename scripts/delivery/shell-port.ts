@@ -42,6 +42,7 @@ const PULL_REQUEST_FIELDS = [
     'createdAt',
     'state',
     'isDraft',
+    'isCrossRepository',
     'title',
     'body',
     'headRefName',
