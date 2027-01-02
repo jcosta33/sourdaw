@@ -16,6 +16,7 @@ import {
     MAX_CENTRAL_DIRECTORY_BYTES,
     ZIP64_EOCD_SIGNATURE,
     ZIP64_LOCATOR_SIGNATURE,
+    ZIP64_SENTINEL_16,
     ZIP64_SENTINEL_32,
     ZIP64_VERSION,
 } from '../zip64';
@@ -448,6 +449,7 @@ describe('streamingStoreZip and float32WavCodec', () => {
             omitZip64Locator?: boolean;
             eocdTotalEntriesOverride?: number;
             localEntry2Zip64Mismatch?: boolean;
+            nonZeroDiskStart?: number;
         }): RandomAccessZipSource {
             const entry1Size = options?.entry1Size ?? fourGibPlus64;
             const name1 = new TextEncoder().encode('media/big.wav');
@@ -467,9 +469,10 @@ describe('streamingStoreZip and float32WavCodec', () => {
             local1Header.set(local1Extra, 30 + name1.byteLength);
 
             const entry2Offset = options?.entry2OffsetOverride ?? local1Header.byteLength + entry1Size;
-            const local2Extra = options?.localEntry2Zip64Mismatch
-                ? buildZip64LocalExtra(ZIP64_SENTINEL_32 + 99)
-                : new Uint8Array(0);
+            let local2Extra: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(0));
+            if (options?.localEntry2Zip64Mismatch) {
+                local2Extra = buildZip64LocalExtra(ZIP64_SENTINEL_32 + 99);
+            }
             const local2 = new Uint8Array(
                 new ArrayBuffer(30 + name2.byteLength + local2Extra.byteLength + manifestBytes.byteLength)
             );
@@ -486,7 +489,20 @@ describe('streamingStoreZip and float32WavCodec', () => {
             local2.set(local2Extra, 30 + name2.byteLength);
             local2.set(manifestBytes, 30 + name2.byteLength + local2Extra.byteLength);
 
-            const central1Extra = buildZip64CentralExtra(entry1Size, 0);
+            const baseCentral1Extra = buildZip64CentralExtra(entry1Size, 0);
+            let central1Extra = baseCentral1Extra;
+            if (options?.nonZeroDiskStart !== undefined) {
+                const payloadLen = baseCentral1Extra.byteLength > 0 ? baseCentral1Extra.byteLength - 4 : 0;
+                const expanded = new Uint8Array(new ArrayBuffer(4 + payloadLen + 4));
+                const ev1 = new DataView(expanded.buffer);
+                ev1.setUint16(0, 0x0001, true);
+                ev1.setUint16(2, payloadLen + 4, true);
+                if (payloadLen > 0) {
+                    expanded.set(baseCentral1Extra.subarray(4), 4);
+                }
+                ev1.setUint32(4 + payloadLen, options.nonZeroDiskStart, true);
+                central1Extra = expanded;
+            }
             const central1 = new Uint8Array(new ArrayBuffer(46 + name1.byteLength + central1Extra.byteLength));
             const c1v = new DataView(central1.buffer);
             c1v.setUint32(0, 0x02014b50, true);
@@ -497,6 +513,9 @@ describe('streamingStoreZip and float32WavCodec', () => {
             c1v.setUint32(24, entry1Size >= ZIP64_SENTINEL_32 ? ZIP64_SENTINEL_32 : entry1Size, true);
             c1v.setUint16(28, name1.byteLength, true);
             c1v.setUint16(30, central1Extra.byteLength, true);
+            if (options?.nonZeroDiskStart !== undefined) {
+                c1v.setUint16(34, ZIP64_SENTINEL_16, true);
+            }
             c1v.setUint32(42, 0, true);
             central1.set(name1, 46);
             central1.set(central1Extra, 46 + name1.byteLength);
@@ -519,9 +538,15 @@ describe('streamingStoreZip and float32WavCodec', () => {
 
             const centralDir = concatChunks([central1, central2]);
             const centralOffset = Math.max(entry2Offset + local2.byteLength, local1Header.byteLength + entry1Size);
-            const zip64End = options?.omitZip64Locator
-                ? new Uint8Array(0)
-                : buildZip64EndRecords(2, centralDir.byteLength, centralOffset, centralOffset + centralDir.byteLength);
+            let zip64End: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(0));
+            if (!options?.omitZip64Locator) {
+                zip64End = buildZip64EndRecords(
+                    2,
+                    centralDir.byteLength,
+                    centralOffset,
+                    centralOffset + centralDir.byteLength
+                );
+            }
 
             const eocd = new Uint8Array(new ArrayBuffer(22));
             const ev = new DataView(eocd.buffer);
@@ -574,6 +599,17 @@ describe('streamingStoreZip and float32WavCodec', () => {
         expect(new TextDecoder().decode(await zip.readEntryBytes('manifest.json'))).toBe(
             '{"format":"sourdaw-portable-v1","ok":true}'
         );
+        const streamedManifest: Uint8Array[] = [];
+        await zip.streamEntry(
+            'manifest.json',
+            (chunk) => {
+                streamedManifest.push(chunk);
+            },
+            { windowBytes: 11 }
+        );
+        expect(new TextDecoder().decode(concatChunks(streamedManifest))).toBe(
+            '{"format":"sourdaw-portable-v1","ok":true}'
+        );
 
         // Default reader limits continue rejecting >2 GiB archives and >512 MiB entries.
         await expect(readRandomAccessZip(sparse4g)).rejects.toThrow(/archive byte limit/i);
@@ -611,6 +647,13 @@ describe('streamingStoreZip and float32WavCodec', () => {
             })
         ).rejects.toThrow(/overlap/i);
 
+        await expect(
+            readRandomAccessZip(buildSparseZip64Source({ nonZeroDiskStart: 1 }), {
+                maxArchiveBytes: Number.MAX_SAFE_INTEGER,
+                maxEntryBytes: Number.MAX_SAFE_INTEGER,
+            })
+        ).rejects.toThrow(/Multi-disk/i);
+
         const mismatchReader = await readRandomAccessZip(
             buildSparseZip64Source({ localEntry2Zip64Mismatch: true }),
             {
@@ -619,5 +662,51 @@ describe('streamingStoreZip and float32WavCodec', () => {
             }
         );
         await expect(mismatchReader.readEntryBytes('manifest.json')).rejects.toThrow(/metadata disagree/i);
+    });
+
+    it('ignores ZIP64 locator magic inside a standard ZIP32 central directory comment abutting EOCD', async () => {
+        const data = new TextEncoder().encode('zip32 with 0x07064b50 comment');
+        const nameBytes = new TextEncoder().encode('note.txt');
+        const crc = crc32Of(data);
+
+        const local = new Uint8Array(new ArrayBuffer(30 + nameBytes.byteLength + data.byteLength));
+        const lv = new DataView(local.buffer);
+        lv.setUint32(0, 0x04034b50, true);
+        lv.setUint16(4, 20, true);
+        lv.setUint16(6, 0x0800, true);
+        lv.setUint32(14, crc, true);
+        lv.setUint32(18, data.byteLength, true);
+        lv.setUint32(22, data.byteLength, true);
+        lv.setUint16(26, nameBytes.byteLength, true);
+        local.set(nameBytes, 30);
+        local.set(data, 30 + nameBytes.byteLength);
+
+        const commentBytes = new Uint8Array(20);
+        new DataView(commentBytes.buffer).setUint32(0, ZIP64_LOCATOR_SIGNATURE, true);
+        const central = new Uint8Array(new ArrayBuffer(46 + nameBytes.byteLength + commentBytes.byteLength));
+        const cv = new DataView(central.buffer);
+        cv.setUint32(0, 0x02014b50, true);
+        cv.setUint16(4, 20, true);
+        cv.setUint16(6, 20, true);
+        cv.setUint16(8, 0x0800, true);
+        cv.setUint32(16, crc, true);
+        cv.setUint32(20, data.byteLength, true);
+        cv.setUint32(24, data.byteLength, true);
+        cv.setUint16(28, nameBytes.byteLength, true);
+        cv.setUint16(32, commentBytes.byteLength, true);
+        central.set(nameBytes, 46);
+        central.set(commentBytes, 46 + nameBytes.byteLength);
+
+        const eocd = new Uint8Array(new ArrayBuffer(22));
+        const ev = new DataView(eocd.buffer);
+        ev.setUint32(0, 0x06054b50, true);
+        ev.setUint16(8, 1, true);
+        ev.setUint16(10, 1, true);
+        ev.setUint32(12, central.byteLength, true);
+        ev.setUint32(16, local.byteLength, true);
+
+        const zip = await readRandomAccessZip(bytesToSource(concatChunks([local, central, eocd])));
+        expect(zip.entryOrder).toEqual(['note.txt']);
+        expect(new TextDecoder().decode(await zip.readEntryBytes('note.txt'))).toBe('zip32 with 0x07064b50 comment');
     });
 });

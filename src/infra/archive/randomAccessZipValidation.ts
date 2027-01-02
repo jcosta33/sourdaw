@@ -1,11 +1,14 @@
 import { strFromU8 } from 'fflate';
 
-import { parseZip64ExtraField, ZIP64_SENTINEL_16, ZIP64_SENTINEL_32 } from './zip64';
+import {
+    parseZip64ExtraField,
+    ZIP64_SENTINEL_16,
+    ZIP64_SENTINEL_32,
+} from './zip64';
 
 export const MAX_GUARDED_ZIP_BYTES = 2 * 1024 * 1024 * 1024;
 export const MAX_ENTRIES = 10_000;
 export const MAX_ENTRY_UNCOMPRESSED_BYTES = 512 * 1024 * 1024;
-export const MAX_ZIP32_OFFSET = 0xfffffffe;
 export const END_BYTES = 22;
 export const LOCAL_ENTRY_BYTES = 30;
 export const END_SIGNATURE = 0x06054b50;
@@ -309,4 +312,84 @@ export function parseCentralDirectory(
 
     const maxDataEndByPath = buildNonOverlappingBounds(entries, centralOffset);
     return { entries, entryOrder, maxDataEndByPath };
+}
+
+export type StandardEocdFields = {
+    eocdOffset: number;
+    diskNumber: number;
+    centralDisk: number;
+    entriesOnDisk: number;
+    totalEntries: number;
+    centralSize: number;
+    centralOffset: number;
+    hasZip64Sentinel: boolean;
+};
+
+export function readStandardEocdFields(tail: Uint8Array, tailStart: number): StandardEocdFields {
+    const eocdOffsetInTail = findEndRecordOffset(tail);
+    const eocdOffset = tailStart + eocdOffsetInTail;
+    const view = new DataView(tail.buffer, tail.byteOffset + eocdOffsetInTail, END_BYTES);
+    const diskNumber = view.getUint16(4, true);
+    const centralDisk = view.getUint16(6, true);
+    const entriesOnDisk = view.getUint16(8, true);
+    const totalEntries = view.getUint16(10, true);
+    const centralSize = view.getUint32(12, true);
+    const centralOffset = view.getUint32(16, true);
+    const hasZip64Sentinel =
+        [diskNumber, centralDisk, entriesOnDisk, totalEntries].includes(ZIP64_SENTINEL_16) ||
+        centralSize === ZIP64_SENTINEL_32 ||
+        centralOffset === ZIP64_SENTINEL_32;
+    return {
+        eocdOffset,
+        diskNumber,
+        centralDisk,
+        entriesOnDisk,
+        totalEntries,
+        centralSize,
+        centralOffset,
+        hasZip64Sentinel,
+    };
+}
+
+function matchesZip64Field(raw: number, sentinel: number, resolved: number): boolean {
+    return raw === sentinel || raw === resolved;
+}
+
+export function assertZip64MatchesStandardEocd(
+    eocd: StandardEocdFields,
+    zip64: { totalEntries: number; centralSize: number; centralOffset: number }
+): void {
+    const diskOk =
+        matchesZip64Field(eocd.diskNumber, ZIP64_SENTINEL_16, 0) &&
+        matchesZip64Field(eocd.centralDisk, ZIP64_SENTINEL_16, 0);
+    const countOk =
+        matchesZip64Field(eocd.entriesOnDisk, ZIP64_SENTINEL_16, zip64.totalEntries) &&
+        matchesZip64Field(eocd.totalEntries, ZIP64_SENTINEL_16, zip64.totalEntries);
+    if (!diskOk || !countOk) {
+        throw new Error('ZIP entry counts or disk fields are inconsistent');
+    }
+    const sizeOk = matchesZip64Field(eocd.centralSize, ZIP64_SENTINEL_32, zip64.centralSize);
+    const offsetOk = matchesZip64Field(eocd.centralOffset, ZIP64_SENTINEL_32, zip64.centralOffset);
+    if (!sizeOk || !offsetOk) {
+        throw new Error('ZIP central directory bounds are inconsistent');
+    }
+}
+
+export function validateStandardEndRecord(
+    eocd: StandardEocdFields,
+    maxCentralDirectoryBytes: number
+): { totalEntries: number; centralSize: number; centralOffset: number } {
+    if (eocd.diskNumber !== 0 || eocd.centralDisk !== 0 || eocd.entriesOnDisk !== eocd.totalEntries) {
+        throw new Error('ZIP entry counts or disk fields are inconsistent');
+    }
+    if (eocd.totalEntries > MAX_ENTRIES) {
+        throw new Error(`ZIP entry count exceeds ${String(MAX_ENTRIES)}`);
+    }
+    if (eocd.centralSize > maxCentralDirectoryBytes) {
+        throw new Error(`ZIP central directory exceeds maximum size (${String(maxCentralDirectoryBytes)} bytes)`);
+    }
+    if (eocd.centralOffset + eocd.centralSize !== eocd.eocdOffset) {
+        throw new Error('ZIP central directory bounds are inconsistent');
+    }
+    return { totalEntries: eocd.totalEntries, centralSize: eocd.centralSize, centralOffset: eocd.centralOffset };
 }

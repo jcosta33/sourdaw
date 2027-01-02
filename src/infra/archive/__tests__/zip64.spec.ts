@@ -193,5 +193,29 @@ describe('zip64 helpers', () => {
         const badEocdCountMismatch = validEnd.slice(0, ZIP64_EOCD_FIXED_BYTES);
         new DataView(badEocdCountMismatch.buffer).setBigUint64(24, 5n, true);
         expect(() => parseZip64EndRecord(badEocdCountMismatch)).toThrow(/inconsistent/i);
+
+        // Duplicate 0x0001 extra block
+        const singleBlock = buildZip64LocalExtra(ZIP64_SENTINEL_32);
+        const dupBlocks = new Uint8Array(singleBlock.byteLength * 2);
+        dupBlocks.set(singleBlock, 0);
+        dupBlocks.set(singleBlock, singleBlock.byteLength);
+        expect(() =>
+            parseZip64ExtraField(dupBlocks, {
+                uncompressedSize: true,
+                compressedSize: true,
+                localHeaderOffset: false,
+                diskStart: false,
+            })
+        ).toThrow(/Duplicate ZIP64 extra field/i);
+
+        // ZIP64 EOCD recordSize < 44
+        const badEocdRecordSize = validEnd.slice(0, ZIP64_EOCD_FIXED_BYTES);
+        new DataView(badEocdRecordSize.buffer).setBigUint64(4, 43n, true);
+        expect(() => parseZip64EndRecord(badEocdRecordSize)).toThrow(/record size is invalid/i);
+
+        // ZIP64 EOCD centralDisk !== 0
+        const badEocdCentralDisk = validEnd.slice(0, ZIP64_EOCD_FIXED_BYTES);
+        new DataView(badEocdCentralDisk.buffer).setUint32(20, 1, true);
+        expect(() => parseZip64EndRecord(badEocdCentralDisk)).toThrow(/multi-disk/i);
     });
 });

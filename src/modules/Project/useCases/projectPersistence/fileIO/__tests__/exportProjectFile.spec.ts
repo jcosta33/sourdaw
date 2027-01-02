@@ -8,7 +8,7 @@ import { settledProjectRevisionMatchesLiveIgnoringSaveWrites } from '#/modules/C
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { captureWrittenPortableBundle } from '../../../../__tests__/portableBundleTestHelper';
-import { CANONICAL_PROJECT_ID_VERSION } from '../../../../models/ProjectData';
+import { CANONICAL_PROJECT_ID_VERSION, type ProjectData, type ProjectTrack } from '../../../../models/ProjectData';
 import { ProjectFileTooLargeError } from '../../../../models/ProjectFileTooLargeError';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { setlistProjection } from '../../../../ports/setlistProjection';
@@ -17,6 +17,7 @@ import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureSt
 import { pluginStateEditCount } from '../../saveProject/pluginStateEditCount';
 import { cvGateProjection } from '../cvGateProjection';
 import { exportProjectFile } from '../exportProjectFile';
+import { formatProjectExportTooLargeMessage } from '../formatProjectExportTooLargeMessage';
 import { midiLearnProjection } from '../midiLearnProjection';
 
 import type { Track } from '#/modules/Arrangement/stores';
@@ -769,6 +770,7 @@ describe('exportProjectFile', () => {
     it.each([
         Object.assign(new Error('No space left on device'), { code: 'ENOSPC' }),
         Object.assign(new Error('The quota has been exceeded'), { name: 'QuotaExceededError' }),
+        new Error('There is not enough space on the disk. (os error 112)'),
     ])('reports total size, largest recording, and folder option on storage space error (%s)', async (diskError) => {
         const track: Track = {
             id: 'track-rec',
@@ -841,6 +843,247 @@ describe('exportProjectFile', () => {
         expect(message).toContain('8.2 MiB');
         expect(message).toContain('45 s');
         expect(message).toContain('Save to a project folder instead.');
+    });
+
+    it('reports project-metadata-limit with actualBytes when metadata exceeds limit', async () => {
+        trackStoreMock.value = {
+            tracks: [
+                {
+                    id: 'track-meta',
+                    name: 'Synth',
+                    kind: 'audio',
+                    muted: false,
+                    soloed: false,
+                    armed: false,
+                    gain: 0.8,
+                    pan: 0,
+                    color: '#fff',
+                    clips: [
+                        {
+                            id: 'clip-synth',
+                            trackId: 'track-meta',
+                            name: 'Pad',
+                            startBeat: 0,
+                            endBeat: 4,
+                            type: 'audio',
+                            audioBufferId: 'buf-pad',
+                            fadeInBeats: 0,
+                            fadeOutBeats: 0,
+                            gain: 1,
+                            color: '#fff',
+                            locked: false,
+                            muted: false,
+                        },
+                    ],
+                    devices: [],
+                    sends: [],
+                    midiFx: [],
+                    frozen: false,
+                    freezeState: { status: 'unfrozen' },
+                    parentId: null,
+                    collapsed: false,
+                    inputMonitoring: 'auto',
+                    hidden: false,
+                    disabled: false,
+                    height: 80,
+                    outputId: 'master',
+                    automationMode: 'read',
+                    groupId: null,
+                    soloSafe: false,
+                    notes: '',
+                    inputId: null,
+                    activeAlternativeId: 'alt',
+                    alternatives: [{ id: 'alt', name: 'Alternative 1', clips: [] }],
+                    vcaGroupId: null,
+                    midiOutputTrackId: null,
+                    followChordTrack: false,
+                },
+            ],
+        };
+        audioRuntime.exportBuffers.mockResolvedValueOnce({
+            'buf-pad': {
+                sampleRate: 48_000,
+                numberOfChannels: 1,
+                length: 48_000 * 5,
+                readChannelSlice: () => new Float32Array(0),
+            },
+        });
+        vi.mocked(downloadProjectFile).mockRejectedValueOnce(
+            new ProjectFileTooLargeError('snapshot too large', {
+                reason: 'project-metadata-limit',
+                limitBytes: 64 * 1024 * 1024,
+                actualBytes: 65 * 1024 * 1024,
+            })
+        );
+
+        await expect(exportProjectFile()).resolves.toBe('refused');
+
+        const [message, level] = vi.mocked(notifyUser).mock.calls[0]!;
+        expect(level).toBe('error');
+        expect(message).toContain('65 MiB');
+        expect(message).toContain('64 MiB');
+        expect(message).toContain('project metadata exceeds');
+        expect(message).toContain('Pad');
+        expect(message).toContain('Save to a project folder instead.');
+    });
+
+    it('reports entry-count-limit and single-recording-wav-limit clearly and handles partial tracks in formatter', async () => {
+        const track: Track = {
+            id: 'track-partial',
+            name: 'Bass',
+            kind: 'audio',
+            muted: false,
+            soloed: false,
+            armed: false,
+            gain: 0.8,
+            pan: 0,
+            color: '#fff',
+            clips: [
+                {
+                    id: 'clip-bass',
+                    trackId: 'track-partial',
+                    name: 'Long Bass Take',
+                    startBeat: 0,
+                    endBeat: 16,
+                    type: 'audio',
+                    audioBufferId: 'buf-bass',
+                    fadeInBeats: 0,
+                    fadeOutBeats: 0,
+                    gain: 1,
+                    color: '#fff',
+                    locked: false,
+                    muted: false,
+                },
+            ],
+            devices: [],
+            sends: [],
+            midiFx: [],
+            frozen: false,
+            freezeState: { status: 'unfrozen' },
+            parentId: null,
+            collapsed: false,
+            inputMonitoring: 'auto',
+            hidden: false,
+            disabled: false,
+            height: 80,
+            outputId: 'master',
+            automationMode: 'read',
+            groupId: null,
+            soloSafe: false,
+            notes: '',
+            inputId: null,
+            activeAlternativeId: 'alt',
+            alternatives: [{ id: 'alt', name: 'Alternative 1', clips: [] }],
+            vcaGroupId: null,
+            midiOutputTrackId: null,
+            followChordTrack: false,
+        };
+        trackStoreMock.value = { tracks: [track] };
+        audioRuntime.exportBuffers.mockResolvedValueOnce({
+            'buf-bass': {
+                sampleRate: 48_000,
+                numberOfChannels: 1,
+                length: 48_000 * 120,
+                readChannelSlice: () => new Float32Array(0),
+            },
+        });
+        vi.mocked(downloadProjectFile).mockRejectedValueOnce(
+            new ProjectFileTooLargeError('too many entries', { reason: 'entry-count-limit' })
+        );
+
+        await expect(exportProjectFile()).resolves.toBe('refused');
+
+        const [entryMessage, entryLevel] = vi.mocked(notifyUser).mock.calls[0]!;
+        expect(entryLevel).toBe('error');
+        expect(entryMessage).toContain('too many files for one project file');
+        expect(entryMessage).toContain('Long Bass Take');
+        expect(entryMessage).toContain('Save to a project folder instead.');
+
+        vi.mocked(notifyUser).mockClear();
+        audioRuntime.exportBuffers.mockResolvedValueOnce({
+            'buf-bass': {
+                sampleRate: 48_000,
+                numberOfChannels: 1,
+                length: 48_000 * 120,
+                readChannelSlice: () => new Float32Array(0),
+            },
+        });
+        vi.mocked(downloadProjectFile).mockRejectedValueOnce(
+            new ProjectFileTooLargeError('wav limit', {
+                reason: 'single-recording-wav-limit',
+                limitBytes: 0xffffffff,
+            })
+        );
+
+        await expect(exportProjectFile()).resolves.toBe('refused');
+
+        const [wavMessage, wavLevel] = vi.mocked(notifyUser).mock.calls[0]!;
+        expect(wavLevel).toBe('error');
+        expect(wavMessage).toContain('4 GiB WAV file limit');
+        expect(wavMessage).toContain('Long Bass Take');
+        expect(wavMessage).toContain('Save to a project folder instead.');
+
+        // Partial runtime snapshot missing optional/nested fields never crashes formatter.
+        const partialTrack: ProjectTrack = {
+            ...structuredClone(track),
+            clips: track.clips.map((clip) => ({
+                ...clip,
+                bufferId: clip.audioBufferId,
+            })),
+        };
+        const partialSnapshot: ProjectData = {
+            version: 2,
+            meta: {
+                projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
+                name: 'Partial',
+                createdAt: 1,
+                updatedAt: 1,
+                keyRoot: 0,
+                scaleName: 'major',
+                tuning: { name: '12-TET', frequencies: [] },
+            },
+            transport: {
+                tempo: 120,
+                timeSignatureNumerator: 4,
+                timeSignatureDenominator: 4,
+                loopStart: 0,
+                loopEnd: 16,
+                isLooping: false,
+                metronomeEnabled: false,
+                metronomeVolume: 0.5,
+                punchInEnabled: false,
+                punchInBeat: 0,
+                punchOutBeat: 0,
+                countInEnabled: false,
+                countInBars: 1,
+                preRollEnabled: false,
+                preRollBars: 1,
+                masterGain: 1,
+            },
+            arrangement: { tracks: [partialTrack] },
+            automation: { lanes: [] },
+            mixer: { master: { gain: 1, pan: 0 }, buses: [] },
+            midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+            markers: [],
+            history: { checkpoints: [] },
+        };
+        Reflect.deleteProperty(partialSnapshot.arrangement.tracks[0]!, 'freezeState');
+        Reflect.deleteProperty(partialSnapshot.arrangement.tracks[0]!, 'alternatives');
+        const formatted = formatProjectExportTooLargeMessage({
+            error: new ProjectFileTooLargeError('too many', { reason: 'entry-count-limit' }),
+            isDiskSpaceError: false,
+            snapshot: partialSnapshot,
+            audioBuffers: {
+                'buf-bass': {
+                    sampleRate: 48_000,
+                    numberOfChannels: 1,
+                    length: 48_000 * 120,
+                    readChannelSlice: () => new Float32Array(0),
+                },
+            },
+        });
+        expect(formatted).toContain('Long Bass Take');
+        expect(formatted).toContain('too many files for one project file');
     });
 
     it('warns in the singular when one other branch exists', async () => {

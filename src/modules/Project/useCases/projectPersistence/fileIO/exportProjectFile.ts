@@ -398,7 +398,40 @@ function isStorageSpaceError(error: unknown): boolean {
     if ('code' in error && error.code === 'ENOSPC') {
         return true;
     }
-    return /\bENOSPC\b|no space left on device|quota exceeded/i.test(error.message);
+    return /\bENOSPC\b|no space left on device|not enough space on the disk|quota exceeded|disk full|storage full/i.test(
+        error.message
+    );
+}
+
+function reportExportFailure(input: {
+    selection: OpenSelection;
+    error: unknown;
+    snapshotData?: ProjectData;
+    exportedAudioBuffers?: CapturedAudioBuffers;
+    exportedOriginalMedia?: ReadonlyMap<string, Blob>;
+    exportedRootDocumentBytes?: Uint8Array | null;
+}): 'refused' {
+    const refusal = readExportRefusal(input.selection);
+    if (refusal) {
+        return reportRefusal(refusal);
+    }
+    logger.error(new Error('Project export failed', { cause: input.error }));
+    const isDiskSpaceError = isStorageSpaceError(input.error);
+    if (isProjectFileTooLargeError(input.error) || isDiskSpaceError) {
+        notifyUser(
+            formatProjectExportTooLargeMessage({
+                error: input.error,
+                isDiskSpaceError,
+                snapshot: input.snapshotData,
+                audioBuffers: input.exportedAudioBuffers,
+                originalMedia: input.exportedOriginalMedia,
+                rootDocumentBytes: input.exportedRootDocumentBytes,
+            }),
+            'error'
+        );
+        return 'refused';
+    }
+    return reportRefusal('failed');
 }
 
 export async function exportProjectFile(): Promise<ExportProjectFileOutcome> {
@@ -459,27 +492,14 @@ export async function exportProjectFile(): Promise<ExportProjectFileOutcome> {
             otherBranchCount: start.otherBranchCount,
         });
     } catch (error) {
-        const refusal = readExportRefusal(selection);
-        if (refusal) {
-            return reportRefusal(refusal);
-        }
-        logger.error(new Error('Project export failed', { cause: error }));
-        const isDiskSpaceError = isStorageSpaceError(error);
-        if (isProjectFileTooLargeError(error) || isDiskSpaceError) {
-            notifyUser(
-                formatProjectExportTooLargeMessage({
-                    error,
-                    isDiskSpaceError,
-                    snapshot: snapshotData,
-                    audioBuffers: exportedAudioBuffers,
-                    originalMedia: exportedOriginalMedia,
-                    rootDocumentBytes: exportedRootDocumentBytes,
-                }),
-                'error'
-            );
-            return 'refused';
-        }
-        return reportRefusal('failed');
+        return reportExportFailure({
+            selection,
+            error,
+            snapshotData,
+            exportedAudioBuffers,
+            exportedOriginalMedia,
+            exportedRootDocumentBytes,
+        });
     } finally {
         releaseAudioReads?.();
     }

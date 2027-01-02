@@ -24,7 +24,7 @@ const FOLDER_SUGGESTION = 'Save to a project folder instead.';
 const FALLBACK_MESSAGE = `Project not exported — it holds too much audio for one project file. ${FOLDER_SUGGESTION}`;
 
 function addClipLabels(clip: ProjectClip, trackLabel: string, labels: Map<string, string>): void {
-    const clipLabel = clip.name.trim() || trackLabel;
+    const clipLabel = (clip.name ?? '').trim() || trackLabel;
     if (!clipLabel) {
         return;
     }
@@ -36,20 +36,26 @@ function addClipLabels(clip: ProjectClip, trackLabel: string, labels: Map<string
     }
 }
 
-function addTrackLabels(tracks: readonly ProjectTrack[], labels: Map<string, string>): void {
-    for (const track of tracks) {
-        const trackLabel = track.name.trim();
-        const frozenBufferId = track.freezeState.frozenBufferId ?? track.frozenBufferId;
+function addClipListLabels(
+    clips: readonly ProjectClip[] | undefined,
+    trackLabel: string,
+    labels: Map<string, string>
+): void {
+    for (const clip of clips ?? []) {
+        addClipLabels(clip, trackLabel, labels);
+    }
+}
+
+function addTrackLabels(tracks: readonly ProjectTrack[] | undefined, labels: Map<string, string>): void {
+    for (const track of tracks ?? []) {
+        const trackLabel = (track.name ?? '').trim();
+        const frozenBufferId = track.freezeState?.frozenBufferId ?? track.frozenBufferId;
         if (frozenBufferId && !labels.has(frozenBufferId) && trackLabel) {
             labels.set(frozenBufferId, trackLabel);
         }
-        for (const clip of track.clips) {
-            addClipLabels(clip, trackLabel, labels);
-        }
-        for (const alternative of track.alternatives) {
-            for (const clip of alternative.clips) {
-                addClipLabels(clip, trackLabel, labels);
-            }
+        addClipListLabels(track.clips, trackLabel, labels);
+        for (const alternative of track.alternatives ?? []) {
+            addClipListLabels(alternative.clips, trackLabel, labels);
         }
     }
 }
@@ -59,11 +65,9 @@ function buildBufferLabelMap(snapshot?: ProjectData): Map<string, string> {
     if (!snapshot) {
         return labels;
     }
-    addTrackLabels(snapshot.arrangement.tracks, labels);
+    addTrackLabels(snapshot.arrangement?.tracks, labels);
     for (const arrangement of snapshot.arrangements ?? []) {
-        if (arrangement.tracks?.tracks) {
-            addTrackLabels(arrangement.tracks.tracks, labels);
-        }
+        addTrackLabels(arrangement.tracks?.tracks, labels);
     }
     for (const slot of snapshot.loopStation?.slots ?? []) {
         if (slot.audioBufferId && !labels.has(slot.audioBufferId)) {
@@ -154,22 +158,32 @@ function formatLargestRecordingClause(largest: LargestRecording | null): string 
 }
 
 function formatLimitClause(error: ProjectFileTooLargeError): string | null {
-    if (error.limitBytes === undefined) {
-        return null;
-    }
-    const formattedLimit = formatBinaryBytes(error.limitBytes);
+    const formattedLimit = error.limitBytes !== undefined ? formatBinaryBytes(error.limitBytes) : null;
     switch (error.reason) {
         case 'in-memory-download':
-            return `the browser download limit is ${formattedLimit}`;
+            return formattedLimit !== null ? `the browser download limit is ${formattedLimit}` : null;
         case 'single-recording-wav-limit':
-            return `a single recording exceeds the ${formattedLimit} WAV file limit`;
+            return formattedLimit !== null ? `a single recording exceeds the ${formattedLimit} WAV file limit` : null;
         case 'project-metadata-limit':
-            return `project metadata exceeds the ${formattedLimit} limit`;
+            return formattedLimit !== null
+                ? `project metadata exceeds the ${formattedLimit} limit`
+                : 'project metadata is too large for one project file';
         case 'entry-count-limit':
+            return 'it has too many files for one project file';
         case 'archive-limit':
         case undefined:
-            return `the project file limit is ${formattedLimit}`;
+            return formattedLimit !== null ? `the project file limit is ${formattedLimit}` : null;
     }
+}
+
+function hasDetailedSizeContext(error: ProjectFileTooLargeError, mediaBytes: number): boolean {
+    return (
+        error.limitBytes !== undefined ||
+        error.actualBytes !== undefined ||
+        error.reason === 'project-metadata-limit' ||
+        error.reason === 'entry-count-limit' ||
+        mediaBytes > 0
+    );
 }
 
 function formatTooLargeSummary(reportedTotalBytes: number, limitClause: string | null): string {
@@ -197,17 +211,11 @@ export function formatProjectExportTooLargeMessage(input: FormatProjectExportToo
         return `Project not exported — there is not enough disk or storage space.${sizeClause}${largestClause} ${FOLDER_SUGGESTION}`;
     }
 
-    if (!isProjectFileTooLargeError(input.error)) {
+    if (!isProjectFileTooLargeError(input.error) || !hasDetailedSizeContext(input.error, mediaBytes)) {
         return FALLBACK_MESSAGE;
     }
 
-    const hasSizeDetails =
-        input.error.limitBytes !== undefined || input.error.actualBytes !== undefined || mediaBytes > 0;
-    if (!hasSizeDetails) {
-        return FALLBACK_MESSAGE;
-    }
-
-    const reportedTotalBytes = totalBytes > 0 ? totalBytes : (input.error.actualBytes ?? 0);
+    const reportedTotalBytes = Math.max(totalBytes, input.error.actualBytes ?? 0);
     const summary = formatTooLargeSummary(reportedTotalBytes, formatLimitClause(input.error));
     return `${summary}${largestClause} ${FOLDER_SUGGESTION}`;
 }

@@ -1,8 +1,8 @@
 import { createCrc32 } from './crc32';
 import {
+    assertZip64MatchesStandardEocd,
     DATA_DESCRIPTOR_FLAG,
     END_BYTES,
-    findEndRecordOffset,
     hasPrefixNestedArchiveMagic,
     LOCAL_ENTRY_BYTES,
     LOCAL_ENTRY_SIGNATURE,
@@ -10,7 +10,10 @@ import {
     MAX_ENTRY_UNCOMPRESSED_BYTES,
     MAX_GUARDED_ZIP_BYTES,
     parseCentralDirectory,
+    readStandardEocdFields,
     type RandomAccessZipEntry,
+    type StandardEocdFields,
+    validateStandardEndRecord,
 } from './randomAccessZipValidation';
 import {
     MAX_CENTRAL_DIRECTORY_BYTES,
@@ -20,7 +23,6 @@ import {
     ZIP64_EOCD_FIXED_BYTES,
     ZIP64_LOCATOR_BYTES,
     ZIP64_LOCATOR_SIGNATURE,
-    ZIP64_SENTINEL_16,
     ZIP64_SENTINEL_32,
 } from './zip64';
 
@@ -361,63 +363,6 @@ async function readTailOrRange(input: {
     return readExactRange(source, start, end, checkContinue);
 }
 
-type StandardEocdFields = {
-    eocdOffset: number;
-    diskNumber: number;
-    centralDisk: number;
-    entriesOnDisk: number;
-    totalEntries: number;
-    centralSize: number;
-    centralOffset: number;
-    hasZip64Sentinel: boolean;
-};
-
-function readStandardEocdFields(tail: Uint8Array, tailStart: number): StandardEocdFields {
-    const eocdOffsetInTail = findEndRecordOffset(tail);
-    const eocdOffset = tailStart + eocdOffsetInTail;
-    const view = new DataView(tail.buffer, tail.byteOffset + eocdOffsetInTail, END_BYTES);
-    const diskNumber = view.getUint16(4, true);
-    const centralDisk = view.getUint16(6, true);
-    const entriesOnDisk = view.getUint16(8, true);
-    const totalEntries = view.getUint16(10, true);
-    const centralSize = view.getUint32(12, true);
-    const centralOffset = view.getUint32(16, true);
-    const hasZip64Sentinel =
-        [diskNumber, centralDisk, entriesOnDisk, totalEntries].includes(ZIP64_SENTINEL_16) ||
-        centralSize === ZIP64_SENTINEL_32 ||
-        centralOffset === ZIP64_SENTINEL_32;
-    return {
-        eocdOffset,
-        diskNumber,
-        centralDisk,
-        entriesOnDisk,
-        totalEntries,
-        centralSize,
-        centralOffset,
-        hasZip64Sentinel,
-    };
-}
-
-function assertZip64MatchesStandardEocd(
-    eocd: StandardEocdFields,
-    zip64: { totalEntries: number; centralSize: number; centralOffset: number }
-): void {
-    const diskBad =
-        (eocd.diskNumber !== ZIP64_SENTINEL_16 && eocd.diskNumber !== 0) ||
-        (eocd.centralDisk !== ZIP64_SENTINEL_16 && eocd.centralDisk !== 0);
-    const countBad =
-        (eocd.entriesOnDisk !== ZIP64_SENTINEL_16 && eocd.entriesOnDisk !== zip64.totalEntries) ||
-        (eocd.totalEntries !== ZIP64_SENTINEL_16 && eocd.totalEntries !== zip64.totalEntries);
-    if (diskBad || countBad) {
-        throw new Error('ZIP entry counts or disk fields are inconsistent');
-    }
-    const sizeBad = eocd.centralSize !== ZIP64_SENTINEL_32 && eocd.centralSize !== zip64.centralSize;
-    const offsetBad = eocd.centralOffset !== ZIP64_SENTINEL_32 && eocd.centralOffset !== zip64.centralOffset;
-    if (sizeBad || offsetBad) {
-        throw new Error('ZIP central directory bounds are inconsistent');
-    }
-}
-
 async function resolveZip64EndRecord(input: {
     source: RandomAccessZipSource;
     tail: Uint8Array;
@@ -462,25 +407,6 @@ async function resolveZip64EndRecord(input: {
     return { totalEntries: zip64.totalEntries, centralSize: zip64.centralSize, centralOffset: zip64.centralOffset };
 }
 
-function validateStandardEndRecord(
-    eocd: StandardEocdFields,
-    maxCentralDirectoryBytes: number
-): { totalEntries: number; centralSize: number; centralOffset: number } {
-    if (eocd.diskNumber !== 0 || eocd.centralDisk !== 0 || eocd.entriesOnDisk !== eocd.totalEntries) {
-        throw new Error('ZIP entry counts or disk fields are inconsistent');
-    }
-    if (eocd.totalEntries > MAX_ENTRIES) {
-        throw new Error(`ZIP entry count exceeds ${String(MAX_ENTRIES)}`);
-    }
-    if (eocd.centralSize > maxCentralDirectoryBytes) {
-        throw new Error(`ZIP central directory exceeds maximum size (${String(maxCentralDirectoryBytes)} bytes)`);
-    }
-    if (eocd.centralOffset + eocd.centralSize !== eocd.eocdOffset) {
-        throw new Error('ZIP central directory bounds are inconsistent');
-    }
-    return { totalEntries: eocd.totalEntries, centralSize: eocd.centralSize, centralOffset: eocd.centralOffset };
-}
-
 async function parseEndRecord(input: {
     source: RandomAccessZipSource;
     tail: Uint8Array;
@@ -490,18 +416,20 @@ async function parseEndRecord(input: {
 }): Promise<{ totalEntries: number; centralSize: number; centralOffset: number }> {
     const { source, tail, tailStart, maxCentralDirectoryBytes, checkContinue } = input;
     const eocd = readStandardEocdFields(tail, tailStart);
+    const shouldProbeZip64 =
+        eocd.hasZip64Sentinel || eocd.centralOffset + eocd.centralSize < eocd.eocdOffset;
     const locatorOffset = eocd.eocdOffset - ZIP64_LOCATOR_BYTES;
-    const locatorBytes =
-        locatorOffset >= 0
-            ? await readTailOrRange({
-                  source,
-                  tail,
-                  tailStart,
-                  start: locatorOffset,
-                  end: eocd.eocdOffset,
-                  checkContinue,
-              })
-            : null;
+    let locatorBytes: Uint8Array | null = null;
+    if (shouldProbeZip64 && locatorOffset >= 0) {
+        locatorBytes = await readTailOrRange({
+            source,
+            tail,
+            tailStart,
+            start: locatorOffset,
+            end: eocd.eocdOffset,
+            checkContinue,
+        });
+    }
     const hasLocatorSignature =
         locatorBytes !== null &&
         new DataView(locatorBytes.buffer, locatorBytes.byteOffset, locatorBytes.byteLength).getUint32(0, true) ===
