@@ -121,12 +121,22 @@ function createBuffer(channels: number, length: number, sampleRate: number): Aud
     } as AudioBuffer;
 }
 
+type CaptureFirstFrame = {
+    sampleZeroContextFrame: number;
+    sampleRate: number;
+    inputLatencySeconds?: number | null;
+};
+
 const SAMPLE_RATE = 1_000;
 let contextTime = 23;
-const FIRST_FRAME = { sampleZeroContextFrame: 23_040, sampleRate: SAMPLE_RATE, inputLatencySeconds: 0.002 };
+const FIRST_FRAME: CaptureFirstFrame = {
+    sampleZeroContextFrame: 23_040,
+    sampleRate: SAMPLE_RATE,
+    inputLatencySeconds: 0.002,
+};
 
 type Result =
-    | (typeof FIRST_FRAME & {
+    | (CaptureFirstFrame & {
           kind: 'completed';
           buffer: AudioBuffer;
           inputLatencySeconds: number;
@@ -147,15 +157,15 @@ type Result =
     | { kind: 'failed'; reason: string };
 
 function capture() {
-    const firstFrame = Promise.withResolvers<typeof FIRST_FRAME>();
+    const firstFrame = Promise.withResolvers<CaptureFirstFrame>();
     const terminal = Promise.withResolvers<Result>();
     const handle = { firstFrame: firstFrame.promise, terminal: terminal.promise, stop: vi.fn(), dispose: vi.fn() };
-    const complete = (buffer = createBuffer(2, 40, SAMPLE_RATE), frame = FIRST_FRAME) => {
+    const complete = (buffer = createBuffer(2, 40, SAMPLE_RATE), frame: CaptureFirstFrame = FIRST_FRAME) => {
         terminal.resolve({ ...frame, kind: 'completed', buffer, inputLatencySeconds: 0.002, correctedQuanta: 0 });
     };
     const partial = (
         buffer = createBuffer(2, 40, SAMPLE_RATE),
-        frame: typeof FIRST_FRAME | null = FIRST_FRAME,
+        frame: CaptureFirstFrame | null = FIRST_FRAME,
         reason: 'storage-write-failed' | 'ring-overrun' | 'worker-crash' = 'storage-write-failed',
         finalizeTempFile = vi.fn().mockResolvedValue(undefined)
     ) => {

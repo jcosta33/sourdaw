@@ -28,9 +28,9 @@ describe('resolveCapturedLoopTailFrames', () => {
         expect(
             resolveCapturedLoopTailFrames({ loopFrames: 48_000, compensationSeconds: 0.15, sampleRate: 48_000 })
         ).toBe(7_200);
-        expect(
-            resolveCapturedLoopTailFrames({ loopFrames: 48_000, compensationSeconds: 0, sampleRate: 48_000 })
-        ).toBe(144);
+        expect(resolveCapturedLoopTailFrames({ loopFrames: 48_000, compensationSeconds: 0, sampleRate: 48_000 })).toBe(
+            144
+        );
         expect(
             resolveCapturedLoopTailFrames({ loopFrames: 48_000, compensationSeconds: 0.001, sampleRate: 48_000 })
         ).toBe(48 + 144);
