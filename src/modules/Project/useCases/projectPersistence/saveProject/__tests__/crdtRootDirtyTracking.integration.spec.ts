@@ -54,7 +54,7 @@ import { chordTrackStore, defaultChordTrackState, defaultMidiStoreState, midiSto
 import { clapAuxReturnStore, defaultSidechainStoreState, sidechainStore } from '#/modules/Routing/stores';
 import { defaultTransportState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { getWorkspaceHandlers } from '#/modules/WorkspaceShell/useCases';
-import { yeastStore } from '#/modules/Yeast/stores';
+import { setActiveYeastDevice, yeastStore } from '#/modules/Yeast/stores';
 
 import { createProjectId } from '../../../../models/ProjectData';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
@@ -186,6 +186,7 @@ describe('CRDT root dirty tracking integration', () => {
         warpStateStore.set(structuredClone(defaultWarpStateStoreState));
         sidechainStore.set(structuredClone(defaultSidechainStoreState));
         clapAuxReturnStore.set({ routesByBusId: {} });
+        setActiveYeastDevice('yeast-1');
         yeastStore.set({ processors: [], uiLevel: 1 });
         kneadStore.set(structuredClone(defaultKneadState));
         cvGateStore.set(structuredClone(defaultCvGateState));
@@ -213,6 +214,7 @@ describe('CRDT root dirty tracking integration', () => {
         clearUndoHistory();
         resetActionReplayAuthority();
         configureAutomergeStoragePort(null);
+        setActiveYeastDevice(null);
         removeCrdtDoc('branch_1');
         removeCrdtDoc(DOC_PREFIX_ROOT);
     });
