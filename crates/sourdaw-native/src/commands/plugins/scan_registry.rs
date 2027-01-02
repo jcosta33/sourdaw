@@ -22,6 +22,7 @@ use daw_plugin_host::scanner::ScannedPlugin;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::Path;
+#[cfg(test)]
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -95,6 +96,7 @@ pub(crate) fn index_scanned_plugins(
 /// `persist` unions the live registry over that view rather than replacing it,
 /// so a plugin this scan found gone would otherwise be written back out of the
 /// view's own copy and survive its own uninstall forever.
+#[cfg(test)]
 pub(crate) fn publish_scan_results_in_registry(
     plugin_registry: &Mutex<HashMap<String, PluginRegistryEntry>>,
     registry_store: &PluginRegistryStore,
@@ -109,7 +111,22 @@ pub(crate) fn publish_scan_results_in_registry(
         authorized_paths.to_vec(),
         scanned_paths.to_vec(),
     );
+    publish_scan_results_with_scope(
+        plugin_registry,
+        registry_store,
+        scope,
+        plugins,
+        fingerprints,
+    );
+}
 
+pub(crate) fn publish_scan_results_with_scope(
+    plugin_registry: &Mutex<HashMap<String, PluginRegistryEntry>>,
+    registry_store: &PluginRegistryStore,
+    scope: CompletedScanScope,
+    plugins: &[ScannedPlugin],
+    fingerprints: &ScanFingerprints,
+) {
     registry_store.apply_completed_scan_removals(scope.clone());
 
     let indexed = index_scanned_plugins(plugins, fingerprints);

@@ -19,6 +19,7 @@ mod registration;
 mod registry;
 mod scan_budget;
 mod scan_registry;
+mod scan_roots;
 mod scan_run;
 mod tails;
 mod unload;
@@ -33,7 +34,8 @@ pub use self::plugin_state::{get_plugin_state_bytes, set_plugin_state_bytes};
 pub use self::plugin_types::{
     PluginActivationDisposition, PluginActivationReply, PluginInstance, PluginUnloadReply,
 };
-pub use self::scan_run::{get_default_plugin_paths, is_scan_path_authorized, scan_plugins};
+pub use self::scan_roots::{get_default_plugin_paths, is_scan_path_authorized};
+pub use self::scan_run::scan_plugins;
 pub use self::tails::send_plugin_midi;
 pub use self::tails::{
     read_clap_aux_outputs, read_plugin_tails, ClapAuxOutputOption, PluginTailReading,
@@ -60,7 +62,7 @@ pub(crate) use self::unload::{editor_thread, remove_plugin_window};
 #[cfg(test)]
 pub(crate) use self::{
     admission::*, gates::*, host_runtime::*, load::*, params::*, plugin_state::*, registration::*,
-    registry::*, scan_budget::*, scan_registry::*, scan_run::*, tails::*, unload::*,
+    registry::*, scan_budget::*, scan_registry::*, scan_roots::*, scan_run::*, tails::*, unload::*,
 };
 
 #[cfg(test)]

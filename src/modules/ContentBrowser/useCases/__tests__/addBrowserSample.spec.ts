@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { executeAppActionBatch } from '#/modules/Command/useCases';
-import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import { toBpm } from '#/utils/sampleBpm';
 
 import { addBrowserSample } from '../addBrowserSample';
 
@@ -102,6 +103,7 @@ describe('addBrowserSample', () => {
             promoteStagedAsset: vi.fn(),
         });
         mocks.trackState.value = { tracks: [{ id: 't1', kind: 'audio', clips: [] }], selectedTrackId: 't1' };
+        tempoMapStore.set({ changes: [] });
         transportStore.set({ ...defaultTransportState, tempo: 60, isPlaying: false, playheadPosition: 0 });
     });
 
@@ -163,5 +165,32 @@ describe('addBrowserSample', () => {
 
         expect(executeAppActionBatch).not.toHaveBeenCalled();
         expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Gone'), 'error');
+    });
+
+    it('scales length and sets repitch stretch when Sync timing is supplied', async () => {
+        const sourceBpm = toBpm(120);
+        if (sourceBpm === undefined) {
+            throw new Error('expected valid BPM');
+        }
+        transportStore.set({ ...defaultTransportState, tempo: 100, isPlaying: false, playheadPosition: 4 });
+
+        await addBrowserSample({
+            id: 's1',
+            name: 'Loop',
+            audioBufferId: 'b1',
+            timing: { mode: 'sync', sourceBpm },
+        });
+
+        expect(dispatched('addClip')?.payload).toEqual(
+            expect.objectContaining({
+                trackId: 't1',
+                audioBufferId: 'b1',
+                startBeat: 4,
+                endBeat: 12,
+                audioOffsetSeconds: 0,
+                stretchMode: 'repitch',
+                stretchRatio: 100 / 120,
+            })
+        );
     });
 });

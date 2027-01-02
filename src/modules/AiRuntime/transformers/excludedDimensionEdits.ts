@@ -83,6 +83,11 @@ function parameterDimensions(deviceType: string | null, paramId: string): Percep
     return dimensions;
 }
 
+/** The perceptual dimensions a single device parameter write edits. */
+export function readParameterEditDimensions(deviceType: string | null, paramId: string): PerceptualExcludedDimension[] {
+    return parameterDimensions(deviceType, paramId);
+}
+
 function deviceTypeDimensions(deviceType: string | null): PerceptualExcludedDimension[] {
     if (deviceType === null) {
         return [];
@@ -161,7 +166,7 @@ export function reachedChainDimensions(
 export function readRouting(
     trackId: string,
     actions: readonly AppAction[],
-    context: ProjectContext
+    context: Pick<ProjectContext, 'tracks'>
 ): { sends: string[]; outputId: string | undefined } {
     const track = context.tracks.find((candidate) => candidate.id === trackId);
     let sends = (track?.sends ?? []).map((send) => send.busId);
@@ -180,7 +185,11 @@ export function readRouting(
     return { sends, outputId };
 }
 
-function readDestinations(trackId: string, actions: readonly AppAction[], context: ProjectContext): string[] {
+function readDestinations(
+    trackId: string,
+    actions: readonly AppAction[],
+    context: Pick<ProjectContext, 'tracks'>
+): string[] {
     const { sends, outputId } = readRouting(trackId, actions, context);
     return outputId === undefined ? sends : [...sends, outputId];
 }
@@ -192,7 +201,7 @@ function readDestinations(trackId: string, actions: readonly AppAction[], contex
 export function readReachedTrackIds(
     trackIds: readonly string[],
     actions: readonly AppAction[],
-    context: ProjectContext
+    context: Pick<ProjectContext, 'tracks'>
 ): Set<string> {
     const reached = new Set<string>();
     const pending = [...trackIds];
@@ -237,7 +246,7 @@ export function describeEdit(
 export function readConstraintReach(
     constraint: ExcludingPerceptualConstraint,
     actions: readonly AppAction[],
-    context: ProjectContext
+    context: Pick<ProjectContext, 'tracks'>
 ): Set<string> | null {
     if (constraint.scope.kind === 'mix') {
         return null;

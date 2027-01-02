@@ -347,6 +347,7 @@ function chooseReadings(input: {
             context: input.context,
             brief: input.brief,
             mixIntent,
+            constraintReading: input.reading,
         }),
         onUnplannable: 'omit',
     });

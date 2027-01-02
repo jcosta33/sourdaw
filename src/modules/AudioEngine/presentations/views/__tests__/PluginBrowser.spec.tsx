@@ -34,6 +34,7 @@ vi.mock('#/modules/PluginHost/stores', async (importOriginal) => ({
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/PluginHost/useCases')>()),
     startPluginScan: vi.fn(),
+    cancelPluginScan: vi.fn(),
 }));
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
@@ -47,7 +48,7 @@ vi.mock('#/utils/platformCapabilities', () => ({
 }));
 
 const { useStore } = await import('#/infra/store/useStore');
-const { startPluginScan } = await import('#/modules/PluginHost/useCases');
+const { startPluginScan, cancelPluginScan } = await import('#/modules/PluginHost/useCases');
 const { executeUserAppAction } = await import('#/modules/Command/useCases');
 const { getPlatformCapabilities } = await import('#/utils/platformCapabilities');
 // The refusal test drives the real wrapper over the real admission gate, so it
@@ -71,6 +72,7 @@ const notificationEventBus = {
 type ScanState = {
     scannedPlugins: typeof mockPlugins;
     isScanning: boolean;
+    scanProgress?: { scanned: number; total: number } | null;
     errors: string[];
     notices: string[];
 };
@@ -416,5 +418,15 @@ describe('PluginBrowser', () => {
 
         expect(screen.queryByText('Scan failed')).not.toBeInTheDocument();
         expect(screen.queryByText('One plugin was skipped')).not.toBeInTheDocument();
+    });
+
+    it('renders chunk scan progress and invokes cancelPluginScan when Cancel is clicked', () => {
+        mockScanState({ isScanning: true, scanProgress: { scanned: 128, total: 300 } });
+
+        renderBrowser();
+
+        expect(screen.getByText('Scanning for plugins (128/300)…')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(cancelPluginScan).toHaveBeenCalledTimes(1);
     });
 });

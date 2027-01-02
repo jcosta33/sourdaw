@@ -14,7 +14,10 @@ use std::time::Instant;
 /// it: a document carrying more rows than a scan can produce was not written by
 /// one. The two bounds have to move together, or the cap quietly stops meaning
 /// what it says.
-pub(crate) const MAX_SCAN_CANDIDATES: usize = 256;
+pub(crate) const MAX_SCAN_CANDIDATES: usize = 4096;
+/// How many candidate files a single chunk inspects before yielding progress
+/// and returning `next_offset` to the caller.
+pub(crate) const SCAN_CHUNK_CANDIDATES: usize = 64;
 /// How many distinct scan roots one scan opens. Each is held open from
 /// authorization until the walk reaches it, beside the two the walk holds per
 /// folder level, so this bounds the descriptors a request can make the scan
@@ -64,12 +67,14 @@ pub(crate) static PLUGIN_SCAN_PERMIT: tokio::sync::Semaphore = tokio::sync::Sema
 pub(crate) struct ScanBudget {
     pub(crate) walk: Duration,
     pub(crate) candidate: Duration,
+    pub(crate) chunk_candidates: usize,
 }
 
 /// The budget every production scan runs under.
 pub(crate) const PRODUCTION_SCAN_BUDGET: ScanBudget = ScanBudget {
     walk: MAX_SCAN_DURATION,
     candidate: plugin_scan_worker::WORKER_TIMEOUT,
+    chunk_candidates: SCAN_CHUNK_CANDIDATES,
 };
 
 /// Whether `deadline` still leaves room to hand a candidate its whole budget.

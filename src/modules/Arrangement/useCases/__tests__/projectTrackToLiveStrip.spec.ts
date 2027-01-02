@@ -717,7 +717,13 @@ describe('projectTrackToLiveStrip', () => {
                 nodes: [
                     expect.objectContaining({
                         id: toaster.id,
-                        devices: [{ id: 'toaster-device', type: 'toaster', parameterIds: [] }],
+                        devices: [
+                            {
+                                id: 'toaster-device',
+                                type: 'toaster',
+                                parameterIds: ['delayMix', 'masterGain', 'reverbMix', 'swing'],
+                            },
+                        ],
                     }),
                 ],
             })

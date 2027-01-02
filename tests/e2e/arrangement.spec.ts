@@ -1,5 +1,6 @@
 import { test, expect } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { expectNewMidiClip } from './helpers/timelineClips';
 
 test.describe('Arranger & Timeline', () => {
     test.beforeEach(async ({ page }) => {
@@ -32,7 +33,7 @@ test.describe('Arranger & Timeline', () => {
         await expect(addClipItem).toBeVisible();
         await addClipItem.click();
 
-        await expect(page.getByText(/New midi clip/i).first()).toBeVisible();
+        await expectNewMidiClip(page, 'MIDI 1');
 
         // 3. Right-click the newly created clip to rename it
         await canvas.click({ button: 'right', position: { x: 200, y: 30 } });

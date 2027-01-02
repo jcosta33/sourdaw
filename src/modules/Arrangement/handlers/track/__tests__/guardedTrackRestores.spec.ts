@@ -10,6 +10,7 @@ type TrackFixture = {
     readonly id: string;
     readonly kind?: string;
     readonly disabled?: boolean;
+    readonly sends?: readonly { readonly busId: string; readonly level: number; readonly preFader: boolean }[];
     readonly midiOutputTrackId?: string | null;
     readonly inputId?: string | null;
 };
@@ -436,8 +437,8 @@ describe('guarded track restores', () => {
         it('does not bleed a pre-removal MIDI output restore across removeTrack and restoreTrack', () => {
             mocks.getTrackStoreState.mockReturnValue({
                 tracks: [
-                    { id: 't1', kind: 'midi', midiOutputTrackId: 'a' },
-                    { id: 'd', kind: 'midi', midiOutputTrackId: null },
+                    { id: 't1', kind: 'midi', sends: [], midiOutputTrackId: 'a' },
+                    { id: 'd', kind: 'midi', sends: [], midiOutputTrackId: null },
                 ],
             });
             const preRemoval = {

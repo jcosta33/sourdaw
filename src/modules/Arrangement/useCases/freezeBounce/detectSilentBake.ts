@@ -1,5 +1,10 @@
 import { automationStore } from '#/modules/Automation/stores';
+import { pluginScanStore } from '#/modules/PluginHost/stores';
+import { findScannedPluginForDevice } from '#/modules/PluginHost/useCases';
+import { resolveDeviceAutomationTargetIndex } from '#/utils/automationDeviceTarget';
+import { MIXER_AUTOMATION_PARAMETER_IDS } from '#/utils/mixerAutomation';
 
+import { getPluginById } from '../../models/DeviceParameter';
 import { type Track } from '../../models/Track';
 import { classifyRenderSilence } from '../../services/classifyRenderSilence';
 import { isSilentAudioBuffer, type SilenceScannableBuffer } from '../../services/isSilentAudioBuffer';
@@ -18,14 +23,69 @@ export type DetectSilentBakeInput = {
     bakedFaderGain: number;
     /** Whether this render bakes the track's automation lanes into the samples. */
     bakesAutomation: boolean;
+    /** Whether this render bakes mixer (`gain`/`pan`/`send:*`) lanes on the target track. */
+    bakesMixerAutomation?: boolean;
+    /** Whether this render bakes insert-effect devices and their lanes on the target track. */
+    bakesInserts?: boolean;
     operation: SilentBakeOperation;
 };
 
 export type DetectSilentBakeOutput = { silentBake: false } | { silentBake: true; message: string };
 
-function hasEnabledAutomationLanes(trackId: string): boolean {
+function isMixerAutomationLane(parameterId: string): boolean {
+    return (
+        (MIXER_AUTOMATION_PARAMETER_IDS as readonly string[]).includes(parameterId) || parameterId.startsWith('send:')
+    );
+}
+
+function acceptsDescriptorParameter(device: Track['devices'][number], parameterId: string): boolean {
+    const descriptor = getPluginById(device.type);
+    if (!descriptor) {
+        return true;
+    }
+    return descriptor.parameters.some((parameter) => parameter.id === parameterId);
+}
+
+function isInsertAutomationLane(parameterId: string, track: Track): boolean {
+    const targetIndex = resolveDeviceAutomationTargetIndex(parameterId, track.devices, acceptsDescriptorParameter);
+    if (targetIndex < 0) {
+        return false;
+    }
+    const targetDevice = track.devices[targetIndex];
+    if (!targetDevice) {
+        return false;
+    }
+    if (targetDevice.type === 'external-plugin') {
+        const scanned = findScannedPluginForDevice(targetDevice, pluginScanStore.value?.scannedPlugins ?? []);
+        return scanned !== undefined && scanned.category.toLowerCase() !== 'instrument';
+    }
+    const descriptor = getPluginById(targetDevice.type);
+    return descriptor !== undefined && descriptor.category !== 'instrument';
+}
+
+function hasEnabledAutomationLanes(
+    track: Track,
+    options: { bakesMixerAutomation: boolean; bakesInserts: boolean }
+): boolean {
+    if (track.automationMode === 'off') {
+        return false;
+    }
+    if (track.kind === 'audio' && !options.bakesMixerAutomation && !options.bakesInserts) {
+        return false;
+    }
     const lanes = automationStore.value?.lanes ?? [];
-    return lanes.some((lane) => lane.trackId === trackId && lane.enabled !== false && lane.points.length > 0);
+    return lanes.some((lane) => {
+        if (lane.trackId !== track.id || lane.enabled === false || lane.points.length === 0) {
+            return false;
+        }
+        if (!options.bakesMixerAutomation && isMixerAutomationLane(lane.parameterId)) {
+            return false;
+        }
+        if (!options.bakesInserts && isInsertAutomationLane(lane.parameterId, track)) {
+            return false;
+        }
+        return true;
+    });
 }
 
 function describeTally(tally: RenderScheduleTally): string {
@@ -78,6 +138,8 @@ export function detectSilentBake({
     tally,
     bakedFaderGain,
     bakesAutomation,
+    bakesMixerAutomation = true,
+    bakesInserts = true,
     operation,
 }: DetectSilentBakeInput): DetectSilentBakeOutput {
     // Cheapest first, then the output scan, then the per-source scans.
@@ -125,7 +187,7 @@ export function detectSilentBake({
         isSilentSource: isSilentAudioBuffer,
         bakedFaderGain,
         bakesAutomation,
-        hasAutomationLanes: hasEnabledAutomationLanes(track.id),
+        hasAutomationLanes: hasEnabledAutomationLanes(track, { bakesMixerAutomation, bakesInserts }),
     });
     if (!verdict.unexpected) {
         return { silentBake: false };

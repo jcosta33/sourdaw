@@ -72,11 +72,16 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
         'nightly-report': ['Checkout'],
     },
     'validation.yml': {
-        'affected-unit': ['Checkout'],
-        checkpoint: ['Checkout'],
-        boundaries: ['Checkout'],
-        'native-linux': ['Checkout'],
-        'pr-secrets': ['Checkout trusted scanner', 'Checkout scan target'],
+        'affected-unit': ['Checkout', 'Retry stalled checkout'],
+        checkpoint: ['Checkout', 'Retry stalled checkout'],
+        boundaries: ['Checkout', 'Retry stalled checkout'],
+        'native-linux': ['Checkout', 'Retry stalled checkout'],
+        'pr-secrets': [
+            'Checkout trusted scanner',
+            'Retry stalled trusted scanner checkout',
+            'Checkout scan target',
+            'Retry stalled scan target checkout',
+        ],
     },
 };
 
