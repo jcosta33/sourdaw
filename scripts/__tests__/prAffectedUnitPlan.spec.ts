@@ -1774,10 +1774,7 @@ describe('affected unit plan classification', () => {
     });
 
     it('caps shards at 8 and assigns all specs without empty shards when 8 or more specs are oversized', async () => {
-        const oversizedSpecs = Array.from(
-            { length: 9 },
-            (_, index) => `src/oversized/__tests__/heavy${index}.spec.ts`
-        );
+        const oversizedSpecs = Array.from({ length: 9 }, (_, index) => `src/oversized/__tests__/heavy${index}.spec.ts`);
         const regularSpecs = [SPEC_A, SPEC_B, SPEC_OTHER];
         const allSpecs = [...oversizedSpecs, ...regularSpecs].sort();
         const originalGet = prUnitTestDurationsMs.get.bind(prUnitTestDurationsMs);

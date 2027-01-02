@@ -191,7 +191,7 @@ export function validatePlanShards(
     makeError: (code: string, message: string) => Error
 ): AffectedUnitShard[] {
     if (outcome !== 'affected' && outcome !== 'partial') {
-        if (!Array.isArray(rawShards) || rawShards.length !== 0) {
+        if (!Array.isArray(rawShards) || rawShards.length > 0) {
             throw makeError('plan-invalid', `outcome ${outcome} requires an empty shards array`);
         }
         return [];
