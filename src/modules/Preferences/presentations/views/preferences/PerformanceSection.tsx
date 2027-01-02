@@ -25,6 +25,9 @@ const PROFILE_FACT = [
     AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice,
 ].join(' ');
 
+const WEB_LATENCY_NOTE =
+    'The browser controls hardware buffer size and sample rate directly, so only the latency hint and browser-supported output selection are offered here.';
+
 /** The processing profile's group on the Audio page. */
 export const PerformanceSection = ({ prefs, update }: SectionProps): ReactElement | null => {
     const factId = useId();
@@ -52,10 +55,7 @@ export const PerformanceSection = ({ prefs, update }: SectionProps): ReactElemen
                                 Waits for a reload of Sourdaw.
                             </p>
                         ) : null}
-                        <p>
-                            The browser controls hardware buffer size and sample rate directly, so only the latency
-                            hint and browser-supported output selection are offered here.
-                        </p>
+                        <p>{WEB_LATENCY_NOTE}</p>
                     </>
                 }
             >

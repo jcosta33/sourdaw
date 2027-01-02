@@ -39,9 +39,7 @@ describe('PerformanceSection', () => {
             /Chrome chooses the actual device latency\. Takes effect after reloading Sourdaw\.$/
         );
         expect(screen.getByRole('status')).toHaveTextContent('Waits for a reload of Sourdaw.');
-        expect(
-            screen.getByText(/browser controls hardware buffer size and sample rate directly/i)
-        ).toBeInTheDocument();
+        expect(screen.getByText(/browser controls hardware buffer size and sample rate directly/i)).toBeInTheDocument();
         expect(screen.queryByRole('combobox', { name: 'Buffer size' })).not.toBeInTheDocument();
         expect(screen.queryByRole('combobox', { name: 'Sample rate' })).not.toBeInTheDocument();
     });

@@ -8,5 +8,9 @@ export function writeNativeAudioSettings(settings: NativeAudioSettings): void {
         key: 'sourdaw-native-audio-settings',
         decode: normalizeNativeAudioSettings,
     });
-    storage.trySet(settings);
+    if (storage.trySet) {
+        storage.trySet(settings);
+        return;
+    }
+    storage.set(settings);
 }

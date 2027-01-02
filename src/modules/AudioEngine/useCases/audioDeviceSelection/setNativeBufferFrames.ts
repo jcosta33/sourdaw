@@ -1,10 +1,7 @@
 import { type NativeReconfigureBufferOutcome } from '../../models/NativeAudioDeviceSettings';
 import { setNativePreferredBufferFrames } from '../../repositories/engineLifecycle/setNativePreferredBufferFrames';
 
-import {
-    type NativeSettingUpdateOutcome,
-    reconfigureNativeAudioSetting,
-} from './reconfigureNativeAudioSetting';
+import { type NativeSettingUpdateOutcome, reconfigureNativeAudioSetting } from './reconfigureNativeAudioSetting';
 
 /** Set and persist the native engine's preferred buffer size in frames. */
 export async function setNativeBufferFrames(

@@ -4,10 +4,7 @@ import {
 } from '../../models/NativeAudioDeviceSettings';
 import { setNativePreferredInputDevice } from '../../repositories/engineLifecycle/setNativePreferredInputDevice';
 
-import {
-    type NativeSettingUpdateOutcome,
-    reconfigureNativeAudioSetting,
-} from './reconfigureNativeAudioSetting';
+import { type NativeSettingUpdateOutcome, reconfigureNativeAudioSetting } from './reconfigureNativeAudioSetting';
 
 /** Set and persist the native engine's preferred audio input device. */
 export async function setNativeInputDevice(

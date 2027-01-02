@@ -14,6 +14,7 @@ import {
     type NativeAudioDeviceDescriptor,
     type NativeAudioDeviceStatus,
     type NativeAudioSettingsState,
+    type NativeOutputDeviceFallbackNotice,
     type NativeRequestedAudioDevice,
 } from '../../models/NativeAudioDeviceSettings';
 
@@ -132,22 +133,22 @@ function DeviceSelectOptions({
     );
 }
 
-function buildOutputCaption(
-    deviceStatus: NativeAudioDeviceStatus | null,
-    selectedOutputId: string
-): ReactNode {
+function formatOutputFallbackCaption(notice: NativeOutputDeviceFallbackNotice): ReactElement {
+    const requestedLabel = notice.requestedDeviceName ?? notice.requestedDeviceId;
+    const reasonLabel = notice.reason === 'device-missing' ? 'was disconnected or missing' : 'refused to open';
+    const grantedLabel = notice.grantedDeviceName ?? notice.grantedDeviceId ?? 'the system default device';
+    const message = `Requested output \u201c${requestedLabel}\u201d ${reasonLabel}. Audio is playing on ${grantedLabel}. Select a device again to switch back.`;
+    return (
+        <p role="status" className="text-state-warning">
+            {message}
+        </p>
+    );
+}
+
+function buildOutputCaption(deviceStatus: NativeAudioDeviceStatus | null, selectedOutputId: string): ReactNode {
     const notice = deviceStatus?.outputFallbackNotice ?? null;
     if (notice !== null) {
-        const requestedLabel = notice.requestedDeviceName ?? notice.requestedDeviceId;
-        const reasonLabel =
-            notice.reason === 'device-missing' ? 'was disconnected or missing' : 'refused to open';
-        const grantedLabel = notice.grantedDeviceName ?? notice.grantedDeviceId ?? 'the system default device';
-        return (
-            <p role="status" className="text-state-warning">
-                Requested output &ldquo;{requestedLabel}&rdquo; {reasonLabel}. Audio is playing on {grantedLabel}.
-                Select a device again to switch back.
-            </p>
-        );
+        return formatOutputFallbackCaption(notice);
     }
 
     const grantedName = deviceStatus?.grantedOutputDeviceName ?? null;
@@ -453,23 +454,16 @@ function resolveSelectedOutputId(
     return deviceStatus?.requestedOutputDevice?.id ?? savedSettings.outputDevice?.id ?? '';
 }
 
-/** Pure presentation panel for native desktop audio device, buffer size, and sample rate controls. */
-export const NativeAudioDeviceSettingsPanel = ({
-    state,
-    onRefresh,
-    onSelectOutputDevice,
-    onSelectInputDevice,
-    onSelectBufferFrames,
-    onSelectSampleRate,
-}: NativeAudioDeviceSettingsPanelProps): ReactElement => {
-    const { inventory, deviceStatus, bufferStatus, savedSettings, loading, reconfiguring, lastError } = state;
+function formatOptionalInt(value: number | null): string {
+    return value !== null ? String(value) : '';
+}
+
+function derivePanelViewModel(state: NativeAudioSettingsState) {
+    const { inventory, deviceStatus, bufferStatus, savedSettings, loading } = state;
     const selectedOutputId = resolveSelectedOutputId(deviceStatus, savedSettings);
     const selectedInputId = deviceStatus?.requestedInputDevice?.id ?? savedSettings.inputDevice?.id ?? '';
     const activeBufferFrames = bufferStatus?.requestedBufferFrames ?? savedSettings.bufferFrames;
-    const selectedBufferValue = activeBufferFrames !== null ? String(activeBufferFrames) : '';
     const activeSampleRate = deviceStatus?.requestedSampleRate ?? savedSettings.sampleRate;
-    const selectedSampleRateValue = activeSampleRate !== null ? String(activeSampleRate) : '';
-
     const detecting =
         loading && inventory.outputs.length === 0 && inventory.inputs.length === 0 && deviceStatus === null;
     const activeOutput = findActiveOutputDescriptor(
@@ -483,8 +477,30 @@ export const NativeAudioDeviceSettingsPanel = ({
         bufferStatus?.grantedBufferFrames,
         savedSettings.bufferFrames,
     ]);
-    const supportedSampleRates = resolveSupportedSampleRates(activeOutput, deviceStatus);
-    const effectiveSampleRateHz = resolveEffectiveSampleRateHz(state);
+
+    return {
+        selectedOutputId,
+        selectedInputId,
+        selectedBufferValue: formatOptionalInt(activeBufferFrames),
+        selectedSampleRateValue: formatOptionalInt(activeSampleRate),
+        detecting,
+        supportedBufferSizes,
+        supportedSampleRates: resolveSupportedSampleRates(activeOutput, deviceStatus),
+        effectiveSampleRateHz: resolveEffectiveSampleRateHz(state),
+    };
+}
+
+/** Pure presentation panel for native desktop audio device, buffer size, and sample rate controls. */
+export const NativeAudioDeviceSettingsPanel = ({
+    state,
+    onRefresh,
+    onSelectOutputDevice,
+    onSelectInputDevice,
+    onSelectBufferFrames,
+    onSelectSampleRate,
+}: NativeAudioDeviceSettingsPanelProps): ReactElement => {
+    const { inventory, deviceStatus, bufferStatus, savedSettings, loading, reconfiguring, lastError } = state;
+    const viewModel = derivePanelViewModel(state);
 
     return (
         <DawSettingGroup>
@@ -492,9 +508,9 @@ export const NativeAudioDeviceSettingsPanel = ({
                 inventory={inventory}
                 deviceStatus={deviceStatus}
                 savedSettings={savedSettings}
-                selectedOutputId={selectedOutputId}
-                selectedInputId={selectedInputId}
-                detecting={detecting}
+                selectedOutputId={viewModel.selectedOutputId}
+                selectedInputId={viewModel.selectedInputId}
+                detecting={viewModel.detecting}
                 loading={loading}
                 reconfiguring={reconfiguring}
                 onRefresh={onRefresh}
@@ -505,12 +521,12 @@ export const NativeAudioDeviceSettingsPanel = ({
             <BufferAndSampleRateRows
                 bufferStatus={bufferStatus}
                 deviceStatus={deviceStatus}
-                supportedBufferSizes={supportedBufferSizes}
-                supportedSampleRates={supportedSampleRates}
-                selectedBufferValue={selectedBufferValue}
-                selectedSampleRateValue={selectedSampleRateValue}
-                effectiveSampleRateHz={effectiveSampleRateHz}
-                detecting={detecting}
+                supportedBufferSizes={viewModel.supportedBufferSizes}
+                supportedSampleRates={viewModel.supportedSampleRates}
+                selectedBufferValue={viewModel.selectedBufferValue}
+                selectedSampleRateValue={viewModel.selectedSampleRateValue}
+                effectiveSampleRateHz={viewModel.effectiveSampleRateHz}
+                detecting={viewModel.detecting}
                 reconfiguring={reconfiguring}
                 onSelectBufferFrames={onSelectBufferFrames}
                 onSelectSampleRate={onSelectSampleRate}

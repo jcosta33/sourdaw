@@ -54,15 +54,13 @@ describe('NativeAudioDeviceSettings', () => {
         });
 
         it('derives standard powers of two, bounds, and included frames when step is 1 or null', () => {
-            expect(
-                deriveSupportedBufferSizes({ min: 48, max: 1024, step: 1 }, [384, 256, 2048])
-            ).toEqual([48, 64, 128, 256, 384, 512, 1024]);
+            const sizes = deriveSupportedBufferSizes({ min: 48, max: 1024, step: 1 }, [384, 256, 2048]);
+            expect(sizes).toEqual([48, 64, 128, 256, 384, 512, 1024]);
         });
 
         it('includes all valid multiples when stepped range has at most 16 options', () => {
-            expect(deriveSupportedBufferSizes({ min: 64, max: 512, step: 64 })).toEqual([
-                64, 128, 192, 256, 320, 384, 448, 512,
-            ]);
+            const sizes = deriveSupportedBufferSizes({ min: 64, max: 512, step: 64 });
+            expect(sizes).toEqual([64, 128, 192, 256, 320, 384, 448, 512]);
         });
 
         it('curates bounds, power-of-two neighbors, and aligned included frames when stepped range exceeds 16 options', () => {

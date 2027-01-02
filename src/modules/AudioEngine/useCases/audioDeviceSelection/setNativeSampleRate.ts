@@ -1,10 +1,7 @@
 import { type NativeReconfigureSampleRateOutcome } from '../../models/NativeAudioDeviceSettings';
 import { setNativePreferredSampleRate } from '../../repositories/engineLifecycle/setNativePreferredSampleRate';
 
-import {
-    type NativeSettingUpdateOutcome,
-    reconfigureNativeAudioSetting,
-} from './reconfigureNativeAudioSetting';
+import { type NativeSettingUpdateOutcome, reconfigureNativeAudioSetting } from './reconfigureNativeAudioSetting';
 
 /** Set and persist the native engine's preferred sample rate in Hz. */
 export async function setNativeSampleRate(

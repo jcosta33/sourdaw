@@ -1,10 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
 
-import {
-    defaultNativeAudioSettingsState,
-    type NativeAudioSettings,
-} from '../../models/NativeAudioDeviceSettings';
+import { defaultNativeAudioSettingsState, type NativeAudioSettings } from '../../models/NativeAudioDeviceSettings';
 import { isNativeAudioHostUnavailable } from '../../repositories/engineLifecycle/isNativeAudioHostUnavailable';
 import { setNativePreferredBufferFrames } from '../../repositories/engineLifecycle/setNativePreferredBufferFrames';
 import { setNativePreferredInputDevice } from '../../repositories/engineLifecycle/setNativePreferredInputDevice';

@@ -41,14 +41,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function requireRecord(value: unknown, context: string): Record<string, unknown> {
     if (!isRecord(value)) {
-        throw new Error(`[AudioEngine] invalid ${context} payload`);
+        throw new TypeError(`[AudioEngine] invalid ${context} payload`);
     }
     return value;
 }
 
 function requireString(value: unknown, field: string): string {
     if (typeof value !== 'string') {
-        throw new Error(`[AudioEngine] invalid ${field}: expected string`);
+        throw new TypeError(`[AudioEngine] invalid ${field}: expected string`);
     }
     return value;
 }
@@ -62,14 +62,14 @@ function readNullableString(value: unknown, field: string): string | null {
 
 function requireBoolean(value: unknown, field: string): boolean {
     if (typeof value !== 'boolean') {
-        throw new Error(`[AudioEngine] invalid ${field}: expected boolean`);
+        throw new TypeError(`[AudioEngine] invalid ${field}: expected boolean`);
     }
     return value;
 }
 
 function requireFiniteNumber(value: unknown, field: string): number {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new Error(`[AudioEngine] invalid ${field}: expected finite number`);
+        throw new TypeError(`[AudioEngine] invalid ${field}: expected finite number`);
     }
     return value;
 }
@@ -83,7 +83,7 @@ function readNullableNumber(value: unknown, field: string): number | null {
 
 function readStringArray(value: unknown, field: string): string[] {
     if (!Array.isArray(value)) {
-        throw new Error(`[AudioEngine] invalid ${field}: expected array`);
+        throw new TypeError(`[AudioEngine] invalid ${field}: expected array`);
     }
     const items: string[] = [];
     for (const entry of value) {
@@ -94,7 +94,7 @@ function readStringArray(value: unknown, field: string): string[] {
 
 function readNumberArray(value: unknown, field: string): number[] {
     if (!Array.isArray(value)) {
-        throw new Error(`[AudioEngine] invalid ${field}: expected array`);
+        throw new TypeError(`[AudioEngine] invalid ${field}: expected array`);
     }
     const items: number[] = [];
     for (const entry of value) {
@@ -176,7 +176,7 @@ function parseDeviceDescriptor(value: unknown, field: string): NativeAudioDevice
 
 function parseDescriptorList(value: unknown, field: string): NativeAudioDeviceDescriptor[] {
     if (!Array.isArray(value)) {
-        throw new Error(`[AudioEngine] invalid ${field}: expected array`);
+        throw new TypeError(`[AudioEngine] invalid ${field}: expected array`);
     }
     return value.map((entry, index) => parseDeviceDescriptor(entry, `${field}[${String(index)}]`));
 }
@@ -221,10 +221,7 @@ export function parseAudioDeviceStatusResponse(response: unknown): NativeAudioDe
             record.requestedSampleRate,
             'get_audio_device_status.requestedSampleRate'
         ),
-        grantedSampleRate: readNullableNumber(
-            record.grantedSampleRate,
-            'get_audio_device_status.grantedSampleRate'
-        ),
+        grantedSampleRate: readNullableNumber(record.grantedSampleRate, 'get_audio_device_status.grantedSampleRate'),
         supportedSampleRates: readNumberArray(
             record.supportedSampleRates,
             'get_audio_device_status.supportedSampleRates'
@@ -292,9 +289,6 @@ export function parseReconfigureSampleRateResponse(response: unknown): NativeRec
             record.requestedSampleRate,
             'set_preferred_sample_rate.requestedSampleRate'
         ),
-        retiredInstanceIds: readStringArray(
-            record.retiredInstanceIds,
-            'set_preferred_sample_rate.retiredInstanceIds'
-        ),
+        retiredInstanceIds: readStringArray(record.retiredInstanceIds, 'set_preferred_sample_rate.retiredInstanceIds'),
     };
 }

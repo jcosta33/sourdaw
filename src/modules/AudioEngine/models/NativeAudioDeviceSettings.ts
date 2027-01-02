@@ -60,10 +60,7 @@ export type NativeAudioBufferStatus = {
 };
 
 export type NativeReconfigureBufferOutcome =
-    | 'applied'
-    | 'unchanged'
-    | 'refused-while-recording'
-    | 'invalid-buffer-size';
+    'applied' | 'unchanged' | 'refused-while-recording' | 'invalid-buffer-size';
 
 export type NativeReconfigureBufferResult = {
     readonly outcome: NativeReconfigureBufferOutcome;
@@ -80,10 +77,7 @@ export type NativeReconfigureDeviceResult = {
 };
 
 export type NativeReconfigureSampleRateOutcome =
-    | 'applied'
-    | 'unchanged'
-    | 'refused-while-recording'
-    | 'invalid-sample-rate';
+    'applied' | 'unchanged' | 'refused-while-recording' | 'invalid-sample-rate';
 
 export type NativeReconfigureSampleRateResult = {
     readonly outcome: NativeReconfigureSampleRateOutcome;
@@ -167,13 +161,12 @@ export function normalizeNativeAudioSettings(raw: unknown): NativeAudioSettings 
 function addIncludedFrames(
     sizes: Set<number>,
     includeFrames: readonly (number | null | undefined)[] | undefined,
-    min: number,
-    max: number,
-    step: number
+    bounds: { readonly min: number; readonly max: number; readonly step: number }
 ): void {
     if (!includeFrames) {
         return;
     }
+    const { min, max, step } = bounds;
     for (const candidate of includeFrames) {
         if (
             typeof candidate === 'number' &&
@@ -199,7 +192,7 @@ function deriveUnsteppedBufferSizes(
             sizes.add(power);
         }
     }
-    addIncludedFrames(sizes, includeFrames, min, max, 1);
+    addIncludedFrames(sizes, includeFrames, { min, max, step: 1 });
     return Array.from(sizes).sort((a, b) => a - b);
 }
 
@@ -235,7 +228,7 @@ function deriveSteppedBufferSizes(
             sizes.add(closestAlignedMultiple(power, min, max, step));
         }
     }
-    addIncludedFrames(sizes, includeFrames, min, max, step);
+    addIncludedFrames(sizes, includeFrames, { min, max, step });
     return Array.from(sizes).sort((a, b) => a - b);
 }
 
@@ -264,8 +257,7 @@ export function deriveSupportedBufferSizes(
         return [];
     }
 
-    const step =
-        range.step !== null && Number.isFinite(range.step) && range.step > 0 ? Math.floor(range.step) : 1;
+    const step = range.step !== null && Number.isFinite(range.step) && range.step > 0 ? Math.floor(range.step) : 1;
 
     if (step === 1) {
         return deriveUnsteppedBufferSizes(min, max, includeFrames);

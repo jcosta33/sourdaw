@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-    defaultNativeAudioSettings,
-    defaultNativeAudioSettingsState,
-} from '../../../models/NativeAudioDeviceSettings';
+import { defaultNativeAudioSettings, defaultNativeAudioSettingsState } from '../../../models/NativeAudioDeviceSettings';
 import { nativeAudioSettingsStore } from '../../../stores/nativeAudioSettingsStore';
 import { defaultNativeEngineRearmState, nativeEngineRearmStore } from '../../../stores/nativeEngineRearmStore';
 import { engineAttachmentTracking } from '../../livePlayback/engineAttachmentTracking';
@@ -275,7 +272,7 @@ describe('nativeAudioDeviceSettings use cases', () => {
             requestedBufferFrames: number;
             retiredInstanceIds: string[];
         }>();
-        let persisted = { ...defaultNativeAudioSettings };
+        let persisted = defaultNativeAudioSettings;
         mocks.readNativeAudioSettings.mockImplementation(() => persisted);
         mocks.writeNativeAudioSettings.mockImplementation((next: typeof defaultNativeAudioSettings) => {
             persisted = next;
@@ -403,10 +400,7 @@ describe('nativeAudioDeviceSettings use cases', () => {
         expect(mocks.setNativePreferredBufferFrames).toHaveBeenCalledWith(256);
         expect(mocks.setNativePreferredSampleRate).toHaveBeenCalledWith(48000);
         expect(mocks.notifyUser).toHaveBeenCalledTimes(1);
-        expect(mocks.notifyUser).toHaveBeenCalledWith(
-            expect.stringMatching(/USB DAC.*Built-in Speakers/),
-            'warning'
-        );
+        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringMatching(/USB DAC.*Built-in Speakers/), 'warning');
 
         // Clearing notice resets dedup latch so a later fallback warns again.
         mocks.getNativeAudioDeviceStatus.mockResolvedValueOnce({ ...fallbackStatus, outputFallbackNotice: null });

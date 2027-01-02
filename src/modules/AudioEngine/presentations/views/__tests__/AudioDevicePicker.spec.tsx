@@ -416,10 +416,7 @@ describe('AudioDevicePicker', () => {
             expect(outputSelect).toHaveValue('out-1');
 
             fireEvent.change(outputSelect, { target: { value: 'out-missing' } });
-            expect(mocks.setNativeOutputDevice).toHaveBeenCalledWith({
-                id: 'out-missing',
-                name: 'Bluetooth Headset',
-            });
+            expect(mocks.setNativeOutputDevice).toHaveBeenCalledWith({ id: 'out-missing', name: 'Bluetooth Headset' });
         });
 
         it('dispatches native reconfiguration use cases on selection changes and refresh', () => {
@@ -480,12 +477,8 @@ describe('AudioDevicePicker', () => {
 
             expect(screen.getByRole('combobox', { name: 'Buffer size' })).toBeDisabled();
             expect(screen.getByRole('combobox', { name: 'Sample rate' })).toBeDisabled();
-            expect(
-                screen.getByText('This audio device does not report selectable buffer sizes.')
-            ).toBeInTheDocument();
-            expect(
-                screen.getByText('This audio device does not report selectable sample rates.')
-            ).toBeInTheDocument();
+            expect(screen.getByText('This audio device does not report selectable buffer sizes.')).toBeInTheDocument();
+            expect(screen.getByText('This audio device does not report selectable sample rates.')).toBeInTheDocument();
         });
     });
 });

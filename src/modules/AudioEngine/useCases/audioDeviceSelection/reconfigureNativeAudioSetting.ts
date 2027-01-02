@@ -5,10 +5,7 @@ import {
 } from '#/modules/PluginHost/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import {
-    defaultNativeAudioSettingsState,
-    type NativeAudioSettings,
-} from '../../models/NativeAudioDeviceSettings';
+import { defaultNativeAudioSettingsState, type NativeAudioSettings } from '../../models/NativeAudioDeviceSettings';
 import { getNativeAudioBufferStatus } from '../../repositories/engineLifecycle/getNativeAudioBufferStatus';
 import { getNativeAudioDeviceStatus } from '../../repositories/engineLifecycle/getNativeAudioDeviceStatus';
 import { readNativeAudioSettings } from '../../repositories/readNativeAudioSettings';
@@ -41,10 +38,7 @@ export type NativeSettingUpdateOutcome<TOutcome extends ReconfigureOutcome> =
 
 const RECORDING_REFUSAL_MESSAGE = 'Cannot change audio settings while recording is active. Stop recording first.';
 
-const INVALID_OUTCOME_MESSAGES: Record<
-    'invalid-device-id' | 'invalid-buffer-size' | 'invalid-sample-rate',
-    string
-> = {
+const INVALID_OUTCOME_MESSAGES: Record<'invalid-device-id' | 'invalid-buffer-size' | 'invalid-sample-rate', string> = {
     'invalid-device-id': 'The selected audio device is invalid.',
     'invalid-buffer-size': 'The selected buffer size is not supported by the audio device.',
     'invalid-sample-rate': 'The selected sample rate is not supported by the audio device.',
