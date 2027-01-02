@@ -8,15 +8,18 @@ import { carryDialogTabToNotice, DialogNoticeBranch, isNoticeEvent } from '#/com
 import { leaveEscapeToPendingEdit } from '#/components/ui/pending-edit-escape';
 import { usePortalContainer } from '#/components/ui/portalContainer';
 import { cn } from '#/utils/Styles/cn';
+import { isHtmlElement } from '#/utils/UI/domRealm';
 
 export function Dialog({ ...props }: ComponentProps<typeof DialogPrimitive.Root>) {
     const [wasOpen, setWasOpen] = useState(false);
     const [opener, setOpener] = useState<FocusOpener | null>(null);
+    const portalContainer = usePortalContainer();
+    const targetDoc = portalContainer?.ownerDocument ?? document;
     const isOpen = props.open === true;
     if (isOpen !== wasOpen) {
         setWasOpen(isOpen);
         if (isOpen) {
-            setOpener(readFocusOpener());
+            setOpener(readFocusOpener(targetDoc));
         }
     }
 
@@ -69,48 +72,49 @@ type FocusOpener = {
 const FocusOpenerContext = createContext<FocusOpener | null>(null);
 
 /** A menu names its trigger through `aria-labelledby`; a popover's trigger names the popover through `aria-controls`. */
-const readSurfaceTrigger = (element: HTMLElement): (() => HTMLElement | null) | null => {
+const readSurfaceTrigger = (element: HTMLElement, targetDoc: Document): (() => HTMLElement | null) | null => {
     const menuTriggerId = element.closest('[role="menu"]')?.getAttribute('aria-labelledby');
     if (menuTriggerId) {
-        return () => document.getElementById(menuTriggerId);
+        return () => targetDoc.getElementById(menuTriggerId);
     }
     const popoverId = element.closest('[role="dialog"]')?.id;
     if (!popoverId) {
         return null;
     }
-    const popoverTrigger = document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(popoverId)}"]`);
+    const popoverTrigger = targetDoc.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(popoverId)}"]`);
     return () => popoverTrigger;
 };
 
-const readFocusOpener = (): FocusOpener => {
-    const active = document.activeElement;
-    if (!(active instanceof HTMLElement) || active === document.body) {
+const readFocusOpener = (targetDoc: Document): FocusOpener => {
+    const active = targetDoc.activeElement;
+    if (!isHtmlElement(active) || active === targetDoc.body) {
         return { element: null, surfaceTrigger: null };
     }
-    return { element: active, surfaceTrigger: readSurfaceTrigger(active) };
+    return { element: active, surfaceTrigger: readSurfaceTrigger(active, targetDoc) };
 };
 
-const findFocusLandmark = (): HTMLElement | null => document.querySelector<HTMLElement>(FOCUS_LANDMARK_SELECTOR);
+const findFocusLandmark = (targetDoc: Document = document): HTMLElement | null =>
+    targetDoc.querySelector<HTMLElement>(FOCUS_LANDMARK_SELECTOR);
 
 /** Moves focus to the workspace landmark unless it already rests on a live element. */
 export const focusLandmarkIfUnfocused = (): void => {
     const active = document.activeElement;
     if (active === null || active === document.body) {
-        findFocusLandmark()?.focus();
+        findFocusLandmark(document)?.focus();
     }
 };
 
-const focusReturnCandidates = ({ element, surfaceTrigger }: FocusOpener): (HTMLElement | null)[] => [
+const focusReturnCandidates = ({ element, surfaceTrigger }: FocusOpener, targetDoc: Document): (HTMLElement | null)[] => [
     element,
     surfaceTrigger?.() ?? null,
-    findFocusLandmark(),
+    findFocusLandmark(targetDoc),
 ];
 
 /** A disabled or hidden candidate stays connected but refuses focus, so success is read back from the document. */
-const focusFirstAccepting = (candidates: (HTMLElement | null)[]): boolean => {
+const focusFirstAccepting = (candidates: (HTMLElement | null)[], targetDoc: Document): boolean => {
     for (const candidate of candidates) {
         candidate?.focus();
-        if (candidate !== null && document.activeElement === candidate) {
+        if (candidate !== null && targetDoc.activeElement === candidate) {
             return true;
         }
     }
@@ -129,6 +133,8 @@ function useFocusReturn({
     onCloseAutoFocus,
 }: Pick<ComponentProps<typeof DialogPrimitive.Content>, 'onCloseAutoFocus'>) {
     const opener = use(FocusOpenerContext);
+    const portalContainer = usePortalContainer();
+    const targetDoc = portalContainer?.ownerDocument ?? document;
 
     return {
         onCloseAutoFocus: (event: Event) => {
@@ -136,7 +142,7 @@ function useFocusReturn({
             if (event.defaultPrevented || opener === null) {
                 return;
             }
-            if (focusFirstAccepting(focusReturnCandidates(opener))) {
+            if (focusFirstAccepting(focusReturnCandidates(opener, targetDoc), targetDoc)) {
                 event.preventDefault();
             }
         },

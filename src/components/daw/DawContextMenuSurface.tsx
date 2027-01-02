@@ -185,13 +185,15 @@ const moveMenuFocus = (event: KeyboardEvent<HTMLDivElement>, entries: HTMLElemen
     entries[nextIndex]?.focus({ preventScroll: true });
 };
 
-const handleTypeaheadKey = (
-    event: KeyboardEvent<HTMLDivElement>,
-    entries: HTMLElement[],
-    currentIndex: number,
-    typeahead: TypeaheadState,
-    targetWindow: Window
-): void => {
+type TypeaheadKeyInput = {
+    event: KeyboardEvent<HTMLDivElement>;
+    entries: HTMLElement[];
+    currentIndex: number;
+    typeahead: TypeaheadState;
+    targetWindow: Window;
+};
+
+const handleTypeaheadKey = ({ event, entries, currentIndex, typeahead, targetWindow }: TypeaheadKeyInput): void => {
     if (!isTypeaheadCharacter(event)) {
         return;
     }
@@ -243,7 +245,7 @@ const handleMenuKeyDown = (
         return;
     }
 
-    handleTypeaheadKey(event, entries, currentIndex, typeahead, targetWindow);
+    handleTypeaheadKey({ event, entries, currentIndex, typeahead, targetWindow });
 };
 
 /** Whether the focus is still the closing menu's to hand back: on nothing, on the page, or in the menu itself. */
@@ -252,13 +254,21 @@ const isFocusUnclaimed = (surface: HTMLElement | null, targetDoc: Document): boo
     return focused === null || focused === targetDoc.body || surface?.contains(focused) === true;
 };
 
-const useMenuFocus = (
-    surfaceRef: RefObject<HTMLDivElement | null>,
-    typeaheadRef: RefObject<TypeaheadState>,
-    hasCustomKeyDown: boolean,
-    targetDoc: Document,
-    targetWindow: Window
-): void => {
+type MenuFocusInput = {
+    surfaceRef: RefObject<HTMLDivElement | null>;
+    typeaheadRef: RefObject<TypeaheadState>;
+    hasCustomKeyDown: boolean;
+    targetDoc: Document;
+    targetWindow: Window;
+};
+
+const useMenuFocus = ({
+    surfaceRef,
+    typeaheadRef,
+    hasCustomKeyDown,
+    targetDoc,
+    targetWindow,
+}: MenuFocusInput): void => {
     const hasCustomKeyDownRef = useRef(hasCustomKeyDown);
     const returnFocusRef = useRef<HTMLElement | null>(null);
 
@@ -294,6 +304,44 @@ const useMenuFocus = (
     }, [surfaceRef, typeaheadRef, targetDoc, targetWindow]);
 };
 
+function resolvePortalTargetContext(portalContainer: HTMLElement | null): {
+    portalTarget: HTMLElement;
+    targetDoc: Document;
+    targetWin: Window;
+} {
+    const portalTarget = portalContainer ?? document.body;
+    const targetDoc = portalTarget.ownerDocument;
+    return {
+        portalTarget,
+        targetDoc,
+        targetWin: targetDoc.defaultView ?? window,
+    };
+}
+
+function assignSurfaceRef(
+    node: HTMLDivElement | null,
+    surfaceRef: RefObject<HTMLDivElement | null>,
+    forwardedRef: ComponentPropsWithRef<'div'>['ref']
+): void {
+    surfaceRef.current = node;
+    if (typeof forwardedRef === 'function') {
+        forwardedRef(node);
+    } else if (forwardedRef) {
+        forwardedRef.current = node;
+    }
+}
+
+function MenuBackdrop({ onClose }: { onClose: () => void }): ReactElement {
+    return (
+        <button
+            aria-label="Close context menu"
+            className="fixed inset-0 z-40 cursor-default appearance-none border-0 bg-transparent p-0"
+            onClick={onClose}
+            type="button"
+        />
+    );
+}
+
 export const DawContextMenuSurface = ({
     x,
     y,
@@ -312,27 +360,18 @@ export const DawContextMenuSurface = ({
     ref,
     ...props
 }: DawContextMenuSurfaceProps): ReactElement => {
-    const portalContainer = usePortalContainer();
-    const portalTarget = portalContainer ?? document.body;
-    const targetDoc = portalTarget.ownerDocument;
-    const targetWin = targetDoc.defaultView ?? window;
+    const { portalTarget, targetDoc, targetWin } = resolvePortalTargetContext(usePortalContainer());
     const surfaceRef = useRef<HTMLDivElement | null>(null);
     const typeaheadRef = useRef<TypeaheadState>({ prefix: '', lastCharacter: '', timeoutId: null });
 
-    useMenuFocus(surfaceRef, typeaheadRef, onKeyDown !== undefined, targetDoc, targetWin);
+    useMenuFocus({
+        surfaceRef,
+        typeaheadRef,
+        hasCustomKeyDown: onKeyDown !== undefined,
+        targetDoc,
+        targetWindow: targetWin,
+    });
 
-    const setSurfaceRef = (node: HTMLDivElement | null): void => {
-        surfaceRef.current = node;
-        if (typeof ref === 'function') {
-            ref(node);
-        } else if (ref) {
-            ref.current = node;
-        }
-    };
-
-    // Focus leaving a focused menu surface closes it — the WAI-ARIA menu
-    // convention, and it keeps keydowns from falling through to the global
-    // shortcut layer ungated once the menu no longer owns the keyboard.
     const handleSurfaceBlur = (event: FocusEvent<HTMLDivElement>): void => {
         if (!event.currentTarget.contains(event.relatedTarget)) {
             onClose?.();
@@ -345,31 +384,16 @@ export const DawContextMenuSurface = ({
         if (event.defaultPrevented) {
             return;
         }
-
         handleMenuKeyDown(event, typeaheadRef.current, targetDoc, targetWin);
     };
 
-    const positionStyle = menuPositionStyle({
-        x,
-        y,
-        xClampOffset,
-        yClampOffset,
-        anchorY,
-        targetWindow: targetWin,
-    });
+    const positionStyle = menuPositionStyle({ x, y, xClampOffset, yClampOffset, anchorY, targetWindow: targetWin });
 
     const surface = (
         <>
-            {backdrop && onClose ? (
-                <button
-                    aria-label="Close context menu"
-                    className="fixed inset-0 z-40 cursor-default appearance-none border-0 bg-transparent p-0"
-                    onClick={onClose}
-                    type="button"
-                />
-            ) : null}
+            {backdrop && onClose ? <MenuBackdrop onClose={onClose} /> : null}
             <div
-                ref={setSurfaceRef}
+                ref={(node) => assignSurfaceRef(node, surfaceRef, ref)}
                 role={role}
                 tabIndex={-1}
                 onBlur={handleSurfaceBlur}

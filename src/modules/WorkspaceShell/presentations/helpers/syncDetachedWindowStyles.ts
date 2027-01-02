@@ -109,10 +109,8 @@ export function syncDetachedWindowStyles(sourceDoc: Document, targetDoc: Documen
 
     const sourceHead = sourceDoc.head;
     const targetHead = targetDoc.head;
-    if (sourceHead !== null && targetHead !== null) {
-        for (const child of [...sourceHead.children]) {
-            mirrorHeadElement(child, targetDoc, targetHead);
-        }
+    for (const child of [...sourceHead.children]) {
+        mirrorHeadElement(child, targetDoc, targetHead);
     }
 
     if (typeof MutationObserver !== 'function') {
@@ -127,22 +125,17 @@ export function syncDetachedWindowStyles(sourceDoc: Document, targetDoc: Documen
         attributeFilter: ['class', 'style', 'data-theme', 'lang', 'dir'],
     });
 
-    const headObserver =
-        sourceHead !== null && targetHead !== null
-            ? new MutationObserver((mutations) => {
-                  for (const mutation of mutations) {
-                      for (const addedNode of mutation.addedNodes) {
-                          mirrorHeadElement(addedNode, targetDoc, targetHead);
-                      }
-                  }
-              })
-            : null;
-    if (headObserver !== null && sourceHead !== null) {
-        headObserver.observe(sourceHead, { childList: true });
-    }
+    const headObserver = new MutationObserver((mutations) => {
+        for (const mutation of mutations) {
+            for (const addedNode of mutation.addedNodes) {
+                mirrorHeadElement(addedNode, targetDoc, targetHead);
+            }
+        }
+    });
+    headObserver.observe(sourceHead, { childList: true });
 
     return () => {
         rootObserver.disconnect();
-        headObserver?.disconnect();
+        headObserver.disconnect();
     };
 }

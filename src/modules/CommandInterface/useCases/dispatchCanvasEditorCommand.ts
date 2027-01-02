@@ -1,3 +1,5 @@
+import { isHtmlElement } from '#/utils/UI/domRealm';
+
 export type CanvasEditorCommand = Extract<SourdawNativeMenuAction, `edit:${string}`>;
 
 export type CanvasEditorCommandRequest = {
@@ -13,7 +15,7 @@ export const CANVAS_EDITOR_COMMAND_EVENT = 'sourdaw:canvas-editor-command';
  * event: the editor receives an explicit command at its own boundary.
  */
 export const dispatchCanvasEditorCommand = (target: Element | null, action: CanvasEditorCommand): boolean => {
-    const editor = target instanceof HTMLElement ? target.closest<HTMLElement>('[data-canvas-editor]') : null;
+    const editor = isHtmlElement(target) ? target.closest<HTMLElement>('[data-canvas-editor]') : null;
     if (editor === null) {
         return false;
     }

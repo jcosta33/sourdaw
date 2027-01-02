@@ -103,7 +103,7 @@ function DeviceName({
     );
 }
 
-function getCloseButtonClassName(stacked: boolean, hasDetach: boolean): string {
+function getCloseButtonClassName({ stacked, hasDetach }: { stacked: boolean; hasDetach: boolean }): string {
     const base =
         'pointer-events-auto relative mb-px -mr-[min(9.625px,calc(var(--device-window-inset)-1px))] [&_svg]:translate-x-[max(0px,calc(10.625px-var(--device-window-inset)))]';
     if (hasDetach) {
@@ -135,7 +135,7 @@ function DeviceTrailingControls({
             // The cross, not the key, ends on the window's inner edge: it is drawn 9.625px inside the 28px key, so
             // the key reaches past the edge. It stops 1px short of the window's border, which would clip its focus
             // outline, and where the edge is too close for that the cross moves over inside the key instead.
-            className={getCloseButtonClassName(stacked, onDetach !== undefined)}
+            className={getCloseButtonClassName({ stacked, hasDetach: onDetach !== undefined })}
             onClick={onDismiss}
             aria-label={`Close ${label}`}
         >
