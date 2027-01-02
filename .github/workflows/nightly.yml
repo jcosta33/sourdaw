@@ -1352,7 +1352,7 @@ jobs:
         id: run_shard
         env:
           SOURDAW_KOKORO_FIXTURE_DIR: ${{ runner.temp }}/kokoro-fixtures
-        run: pnpm test:e2e --shard=${{ matrix.shard }}/12 --reporter=blob
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/12
 
       - name: Report shard failure
         if: ${{ !cancelled() && steps.run_shard.outcome == 'failure' }}

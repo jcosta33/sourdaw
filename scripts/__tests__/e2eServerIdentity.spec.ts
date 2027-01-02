@@ -389,6 +389,25 @@ describe('playwright config port derivation', () => {
 
         await expect(loadPlaywrightConfig()).rejects.toThrow(/SOURDAW_E2E_PORT.*65535.*dev companion/);
     });
+
+    it('bounds individual Playwright actions at 15s while keeping the 90s per-test timeout', async () => {
+        for (const ciValue of [undefined, 'true']) {
+            vi.stubEnv('CI', ciValue);
+            const config = await loadPlaywrightConfig();
+            expect(config.use?.actionTimeout).toBe(15_000);
+            expect(config.timeout).toBe(90_000);
+        }
+    });
+
+    it('streams list output alongside the blob report in CI while keeping html locally', async () => {
+        vi.stubEnv('CI', undefined);
+        const localConfig = await loadPlaywrightConfig();
+        expect(localConfig.reporter).toBe('html');
+
+        vi.stubEnv('CI', 'true');
+        const ciConfig = await loadPlaywrightConfig();
+        expect(ciConfig.reporter).toEqual([['list'], ['blob']]);
+    });
 });
 
 describe('serving-checkout identity', () => {
