@@ -173,16 +173,12 @@ describe('parseProjectXml — channel info parsing', () => {
     it('reads pan, mute, and solo from both Channel@solo and legacy <Solo>', () => {
         const legacyChannel =
             '<Channel><Volume value="0.5"/><Pan value="1.0"/><Mute value="true"/><Solo value="true"/></Channel>';
-        const legacyResult = parseProjectXml(
-            project(`<Structure><Track id="t0">${legacyChannel}</Track></Structure>`)
-        );
+        const legacyResult = parseProjectXml(project(`<Structure><Track id="t0">${legacyChannel}</Track></Structure>`));
         expect(legacyResult.tracks[0]).toMatchObject({ volume: 0.5, pan: 1, mute: true, solo: true });
 
         const schemaChannel =
             '<Channel role="regular" solo="true"><Mute value="false"/><Pan value="0.5" unit="normalized"/><Volume value="0.75" unit="linear"/></Channel>';
-        const schemaResult = parseProjectXml(
-            project(`<Structure><Track id="t1">${schemaChannel}</Track></Structure>`)
-        );
+        const schemaResult = parseProjectXml(project(`<Structure><Track id="t1">${schemaChannel}</Track></Structure>`));
         expect(schemaResult.tracks[0]).toMatchObject({ volume: 0.75, pan: 0, mute: false, solo: true });
         expect(schemaResult.warnings).toEqual([]);
     });

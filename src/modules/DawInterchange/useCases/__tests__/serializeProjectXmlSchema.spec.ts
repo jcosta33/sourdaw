@@ -544,12 +544,7 @@ function validateProjectXmlAgainstXsd(xml: string): string[] {
 
     for (const transport of rootChildren.get('Transport') ?? []) {
         checkAttributes(transport, new Set(), [], 'Project/Transport', state);
-        const tChildren = checkOrderedUniqueChildren(
-            transport,
-            ['Tempo', 'TimeSignature'],
-            'Project/Transport',
-            state
-        );
+        const tChildren = checkOrderedUniqueChildren(transport, ['Tempo', 'TimeSignature'], 'Project/Transport', state);
         for (const tempo of tChildren.get('Tempo') ?? []) {
             validateRealParameter(tempo, 'Project/Transport/Tempo', state);
         }
