@@ -155,6 +155,34 @@ function is_exact_sidechain_route_array(routes: unknown[]): routes is SidechainR
     return routes.every((route) => is_valid_sidechain_route(route) && has_exact_keys(route, SIDECHAIN_ROUTE_KEYS));
 }
 
+function is_exact_clap_detector_route(
+    record: Record<string, unknown>,
+    routes: readonly SidechainRoute[]
+): boolean {
+    const route = record.clapDetectorRoute;
+    return (
+        has_exact_keys(record, HOSTED_SIDECHAIN_STORE_STATE_KEYS) &&
+        isClapDetectorRoute(route) &&
+        has_exact_keys(route, CLAP_ROUTE_KEYS) &&
+        has_exact_keys(route.clapDetector, CLAP_ENDPOINT_KEYS) &&
+        !routes.some(({ id }) => id === route.id)
+    );
+}
+
+function is_exact_vst3_detector_route(
+    record: Record<string, unknown>,
+    routes: readonly SidechainRoute[]
+): boolean {
+    const route = record.vst3DetectorRoute;
+    return (
+        has_exact_keys(record, VST3_SIDECHAIN_STORE_STATE_KEYS) &&
+        isVst3DetectorRoute(route) &&
+        has_exact_keys(route, VST3_ROUTE_KEYS) &&
+        has_exact_keys(route.vst3Detector, VST3_ENDPOINT_KEYS) &&
+        !routes.some(({ id }) => id === route.id)
+    );
+}
+
 function is_exact_sidechain_store_state(value: unknown): value is SidechainStoreState {
     const routes = get_route_values(value);
 
@@ -167,27 +195,13 @@ function is_exact_sidechain_store_state(value: unknown): value is SidechainStore
     if (hasClap && hasVst3) {
         return false;
     }
-    if (!hasClap && !hasVst3) {
-        return has_exact_keys(record, SIDECHAIN_STORE_STATE_KEYS);
-    }
     if (hasClap) {
-        const route = record.clapDetectorRoute;
-        return (
-            has_exact_keys(record, HOSTED_SIDECHAIN_STORE_STATE_KEYS) &&
-            isClapDetectorRoute(route) &&
-            has_exact_keys(route, CLAP_ROUTE_KEYS) &&
-            has_exact_keys(route.clapDetector, CLAP_ENDPOINT_KEYS) &&
-            !routes.some(({ id }) => id === route.id)
-        );
+        return is_exact_clap_detector_route(record, routes);
     }
-    const route = record.vst3DetectorRoute;
-    return (
-        has_exact_keys(record, VST3_SIDECHAIN_STORE_STATE_KEYS) &&
-        isVst3DetectorRoute(route) &&
-        has_exact_keys(route, VST3_ROUTE_KEYS) &&
-        has_exact_keys(route.vst3Detector, VST3_ENDPOINT_KEYS) &&
-        !routes.some(({ id }) => id === route.id)
-    );
+    if (hasVst3) {
+        return is_exact_vst3_detector_route(record, routes);
+    }
+    return has_exact_keys(record, SIDECHAIN_STORE_STATE_KEYS);
 }
 
 export function sanitize_sidechain_store_state(value: unknown): SidechainStoreState {

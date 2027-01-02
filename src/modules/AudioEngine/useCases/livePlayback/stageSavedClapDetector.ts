@@ -148,6 +148,73 @@ function settleDetectorRoll(
     publishStatus(capture, 'connected');
 }
 
+async function applyDetectorRoute(input: {
+    backend: ReturnType<typeof createNativeLiveGraphBackend>;
+    route: SavedDetectorStart['route'];
+    instanceId: string;
+    incarnation: string;
+    stoppedFence: number;
+    validate: () => void;
+}): Promise<AudioGraphApplyResult> {
+    const { backend, route, instanceId, incarnation, stoppedFence, validate } = input;
+    if ('vst3Detector' in route) {
+        return backend.applyVst3Detector({
+            command: {
+                kind: 'connect-vst3-detector',
+                sourceStripId: route.sourceTrackId,
+                sourceChannel: route.vst3Detector.sourceChannel,
+                target: {
+                    deviceId: route.targetDeviceId,
+                    instanceId,
+                    engineIncarnation: incarnation,
+                    projectEndpoint: {
+                        trackId: route.targetTrackId,
+                        descriptorId: route.vst3Detector.descriptorId,
+                        portName: route.vst3Detector.portName,
+                        stoppedFence,
+                    },
+                },
+            },
+            validate,
+        });
+    }
+    return backend.applyClapDetector({
+        command: {
+            kind: 'connect-clap-detector',
+            sourceStripId: route.sourceTrackId,
+            sourceChannel: route.clapDetector.sourceChannel,
+            target: {
+                deviceId: route.targetDeviceId,
+                instanceId,
+                engineIncarnation: incarnation,
+                portId: route.clapDetector.portId,
+                projectEndpoint: {
+                    trackId: route.targetTrackId,
+                    descriptorId: route.clapDetector.descriptorId,
+                    stoppedFence,
+                },
+            },
+        },
+        validate,
+    });
+}
+
+function isAppliedDetectorBatch(input: {
+    admitted: AudioGraphApplyResult;
+    incarnation: string;
+    stoppedFence: number;
+    isCurrent: () => boolean;
+}): boolean {
+    const { admitted, incarnation, stoppedFence, isCurrent } = input;
+    return (
+        admitted.application === 'applied' &&
+        admitted.engineIncarnation === incarnation &&
+        Number.isSafeInteger(admitted.admittedBatch) &&
+        (admitted.admittedBatch ?? 0) > stoppedFence &&
+        isCurrent()
+    );
+}
+
 async function submitDetector(input: {
     backend: ReturnType<typeof createNativeLiveGraphBackend>;
     capture: SavedDetectorStart;
@@ -159,51 +226,18 @@ async function submitDetector(input: {
     const { instanceId, incarnation, isCurrent } = attachment;
     const routeChanged = routeChangedMessage(route);
     try {
-        const validate = () => {
-            if (!isCurrent()) {
-                throw new Error(routeChanged);
-            }
-        };
-        const admitted =
-            'vst3Detector' in route
-                ? await backend.applyVst3Detector({
-                      command: {
-                          kind: 'connect-vst3-detector',
-                          sourceStripId: route.sourceTrackId,
-                          sourceChannel: route.vst3Detector.sourceChannel,
-                          target: {
-                              deviceId: route.targetDeviceId,
-                              instanceId,
-                              engineIncarnation: incarnation,
-                              projectEndpoint: {
-                                  trackId: route.targetTrackId,
-                                  descriptorId: route.vst3Detector.descriptorId,
-                                  portName: route.vst3Detector.portName,
-                                  stoppedFence,
-                              },
-                          },
-                      },
-                      validate,
-                  })
-                : await backend.applyClapDetector({
-                      command: {
-                          kind: 'connect-clap-detector',
-                          sourceStripId: route.sourceTrackId,
-                          sourceChannel: route.clapDetector.sourceChannel,
-                          target: {
-                              deviceId: route.targetDeviceId,
-                              instanceId,
-                              engineIncarnation: incarnation,
-                              portId: route.clapDetector.portId,
-                              projectEndpoint: {
-                                  trackId: route.targetTrackId,
-                                  descriptorId: route.clapDetector.descriptorId,
-                                  stoppedFence,
-                              },
-                          },
-                      },
-                      validate,
-                  });
+        const admitted = await applyDetectorRoute({
+            backend,
+            route,
+            instanceId,
+            incarnation,
+            stoppedFence,
+            validate() {
+                if (!isCurrent()) {
+                    throw new Error(routeChanged);
+                }
+            },
+        });
         reportAttachedPlugins(admitted);
         if (admitted.acceptance === 'rejected') {
             if (!ownsStartWithSource(capture) || !attachment.isCurrent()) {
@@ -213,13 +247,7 @@ async function submitDetector(input: {
             publishStatus(capture, 'refused', admitted.reason);
             return { outcome: 'dry' };
         }
-        if (
-            admitted.application !== 'applied' ||
-            admitted.engineIncarnation !== incarnation ||
-            !Number.isSafeInteger(admitted.admittedBatch) ||
-            (admitted.admittedBatch ?? 0) <= stoppedFence ||
-            !isCurrent()
-        ) {
+        if (!isAppliedDetectorBatch({ admitted, incarnation, stoppedFence, isCurrent })) {
             publishStatus(capture, 'refused', routeChanged);
             return { outcome: 'declined', reason: routeChanged };
         }

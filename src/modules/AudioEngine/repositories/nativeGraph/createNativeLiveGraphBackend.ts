@@ -571,7 +571,7 @@ type NativeMaterialApplyInput = Readonly<{
     captured: NativeMaterialCapture;
     validateAdmission: (() => void) | undefined;
     finalizeTransport?: () => NativeRollTransport;
-    detector?: ClapDetectorAdmission;
+    detector?: DetectorAdmission;
     admission: { unknown: boolean };
 }>;
 

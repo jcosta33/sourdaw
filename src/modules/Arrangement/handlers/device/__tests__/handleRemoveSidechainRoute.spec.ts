@@ -204,5 +204,20 @@ describe('handleRemoveSidechainRoute', () => {
         };
         expect(handleRemoveSidechainRoute.validate?.(emptyPort)).toBe(false);
         expect(handleRemoveSidechainRoute.execute(emptyPort)).toEqual({ status: 'conflict' });
+
+        const mixed: Extract<AppAction, { type: 'removeSidechainRoute' }> = {
+            ...removeAction,
+            payload: {
+                ...removeAction.payload,
+                clapDetector: {
+                    pluginId: 'harness-fx-clap',
+                    descriptorId: 'com.sourdaw.harness-fx.detector',
+                    sourceChannel: 'right',
+                    portId: 47,
+                },
+            },
+        };
+        expect(handleRemoveSidechainRoute.validate?.(mixed)).toBe(false);
+        expect(handleRemoveSidechainRoute.execute(mixed)).toEqual({ status: 'conflict' });
     });
 });

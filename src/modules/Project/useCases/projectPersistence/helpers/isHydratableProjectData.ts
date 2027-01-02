@@ -849,26 +849,36 @@ function isAdjustmentLayers(value: unknown): value is ProjectAdjustmentLayers {
     );
 }
 
-function hasValidProjectRouting(
-    sidechainRoutes: unknown,
-    clapDetectorRoute: unknown,
-    vst3DetectorRoute: unknown,
-    clapAuxReturn: unknown,
-    version: number
-): boolean {
-    if (
-        sidechainRoutes !== undefined &&
-        (!Array.isArray(sidechainRoutes) || !sidechainRoutes.every(isSidechainRoute))
-    ) {
-        return false;
-    }
+function hasValidHostedDetectorRoutes(clapDetectorRoute: unknown, vst3DetectorRoute: unknown): boolean {
     if (clapDetectorRoute !== undefined && vst3DetectorRoute !== undefined) {
         return false;
     }
     if (clapDetectorRoute !== undefined && !isSavedClapDetectorRoute(clapDetectorRoute)) {
         return false;
     }
-    if (vst3DetectorRoute !== undefined && !isSavedVst3DetectorRoute(vst3DetectorRoute)) {
+    return vst3DetectorRoute === undefined || isSavedVst3DetectorRoute(vst3DetectorRoute);
+}
+
+function hasValidProjectRouting({
+    sidechainRoutes,
+    clapDetectorRoute,
+    vst3DetectorRoute,
+    clapAuxReturn,
+    version,
+}: {
+    sidechainRoutes: unknown;
+    clapDetectorRoute: unknown;
+    vst3DetectorRoute: unknown;
+    clapAuxReturn: unknown;
+    version: number;
+}): boolean {
+    if (
+        sidechainRoutes !== undefined &&
+        (!Array.isArray(sidechainRoutes) || !sidechainRoutes.every(isSidechainRoute))
+    ) {
+        return false;
+    }
+    if (!hasValidHostedDetectorRoutes(clapDetectorRoute, vst3DetectorRoute)) {
         return false;
     }
     if (Array.isArray(clapAuxReturn) && version < PAIRED_CLAP_RETURNS_PROJECT_VERSION) {
@@ -926,13 +936,13 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
         return false;
     }
     if (
-        !hasValidProjectRouting(
-            value.sidechainRoutes,
-            value.clapDetectorRoute,
-            value.vst3DetectorRoute,
-            value.clapAuxReturn,
-            value.version
-        )
+        !hasValidProjectRouting({
+            sidechainRoutes: value.sidechainRoutes,
+            clapDetectorRoute: value.clapDetectorRoute,
+            vst3DetectorRoute: value.vst3DetectorRoute,
+            clapAuxReturn: value.clapAuxReturn,
+            version: value.version,
+        })
     ) {
         return false;
     }
