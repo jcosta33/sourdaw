@@ -1,5 +1,6 @@
 import { File as NodeFile } from 'node:buffer';
 import { createHash } from 'node:crypto';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
@@ -171,8 +172,8 @@ describe('decoded sample placement residency', () => {
                 entered.promise,
                 placement.then(() => {
                     throw new Error(
-                    `Library file placement ended before staging: ${JSON.stringify(fixture.notifications)}`
-                );
+                        `Library file placement ended before staging: ${JSON.stringify(fixture.notifications)}`
+                    );
                 }),
             ]);
             decodedId = cacheWrites.mock.calls.find((call) => call[1] === original)?.[0];
@@ -384,8 +385,8 @@ describe('decoded sample placement residency', () => {
                 entered.promise,
                 placement.then(() => {
                     throw new Error(
-                    `Placement ended before decoded PCM staging: ${JSON.stringify(fixture.notifications)}`
-                );
+                        `Placement ended before decoded PCM staging: ${JSON.stringify(fixture.notifications)}`
+                    );
                 }),
             ]);
             decodedId = cacheWrites.mock.calls.find((call) => call[1] === original)?.[0];

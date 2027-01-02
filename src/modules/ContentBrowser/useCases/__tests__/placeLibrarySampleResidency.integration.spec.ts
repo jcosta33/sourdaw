@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioStorageLock';
@@ -240,8 +241,8 @@ describe('stored sample placement residency', () => {
             expect(release).toHaveBeenCalledOnce();
             expect(promote).not.toHaveBeenCalled();
             expect(fixture.notifications).toMatchObject([
-            { message: new SharedAssetSizeError().message, level: 'error' },
-        ]);
+                    { message: new SharedAssetSizeError().message, level: 'error' },
+            ]);
         } finally {
             batchAdmission.pressure = undefined;
             collaborationStore.set(previousSession);
