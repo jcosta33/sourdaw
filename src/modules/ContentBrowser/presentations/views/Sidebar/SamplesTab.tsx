@@ -74,6 +74,38 @@ const writeSampleDragData = (event: DragEvent<HTMLDivElement>, sample: SampleIte
     event.dataTransfer.effectAllowed = 'copy';
 };
 
+function SampleFavorite({
+    sample,
+    isFavorite,
+    onToggleFavorite,
+}: Pick<SampleRowProps, 'sample' | 'isFavorite' | 'onToggleFavorite'>): ReactElement {
+    return (
+        <Button
+            variant="bare"
+            size="bare"
+            type="button"
+            className={cn(
+                'size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100',
+                isFavorite && 'opacity-100'
+            )}
+            onClick={(event) => {
+                event.stopPropagation();
+                onToggleFavorite(sample.id);
+            }}
+            aria-label={isFavorite ? `Remove ${sample.name} from favorites` : `Add ${sample.name} to favorites`}
+        >
+            <Star
+                className={cn(
+                    'size-3',
+                    isFavorite
+                        ? 'text-[var(--color-accent-peach)] fill-[var(--color-accent-peach)]'
+                        : 'text-muted-foreground'
+                )}
+            />
+        </Button>
+    );
+}
+
 const SampleRow = ({
     sample,
     isFavorite,
@@ -116,29 +148,7 @@ const SampleRow = ({
             >
                 <span className="truncate">{sample.name}</span>
             </Button>
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                className={cn(
-                    'size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100',
-                    isFavorite && 'opacity-100'
-                )}
-                onClick={(event) => {
-                    event.stopPropagation();
-                    onToggleFavorite(sample.id);
-                }}
-                aria-label={isFavorite ? `Remove ${sample.name} from favorites` : `Add ${sample.name} to favorites`}
-            >
-                <Star
-                    className={cn(
-                        'size-3',
-                        isFavorite
-                            ? 'text-[var(--color-accent-peach)] fill-[var(--color-accent-peach)]'
-                            : 'text-muted-foreground'
-                    )}
-                />
-            </Button>
+            <SampleFavorite sample={sample} isFavorite={isFavorite} onToggleFavorite={onToggleFavorite} />
             {onRemove ? (
                 <Button
                     variant="bare"
@@ -217,7 +227,7 @@ export const SamplesTab = ({
                 })}
             </div>
             <p className="px-1 pt-1 text-[11px] text-muted-foreground">
-                Saved in this app profile. Clearing local data removes these copies. Drop audio files here, or use Import.
+                Saved in this app profile. Clearing local data removes copies. Drop files here, or use Import.
             </p>
         </Stack>
     );

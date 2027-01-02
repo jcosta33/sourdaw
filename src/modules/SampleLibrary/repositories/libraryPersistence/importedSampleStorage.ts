@@ -15,6 +15,14 @@ function validFilename(value: unknown): value is string {
     return typeof value === 'string' && value.length > 0 && value.length <= 1024;
 }
 
+function validDuration(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+function validImportTime(value: unknown): value is number {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
 function validMetadata(value: unknown): value is Omit<ImportedSample, 'source'> {
     if (!value || typeof value !== 'object') {
         return false;
@@ -26,13 +34,9 @@ function validMetadata(value: unknown): value is Omit<ImportedSample, 'source'> 
         'filename' in value &&
         validFilename(value.filename) &&
         'durationSeconds' in value &&
-        typeof value.durationSeconds === 'number' &&
-        Number.isFinite(value.durationSeconds) &&
-        value.durationSeconds > 0 &&
+        validDuration(value.durationSeconds) &&
         'importedAt' in value &&
-        typeof value.importedAt === 'number' &&
-        Number.isSafeInteger(value.importedAt) &&
-        value.importedAt >= 0
+        validImportTime(value.importedAt)
     );
 }
 

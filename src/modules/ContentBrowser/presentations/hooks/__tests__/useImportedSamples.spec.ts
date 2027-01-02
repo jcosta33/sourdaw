@@ -37,9 +37,7 @@ describe('imported library binding', () => {
         }));
         const { result } = renderHook(() => useImportedSamples());
         await waitFor(() => expect(result.current.status).toBe('ready'));
-        expect(result.current.samples).toEqual([
-            expect.objectContaining({ id: row.id, name: 'kick', duration: '0:01' }),
-        ]);
+        expect(result.current.samples).toEqual([expect.objectContaining({ id: row.id, name: 'kick', duration: '0:01' })]);
         const sample = result.current.samples[0];
         if (!sample) {
             throw new Error('Expected restored sample');
@@ -65,7 +63,10 @@ describe('imported library binding', () => {
         await act(async () => {
             await result.current.importFiles([new File(['audio'], 'new.wav', { type: 'audio/wav' })]);
         });
-        expect(mocks.notify).toHaveBeenCalledWith('Imported samples could not be read. Reload before importing.', 'error');
+        expect(mocks.notify).toHaveBeenCalledWith(
+            'Imported samples could not be read. Reload before importing.',
+            'error'
+        );
         expect(mocks.decode).not.toHaveBeenCalled();
     });
 

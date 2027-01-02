@@ -640,9 +640,18 @@ describe('Sidebar', () => {
         });
 
         expect(decodeAudioFileBuffer).toHaveBeenCalledTimes(2);
-        expect(decodeAudioFileBuffer).toHaveBeenCalledWith(expect.objectContaining({ name: 'beat.opus' }), expect.anything());
-        expect(decodeAudioFileBuffer).toHaveBeenCalledWith(expect.objectContaining({ name: 'loop.wave' }), expect.anything());
-        expect(decodeAudioFileBuffer).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'notes.txt' }), expect.anything());
+        expect(decodeAudioFileBuffer).toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'beat.opus' }),
+            expect.anything()
+        );
+        expect(decodeAudioFileBuffer).toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'loop.wave' }),
+            expect.anything()
+        );
+        expect(decodeAudioFileBuffer).not.toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'notes.txt' }),
+            expect.anything()
+        );
         await waitFor(() => expect(screen.getByText('2 samples')).toBeInTheDocument());
     });
 
@@ -661,8 +670,14 @@ describe('Sidebar', () => {
         });
 
         expect(decodeAudioFileBuffer).toHaveBeenCalledTimes(1);
-        expect(decodeAudioFileBuffer).toHaveBeenCalledWith(expect.objectContaining({ name: 'dropped.opus' }), expect.anything());
-        expect(decodeAudioFileBuffer).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'notes.txt' }), expect.anything());
+        expect(decodeAudioFileBuffer).toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'dropped.opus' }),
+            expect.anything()
+        );
+        expect(decodeAudioFileBuffer).not.toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'notes.txt' }),
+            expect.anything()
+        );
         await waitFor(() => expect(screen.getByText('1 sample')).toBeInTheDocument());
     });
 
@@ -702,8 +717,14 @@ describe('Sidebar', () => {
         });
 
         expect(decodeAudioFileBuffer).toHaveBeenCalledTimes(1);
-        expect(decodeAudioFileBuffer).toHaveBeenCalledWith(expect.objectContaining({ name: 'fast.opus' }), expect.anything());
-        expect(decodeAudioFileBuffer).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'after.opus' }), expect.anything());
+        expect(decodeAudioFileBuffer).toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'fast.opus' }),
+            expect.anything()
+        );
+        expect(decodeAudioFileBuffer).not.toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'after.opus' }),
+            expect.anything()
+        );
         expect(vi.mocked(notifyUser)).not.toHaveBeenCalled();
     });
 
@@ -736,7 +757,10 @@ describe('Sidebar', () => {
         });
 
         expect(decodeAudioFileBuffer).toHaveBeenCalledTimes(1);
-        expect(decodeAudioFileBuffer).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'after.opus' }), expect.anything());
+        expect(decodeAudioFileBuffer).not.toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'after.opus' }),
+            expect.anything()
+        );
         expect(vi.mocked(notifyUser)).not.toHaveBeenCalled();
     });
 });

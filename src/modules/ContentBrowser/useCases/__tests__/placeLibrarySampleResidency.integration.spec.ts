@@ -499,7 +499,9 @@ describe('imported sample placement after real cache eviction', () => {
         try {
             await Promise.race([
                 entered.promise,
-                placement.then(() => { throw new Error('Imported placement ended before staging'); }),
+                placement.then(() => {
+                    throw new Error('Imported placement ended before staging');
+                }),
             ]);
             decodedId = cacheWrites.mock.calls.find((call) => call[1] === original)?.[0];
             if (!decodedId) {

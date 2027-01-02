@@ -530,7 +530,13 @@ export async function placeLibrarySample(input: PlaceLibrarySampleInput): Promis
         const candidateBufferId = sample.audioBufferId ?? sample.id;
         let preparation: Preparation;
         if (isImportedSampleId(sample.id)) {
-            preparation = await prepareImportedSample({ sample, authority, assetTransfer, readTempo, hold: decodeHold });
+            preparation = await prepareImportedSample({
+                sample,
+                authority,
+                assetTransfer,
+                readTempo,
+                hold: decodeHold,
+            });
         } else {
             const restored = await restoreUnpinnedAudioBuffersFromIdb({
                 bufferIds: [candidateBufferId],

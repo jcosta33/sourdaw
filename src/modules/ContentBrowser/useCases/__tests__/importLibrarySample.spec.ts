@@ -15,7 +15,11 @@ vi.mock('#/modules/SampleLibrary/useCases', async (original) => ({
 describe('importLibrarySample', () => {
     it('does not save a source after authority expires during decode', async () => {
         let finish!: (buffer: { duration: number }) => void;
-        mocks.decode.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+        mocks.decode.mockReturnValue(
+            new Promise((resolve) => {
+                finish = resolve;
+            })
+        );
         mocks.save.mockReset();
         let current = true;
         const pending = importLibrarySample(new File(['a'], 'kick.wav', { type: 'audio/wav' }), () => current);
