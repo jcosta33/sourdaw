@@ -12445,17 +12445,6 @@
             "count": 1
         }
     },
-    "src/modules/SampleLibrary/repositories/libraryPersistence/__tests__/libraryPersistence.spec.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        },
-        "vitest/expect-expect": {
-            "count": 9
-        }
-    },
     "src/modules/SampleLibrary/repositories/libraryPersistence/requestPermission.ts": {
         "sourdaw-craft/no-silent-catch": {
             "count": 1
