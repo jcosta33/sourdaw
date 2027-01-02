@@ -237,26 +237,28 @@ function discardRetiredLoopLayerRawFields(layer: unknown): unknown {
     return next;
 }
 
+function discardRetiredLoopLayersRawFields(layers: unknown): unknown[] | undefined {
+    if (!Array.isArray(layers)) {
+        return undefined;
+    }
+    let changed = false;
+    const mapped: unknown[] = [];
+    for (const layer of layers) {
+        const cleaned = discardRetiredLoopLayerRawFields(layer);
+        if (cleaned !== layer) {
+            changed = true;
+        }
+        mapped.push(cleaned);
+    }
+    return changed ? mapped : undefined;
+}
+
 function discardRetiredLoopSlotRawFields(slot: unknown): unknown {
     if (!isRecord(slot)) {
         return slot;
     }
     const dropFadeBeats = Object.hasOwn(slot, 'fadeBeats') && isNonnegativeNumber(slot.fadeBeats);
-    let nextLayers: unknown[] | undefined;
-    if (Array.isArray(slot.layers)) {
-        let layersChanged = false;
-        const mapped: unknown[] = [];
-        for (const layer of slot.layers) {
-            const cleaned = discardRetiredLoopLayerRawFields(layer);
-            if (cleaned !== layer) {
-                layersChanged = true;
-            }
-            mapped.push(cleaned);
-        }
-        if (layersChanged) {
-            nextLayers = mapped;
-        }
-    }
+    const nextLayers = discardRetiredLoopLayersRawFields(slot.layers);
     if (!dropFadeBeats && nextLayers === undefined) {
         return slot;
     }
