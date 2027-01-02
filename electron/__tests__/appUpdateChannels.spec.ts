@@ -3,11 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { registerAppUpdateChannels } from '../appIpc.js';
 import { createAppUpdateBridge } from '../appUpdateBridge.js';
 import { type RendererIpc } from '../bridge.js';
-import {
-    APP_UPDATE_CHECK_CHANNEL,
-    APP_UPDATE_OPEN_RELEASE_CHANNEL,
-    type AppUpdateCheckResult,
-} from '../channels.js';
+import { APP_UPDATE_CHECK_CHANNEL, APP_UPDATE_OPEN_RELEASE_CHANNEL, type AppUpdateCheckResult } from '../channels.js';
 
 import type { IpcMainLike, SenderFrameCarrier } from '../router.js';
 

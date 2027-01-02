@@ -86,6 +86,17 @@ function applyUpdateCheckResult(result: SourdawAppUpdateCheckResult, manual: boo
     }
 }
 
+function shouldThrottleAppUpdateCheck(manual: boolean): boolean {
+    if (isTransportBusy()) {
+        return true;
+    }
+    const prefs = preferencesStore.value ?? defaultPreferences;
+    if (!manual && !prefs.checkForUpdatesAutomatically) {
+        return true;
+    }
+    return Boolean(appUpdateStore.value?.checking);
+}
+
 export async function checkForAppUpdate({
     manual = false,
 }: CheckForAppUpdateInput = {}): Promise<SourdawAppUpdateCheckResult> {
@@ -94,20 +105,11 @@ export async function checkForAppUpdate({
         return { status: 'unavailable' };
     }
 
-    if (isTransportBusy()) {
-        return { status: 'throttled' };
-    }
-
-    const prefs = preferencesStore.value ?? defaultPreferences;
-    if (!manual && !prefs.checkForUpdatesAutomatically) {
+    if (shouldThrottleAppUpdateCheck(manual)) {
         return { status: 'throttled' };
     }
 
     const currentState = appUpdateStore.value ?? defaultAppUpdateState;
-    if (currentState.checking) {
-        return { status: 'throttled' };
-    }
-
     appUpdateStore.set({ ...currentState, checking: true });
 
     try {

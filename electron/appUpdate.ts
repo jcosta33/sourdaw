@@ -316,7 +316,7 @@ const readEffectiveLastCheckedAt = async (
     if (readLastCheckedAt === undefined) {
         return memoryLastCheckedAt;
     }
-    let persisted: number | null = null;
+    let persisted: number | null;
     try {
         const raw = await readLastCheckedAt();
         persisted = isValidLastCheckedAt(raw) ? raw : null;

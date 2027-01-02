@@ -106,10 +106,12 @@ const asAppUpdateCheckResult = (value: unknown): AppUpdateCheckResult => {
 export const createAppUpdateBridge = (ipc: RendererIpc): SourdawBridge['appUpdate'] => ({
     check: async (options) => {
         const normalized = normalizeCheckOptions(options);
-        const payload: unknown =
-            normalized === undefined
-                ? await ipc.invoke(APP_UPDATE_CHECK_CHANNEL)
-                : await ipc.invoke(APP_UPDATE_CHECK_CHANNEL, normalized);
+        let payload: unknown;
+        if (normalized === undefined) {
+            payload = await ipc.invoke(APP_UPDATE_CHECK_CHANNEL);
+        } else {
+            payload = await ipc.invoke(APP_UPDATE_CHECK_CHANNEL, normalized);
+        }
         return asAppUpdateCheckResult(payload);
     },
     openReleasePage: async (url) => {

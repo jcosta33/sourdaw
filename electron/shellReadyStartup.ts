@@ -2,7 +2,18 @@ import { writeFile } from 'node:fs/promises';
 import { cpus, release, totalmem } from 'node:os';
 import { join } from 'node:path';
 
-import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, net, session, shell, type WebContents } from 'electron';
+import {
+    app,
+    BrowserWindow,
+    crashReporter,
+    dialog,
+    ipcMain,
+    Menu,
+    net,
+    session,
+    shell,
+    type WebContents,
+} from 'electron';
 
 import { createAppUpdateChecker, createUpdateCheckStateFile, type UpdateFetch } from './appUpdate.js';
 import { CRASH_DUMPS_EXCLUDED_REASON, readLocalCrashDumps, startLocalCrashReporter } from './crashDumps.js';
@@ -150,6 +161,29 @@ const windowOfSender = (sender: unknown): BrowserWindow | null => {
     return null;
 };
 
+const registerShellAppUpdateChannels = (input: StartShellReadyInput): void => {
+    const { isAllowedFrameUrl, registerAppUpdateChannels } = input;
+    if (registerAppUpdateChannels === undefined) {
+        return;
+    }
+    const userDataDir = safeGetPath('userData');
+    const stateFile = userDataDir !== undefined ? createUpdateCheckStateFile(userDataDir) : undefined;
+    const fetchImpl: UpdateFetch =
+        typeof Reflect.get(net, 'fetch') === 'function' ? (url, init) => net.fetch(url, init) : globalThis.fetch;
+    const checker = createAppUpdateChecker({
+        getCurrentVersion: safeAppVersion,
+        fetchImpl,
+        readLastCheckedAt: stateFile?.readLastCheckedAt,
+        writeLastCheckedAt: stateFile?.writeLastCheckedAt,
+    });
+    registerAppUpdateChannels({
+        ipcMain,
+        isTrustedFrameUrl: isAllowedFrameUrl,
+        checkForUpdate: (options) => checker.check(options),
+        openExternal: (url) => shell.openExternal(url),
+    });
+};
+
 const registerShellIpcChannels = (
     input: StartShellReadyInput,
     safeStartStore: SafeStartMarkerStore,
@@ -172,7 +206,6 @@ const registerShellIpcChannels = (
         registerNativeMenuChannels,
         registerSafeStartChannels,
         registerDiagnosticReportChannels,
-        registerAppUpdateChannels,
     } = input;
 
     registerDialogChannels({
@@ -246,24 +279,7 @@ const registerShellIpcChannels = (
         dialogs: dialog,
         writeTextFile: (filePath, content) => writeFile(filePath, content, 'utf8'),
     });
-    if (registerAppUpdateChannels !== undefined) {
-        const userDataDir = safeGetPath('userData');
-        const stateFile = userDataDir !== undefined ? createUpdateCheckStateFile(userDataDir) : undefined;
-        const fetchImpl: UpdateFetch =
-            typeof Reflect.get(net, 'fetch') === 'function' ? (url, init) => net.fetch(url, init) : globalThis.fetch;
-        const checker = createAppUpdateChecker({
-            getCurrentVersion: safeAppVersion,
-            fetchImpl,
-            readLastCheckedAt: stateFile?.readLastCheckedAt,
-            writeLastCheckedAt: stateFile?.writeLastCheckedAt,
-        });
-        registerAppUpdateChannels({
-            ipcMain,
-            isTrustedFrameUrl: isAllowedFrameUrl,
-            checkForUpdate: (options) => checker.check(options),
-            openExternal: (url) => shell.openExternal(url),
-        });
-    }
+    registerShellAppUpdateChannels(input);
 };
 
 export const startShellReady = (input: StartShellReadyInput): Promise<void> => {
