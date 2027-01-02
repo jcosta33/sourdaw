@@ -5,6 +5,7 @@
 //!
 //! Implements overlap-add with Hann windowing.
 
+use crate::primitives::fft::{build_twiddle_tables, fft_with_tables, generate_bit_reverse_indices};
 use std::f32::consts::PI;
 
 const MAX_FFT_SIZE: usize = 4096;
@@ -48,83 +49,15 @@ const fn build_bit_reverse_indices<const SIZE: usize>() -> [usize; SIZE] {
     indices
 }
 
-fn generate_bit_reverse_indices(size: usize) -> Vec<usize> {
-    let bits = size.trailing_zeros() as usize;
-    let mut indices = vec![0usize; size];
-
-    for (index, slot) in indices.iter_mut().enumerate() {
-        let mut value = index;
-        let mut reversed = 0usize;
-
-        for _ in 0..bits {
-            reversed = (reversed << 1) | (value & 1);
-            value >>= 1;
-        }
-
-        *slot = reversed;
-    }
-
-    indices
-}
-
-/// In-place radix-2 Cooley-Tukey FFT.
-fn fft(real: &mut [f32], imag: &mut [f32], bit_reverse: &[usize], inverse: bool) {
-    let n = real.len();
-    assert!(n.is_power_of_two());
-    assert_eq!(imag.len(), n);
-    assert_eq!(bit_reverse.len(), n);
-
-    // Bit-reversal permutation
-    for (i, &j) in bit_reverse.iter().enumerate() {
-        if i < j {
-            real.swap(i, j);
-            imag.swap(i, j);
-        }
-    }
-
-    // Butterfly stages
-    let mut stage_size = 2;
-    while stage_size <= n {
-        let half = stage_size / 2;
-        let angle_sign = if inverse { 1.0 } else { -1.0 };
-        let w_step = angle_sign * 2.0 * PI / stage_size as f32;
-
-        for k in (0..n).step_by(stage_size) {
-            for j in 0..half {
-                let angle = w_step * j as f32;
-                let wr = angle.cos();
-                let wi = angle.sin();
-
-                let idx1 = k + j;
-                let idx2 = k + j + half;
-
-                let tr = wr * real[idx2] - wi * imag[idx2];
-                let ti = wr * imag[idx2] + wi * real[idx2];
-
-                real[idx2] = real[idx1] - tr;
-                imag[idx2] = imag[idx1] - ti;
-                real[idx1] += tr;
-                imag[idx1] += ti;
-            }
-        }
-        stage_size <<= 1;
-    }
-
-    if inverse {
-        let scale = 1.0 / n as f32;
-        for i in 0..n {
-            real[i] *= scale;
-            imag[i] *= scale;
-        }
-    }
-}
-
 /// Overlap-add STFT processor with pluggable spectral transform.
 pub struct StftProcessor {
     fft_size: usize,
     hop_size: usize,
+    hop_phase_offset: usize,
     window: Vec<f32>,
     bit_reverse: Vec<usize>,
+    twiddle_cos: Vec<f32>,
+    twiddle_sin: Vec<f32>,
 
     // Input accumulation
     input_buffer: Vec<f32>,
@@ -134,8 +67,6 @@ pub struct StftProcessor {
     // FFT workspace
     fft_real: Vec<f32>,
     fft_imag: Vec<f32>,
-    magnitudes: Vec<f32>,
-    phases: Vec<f32>,
 
     // Output overlap-add
     output_buffer: Vec<f32>,
@@ -143,8 +74,10 @@ pub struct StftProcessor {
 
     // Spectral state for blur/freeze
     smoothed_mags: Vec<f32>,
-    frozen_mags: Vec<f32>,
-    frozen_phases: Vec<f32>,
+    last_spec_real: Vec<f32>,
+    last_spec_imag: Vec<f32>,
+    frozen_real: Vec<f32>,
+    frozen_imag: Vec<f32>,
 
     // Parameters
     blur_alpha: f32,
@@ -159,8 +92,15 @@ pub struct StftProcessor {
 
 impl StftProcessor {
     pub fn new(fft_size: usize) -> Self {
-        let fft_size = fft_size.min(MAX_FFT_SIZE).next_power_of_two();
+        Self::with_hop_phase_offset(fft_size, 0)
+    }
+
+    pub fn with_hop_phase_offset(fft_size: usize, hop_phase_offset: usize) -> Self {
+        let fft_size = fft_size
+            .clamp(HOP_DIVISOR, MAX_FFT_SIZE)
+            .next_power_of_two();
         let hop_size = fft_size / HOP_DIVISOR;
+        let offset = hop_phase_offset % hop_size;
         let half = fft_size / 2 + 1;
 
         // Hann window
@@ -172,24 +112,28 @@ impl StftProcessor {
         } else {
             generate_bit_reverse_indices(fft_size)
         };
+        let (twiddle_cos, twiddle_sin) = build_twiddle_tables(fft_size);
 
         Self {
             fft_size,
             hop_size,
+            hop_phase_offset: offset,
             window,
             bit_reverse,
+            twiddle_cos,
+            twiddle_sin,
             input_buffer: vec![0.0; fft_size * 2],
             input_write_pos: 0,
-            samples_since_last_hop: 0,
+            samples_since_last_hop: offset,
             fft_real: vec![0.0; fft_size],
             fft_imag: vec![0.0; fft_size],
-            magnitudes: vec![0.0; half],
-            phases: vec![0.0; half],
             output_buffer: vec![0.0; fft_size * 2],
             output_read_pos: 0,
             smoothed_mags: vec![0.0; half],
-            frozen_mags: vec![0.0; half],
-            frozen_phases: vec![0.0; half],
+            last_spec_real: vec![0.0; half],
+            last_spec_imag: vec![0.0; half],
+            frozen_real: vec![0.0; half],
+            frozen_imag: vec![0.0; half],
             blur_alpha: 0.5,
             freeze: false,
             mix: 0.5,
@@ -219,9 +163,8 @@ impl StftProcessor {
             "spectralFreeze" => {
                 let new_freeze = value > 0.5;
                 if new_freeze && !self.freeze {
-                    // Capture current state
-                    self.frozen_mags.copy_from_slice(&self.smoothed_mags);
-                    self.frozen_phases.copy_from_slice(&self.phases);
+                    self.frozen_real.copy_from_slice(&self.last_spec_real);
+                    self.frozen_imag.copy_from_slice(&self.last_spec_imag);
                 }
                 self.freeze = new_freeze;
             }
@@ -284,43 +227,41 @@ impl StftProcessor {
         }
 
         // Forward FFT
-        fft(
+        fft_with_tables(
             &mut self.fft_real,
             &mut self.fft_imag,
             &self.bit_reverse,
+            &self.twiddle_cos,
+            &self.twiddle_sin,
             false,
         );
 
-        // Extract magnitudes and phases
-        for k in 0..half {
-            let re = self.fft_real[k];
-            let im = self.fft_imag[k];
-            self.magnitudes[k] = (re * re + im * im).sqrt();
-            self.phases[k] = im.atan2(re);
-        }
-
-        // Apply spectral processing
+        // Apply spectral processing directly in Cartesian coordinates (polar
+        // atan2/cos/sin eliminated while preserving exact scaling/zero-bin phase).
         if self.freeze {
-            // Use frozen magnitudes with original phases
-            for k in 0..half {
-                self.magnitudes[k] = self.frozen_mags[k];
-                self.phases[k] = self.frozen_phases[k];
-            }
+            self.fft_real[..half].copy_from_slice(&self.frozen_real);
+            self.fft_imag[..half].copy_from_slice(&self.frozen_imag);
         } else {
-            // Spectral blur: recursive magnitude smoothing
-            // M_avg[k,n] = alpha * M[k,n] + (1-alpha) * M_avg[k,n-1]
             let alpha = 1.0 - self.blur_alpha;
+            let prev_weight = self.blur_alpha;
             for k in 0..half {
-                self.smoothed_mags[k] =
-                    alpha * self.magnitudes[k] + (1.0 - alpha) * self.smoothed_mags[k];
-                self.magnitudes[k] = self.smoothed_mags[k];
+                let re = self.fft_real[k];
+                let im = self.fft_imag[k];
+                let mag = (re * re + im * im).sqrt();
+                let smoothed = alpha * mag + prev_weight * self.smoothed_mags[k];
+                self.smoothed_mags[k] = smoothed;
+                let (out_re, out_im) = if mag > 0.0 {
+                    let scale = smoothed / mag;
+                    (re * scale, im * scale)
+                } else {
+                    // Matches polar atan2(0, 0) = 0 -> cos(0) = 1, sin(0) = 0.
+                    (smoothed, 0.0)
+                };
+                self.fft_real[k] = out_re;
+                self.fft_imag[k] = out_im;
+                self.last_spec_real[k] = out_re;
+                self.last_spec_imag[k] = out_im;
             }
-        }
-
-        // Reconstruct complex spectrum
-        for k in 0..half {
-            self.fft_real[k] = self.magnitudes[k] * self.phases[k].cos();
-            self.fft_imag[k] = self.magnitudes[k] * self.phases[k].sin();
         }
         // Mirror for real signal
         for k in half..n {
@@ -329,10 +270,12 @@ impl StftProcessor {
         }
 
         // Inverse FFT
-        fft(
+        fft_with_tables(
             &mut self.fft_real,
             &mut self.fft_imag,
             &self.bit_reverse,
+            &self.twiddle_cos,
+            &self.twiddle_sin,
             true,
         );
 
@@ -348,11 +291,13 @@ impl StftProcessor {
         self.input_buffer.fill(0.0);
         self.output_buffer.fill(0.0);
         self.smoothed_mags.fill(0.0);
-        self.frozen_mags.fill(0.0);
-        self.frozen_phases.fill(0.0);
+        self.last_spec_real.fill(0.0);
+        self.last_spec_imag.fill(0.0);
+        self.frozen_real.fill(0.0);
+        self.frozen_imag.fill(0.0);
         self.input_write_pos = 0;
         self.output_read_pos = 0;
-        self.samples_since_last_hop = 0;
+        self.samples_since_last_hop = self.hop_phase_offset;
         self.ready = false;
     }
 }
@@ -372,7 +317,11 @@ pub struct SmudgeProcessor {
 
 impl SmudgeProcessor {
     pub fn new() -> Self {
-        let mut stft = StftProcessor::new(2048);
+        Self::with_hop_phase_offset(0)
+    }
+
+    pub fn with_hop_phase_offset(hop_phase_offset: usize) -> Self {
+        let mut stft = StftProcessor::with_hop_phase_offset(2048, hop_phase_offset);
         stft.blur_alpha = 0.85; // Heavy smoothing for smudge
         stft.mix = 1.0;
         Self { stft }
@@ -661,5 +610,233 @@ mod tests {
         assert_eq!(StftProcessor::new(1024).latency_samples(), 1024);
         assert_eq!(StftProcessor::new(2048).latency_samples(), 2048);
         assert_eq!(StftProcessor::new(4096).latency_samples(), 4096);
+    }
+
+    fn polar_fft_ref(real: &mut [f32], imag: &mut [f32], bit_reverse: &[usize], inverse: bool) {
+        let n = real.len();
+        for (i, &j) in bit_reverse.iter().enumerate() {
+            if i < j {
+                real.swap(i, j);
+                imag.swap(i, j);
+            }
+        }
+        let mut stage_size = 2;
+        while stage_size <= n {
+            let half = stage_size / 2;
+            let sign = if inverse { 1.0 } else { -1.0 };
+            let w_step = sign * 2.0 * PI / stage_size as f32;
+            for k in (0..n).step_by(stage_size) {
+                for j in 0..half {
+                    let angle = w_step * j as f32;
+                    let wr = angle.cos();
+                    let wi = angle.sin();
+                    let idx1 = k + j;
+                    let idx2 = k + j + half;
+                    let tr = wr * real[idx2] - wi * imag[idx2];
+                    let ti = wr * imag[idx2] + wi * real[idx2];
+                    real[idx2] = real[idx1] - tr;
+                    imag[idx2] = imag[idx1] - ti;
+                    real[idx1] += tr;
+                    imag[idx1] += ti;
+                }
+            }
+            stage_size <<= 1;
+        }
+        if inverse {
+            let scale = 1.0 / n as f32;
+            for (re, im) in real.iter_mut().zip(imag.iter_mut()) {
+                *re *= scale;
+                *im *= scale;
+            }
+        }
+    }
+
+    /// Cartesian magnitude-only blur + complex freeze with precomputed twiddle
+    /// tables must match the polar (`atan2`/`cos`/`sin`) reference within f32
+    /// precision across multi-harmonic + transient frames and freeze capture.
+    #[test]
+    fn cartesian_blur_and_freeze_match_polar_reference() {
+        let half = FFT_SIZE / 2 + 1;
+        let hop_size = FFT_SIZE / HOP_DIVISOR;
+        let window: Vec<f32> = (0..FFT_SIZE)
+            .map(|i| 0.5 * (1.0 - (2.0 * PI * i as f32 / FFT_SIZE as f32).cos()))
+            .collect();
+        let bit_reverse = Vec::from(const { DEFAULT_BIT_REVERSE });
+
+        let mut stft = StftProcessor::new(FFT_SIZE);
+        stft.set_param("spectralBlur", 0.7);
+        stft.set_param("spectralMix", 1.0);
+
+        let mut ref_in = vec![0.0_f32; FFT_SIZE * 2];
+        let mut ref_out = vec![0.0_f32; FFT_SIZE * 2];
+        let mut ref_re = vec![0.0_f32; FFT_SIZE];
+        let mut ref_im = vec![0.0_f32; FFT_SIZE];
+        let mut ref_mags = vec![0.0_f32; half];
+        let mut ref_phases = vec![0.0_f32; half];
+        let mut ref_smoothed = vec![0.0_f32; half];
+        let mut ref_frozen_mags = vec![0.0_f32; half];
+        let mut ref_frozen_phases = vec![0.0_f32; half];
+        let mut ref_in_pos = 0usize;
+        let mut ref_out_pos = 0usize;
+        let mut ref_hop = 0usize;
+        let mut ref_ready = false;
+        let mut ref_freeze = false;
+
+        let mut max_err = 0.0_f32;
+        let mut freeze_tail_peak = 0.0_f32;
+        let total_samples = 32 * hop_size;
+        let freeze_at = 24 * hop_size;
+
+        for n in 0..total_samples {
+            if n == freeze_at {
+                stft.set_param("spectralFreeze", 1.0);
+                ref_frozen_mags.copy_from_slice(&ref_smoothed);
+                ref_frozen_phases.copy_from_slice(&ref_phases);
+                ref_freeze = true;
+            }
+            let x = if n < freeze_at {
+                let t = n as f32 / 48_000.0;
+                let harm = (2.0 * PI * 220.0 * t).sin() * 0.4 + (2.0 * PI * 660.0 * t).sin() * 0.25;
+                let transient = if n % 1700 < 16 { 0.35 } else { 0.0 };
+                harm + transient
+            } else {
+                // Feed a completely different tone while frozen to verify freeze holds.
+                (2.0 * PI * 1100.0 * n as f32 / 48_000.0).sin() * 0.5
+            };
+
+            let actual = stft.process_sample(x);
+
+            ref_in[ref_in_pos] = x;
+            ref_in_pos = (ref_in_pos + 1) % (FFT_SIZE * 2);
+            ref_hop += 1;
+            let dry = ref_in[(ref_in_pos + FFT_SIZE - 1) % (FFT_SIZE * 2)];
+            let wet = ref_out[ref_out_pos];
+            ref_out[ref_out_pos] = 0.0;
+            ref_out_pos = (ref_out_pos + 1) % (FFT_SIZE * 2);
+            if ref_hop >= hop_size {
+                ref_hop = 0;
+                for i in 0..FFT_SIZE {
+                    let pos = (ref_in_pos + FFT_SIZE * 2 - FFT_SIZE + i) % (FFT_SIZE * 2);
+                    ref_re[i] = ref_in[pos] * window[i];
+                    ref_im[i] = 0.0;
+                }
+                polar_fft_ref(&mut ref_re, &mut ref_im, &bit_reverse, false);
+                for k in 0..half {
+                    let re = ref_re[k];
+                    let im = ref_im[k];
+                    ref_mags[k] = (re * re + im * im).sqrt();
+                    ref_phases[k] = im.atan2(re);
+                }
+                if ref_freeze {
+                    ref_mags.copy_from_slice(&ref_frozen_mags);
+                    ref_phases.copy_from_slice(&ref_frozen_phases);
+                } else {
+                    let alpha = 1.0 - 0.7_f32;
+                    for k in 0..half {
+                        ref_smoothed[k] = alpha * ref_mags[k] + 0.7 * ref_smoothed[k];
+                        ref_mags[k] = ref_smoothed[k];
+                    }
+                }
+                for k in 0..half {
+                    ref_re[k] = ref_mags[k] * ref_phases[k].cos();
+                    ref_im[k] = ref_mags[k] * ref_phases[k].sin();
+                }
+                for k in half..FFT_SIZE {
+                    ref_re[k] = ref_re[FFT_SIZE - k];
+                    ref_im[k] = -ref_im[FFT_SIZE - k];
+                }
+                polar_fft_ref(&mut ref_re, &mut ref_im, &bit_reverse, true);
+                for i in 0..FFT_SIZE {
+                    let pos = (ref_out_pos + i) % (FFT_SIZE * 2);
+                    ref_out[pos] += ref_re[i] * window[i];
+                }
+                ref_ready = true;
+            }
+            let expected = if ref_ready { wet / OLA_GAIN } else { dry };
+            max_err = max_err.max((actual - expected).abs());
+            if n >= freeze_at + FFT_SIZE {
+                freeze_tail_peak = freeze_tail_peak.max(actual.abs());
+            }
+        }
+
+        assert!(
+            max_err < 1e-4,
+            "Cartesian blur/freeze diverged from polar reference: max error {max_err:.3e}"
+        );
+        assert!(
+            freeze_tail_peak > 0.05,
+            "frozen spectrum went silent (peak {freeze_tail_peak:.3e})"
+        );
+    }
+
+    #[test]
+    fn staggered_hop_offsets_preserve_latency_gain_and_reset() {
+        const IMPULSE_AT: usize = 4096;
+        const TOTAL: usize = IMPULSE_AT + 3 * FFT_SIZE;
+
+        for offset in [0usize, 128, 256, 384] {
+            let mut stft = StftProcessor::with_hop_phase_offset(FFT_SIZE, offset);
+            assert_eq!(stft.latency_samples(), FFT_SIZE);
+            assert_eq!(stft.samples_since_last_hop, offset);
+            stft.set_param("spectralBlur", 0.0);
+            stft.set_param("spectralMix", 1.0);
+
+            let mut first_ready_sample = None;
+            let rendered: Vec<f32> = (0..TOTAL)
+                .map(|index| {
+                    let was_ready = stft.ready;
+                    let sample = stft.process_sample(if index == IMPULSE_AT { 1.0 } else { 0.0 });
+                    if !was_ready && stft.ready && first_ready_sample.is_none() {
+                        first_ready_sample = Some(index);
+                    }
+                    sample
+                })
+                .collect();
+            assert_eq!(
+                first_ready_sample,
+                Some(stft.hop_size - offset - 1),
+                "offset {offset}: first hop fired at wrong sample"
+            );
+            assert!(!rendered.is_empty());
+            let (arrival, amplitude) = rendered.iter().enumerate().skip(IMPULSE_AT).fold(
+                (0usize, 0.0_f32),
+                |(best_i, best_v), (i, &v)| {
+                    if v.abs() > best_v.abs() {
+                        (i, v)
+                    } else {
+                        (best_i, best_v)
+                    }
+                },
+            );
+            assert_eq!(
+                arrival - IMPULSE_AT,
+                FFT_SIZE,
+                "offset {offset}: impulse arrived {} samples late",
+                arrival - IMPULSE_AT
+            );
+            assert!(
+                (amplitude - 1.0).abs() < 0.01,
+                "offset {offset}: gain measured {amplitude:.4}, expected unity"
+            );
+
+            stft.reset();
+            assert_eq!(stft.samples_since_last_hop, offset);
+            let post_reset: Vec<f32> = (0..TOTAL)
+                .map(|index| stft.process_sample(if index == IMPULSE_AT { 1.0 } else { 0.0 }))
+                .collect();
+            assert!(!post_reset.is_empty());
+            let (reset_arrival, reset_amp) = post_reset.iter().enumerate().skip(IMPULSE_AT).fold(
+                (0usize, 0.0_f32),
+                |(best_i, best_v), (i, &v)| {
+                    if v.abs() > best_v.abs() {
+                        (i, v)
+                    } else {
+                        (best_i, best_v)
+                    }
+                },
+            );
+            assert_eq!(reset_arrival - IMPULSE_AT, FFT_SIZE);
+            assert!((reset_amp - 1.0).abs() < 0.01);
+        }
     }
 }
