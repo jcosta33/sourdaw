@@ -116,7 +116,7 @@ describe('LevainInstrumentList', () => {
         const { dialog, onChooseInstrument } = renderOpenList();
         expect(within(dialog).getByRole('group', { name: 'Instruments' })).not.toHaveClass('sr-only');
 
-        const cellos = within(dialog).getByRole('button', { name: 'Cellos', exact: true });
+        const cellos = within(dialog).getByRole('button', { name: 'Cellos' });
         fireEvent.pointerEnter(cellos);
         expect(within(dialog).getByText('Long, Spiccato, Pizzicato')).toBeInTheDocument();
         fireEvent.pointerLeave(cellos);
