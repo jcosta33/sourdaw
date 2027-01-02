@@ -19,7 +19,9 @@ export type DetachedChildWindowWebContentsLike = {
         event: 'will-navigate',
         listener: (event: { preventDefault: () => void }, url: string) => void
     ) => unknown;
-    readonly setWindowOpenHandler: (handler: (details: { readonly url: string }) => { readonly action: 'deny' }) => void;
+    readonly setWindowOpenHandler: (
+        handler: (details: { readonly url: string }) => { readonly action: 'deny' }
+    ) => void;
 };
 
 export type DetachedChildWindowLike = {
@@ -170,10 +172,8 @@ const reclampWindowToDisplays = (
     }
     const defaults = DETACHED_PANEL_DEFAULTS[panelId];
     const current = win.getBounds();
-    const clamped = clampBoundsToVisibleDisplays(current, displays, {
-        width: defaults.minWidth,
-        height: defaults.minHeight,
-    });
+    const minSize = { width: defaults.minWidth, height: defaults.minHeight };
+    const clamped = clampBoundsToVisibleDisplays(current, displays, minSize);
     if (
         clamped.x !== current.x ||
         clamped.y !== current.y ||

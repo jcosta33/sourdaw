@@ -290,7 +290,12 @@ const cloneBoundsMap = (
         for (const panelId of DETACHED_PANEL_IDS) {
             const bounds = panels[panelId];
             if (bounds !== undefined) {
-                clonedPanels[panelId] = { ...bounds };
+                clonedPanels[panelId] = {
+                    x: bounds.x,
+                    y: bounds.y,
+                    width: bounds.width,
+                    height: bounds.height,
+                };
             }
         }
         result[topologyKey] = clonedPanels;

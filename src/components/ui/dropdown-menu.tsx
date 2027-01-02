@@ -27,10 +27,7 @@ const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
 
 const DropdownMenuGroup = DropdownMenuPrimitive.Group;
 
-function DropdownMenuPortal({
-    container,
-    ...props
-}: ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Portal>) {
+function DropdownMenuPortal({ container, ...props }: ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Portal>) {
     const portalContainer = usePortalContainer();
     return <DropdownMenuPrimitive.Portal container={container ?? portalContainer ?? undefined} {...props} />;
 }

@@ -8,10 +8,7 @@ import type { BrowserWindow, BrowserWindowConstructorOptions, HandlerDetails } f
 
 vi.mock('electron', () => ({
     app: { isPackaged: false },
-    shell: {
-        openExternal: vi.fn(async () => undefined),
-        openPath: vi.fn(async () => ''),
-    },
+    shell: { openExternal: vi.fn(async () => undefined), openPath: vi.fn(async () => '') },
 }));
 
 const PRIMARY_DISPLAY: DisplayWorkArea = {
@@ -31,7 +28,7 @@ const createFakeMainWindow = () => {
         webContents: {
             on: vi.fn((event: string, listener: (...args: unknown[]) => void) => {
                 if (event === 'did-create-window') {
-                    didCreateWindowListener = listener as DidCreateWindowListener;
+                    didCreateWindowListener = listener;
                 }
             }),
             setWindowOpenHandler: vi.fn((handler: WindowOpenHandler) => {

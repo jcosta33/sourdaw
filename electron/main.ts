@@ -27,11 +27,7 @@ import {
     registerSystemChannels,
     registerWindowControlChannels,
 } from './appIpc.js';
-import {
-    createApplicationMenuTemplate,
-    type NativeMenuIntent,
-    type NativeTextEditTarget,
-} from './applicationMenu.js';
+import { createApplicationMenuTemplate, type NativeMenuIntent, type NativeTextEditTarget } from './applicationMenu.js';
 import {
     NATIVE_MENU_ACTION_CHANNEL,
     RENDERER_SESSION_QUIESCE_CANCEL_CHANNEL,

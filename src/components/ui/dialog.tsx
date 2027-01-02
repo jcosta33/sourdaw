@@ -104,11 +104,10 @@ export const focusLandmarkIfUnfocused = (): void => {
     }
 };
 
-const focusReturnCandidates = ({ element, surfaceTrigger }: FocusOpener, targetDoc: Document): (HTMLElement | null)[] => [
-    element,
-    surfaceTrigger?.() ?? null,
-    findFocusLandmark(targetDoc),
-];
+const focusReturnCandidates = (
+    { element, surfaceTrigger }: FocusOpener,
+    targetDoc: Document
+): (HTMLElement | null)[] => [element, surfaceTrigger?.() ?? null, findFocusLandmark(targetDoc)];
 
 /** A disabled or hidden candidate stays connected but refuses focus, so success is read back from the document. */
 const focusFirstAccepting = (candidates: (HTMLElement | null)[], targetDoc: Document): boolean => {

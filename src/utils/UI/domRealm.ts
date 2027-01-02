@@ -24,7 +24,8 @@ function isInstanceOfRealmConstructor<Target>(
         return false;
     }
     const realm = resolveRealmWindow(value);
-    const realmCtor: unknown = typeof realm === 'object' && realm !== null ? Reflect.get(realm, constructorName) : undefined;
+    const realmCtor: unknown =
+        typeof realm === 'object' && realm !== null ? Reflect.get(realm, constructorName) : undefined;
     if (typeof realmCtor === 'function') {
         return value instanceof realmCtor;
     }

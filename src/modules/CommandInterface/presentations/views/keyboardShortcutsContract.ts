@@ -544,7 +544,11 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
 
 // A Tab pressed inside the popup keeps it only while focus stays inside, so landing on its trigger leaves it too.
 function endPopupLeftByTab(state: PointerFocusState, target: EventTarget | null): void {
-    if (state.tabbingInPopup && state.popup && !isWithinControlledPopup(state.popup.id, target, state.targetWindow.document)) {
+    if (
+        state.tabbingInPopup &&
+        state.popup &&
+        !isWithinControlledPopup(state.popup.id, target, state.targetWindow.document)
+    ) {
         state.popup = null;
     }
 }

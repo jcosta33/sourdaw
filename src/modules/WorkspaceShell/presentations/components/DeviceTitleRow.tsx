@@ -152,7 +152,9 @@ function DeviceTrailingControls({
             key="window-controls"
             className={cn(
                 'pointer-events-none relative flex items-center gap-1',
-                stacked ? 'col-start-3 row-start-1 self-start' : 'ml-auto self-center peer-has-[>:not(:empty)]/actions:ml-2'
+                stacked
+                    ? 'col-start-3 row-start-1 self-start'
+                    : 'ml-auto self-center peer-has-[>:not(:empty)]/actions:ml-2'
             )}
         >
             <Button

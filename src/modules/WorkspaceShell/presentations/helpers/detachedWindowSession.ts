@@ -63,11 +63,12 @@ export function createDetachedWindowStore(
     }
 
     function subscribe(onStoreChange: () => void): () => void {
-        const childWin = window.open('about:blank', detachedPanelFrameName(panelId), 'popup=yes');
-        if (childWin === null) {
+        const openedChildWin = window.open('about:blank', detachedPanelFrameName(panelId), 'popup=yes');
+        if (openedChildWin === null) {
             queueMicrotask(() => latestOnRedock());
             return () => undefined;
         }
+        const childWin: Window = openedChildWin;
 
         const unregisterWindow = registerDetachedWindow(childWin);
         childWin.document.title = latestTitle;

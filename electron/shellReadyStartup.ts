@@ -340,10 +340,12 @@ export const startShellReady = (input: StartShellReadyInput): Promise<void> => {
         });
         input.onSafeStartCrashPromoterReady?.(() => safeStartStore.promoteActiveMarkerOnRendererCrash());
 
-        const detachedPanelWindows =
-            typeof input.detachedPanelWindows === 'function'
-                ? input.detachedPanelWindows()
-                : input.detachedPanelWindows;
+        let detachedPanelWindows: DetachedPanelWindowManager | undefined;
+        if (typeof input.detachedPanelWindows === 'function') {
+            detachedPanelWindows = input.detachedPanelWindows();
+        } else {
+            detachedPanelWindows = input.detachedPanelWindows;
+        }
         if (detachedPanelWindows !== undefined) {
             const reclampDetachedPanels = (): void => {
                 detachedPanelWindows.reclampAllToVisibleDisplays();

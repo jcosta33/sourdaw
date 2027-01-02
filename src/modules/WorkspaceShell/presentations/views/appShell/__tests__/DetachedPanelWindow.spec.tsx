@@ -19,30 +19,22 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     executeUserUndo: commandMocks.executeUserUndo,
 }));
 
-type MockChildWindow = EventTarget & {
+class MockChildWindow extends EventTarget {
     readonly document: Document;
-    readonly window: MockChildWindow;
-    closed: boolean;
-    readonly close: ReturnType<typeof vi.fn<() => void>>;
-};
+    readonly window: MockChildWindow = this;
+    closed = false;
+    readonly close = vi.fn<() => void>(() => {
+        this.closed = true;
+    });
+
+    constructor(title = 'Detached') {
+        super();
+        this.document = document.implementation.createHTMLDocument(title);
+    }
+}
 
 function createMockChildWindow(title = 'Detached'): MockChildWindow {
-    const childDoc = document.implementation.createHTMLDocument(title);
-    const target = new EventTarget();
-    const close = vi.fn<() => void>(() => {
-        mockWindow.closed = true;
-    });
-    const base = Object.assign(target, {
-        document: childDoc,
-        closed: false,
-        close,
-    });
-    const mockWindow: MockChildWindow = Object.assign(base, {
-        get window(): MockChildWindow {
-            return mockWindow;
-        },
-    });
-    return mockWindow;
+    return new MockChildWindow(title);
 }
 
 describe('DetachedPanelWindow', () => {
@@ -170,7 +162,7 @@ describe('DetachedPanelWindow', () => {
         expect(commandMocks.executeUserUndo).toHaveBeenCalledTimes(1);
     });
 
-    it('calls onRedock gracefully without throwing when window.open is blocked and returns null', () => {
+    it('calls onRedock gracefully without throwing when window.open is blocked and returns null', async () => {
         Reflect.set(
             window,
             'open',
@@ -186,7 +178,9 @@ describe('DetachedPanelWindow', () => {
             )
         ).not.toThrow();
 
-        expect(onRedock).toHaveBeenCalledTimes(1);
+        await vi.waitFor(() => {
+            expect(onRedock).toHaveBeenCalledTimes(1);
+        });
     });
 
     it('provides PortalContainerProvider targeting the child window document', () => {

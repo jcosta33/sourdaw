@@ -96,7 +96,7 @@ type FakeChildWindow = DetachedChildWindowLike & {
 };
 
 const createFakeChildWindow = (initialBounds: WindowBounds): FakeChildWindow => {
-    let currentBounds = { ...initialBounds };
+    let currentBounds = initialBounds;
     let destroyed = false;
     let minimized = false;
     const windowListeners = new Map<string, (() => void)[]>();
@@ -112,7 +112,7 @@ const createFakeChildWindow = (initialBounds: WindowBounds): FakeChildWindow => 
         destroyed = true;
     });
     const setBoundsSpy = vi.fn((next: WindowBounds) => {
-        currentBounds = { ...next };
+        currentBounds = next;
     });
     const setTitleSpy = vi.fn();
 
@@ -139,7 +139,12 @@ const createFakeChildWindow = (initialBounds: WindowBounds): FakeChildWindow => 
         focus: focusSpy,
         close: closeSpy,
         destroy: destroySpy,
-        getBounds: () => ({ ...currentBounds }),
+        getBounds: () => ({
+            x: currentBounds.x,
+            y: currentBounds.y,
+            width: currentBounds.width,
+            height: currentBounds.height,
+        }),
         setBounds: setBoundsSpy,
         setTitle: setTitleSpy,
         on: (event: string, listener: () => void) => {
@@ -148,10 +153,8 @@ const createFakeChildWindow = (initialBounds: WindowBounds): FakeChildWindow => 
             return childWindow;
         },
         webContents: {
-            on: (event, listener) => {
-                if (event === 'will-navigate') {
-                    willNavigateListener = listener;
-                }
+            on: (_event, listener) => {
+                willNavigateListener = listener;
                 return childWindow.webContents;
             },
             setWindowOpenHandler: (handler) => {
@@ -173,7 +176,7 @@ const createFakeChildWindow = (initialBounds: WindowBounds): FakeChildWindow => 
         },
         triggerWindowOpen: (url) => windowOpenHandler?.({ url }),
         setCurrentBounds: (next) => {
-            currentBounds = { ...next };
+            currentBounds = next;
         },
         markDestroyed: () => {
             destroyed = true;
@@ -253,11 +256,8 @@ describe('clampBoundsToVisibleDisplays and resolveInitialDetachedBounds', () => 
     });
 
     it('clamps off-screen bounds back onto visible workArea when a monitor is disconnected', () => {
-        const clamped = clampBoundsToVisibleDisplays(
-            { x: 2500, y: 1200, width: 1120, height: 420 },
-            [PRIMARY_DISPLAY],
-            { width: 520, height: 280 }
-        );
+        const offScreenBounds = { x: 2500, y: 1200, width: 1120, height: 420 };
+        const clamped = clampBoundsToVisibleDisplays(offScreenBounds, [PRIMARY_DISPLAY], { width: 520, height: 280 });
 
         expect(clamped).toEqual({
             x: PRIMARY_DISPLAY.workArea.x + PRIMARY_DISPLAY.workArea.width - 1120,
@@ -268,11 +268,8 @@ describe('clampBoundsToVisibleDisplays and resolveInitialDetachedBounds', () => 
     });
 
     it('clamps oversized windows down to the target display workArea', () => {
-        const clamped = clampBoundsToVisibleDisplays(
-            { x: -100, y: -50, width: 3000, height: 2000 },
-            [PRIMARY_DISPLAY],
-            { width: 520, height: 280 }
-        );
+        const oversizedBounds = { x: -100, y: -50, width: 3000, height: 2000 };
+        const clamped = clampBoundsToVisibleDisplays(oversizedBounds, [PRIMARY_DISPLAY], { width: 520, height: 280 });
 
         expect(clamped).toEqual(PRIMARY_DISPLAY.workArea);
     });
@@ -290,11 +287,8 @@ describe('clampBoundsToVisibleDisplays and resolveInitialDetachedBounds', () => 
     });
 
     it('rounds bounds cleanly when no displays are reported', () => {
-        const clamped = clampBoundsToVisibleDisplays(
-            { x: 10.6, y: -4.2, width: 200, height: 100 },
-            [],
-            { width: 520, height: 280 }
-        );
+        const rawBounds = { x: 10.6, y: -4.2, width: 200, height: 100 };
+        const clamped = clampBoundsToVisibleDisplays(rawBounds, [], { width: 520, height: 280 });
 
         expect(clamped).toEqual({ x: 11, y: -4, width: 520, height: 280 });
     });
@@ -353,8 +347,12 @@ describe('createDetachedPanelBoundsStore', () => {
 
         const all = store.getAll();
         expect(Object.keys(all)).toEqual(['topo-2', 'topo-3', 'topo-4']);
-        const persisted = JSON.parse(readFileSync(filePath, 'utf8')) as Record<string, unknown>;
-        expect(Object.keys(persisted)).toEqual(['topo-2', 'topo-3', 'topo-4']);
+        const persisted: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
+        expect(persisted).toEqual({
+            'topo-2': { mixer: { x: 20, y: 20, width: 600, height: 300 } },
+            'topo-3': { mixer: { x: 30, y: 30, width: 600, height: 300 } },
+            'topo-4': { mixer: { x: 40, y: 40, width: 600, height: 300 } },
+        });
     });
 });
 
@@ -362,10 +360,7 @@ describe('createDetachedPanelWindowManager', () => {
     it('builds hardened BrowserWindow options for every detached panel id', () => {
         const filePath = join(makeTempDir(), 'bounds.json');
         const boundsStore = createDetachedPanelBoundsStore({ filePath });
-        const manager = createDetachedPanelWindowManager({
-            getDisplays: () => [PRIMARY_DISPLAY],
-            boundsStore,
-        });
+        const manager = createDetachedPanelWindowManager({ getDisplays: () => [PRIMARY_DISPLAY], boundsStore });
 
         for (const panelId of DETACHED_PANEL_IDS) {
             const options = manager.getWindowOpenOptions(panelId);
@@ -387,10 +382,7 @@ describe('createDetachedPanelWindowManager', () => {
 
     it('installs navigation and window-open lockdowns on registered child windows', () => {
         const boundsStore = createDetachedPanelBoundsStore({ filePath: '' });
-        const manager = createDetachedPanelWindowManager({
-            getDisplays: () => [PRIMARY_DISPLAY],
-            boundsStore,
-        });
+        const manager = createDetachedPanelWindowManager({ getDisplays: () => [PRIMARY_DISPLAY], boundsStore });
         const child = createFakeChildWindow({ x: 100, y: 100, width: 800, height: 400 });
 
         manager.registerChildWindow('mixer', child);
@@ -442,10 +434,7 @@ describe('createDetachedPanelWindowManager', () => {
 
     it('supports focus, setTitle, close, closeAll, and window tracking', () => {
         const boundsStore = createDetachedPanelBoundsStore({ filePath: '' });
-        const manager = createDetachedPanelWindowManager({
-            getDisplays: () => [PRIMARY_DISPLAY],
-            boundsStore,
-        });
+        const manager = createDetachedPanelWindowManager({ getDisplays: () => [PRIMARY_DISPLAY], boundsStore });
         const mixer = createFakeChildWindow({ x: 100, y: 100, width: 800, height: 400 });
         const device = createFakeChildWindow({ x: 200, y: 120, width: 900, height: 500 });
 
@@ -512,10 +501,7 @@ describe('createDetachedPanelWindowManager', () => {
     it('reclamps off-screen open windows back onto visible displays', () => {
         let displays: DisplayWorkArea[] = [PRIMARY_DISPLAY, SECONDARY_DISPLAY];
         const boundsStore = createDetachedPanelBoundsStore({ filePath: '' });
-        const manager = createDetachedPanelWindowManager({
-            getDisplays: () => displays,
-            boundsStore,
-        });
+        const manager = createDetachedPanelWindowManager({ getDisplays: () => displays, boundsStore });
 
         const offScreenEditor = createFakeChildWindow({ x: 2100, y: 100, width: 1080, height: 560 });
         const onScreenMixer = createFakeChildWindow({ x: 120, y: 120, width: 900, height: 400 });

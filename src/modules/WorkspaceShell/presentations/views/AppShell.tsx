@@ -258,11 +258,7 @@ function DetachedDockWindows({
                 </DetachedPanelWindow>
             ) : null}
             {detachedPanels.has('editor') ? (
-                <DetachedPanelWindow
-                    panelId="editor"
-                    title="Sourdaw — Editor"
-                    onRedock={() => onRedock('editor')}
-                >
+                <DetachedPanelWindow panelId="editor" title="Sourdaw — Editor" onRedock={() => onRedock('editor')}>
                     <ClipView />
                 </DetachedPanelWindow>
             ) : null}
