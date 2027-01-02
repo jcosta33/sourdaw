@@ -296,7 +296,7 @@ describe('fixed Loop Station first-pass capture', () => {
         expect(triggerSlot).not.toHaveBeenCalled();
 
         input.complete(20_128, 2_503);
-        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledExactlyOnceWith(slot.id));
+        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledExactlyOnceWith(slot.id, { anchorFrame: 22_628 }));
         expect(readSlot()).toMatchObject({ lengthBeats: 5, recordedBeatsPerBar: 2.5, layers: [{ layerIndex: 0 }] });
         expect(cacheAudioBuffer).toHaveBeenCalledWith(
             expect.objectContaining({ buffer: expect.objectContaining({ length: 2_500 }) })
@@ -379,7 +379,7 @@ describe('fixed Loop Station first-pass capture', () => {
         input.publishStart(21_500);
         await vi.waitFor(() => expect(input.stop).toHaveBeenCalledExactlyOnceWith(24_003));
         input.complete(21_500, 2_503);
-        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledExactlyOnceWith(slot.id, { anchorFrame: 24_000 }));
         expect(readSlot()).toMatchObject({ lengthBeats: 2.5, recordedBeatsPerBar: 3, state: 'ready' });
     });
 
@@ -414,7 +414,7 @@ describe('fixed Loop Station first-pass capture', () => {
         input.publishStart(23_000);
         await vi.waitFor(() => expect(input.stop).toHaveBeenCalledExactlyOnceWith(25_003));
         input.complete(23_000, 2_003);
-        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledExactlyOnceWith(slot.id, { anchorFrame: 25_000 }));
         expect(readSlot()).toMatchObject({ lengthBeats: 2, recordedBeatsPerBar: 3, state: 'ready' });
     });
 
@@ -432,7 +432,9 @@ describe('fixed Loop Station first-pass capture', () => {
             await vi.waitFor(() => expect(input.stop).toHaveBeenCalledExactlyOnceWith(20_128 + expectedFrames + 3));
             input.complete(20_128, expectedFrames + 3);
 
-            await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledOnce());
+            await vi.waitFor(() =>
+                expect(triggerSlot).toHaveBeenCalledExactlyOnceWith(slot.id, { anchorFrame: 20_128 + expectedFrames })
+            );
             expect(readSlot()).toMatchObject({
                 lengthBeats: expectedLengthBeats,
                 recordedBeatsPerBar: expectedBeatsPerBar,
@@ -457,7 +459,7 @@ describe('fixed Loop Station first-pass capture', () => {
         await vi.waitFor(() => expect(input.stop).toHaveBeenCalledExactlyOnceWith(23_503));
         input.complete(20_500, 3_003);
 
-        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledExactlyOnceWith(slot.id, { anchorFrame: 23_500 }));
         expect(readSlot()).toMatchObject({ lengthBeats: 3, recordedBeatsPerBar: 3, state: 'ready' });
     });
 
@@ -481,7 +483,7 @@ describe('fixed Loop Station first-pass capture', () => {
         await vi.waitFor(() => expect(input.stop).toHaveBeenCalledExactlyOnceWith(27_003));
         input.complete(22_500, 4_503);
 
-        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledExactlyOnceWith(slot.id, { anchorFrame: 27_000 }));
         expect(readSlot()).toMatchObject({ lengthBeats: 4.5, recordedBeatsPerBar: null, state: 'ready' });
     });
 
@@ -512,9 +514,8 @@ describe('fixed Loop Station first-pass capture', () => {
         constantOwner.finish();
         expect(constantInput.stop).toHaveBeenCalledExactlyOnceWith(23_503);
         constantInput.complete(20_500, 3_003);
-        await vi.waitFor(() =>
-            expect(readSlot()).toMatchObject({ lengthBeats: 3, recordedBeatsPerBar: 3, state: 'ready' })
-        );
+        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledExactlyOnceWith(slot.id, { anchorFrame: 23_500 }));
+        expect(readSlot()).toMatchObject({ lengthBeats: 3, recordedBeatsPerBar: 3, state: 'ready' });
 
         resetLoopStationForProject();
         loopStationStore.set({
@@ -552,9 +553,8 @@ describe('fixed Loop Station first-pass capture', () => {
         mixedOwner.finish();
         expect(mixedInput.stop).toHaveBeenCalledExactlyOnceWith(24_503);
         mixedInput.complete(22_500, 2_003);
-        await vi.waitFor(() =>
-            expect(readSlot()).toMatchObject({ lengthBeats: 2, recordedBeatsPerBar: null, state: 'ready' })
-        );
+        await vi.waitFor(() => expect(triggerSlot).toHaveBeenNthCalledWith(2, slot.id, { anchorFrame: 24_500 }));
+        expect(readSlot()).toMatchObject({ lengthBeats: 2, recordedBeatsPerBar: null, state: 'ready' });
     });
 
     it('snapshots the meter map at Record start for free manual passes (constant 3/4, mixed -> null)', async () => {
@@ -815,7 +815,7 @@ describe('fixed Loop Station first-pass capture', () => {
         await vi.waitFor(() => expect(validInput.stop).toHaveBeenCalledExactlyOnceWith(23_550));
         validInput.complete(20_500, createSteadyToneBuffer(2, 3_050, sampleRate, 0.5), 0.01);
 
-        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledExactlyOnceWith(slot.id));
+        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledExactlyOnceWith(slot.id, { anchorFrame: 23_500 }));
         expect(readSlot()).toMatchObject({ lengthBeats: 3, recordedBeatsPerBar: 3, state: 'ready' });
         const cached = cacheAudioBuffer.mock.calls[0]?.[0] as { buffer: AudioBuffer } | undefined;
         expect(cached?.buffer.length).toBe(3_000);
@@ -863,9 +863,8 @@ describe('fixed Loop Station first-pass capture', () => {
         expect(input.stop).toHaveBeenCalledExactlyOnceWith(23_550);
         input.complete(20_500, createSteadyToneBuffer(2, 3_050, sampleRate, 0.5), 0.01);
 
-        await vi.waitFor(() =>
-            expect(readSlot()).toMatchObject({ lengthBeats: 3, recordedBeatsPerBar: 3, state: 'ready' })
-        );
+        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledExactlyOnceWith(slot.id, { anchorFrame: 23_500 }));
+        expect(readSlot()).toMatchObject({ lengthBeats: 3, recordedBeatsPerBar: 3, state: 'ready' });
         const cached = cacheAudioBuffer.mock.calls[0]?.[0] as { buffer: AudioBuffer } | undefined;
         expect(cached?.buffer.length).toBe(3_000);
         expect(cached?.buffer.getChannelData(0)[2_999]).toBeCloseTo(0.5, 6);
@@ -888,7 +887,7 @@ describe('fixed Loop Station first-pass capture', () => {
         await vi.waitFor(() => expect(input.stop).toHaveBeenCalledExactlyOnceWith(23_178));
         input.complete(20_128, createSteadyToneBuffer(2, 3_050, sampleRate, 0.5), 0.01);
 
-        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledExactlyOnceWith(slot.id));
+        await vi.waitFor(() => expect(triggerSlot).toHaveBeenCalledExactlyOnceWith(slot.id, { anchorFrame: 23_128 }));
         expect(readSlot()).toMatchObject({ lengthBeats: 6, recordedBeatsPerBar: 3, state: 'ready' });
         const cached = cacheAudioBuffer.mock.calls[0]?.[0] as { buffer: AudioBuffer } | undefined;
         expect(cached?.buffer.length).toBe(3_000);

@@ -566,10 +566,10 @@ function matchesAdmittedCapture(
 async function installCapturedLoop(
     pass: FirstPass,
     buffer: AudioBuffer,
-    selectedEnd: Pick<CaptureEnd, 'lengthBeats' | 'recordedBeatsPerBar'> | null
+    selectedEnd: CaptureEnd | null
 ): Promise<string | null> {
     const { slotId, timing } = pass;
-    const { tempoChanges, anchorBeat, tempo, quantized, fixed } = timing;
+    const { tempoChanges, anchorBeat, tempo } = timing;
     const slot = loopStationStore.value?.slots.find((candidate) => candidate.id === slotId);
     if (!slot) {
         return null;
@@ -607,7 +607,9 @@ async function installCapturedLoop(
                     ...committed,
                     state: selectedEnd === null ? 'stopped' : 'ready',
                 }));
-                if (!quantized || fixed) {
+                if (selectedEnd !== null) {
+                    triggerSlot(slotId, { anchorFrame: selectedEnd.frame });
+                } else {
                     triggerSlot(slotId);
                 }
             },

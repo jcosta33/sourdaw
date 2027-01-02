@@ -18,7 +18,7 @@ export function toggleRecord(slotId: string, feedback?: number): void {
         beginLoopStationFirstPass(slot);
         return;
     }
-    if (state === 'stopped') {
+    if (state === 'stopped' || state === 'ready') {
         triggerSlot(slotId);
         return;
     }
@@ -30,10 +30,6 @@ export function toggleRecord(slotId: string, feedback?: number): void {
 }
 
 function recordOverExistingLoop(slot: LoopSlot, feedback: number): void {
-    if (slot.state === 'ready') {
-        notifyUser('This slot already holds a first pass.', 'info');
-        return;
-    }
     if (slot.state !== 'playing' && slot.state !== 'overdubbing') {
         return;
     }

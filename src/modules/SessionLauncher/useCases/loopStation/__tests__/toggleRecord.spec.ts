@@ -420,15 +420,14 @@ describe('Loop Station first-pass Record', () => {
             expect(readSlot('slot-a')).toMatchObject({ state: 'queuedFinish', layers: [] });
             input.complete(createBuffer(2, 1508, SAMPLE_RATE), frame);
             await vi.waitFor(() =>
-                expect(readSlot('slot-a')).toMatchObject({ state: 'ready', lengthBeats: 3, recordedBeatsPerBar: 3 })
+                expect(readSlot('slot-a')).toMatchObject({ state: 'playing', lengthBeats: 3, recordedBeatsPerBar: 3 })
             );
             expect(audio.cacheAudioBuffer).toHaveBeenCalledTimes(1);
-            expect(audio.playLoopStationBuffer).not.toHaveBeenCalled();
-            triggerSlot('slot-a');
             expect(audio.playLoopStationBuffer).toHaveBeenCalledExactlyOnceWith({
                 buffer: expect.objectContaining({ length: 1500 }),
                 trackId: 'track-a',
                 volume: 1,
+                anchorFrame: 25500,
             });
         }
     );
@@ -516,9 +515,41 @@ describe('Loop Station first-pass Record', () => {
         expect(input.handle.stop).toHaveBeenCalledExactlyOnceWith(25508);
         input.complete(createBuffer(2, 1508, SAMPLE_RATE), frame);
         await vi.waitFor(() =>
-            expect(readSlot('slot-a')).toMatchObject({ state: 'ready', lengthBeats: 3, recordedBeatsPerBar: 3 })
+            expect(readSlot('slot-a')).toMatchObject({ state: 'playing', lengthBeats: 3, recordedBeatsPerBar: 3 })
         );
+        expect(audio.playLoopStationBuffer).toHaveBeenCalledExactlyOnceWith({
+            buffer: expect.objectContaining({ length: 1500 }),
+            trackId: 'track-a',
+            volume: 1,
+            anchorFrame: 25_500,
+        });
         expect(gesture.read).not.toHaveBeenCalled();
+    });
+
+    it('starts playback instead of refusing when toggleRecord is pressed on a ready slot', () => {
+        const buffer = createBuffer(2, 40, SAMPLE_RATE);
+        audio.buffers.set('base', buffer);
+        loopStationStore.set({
+            ...loopStationStore.value!,
+            slots: [
+                slot('slot-a', {
+                    state: 'ready',
+                    audioBufferId: 'base',
+                    lengthBeats: 3,
+                    layers: [{ id: 'base', layerIndex: 0, recordedAt: '2026-12-10T12:00:00.000Z' }],
+                }),
+            ],
+        });
+
+        toggleRecord('slot-a');
+
+        expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: 'base' });
+        expect(audio.playLoopStationBuffer).toHaveBeenCalledExactlyOnceWith({
+            trackId: 'track-a',
+            buffer,
+            volume: 1,
+        });
+        expect(notifyUser).not.toHaveBeenCalledWith('This slot already holds a first pass.', 'info');
     });
 
     it('discards a queued Finish when its native admission is replaced before publication', async () => {
