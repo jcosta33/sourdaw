@@ -2389,9 +2389,6 @@ describe('project directory save and cold Recent open', () => {
             const isExplicitFolderBoundary =
                 boundary === 'unload' || boundary === 'clear-runtime' || boundary === 'persist';
             let binding: ReturnType<typeof folder.bound.get>;
-            let prepareDirectoryRead:
-                | typeof import('../../projectDirectoryRead').prepareProjectDirectoryRead
-                | undefined;
             let directory;
             if (isExplicitFolderBoundary) {
                 binding = folder.bound.get('last');
@@ -2399,8 +2396,7 @@ describe('project directory save and cold Recent open', () => {
                     throw new Error('Expected a real saved directory binding');
                 }
                 const { prepareProjectDirectoryRead } = await import('../../projectDirectoryRead');
-                prepareDirectoryRead = prepareProjectDirectoryRead;
-                directory = await prepareDirectoryRead(binding, () => true);
+                directory = await prepareProjectDirectoryRead(binding, () => true);
             }
             if (boundary === 'binding') {
                 folder.beforeBindingRead = hold;
@@ -2480,19 +2476,18 @@ describe('project directory save and cold Recent open', () => {
             }
             let successorOptions: Parameters<typeof runtime.project.loadProject>[0];
             if (boundary === 'clear-runtime' || boundary === 'persist') {
-                if (!binding || !prepareDirectoryRead) {
+                if (!binding) {
                     throw new Error('Expected a real saved directory binding');
                 }
-                const successorDirectory = await prepareDirectoryRead(binding, () => true);
+                const { prepareProjectDirectoryRead } = await import('../../projectDirectoryRead');
+                const successorDirectory = await prepareProjectDirectoryRead(binding, () => true);
                 successorOptions = {
                     transaction: runtime.runProjectLoadTransaction(),
                     directory: successorDirectory,
                     explicit: true,
                 };
             } else {
-                successorOptions = {
-                    transaction: runtime.runProjectLoadTransaction(),
-                };
+                successorOptions = { transaction: runtime.runProjectLoadTransaction() };
             }
             await expect(runtime.project.loadProject(successorOptions)).resolves.toBe(true);
             expect(runtime.project.getDurableProjectOwnerId()).toBe(runtime.projectId);
