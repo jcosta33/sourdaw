@@ -30,18 +30,18 @@ describe('soak runner', () => {
                     undoDurationMs: 10,
                     saveDurationMs: 40,
                     memory: {
-                        rssBytes: 200 * MIB,
-                        heapUsedBytes: 100 * MIB,
-                        heapTotalBytes: 150 * MIB,
+                        rssBytes: 240 * MIB,
+                        heapUsedBytes: 140 * MIB,
+                        heapTotalBytes: 190 * MIB,
                     },
                 });
             },
             resetNewProject() {
                 resetCount += 1;
                 return Promise.resolve({
-                    rssBytes: 200 * MIB,
-                    heapUsedBytes: 100 * MIB,
-                    heapTotalBytes: 150 * MIB,
+                    rssBytes: 180 * MIB,
+                    heapUsedBytes: 90 * MIB,
+                    heapTotalBytes: 130 * MIB,
                 });
             },
             dispose() {
@@ -76,6 +76,18 @@ describe('soak runner', () => {
         expect(sleepCalls).toEqual([60_000, 60_000, 60_000, 60_000]);
         expect(strictResult.samples).toHaveLength(4);
         expect(strictResult.samples.map((sample) => sample.memory.afterNewProject)).toEqual([true, false, true, false]);
+        expect(strictResult.samples.map((sample) => sample.memory.rssBytes)).toEqual([
+            180 * MIB,
+            240 * MIB,
+            180 * MIB,
+            240 * MIB,
+        ]);
+        expect(strictResult.samples.map((sample) => sample.memory.heapUsedBytes)).toEqual([
+            90 * MIB,
+            140 * MIB,
+            90 * MIB,
+            140 * MIB,
+        ]);
         expect(strictResult.exitCode).toBe(1);
         expect(strictResult.report.ok).toBe(false);
 
@@ -214,7 +226,7 @@ describe('sleep inhibitor and CLI argument parser', () => {
         expect(parseSoakArgs(['run'])).toEqual({
             subcommand: 'run',
             engine: 'web',
-            durationMinutes: 30,
+            durationMinutes: 360,
             sampleIntervalSeconds: 60,
             resetIntervalMinutes: 15,
             tracks: 30,

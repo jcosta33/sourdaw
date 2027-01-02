@@ -20,21 +20,14 @@ import {
     type ScaleTrackPlan,
 } from '../../../../scripts/project-scale/projectPlan';
 import { type SoakCycleOptions, type SoakCycleResult, type SoakSessionAdapter } from '../../../../scripts/soak/runner';
+import {
+    type WebSoakSessionModule,
+    type WebSoakSessionOptions,
+} from '../../../../scripts/soak/sessionContract';
 import { installNodeRuntimeShims } from '../scale/nodeShims';
 import { bootScaleRuntimePorts, resetScaleStores, teardownScaleRuntimePorts } from '../scale/runtimePorts';
 
-export type WebSoakSessionOptions = {
-    projectPath: string;
-    trackCount?: number;
-    seed?: number;
-    durationBeats?: number;
-    nowMs?: () => number;
-    sleepMs?: (ms: number) => Promise<void>;
-};
-
-export type WebSoakSessionModule = {
-    createWebSoakSession: (options: WebSoakSessionOptions) => Promise<SoakSessionAdapter>;
-};
+export type { WebSoakSessionModule, WebSoakSessionOptions };
 
 function defaultSleepMs(ms: number): Promise<void> {
     return new Promise((resolve) => {

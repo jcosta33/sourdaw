@@ -4,13 +4,12 @@ import { pathToFileURL } from 'node:url';
 
 import { createServer } from 'vite';
 
-import { type WebSoakSessionModule } from '../src/app/__tests__/soak/webSoakSession';
-
 import { DEFAULT_SCALE_SEED } from './project-scale/projectPlan';
 import { analyzeSoakSamples, formatSoakAnalysisReport } from './soak/analyze';
 import { createNativeSoakSession } from './soak/nativeSoakSession';
 import { runSoak, type SoakSessionAdapter } from './soak/runner';
 import { createTempSoakWorkspace } from './soak/runtimeGuards';
+import { type WebSoakSessionModule } from './soak/sessionContract';
 import { parseSoakLog, type SoakEngine } from './soak/telemetry';
 
 export type SoakRunCliArgs = {
@@ -105,7 +104,7 @@ function parseRunArgs(rest: readonly string[]): SoakRunCliArgs {
     const parsed: SoakRunCliArgs = {
         subcommand: 'run',
         engine: 'web',
-        durationMinutes: 30,
+        durationMinutes: 360,
         sampleIntervalSeconds: 60,
         resetIntervalMinutes: 15,
         tracks: 30,

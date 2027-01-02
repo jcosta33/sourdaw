@@ -249,7 +249,7 @@ export function analyzeSoakSamples(
         ...options.thresholds,
     };
     const observeOnly = options.observeOnly === true;
-    const ordered = samples.toSorted((left, right) => left.elapsedMs - right.elapsedMs);
+    const ordered = [...samples].sort((left, right) => left.elapsedMs - right.elapsedMs);
     const warnings: string[] = [];
 
     if (ordered.length === 0) {

@@ -163,8 +163,7 @@ export async function runSoak(options: SoakRunOptions): Promise<SoakRunResult> {
     try {
         prepareOutputFile(options.outPath);
         const startMs = nowMs();
-        await options.session.resetNewProject();
-        let pendingAfterNewProject = true;
+        let postResetMemory: MemorySnapshot | null = await options.session.resetNewProject();
         let lastResetElapsedMs = Math.max(0, nowMs() - startMs);
         let cycleCount = 0;
 
@@ -177,9 +176,8 @@ export async function runSoak(options: SoakRunOptions): Promise<SoakRunResult> {
                 break;
             }
             if (cycleCount > 0 && loopElapsedMs - lastResetElapsedMs >= resetIntervalMs) {
-                await options.session.resetNewProject();
+                postResetMemory = await options.session.resetNewProject();
                 lastResetElapsedMs = Math.max(0, nowMs() - startMs);
-                pendingAfterNewProject = true;
             }
 
             const cycleResult = await options.session.runCycle({
@@ -188,6 +186,10 @@ export async function runSoak(options: SoakRunOptions): Promise<SoakRunResult> {
                 recordSeconds,
             });
             const sampleElapsedMs = Math.max(0, nowMs() - startMs);
+            const afterNewProject = postResetMemory !== null;
+            const recordedMemory = postResetMemory ?? cycleResult.memory;
+            postResetMemory = null;
+
             const sample: SoakMinuteSample = {
                 schemaVersion: SOAK_SCHEMA_VERSION,
                 recordedAt: new Date().toISOString(),
@@ -196,10 +198,10 @@ export async function runSoak(options: SoakRunOptions): Promise<SoakRunResult> {
                 engine: options.session.engine,
                 cycleCount,
                 memory: {
-                    rssBytes: cycleResult.memory.rssBytes,
-                    heapUsedBytes: cycleResult.memory.heapUsedBytes,
-                    heapTotalBytes: cycleResult.memory.heapTotalBytes,
-                    afterNewProject: pendingAfterNewProject,
+                    rssBytes: recordedMemory.rssBytes,
+                    heapUsedBytes: recordedMemory.heapUsedBytes,
+                    heapTotalBytes: recordedMemory.heapTotalBytes,
+                    afterNewProject,
                 },
                 openFiles: readOpenFiles(),
                 dropouts: cycleResult.dropouts,
@@ -207,7 +209,6 @@ export async function runSoak(options: SoakRunOptions): Promise<SoakRunResult> {
                 undoDurationMs: cycleResult.undoDurationMs,
                 saveDurationMs: cycleResult.saveDurationMs,
             };
-            pendingAfterNewProject = false;
             samples.push(sample);
             appendSampleLine(options.outPath, sample);
             options.onSample?.(sample);
