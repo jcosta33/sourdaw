@@ -1,18 +1,23 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
-import { notifyUser } from '#/utils/Notification/notifyUser';
-
 import { batchStoreUpdates } from '#/infra/store/createStore';
 import { isDesktopRuntime } from '#/utils/desktopBridge';
-import { type LibraryRoot } from '../../../models/LibraryTypes';
+import { notifyUser } from '#/utils/Notification/notifyUser';
+
 import { addLibraryRoot, addSamples, setActiveRoot, type LibraryState } from '../../../stores/libraryStore';
 import { readNativeDirectory } from '../../readNativeDirectory';
 import * as helpers from '../helpers';
 import { persistLibraryRoots } from '../persistLibraryRoots';
 import { ACTIVE_ROOT_KEY } from '../persistSamples';
 import { restoreLibrary } from '../restoreLibrary';
-import { createRestoreDb, createPersistenceDb, createNativeRoot, createAnalyzedSample, createLibraryState } from './libraryPersistenceFixtures';
+import {
+    createRestoreDb,
+    createPersistenceDb,
+    createNativeRoot,
+    createAnalyzedSample,
+    createLibraryState,
+} from './libraryPersistenceFixtures';
 
 // Mutable stand-in for the store: the real `Store.value` is a readonly getter, so
 // tests drive state through this hoisted object instead of assigning through it.
@@ -46,10 +51,6 @@ const mockNotificationEventBus = {
     emit: vi.fn().mockResolvedValue(undefined),
 };
 
-function expectRestoredRoot(expected: Partial<LibraryRoot>): void {
-    expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining(expected), { activate: false });
-}
-
 describe('Library Persistence', () => {
     beforeEach(() => {
         injectDependencies(notifyUser, { eventBus: mockNotificationEventBus });
@@ -78,7 +79,7 @@ describe('Library Persistence', () => {
             const restoredRootIds = await restoreLibrary();
 
             expect(readNativeDirectory).toHaveBeenCalledWith({ path: '/Users/jose/Samples' });
-            expectRestoredRoot({ id: 'root-1', status: 'ready' });
+            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'root-1', status: 'ready' }), { activate: false });
             expect(batchStoreUpdates).toHaveBeenCalledTimes(1);
             expect(restoredRootIds).toEqual(['root-1']);
         });
@@ -120,7 +121,7 @@ describe('Library Persistence', () => {
 
             const restoredSamples = vi.mocked(addSamples).mock.calls[0]?.[0];
             expect(addLibraryRoot).toHaveBeenCalledTimes(1);
-            expectRestoredRoot({ id: 'root-1' });
+            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'root-1' }), { activate: false });
             expect(restoredSamples?.map((sample) => sample.id)).toEqual(['sample-1']);
             expect(restoredSamples?.[0]).not.toHaveProperty('analysis');
             expect(db.stores.samples.rows.get('malformed')).toHaveProperty('analysis');
@@ -159,7 +160,7 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expectRestoredRoot({ id: 'root-1', status: 'path_missing' });
+            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'root-1', status: 'path_missing' }), { activate: false });
         });
 
         it('should mark restored native roots permission_required when the path is no longer granted', async () => {
@@ -175,7 +176,7 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expectRestoredRoot({ id: 'root-1', status: 'permission_required' });
+            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'root-1', status: 'permission_required' }), { activate: false });
         });
 
         it('should keep restored native roots ready when a child entry fails after the root opens', async () => {
@@ -186,7 +187,7 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expectRestoredRoot({ id: 'root-1', status: 'ready' });
+            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'root-1', status: 'ready' }), { activate: false });
         });
 
         it('should keep restored native roots ready when child metadata fails after the root opens', async () => {
@@ -197,7 +198,7 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expectRestoredRoot({ id: 'root-1', status: 'ready' });
+            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'root-1', status: 'ready' }), { activate: false });
         });
 
         it('should mark restored native roots offline when the root cannot be read', async () => {
@@ -208,7 +209,7 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expectRestoredRoot({ id: 'root-1', status: 'offline' });
+            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'root-1', status: 'offline' }), { activate: false });
         });
 
         it('restores a browsed root handle and marks it ready when read permission is granted', async () => {
@@ -222,7 +223,7 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expectRestoredRoot({ id: 'b1', status: 'ready', handle });
+            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'b1', status: 'ready', handle }), { activate: false });
         });
 
         it('flags a browsed root permission_required when read permission has lapsed', async () => {
@@ -236,7 +237,7 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expectRestoredRoot({ id: 'b1', status: 'permission_required', handle });
+            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'b1', status: 'permission_required', handle }), { activate: false });
         });
 
         it('marks a browsed root offline when checking its permission throws', async () => {
@@ -250,7 +251,7 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expectRestoredRoot({ id: 'b1', status: 'offline' });
+            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'b1', status: 'offline' }), { activate: false });
         });
 
         it('marks a browsed root offline when its persisted handle cannot be found', async () => {
@@ -259,7 +260,7 @@ describe('Library Persistence', () => {
 
             await restoreLibrary();
 
-            expectRestoredRoot({ id: 'b1', status: 'offline' });
+            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'b1', status: 'offline' }), { activate: false });
         });
 
         it('restores the previously focused root id from localStorage', async () => {
@@ -292,7 +293,10 @@ describe('Library Persistence', () => {
             // Resolving the provider is what routes the root to the native
             // reader; a root left on the unknown kind would be dropped instead.
             expect(readNativeDirectory).toHaveBeenCalledWith({ path: '/Users/jose/Samples' });
-            expectRestoredRoot({ id: 'root-1', provider: 'desktop', status: 'ready' });
+            expect(addLibraryRoot).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'root-1', provider: 'desktop', status: 'ready' }),
+                { activate: false }
+            );
             expect(restoredRootIds).toEqual(['root-1']);
         });
 
@@ -321,7 +325,7 @@ describe('Library Persistence', () => {
             mockLibraryStore.value = createLibraryState();
             await restoreLibrary();
 
-            expectRestoredRoot({ id: 'root-1', provider: 'desktop' });
+            expect(addLibraryRoot).toHaveBeenCalledWith(expect.objectContaining({ id: 'root-1', provider: 'desktop' }), { activate: false });
         });
     });
 });

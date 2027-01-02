@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
-import { notifyUser } from '#/utils/Notification/notifyUser';
-
 import { logger } from '#/infra/logger/appLogger';
 import { isDesktopRuntime } from '#/utils/desktopBridge';
+import { notifyUser } from '#/utils/Notification/notifyUser';
+
 import { type SampleRecord } from '../../../models/LibraryTypes';
 import { addSamples, type LibraryState } from '../../../stores/libraryStore';
 import * as helpers from '../helpers';

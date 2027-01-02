@@ -59,7 +59,7 @@ function createWritableStore<Row extends { id: string }>(initial: Row[] = []) {
         rows,
         put: (row: Row) => rows.set(row.id, clonePersistedRow(row)),
         delete: (key: IDBValidKey) => rows.delete(getPersistedRowId(key)),
-        getAll: () => createReadRequest([...rows.values()].map(clonePersistedRow)),
+        getAll: () => createReadRequest(Array.from(rows.values(), clonePersistedRow)),
         getAllKeys: () => createReadRequest([...rows.keys()]),
     };
 }
@@ -80,14 +80,14 @@ export function createPersistenceDb({ roots = [], handles = [], samples = [], ab
     let shouldAbortWrites = abortWrites;
     return {
         transaction: (_storeNames?: string | string[], mode?: IDBTransactionMode) => {
-            const transactionStores =
-                mode === 'readwrite'
-                    ? {
-                          roots: createWritableStore([...stores.roots.rows.values()]),
-                          handles: createWritableStore([...stores.handles.rows.values()]),
-                          samples: createWritableStore([...stores.samples.rows.values()]),
-                      }
-                    : stores;
+            let transactionStores = stores;
+            if (mode === 'readwrite') {
+                transactionStores = {
+                    roots: createWritableStore([...stores.roots.rows.values()]),
+                    handles: createWritableStore([...stores.handles.rows.values()]),
+                    samples: createWritableStore([...stores.samples.rows.values()]),
+                };
+            }
             return {
                 objectStore: (name: string) => {
                     if (name === 'roots') {
