@@ -1,6 +1,6 @@
 import { activeRecordingRef } from '#/modules/Arrangement/stores';
 import { stopRecording, takeOwnsRecordingRoot } from '#/modules/Arrangement/useCases';
-import { stopAudioRecording } from '#/modules/AudioEngine/useCases';
+import { releasePreparedAudioRecording, stopAudioRecording } from '#/modules/AudioEngine/useCases';
 import { waitForOverdubLanding } from '#/modules/MIDI/useCases';
 
 import { getTransportState } from '../../repositories/transport/getTransportState';
@@ -37,6 +37,7 @@ async function closeActiveRecording(stillOwns?: () => boolean, gesture?: ManualR
     const { ending, audioStop } = gesture ?? captureManualRecordingEnd() ?? {};
     recordingLifecycle.noteRecordingStop();
     recordingLifecycle.cancelPendingRecordingStart();
+    releasePreparedAudioRecording();
     recordingLifecycle.endRecording();
     const recordingFlush = flushActiveAudio(stillOwns, audioStop);
     if (stillOwns?.() === false) {

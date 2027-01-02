@@ -71,8 +71,38 @@ export type RecordingStopWaiter = {
     trackIds: ReadonlySet<string>;
 };
 
+export type PreparedRecordingStatus = 'preparing' | 'ready' | 'armed' | 'cancelled' | 'failed';
+
+export type PreparedRecordingSession = {
+    trackId: string;
+    inputKey: string;
+    status: PreparedRecordingStatus;
+    mediaStream: MediaStream | null;
+    sourceNode: MediaStreamAudioSourceNode | null;
+    recordingNode: AudioWorkletNode | null;
+    recordingWorker: Worker | null;
+    sab: SharedArrayBuffer | null;
+    control: Int32Array | null;
+    captureSampleRate: number;
+    channelCount: 1 | 2;
+    takeId: string | null;
+    tempFile: string | null;
+    releaseTakeLock: (() => Promise<void>) | null;
+    armedStartFrame: number | null;
+    workerReady: boolean;
+    readyPromise: Promise<PreparedRecordingSession | null>;
+    error: Error | null;
+    claimed?: boolean;
+    resolveReady?: (session: PreparedRecordingSession | null) => void;
+};
+
 export const activeSessions = createHmrPersistentState<Map<string, RecordingSession>>(
     'audioRecorder.activeSessions',
+    () => new Map()
+);
+
+export const preparedSessions = createHmrPersistentState<Map<string, PreparedRecordingSession>>(
+    'audioRecorder.preparedSessions',
     () => new Map()
 );
 

@@ -20,6 +20,7 @@ import { captureManualRecordingEnd } from '../transportControls/captureManualRec
 import { finalizeAutomaticRecording } from '../transportControls/finalizeAutomaticRecording';
 import { manualClosingBeat } from '../transportControls/manualClosingBeat';
 
+import { punchAudioPrearm } from './prearmPunchAudioInputs';
 import { schedulerSession, stopActiveSources } from './schedulerSession';
 
 export function stopPlayheadScheduler(): void {
@@ -34,6 +35,7 @@ export function stopPlayheadScheduler(): void {
     schedulerSession.automaticPunch = null;
     releasePlayheadClockHold(schedulerSession.generation);
     schedulerSession.generation += 1;
+    punchAudioPrearm.clear();
     schedulerSession.observeTempoPreviewClock?.();
     clearAppliedAutomationBases();
     clearAppliedModulationValues();

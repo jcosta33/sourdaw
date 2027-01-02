@@ -28,6 +28,7 @@ import {
 import { initialEmissionRetirements } from './initialEmissionRetirements';
 import { nativeRecordingEntry } from './nativeRecordingEntry';
 import { opensPunchIn } from './opensPunchIn';
+import { punchAudioPrearm } from './prearmPunchAudioInputs';
 import { reconcileRetiredPunchWindow } from './reconcileRetiredPunchWindow';
 import { schedulerSession } from './schedulerSession';
 import {
@@ -325,8 +326,23 @@ function normalizeRecoveryTrackName(trackName: string | null | undefined): strin
 function admitAudioPunchTrack(phase: RecordingPhase, punchSession: PunchSession, track: AudioRecordingTrack): void {
     const { tick, emission } = phase;
     const admission = createAudioPunchAdmission(phase, punchSession, track);
+    punchAudioPrearm.consumeTrack(admission.trackId);
     if (tick.initial && tick.browserCapture && admission.captureAnchor) {
         emission.initialRecordingAnchors.push(admission.captureAnchor);
+    }
+    let startFrame: number | undefined;
+    const sampleRate = phase.runtime.ctx.sampleRate;
+    if (!tick.initial && Number.isFinite(sampleRate) && sampleRate > 0) {
+        const secondsToAnchor = secondsBetweenBeats(
+            tick.changes,
+            tick.publishedBeat,
+            punchSession.punchAnchorBeat,
+            tick.current.tempo
+        );
+        startFrame = Math.max(
+            0,
+            Math.round((tick.now + secondsToAnchor + admission.latencySeconds) * sampleRate)
+        );
     }
     const captureClockObserver = Object.assign(
         (readStart: Parameters<NonNullable<Parameters<typeof startAudioRecording>[3]>>[0]) =>
@@ -338,6 +354,7 @@ function admitAudioPunchTrack(phase: RecordingPhase, punchSession: PunchSession,
                 startBeat: admission.recClip?.startBeat ?? punchSession.punchAnchorBeat,
                 latencySeconds: admission.latencySeconds,
             },
+            ...(startFrame !== undefined ? { startFrame, allowLateStart: true as const } : {}),
         }
     );
     const admissionPromise = Promise.resolve(
@@ -400,6 +417,7 @@ function emitRecordingAndPunch(
         tick,
         emission: { recordingAdmissions: [], initialRecordingAnchors: [], openedRecording: false },
     };
+    punchAudioPrearm.reconcile(runtime, tick);
     const punchSession = startPunchCapture(phase);
     if (punchSession) {
         admitPunchTrackInputs(phase, punchSession);

@@ -11,7 +11,8 @@
  * Port protocol:
  *   ← { type: 'init', sab: SharedArrayBuffer, channelCount?: 1 | 2, inputChannel?: 0 | 1 }
  *       wire up a mono or frame-interleaved stereo ring before start
- *   ← { type: 'start', startFrame?: number }      begin at this frame, or immediately
+ *   ← { type: 'start', startFrame?: number, allowLateStart?: true }
+ *       begin at this frame, or immediately; with allowLateStart, start at blockStart if missed
  *   ← { type: 'stop', endFrame?: number }         stop before this frame, or immediately
  *   ← { type: 'stop', prefixEndFrame: number }   stop immediately, date the retained prefix
  *   → { type: 'stopped', publishedSampleCount: number } total samples written
@@ -42,7 +43,7 @@ type RecordingMsg =
           trackStopPrefix?: true;
           ringDiagnosticSab?: SharedArrayBuffer;
       }
-    | { type: 'start'; startFrame?: number }
+    | { type: 'start'; startFrame?: number; allowLateStart?: true }
     | { type: 'stop'; endFrame?: number; prefixEndFrame?: never }
     | { type: 'stop'; prefixEndFrame: number; endFrame?: never };
 
@@ -119,6 +120,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
     _clock = createWorkletFrameClock();
     _nextContextFrame: number | null = null;
     _startFrame: number | undefined;
+    private _allowLateStart = false;
     _endFrame: number | undefined;
     _stopped = { type: 'stopped', publishedSampleCount: 0 };
     private stopPrefixEnabled = false;
@@ -148,6 +150,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
                     this._correctedQuanta = 0;
                     this._nextContextFrame = null;
                     this._startFrame = undefined;
+                    this._allowLateStart = false;
                     this._endFrame = undefined;
                     Atomics.store(control, 0, 0);
                     storeRecordingSampleCount(control, 0);
@@ -157,6 +160,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
                 }
                 case 'start':
                     this._startFrame = data.startFrame;
+                    this._allowLateStart = data.allowLateStart === true;
                     this._active = true;
                     break;
                 case 'stop':
@@ -290,7 +294,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         this.storeDiagnosticNumber(
             diagnostic,
             RECORDING_DIAGNOSTIC.expectedFrame,
-            this._nextContextFrame ?? this._startFrame
+            this._nextContextFrame ?? (this._allowLateStart ? undefined : this._startFrame)
         );
         this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.channelCount, this._channelCount);
         this.storeDiagnosticNumber(diagnostic, RECORDING_DIAGNOSTIC.ringCapacity, target.ring.length);
@@ -323,7 +327,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         if (stereo && ring.length % 2 !== 0) {
             return RECORDING_DIAGNOSTIC.stereoCapacity;
         }
-        const expected = this._nextContextFrame ?? this._startFrame;
+        const expected = this._nextContextFrame ?? (this._allowLateStart ? undefined : this._startFrame);
         return expected === undefined || firstFrame === expected ? 0 : RECORDING_DIAGNOSTIC.continuity;
     }
 
@@ -332,7 +336,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         sampleZeroContextFrame: number | null,
         publishedFrames: number
     ): number | null {
-        if (!this.stopPrefixEnabled || this._startFrame !== undefined || !isRecordingSampleCount(endFrame)) {
+        if (!this.stopPrefixEnabled || !isRecordingSampleCount(endFrame)) {
             return null;
         }
         if (!this._active && this._publishedSampleCount !== 0) {

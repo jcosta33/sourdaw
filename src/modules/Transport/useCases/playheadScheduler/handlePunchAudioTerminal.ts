@@ -4,7 +4,7 @@ import { commitRecording, discardRecording, type startRecording } from '#/module
 import { cacheAudioBuffer, openCachedAudioBufferHold, type startAudioRecording } from '#/modules/AudioEngine/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { beatAtSecondsFromAnchor, type TempoChange } from '../../models/TempoMap';
+import { beatAtSecondsFromAnchor, secondsBetweenBeats, type TempoChange } from '../../models/TempoMap';
 import { recoveredRecordingsScanState } from '../../stores/recoveredRecordingsStore';
 import { commitRecoveredAudioRecording } from '../transportControls/commitRecoveredAudioRecording';
 import { formatPartialRecordingNotice } from '../transportControls/formatPartialRecordingNotice';
@@ -145,7 +145,24 @@ function finalizePunchedAudioClip(input: {
         occurrence.songSeconds + sampleZeroContextSeconds - occurrence.contextSeconds - admission.latencySeconds;
     const lastGoodEndBeat = beatAtSecondsFromAnchor(changes, 0, mediaOriginSeconds + buffer.duration, tempo);
     const endBeat = resolvePunchedEndBeat(finalizedClip, lastGoodEndBeat, partial);
-    const recordedClip = { ...finalizedClip, audioBufferId: bufferId, endBeat };
+    const expectedStartSeconds = secondsBetweenBeats(changes, 0, finalizedClip.startBeat, tempo);
+    let startBeat = finalizedClip.startBeat;
+    if (mediaOriginSeconds - expectedStartSeconds > 0.01) {
+        const audioStartBeat = beatAtSecondsFromAnchor(changes, 0, mediaOriginSeconds, tempo);
+        if (audioStartBeat >= endBeat) {
+            if (partial) {
+                void partial.finalizeTempFile('committed');
+            }
+            takeHold?.release();
+            admission.retireCommit();
+            notifyUser('Audio input was not ready in time for the punch-in — no audio was captured.', 'warning');
+            discardRecording(finalizedClip.id);
+            return;
+        }
+        startBeat = audioStartBeat;
+        notifyUser('Audio input opened late — the take starts where audio capture began.', 'warning');
+    }
+    const recordedClip = { ...finalizedClip, audioBufferId: bufferId, startBeat, endBeat };
     const capture = {
         provisionalStartBeat: admission.captureAnchor
             ? admission.captureAnchor.provisionalStartBeat

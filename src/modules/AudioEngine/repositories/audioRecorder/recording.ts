@@ -20,56 +20,42 @@ import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingL
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
 
-import { parseAudioInputSelection, type AudioInputChannelMode } from '../../models/AudioInputSelection';
-import {
-    recordingMetaFileName,
-    recordingPcmFileName,
-    type RecordingStartRecoveryMetadata,
-} from '../../models/RecordingRecovery';
-import { isRecordingSampleCount, readRecordingPublication } from '../../models/RecordingRingProtocol';
-import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
+import { recordingMetaFileName, recordingPcmFileName } from '../../models/RecordingRecovery';
 import { AudioEngineToken } from '../../stores/audioEngineToken';
 import { audioRecordingStore } from '../../stores/audioRecordingStore';
 
 import { acquireRecordingTakeLock } from './acquireRecordingTakeLock';
 import { acquireSharedMediaStream } from './acquireSharedMediaStream';
 import { cleanupRecordingNode } from './cleanupRecordingNode';
-import { clearRecordingStopFlushTimer } from './clearRecordingStopFlushTimer';
-import { handleRecordingProducerStoppedMessage } from './handleRecordingProducerStoppedMessage';
-import { readAndDeliverPartialFromWorker } from './readAndDeliverPartialFromWorker';
-import { readRecordingPcm } from './readRecordingPcm';
+import { promotePreparedRecordingSession } from './promotePreparedRecordingSession';
 import {
     activeSessions,
+    preparedSessions,
     recordingLifecycleState,
-    recordingTempFilesBeingRead,
     SAB_BYTES,
     type RecordingSession,
     type RecordingTerminalCallback,
 } from './recordingSession';
-import { recoverPartialRecordingFromDisk } from './recoverPartialRecordingFromDisk';
+import { releasePreparedAudioRecording } from './releasePreparedAudioRecording';
 import { releaseSharedMediaStream } from './releaseSharedMediaStream';
-import { settleRecordingSession } from './settleRecordingSession';
+import { resolveRecordingCaptureFormat } from './resolveRecordingCaptureFormat';
+import { resolveRecordingInputSpec } from './resolveRecordingInputSpec';
 import { sweepAbandonedRecordingTempFilesOnce } from './sweepAbandonedRecordingTempFiles';
 import { waitForRecordingSessions } from './waitForRecordingSessions';
+import {
+    wireRecordingSessionHandlers,
+    type RecordingCaptureClockObserver,
+} from './wireRecordingSessionHandlers';
 import { writeRecordingTakeMetadata } from './writeRecordingTakeMetadata';
 
 export { audioRecordingStore };
 export type { AudioRecordingState } from '../../stores/audioRecordingStore';
 
-type CaptureClockObserver = ((
-    readStart: () =>
-        | { status: 'pending' | 'retry' | 'unavailable' }
-        | { status: 'captured'; contextSeconds: number; capturedThroughContextSeconds: number }
-) => void) & {
-    readonly hasBrowserStopClock?: () => boolean;
-    readonly recoveryMetadata?: RecordingStartRecoveryMetadata;
-};
-
 type StartAudioRecording = (
     trackId: string,
     onTerminal: RecordingTerminalCallback,
     inputId?: string | null,
-    onCaptureClock?: CaptureClockObserver
+    onCaptureClock?: RecordingCaptureClockObserver
 ) => Promise<boolean>;
 
 export const startAudioRecording: StartAudioRecording = inject({ audioEngine: AudioEngineToken, logger })(
@@ -78,7 +64,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
             trackId: string,
             onTerminal: RecordingTerminalCallback,
             inputId: string | null = null,
-            onCaptureClock?: CaptureClockObserver
+            onCaptureClock?: RecordingCaptureClockObserver
         ): Promise<boolean> {
             // One-time maintenance on the repository's first use: temp files a
             // crashed previous run left behind have no session to settle them.
@@ -105,15 +91,33 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     return false;
                 }
 
-                const { deviceId, channelMode } = parseAudioInputSelection(inputId);
-                const audioConstraints: MediaTrackConstraints = {
-                    echoCancellation: false,
-                    noiseSuppression: false,
-                    autoGainControl: false,
-                    channelCount: { ideal: 2 },
-                };
-                if (deviceId) {
-                    audioConstraints.deviceId = { exact: deviceId };
+                const hasBrowserStopClock = onCaptureClock?.hasBrowserStopClock;
+                const { inputKey, audioConstraints, channelMode } = resolveRecordingInputSpec(
+                    inputId,
+                    hasBrowserStopClock ? { trackStopPrefix: true } : undefined
+                );
+
+                const candidatePrepared = preparedSessions.get(trackId);
+                if (candidatePrepared) {
+                    const isHealthyMatch =
+                        candidatePrepared.inputKey === inputKey &&
+                        (candidatePrepared.status === 'preparing' ||
+                            candidatePrepared.status === 'ready' ||
+                            candidatePrepared.status === 'armed');
+                    if (!isHealthyMatch) {
+                        releasePreparedAudioRecording(trackId);
+                    } else {
+                        return await promotePreparedRecordingSession({
+                            candidatePrepared,
+                            trackId,
+                            startGeneration,
+                            onTerminal,
+                            onCaptureClock,
+                            ctx: audioEngine.context,
+                            hasBrowserStopClock,
+                            log: logger,
+                        });
+                    }
                 }
 
                 mediaStream = await acquireSharedMediaStream(audioConstraints);
@@ -122,11 +126,9 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     mediaStream = null;
                     return false;
                 }
-                const hasBrowserStopClock = onCaptureClock?.hasBrowserStopClock;
-                const reportedChannels = readReportedChannelCount(mediaStream);
-                const { captureChannelCount, nodeChannelCount, inputChannel } = resolveCaptureFormat(
+                const { captureChannelCount, nodeChannelCount, inputChannel } = resolveRecordingCaptureFormat(
                     channelMode,
-                    reportedChannels
+                    mediaStream
                 );
                 const ctx = audioEngine.context;
                 sourceNode = ctx.createMediaStreamSource(mediaStream);
@@ -137,10 +139,7 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                 // monitoring mode; connecting here would monitor Off tracks
                 // and double On tracks (issue #3688).
 
-                // ── SAB ring ─────────────────────────────────────────────────────────
                 const sab = new SharedArrayBuffer(SAB_BYTES);
-
-                // ── AudioWorkletNode (recording-processor) ───────────────────────────
                 recordingNode = new AudioWorkletNode(ctx, 'recording-processor', {
                     numberOfInputs: 1,
                     numberOfOutputs: 0,
@@ -212,7 +211,6 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                     }
                 }
 
-                // ── OPFS Worker ──────────────────────────────────────────────────────
                 recordingWorker = new Worker(new URL('../../workers/recordingWorker.ts', import.meta.url), {
                     type: 'module',
                 });
@@ -240,83 +238,16 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                 registeredSession = session;
                 activeSessions.set(trackId, session);
                 const control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
-                onCaptureClock?.(() => {
-                    if (activeSessions.get(trackId) !== session) {
-                        return { status: 'unavailable' };
-                    }
-                    const publication = readRecordingPublication(control);
-                    if (publication.status === 'retry') {
-                        return { status: 'retry' };
-                    }
-                    if (publication.status !== 'stable') {
-                        return { status: 'unavailable' };
-                    }
-                    if (publication.sampleZeroContextFrame === null) {
-                        return { status: 'pending' };
-                    }
-                    if (publication.sampleCount % session.channelCount !== 0) {
-                        return { status: 'unavailable' };
-                    }
-                    return {
-                        status: 'captured',
-                        contextSeconds: publication.sampleZeroContextFrame / session.captureSampleRate,
-                        capturedThroughContextSeconds:
-                            (publication.sampleZeroContextFrame + publication.sampleCount / session.channelCount) /
-                            session.captureSampleRate,
-                    };
+                wireRecordingSessionHandlers({
+                    trackId,
+                    session,
+                    readyRecordingNode,
+                    readyRecordingWorker,
+                    control,
+                    ctx,
+                    onCaptureClock,
+                    log: logger,
                 });
-
-                readyRecordingNode.port.onmessage = ({ data }: MessageEvent): void => {
-                    const msg = data as Parameters<typeof handleRecordingProducerStoppedMessage>[0]['msg'];
-                    if (
-                        msg.type !== 'stopped' ||
-                        activeSessions.get(trackId) !== session ||
-                        session.status !== 'stopping' ||
-                        session.producerStopFrameCount !== null
-                    ) {
-                        return;
-                    }
-                    handleRecordingProducerStoppedMessage({ session, msg, control, readyRecordingWorker });
-                };
-
-                // Wire up the PCM-complete handler before sending 'start'.
-                recordingWorker.onmessage = ({ data }: MessageEvent): void => {
-                    const msg = data as
-                        | { type: 'ready' }
-                        | ({ type: 'finalized' } & FinalizedRecordingReceipt)
-                        | ({ type: 'partial' } & Parameters<typeof readAndDeliverPartialFromWorker>[1]['rawReceipt'])
-                        | { type: 'error'; message: string };
-
-                    if (msg.type === 'ready') {
-                        if (activeSessions.get(trackId) !== session || session.status !== 'starting') {
-                            return;
-                        }
-                        // Both sides are initialised — begin capture.
-                        session.status = 'recording';
-                        readyRecordingNode.port.postMessage({ type: 'start' });
-                        readyRecordingWorker.postMessage({ type: 'start' });
-                        audioRecordingStore.set({ ...audioRecordingStore.value!, isRecording: true });
-                    } else if (msg.type === 'finalized') {
-                        void readAndDeliver(session, msg, ctx);
-                    } else if (msg.type === 'partial') {
-                        void readAndDeliverPartialFromWorker(session, { rawReceipt: msg, control }, ctx);
-                    } else {
-                        logger.error(new Error(`Recording worker error on track ${trackId}: ${msg.message}`));
-                        // Settlement owns the temp file's removal — the session
-                        // carries the name minted at start, so no payload echo
-                        // is needed.
-                        settleRecordingSession(session, { kind: 'failed', reason: 'worker-error' });
-                    }
-                };
-
-                recordingWorker.onerror = (event): void => {
-                    logger.error(new Error(`Recording worker crashed on track ${trackId}`, { cause: event }));
-                    recoverPartialRecordingFromDisk(session, control, ctx, 'worker-crash');
-                };
-
-                session.onFlushTimeout = () => {
-                    recoverPartialRecordingFromDisk(session, control, ctx, 'flush-timeout');
-                };
 
                 recordingWorker.postMessage({
                     type: 'init',
@@ -343,42 +274,10 @@ export const startAudioRecording: StartAudioRecording = inject({ audioEngine: Au
                 if (!sessionWasRegistered) {
                     await cleanupFailedStart({ takeId, metadataWritten, releaseTakeLock });
                 }
-                // Every genuine start failure rejects, even one a stop raced:
-                // the start generation also moves on a punch-out, a seek or a
-                // repair, so it cannot say the musician stopped. The caller
-                // decides whether to tell the musician, and logs it.
                 throw new Error(`Failed to start recording on track ${trackId}`, { cause: error });
             }
         }
 );
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function readReportedChannelCount(mediaStream: MediaStream): number | undefined {
-    const stream: Partial<MediaStream> = mediaStream;
-    if (typeof stream.getAudioTracks !== 'function') {
-        return undefined;
-    }
-    const track: Partial<MediaStreamTrack> | undefined = stream.getAudioTracks().at(0);
-    if (!track || typeof track.getSettings !== 'function') {
-        return undefined;
-    }
-    return track.getSettings().channelCount;
-}
-
-function resolveCaptureFormat(
-    channelMode: AudioInputChannelMode,
-    reportedChannels: number | undefined
-): { captureChannelCount: 1 | 2; nodeChannelCount: 1 | 2; inputChannel: 0 | 1 } {
-    if (channelMode === 'mono-1') {
-        return { captureChannelCount: 1, nodeChannelCount: 1, inputChannel: 0 };
-    }
-    if (channelMode === 'mono-2') {
-        return { captureChannelCount: 1, nodeChannelCount: 2, inputChannel: 1 };
-    }
-    const channels = reportedChannels === 1 ? 1 : 2;
-    return { captureChannelCount: channels, nodeChannelCount: channels, inputChannel: 0 };
-}
 
 function isNotFoundError(error: unknown): boolean {
     if (error instanceof Error) {
@@ -424,104 +323,5 @@ async function cleanupAbortedRecoveryMetadata(takeId: string, releaseTakeLock: (
         await releaseTakeLock().catch((releaseError: unknown) => {
             logger.debug('Failed to release recording take lock after aborted start', releaseError);
         });
-    }
-}
-
-type FinalizedRecordingReceipt = {
-    frameCount?: unknown;
-    channelCount?: unknown;
-    sampleZeroContextFrame?: unknown;
-    sampleRate?: unknown;
-};
-
-type FinalizedRecording = {
-    frameCount: number;
-    channelCount: 1 | 2;
-    sampleZeroContextFrame: number;
-    sampleRate: number;
-};
-
-function isFinalizedRecording(
-    receipt: FinalizedRecordingReceipt,
-    session: RecordingSession
-): receipt is FinalizedRecording {
-    const { frameCount, channelCount, sampleZeroContextFrame, sampleRate } = receipt;
-    return (
-        typeof frameCount === 'number' &&
-        frameCount === session.producerStopFrameCount &&
-        (channelCount === 1 || channelCount === 2) &&
-        channelCount === session.channelCount &&
-        frameCount * session.channelCount <= MAX_MONO_FLOAT32_RIFF_SAMPLES &&
-        typeof sampleZeroContextFrame === 'number' &&
-        isRecordingSampleCount(sampleZeroContextFrame) &&
-        Number.isInteger(sampleRate) &&
-        sampleRate === session.captureSampleRate &&
-        session.captureSampleRate > 0
-    );
-}
-
-async function readAndDeliver(
-    session: RecordingSession,
-    receipt: FinalizedRecordingReceipt,
-    ctx: AudioContext
-): Promise<void> {
-    const { trackId, tempFile, producerStopFrameCount } = session;
-    function ownsSession(): boolean {
-        return activeSessions.get(trackId) === session && session.status === 'stopping' && session.onTerminal !== null;
-    }
-    if (
-        !ownsSession() ||
-        producerStopFrameCount === null ||
-        tempFile === null ||
-        recordingTempFilesBeingRead.has(tempFile)
-    ) {
-        return;
-    }
-
-    clearRecordingStopFlushTimer(session);
-    if (receipt.frameCount === 0 && producerStopFrameCount === 0) {
-        settleRecordingSession(session, { kind: 'failed', reason: 'empty-wav' });
-        return;
-    }
-    const prefix = session.manualStop?.prefix;
-    if (
-        !isFinalizedRecording(receipt, session) ||
-        (prefix && receipt.sampleZeroContextFrame !== prefix.sampleZeroContextFrame)
-    ) {
-        settleRecordingSession(session, { kind: 'failed', reason: 'invalid-capture-metadata' });
-        return;
-    }
-
-    await deliverValidatedRecording(session, { receipt, prefix }, ctx, ownsSession);
-}
-
-async function deliverValidatedRecording(
-    session: RecordingSession,
-    { receipt, prefix }: { receipt: FinalizedRecording; prefix: NonNullable<RecordingSession['manualStop']>['prefix'] },
-    ctx: AudioContext,
-    ownsSession: () => boolean
-): Promise<void> {
-    const { trackId } = session;
-    try {
-        const buffer = await readRecordingPcm(
-            session,
-            { ...receipt, prefixFrames: prefix?.frameCount },
-            ctx,
-            ownsSession
-        );
-        if (!ownsSession()) {
-            return;
-        }
-        if (buffer) {
-            const { sampleZeroContextFrame, sampleRate } = receipt;
-            settleRecordingSession(session, { kind: 'completed', buffer, sampleZeroContextFrame, sampleRate });
-        } else if (prefix?.frameCount === 0) {
-            settleRecordingSession(session, { kind: 'failed', reason: 'empty-wav' });
-        }
-    } catch (error) {
-        if (ownsSession()) {
-            logger.error(new Error(`Failed to read recorded PCM for track ${trackId}`, { cause: error }));
-            settleRecordingSession(session, { kind: 'failed', reason: 'pcm-read-failed' });
-        }
     }
 }

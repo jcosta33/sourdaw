@@ -29,26 +29,64 @@ type ManualTrackCaptureInput = {
     isBrowserCarrier: () => boolean;
     stillOwnsCaptureRoot: () => boolean;
     onTerminal: (result: CaptureResult) => void;
+    startFrame?: number;
+    allowLateStart?: true;
+    allowLateObserver?: boolean;
+    stopsAtAdmission?: number;
 };
 
-function createCaptureClockObserver(
-    captureClock: CaptureClockLike,
-    startToken: number,
-    hasBrowserStopClock: () => boolean,
-    recoveryMetadata: RecoveryMetadata
-): CaptureObserver {
+function createCaptureClockObserver(input: {
+    captureClock: CaptureClockLike;
+    startToken: number;
+    hasBrowserStopClock: () => boolean;
+    recoveryMetadata: RecoveryMetadata;
+    startFrame?: number;
+    allowLateStart?: true;
+    allowLateObserver?: boolean;
+    stopsAtAdmission?: number;
+}): CaptureObserver {
+    const {
+        captureClock,
+        startToken,
+        hasBrowserStopClock,
+        recoveryMetadata,
+        startFrame,
+        allowLateStart,
+        allowLateObserver,
+        stopsAtAdmission,
+    } = input;
     return Object.assign(
         (readStart: ReadStartFn) => {
-            if (recordingLifecycle.ownsPendingRecordingStart(startToken)) {
+            const canObserve =
+                recordingLifecycle.ownsPendingRecordingStart(startToken) ||
+                (allowLateObserver === true &&
+                    recordingLifecycle.isLatestRecordingStart(startToken) &&
+                    recordingLifecycle.recordingStopCount === stopsAtAdmission);
+            if (canObserve) {
                 captureClock.setReader(readStart);
             }
         },
-        { hasBrowserStopClock, recoveryMetadata }
+        {
+            hasBrowserStopClock,
+            recoveryMetadata,
+            ...(startFrame !== undefined ? { startFrame, allowLateStart: allowLateStart ?? (true as const) } : {}),
+        }
     );
 }
 
 export function startManualTrackCapture(input: ManualTrackCaptureInput): Promise<boolean> {
-    const { owner, startToken, anchorBeat, isBrowserCarrier, stillOwnsCaptureRoot, onTerminal } = input;
+    const {
+        owner,
+        startToken,
+        anchorBeat,
+        isBrowserCarrier,
+        stillOwnsCaptureRoot,
+        onTerminal,
+        startFrame,
+        allowLateStart,
+        allowLateObserver,
+        stopsAtAdmission,
+    } = input;
     const { track, captureClock, totalLatencySec } = owner;
     function hasBrowserStopClock(): boolean {
         return stillOwnsCaptureRoot() && !captureClock.nativeOwned && isBrowserCarrier();
@@ -63,6 +101,15 @@ export function startManualTrackCapture(input: ManualTrackCaptureInput): Promise
             onTerminal(result);
         },
         track.inputId,
-        createCaptureClockObserver(captureClock, startToken, hasBrowserStopClock, recoveryMetadata)
+        createCaptureClockObserver({
+            captureClock,
+            startToken,
+            hasBrowserStopClock,
+            recoveryMetadata,
+            startFrame,
+            allowLateStart,
+            allowLateObserver,
+            stopsAtAdmission,
+        })
     );
 }

@@ -78,6 +78,9 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
         return Promise.resolve(true);
     },
     stopAudioRecording: fixture.stopAudioRecording,
+    prepareAudioRecording: vi.fn(() => Promise.resolve(true)),
+    armPreparedAudioRecordingStart: vi.fn(() => true),
+    releasePreparedAudioRecording: vi.fn(),
     cacheAudioBuffer: vi.fn(),
     openCachedAudioBufferHold: () => ({ retain: vi.fn(), release: vi.fn() }),
     ensureCachedAudioBuffersDurable: vi.fn(),

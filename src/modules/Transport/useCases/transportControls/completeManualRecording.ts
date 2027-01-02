@@ -27,6 +27,7 @@ type CaptureClock = ReturnType<ReturnType<typeof createRecordingCaptureClocks>['
 
 export type ManualTransportHold = {
     nativeOwned: boolean;
+    isCountIn?: boolean;
     requestedAtContextSeconds: number | null;
     rolledAtContextSeconds: number | null;
     rollLeadBeats: number | null;
@@ -331,6 +332,15 @@ function placeAndCommitOwnedTake(
         notifyUser(prepared.warning, 'warning');
         discardRecording(recClip.id);
         return;
+    }
+
+    const expectedStartSeconds = secondsBetweenBeats(tempoChanges, 0, recClip.startBeat, defaultTempo);
+    if (
+        transportHold.isCountIn &&
+        (prepared.startBeat > recClip.startBeat + 0.001 ||
+            (rollLeadBeats === 0 && rawOriginSeconds - expectedStartSeconds > 0.01))
+    ) {
+        notifyUser('Audio input opened late — the take starts where audio capture began.', 'warning');
     }
 
     commitPreparedManualTake({
