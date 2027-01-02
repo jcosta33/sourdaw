@@ -39,6 +39,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     clearReportedLatency: vi.fn(),
     createRuntimeGraphTopologyFingerprint: vi.fn(),
     decodeAudioFile: vi.fn(),
+    decodeAudioFileBuffer: vi.fn(),
     ensureBusStrip: vi.fn(),
     garbageCollectCachedAudioBuffersByAge: vi.fn(),
     garbageCollectCachedAudioBuffersBySize: vi.fn(),
@@ -302,7 +303,7 @@ describe('SamplesTab', () => {
         renderSamplesTab();
 
         expect(screen.getByText('2 samples')).toBeInTheDocument();
-        expect(screen.getByText('Drop audio files here, or use Import.')).toBeInTheDocument();
+        expect(screen.getByText(/Stored on this browser profile/)).toBeInTheDocument();
     });
 
     it('says once that there are no samples, with no box, icon or repeated instruction', () => {
@@ -313,7 +314,7 @@ describe('SamplesTab', () => {
         expect(sentence.tagName).toBe('P');
         expect(sentence.querySelector('svg')).toBeNull();
         expect(sentence.parentElement?.querySelector('svg, .daw-empty-state-surface')).toBeNull();
-        expect(screen.getByText('Drop audio files here, or use Import.')).toBeInTheDocument();
+        expect(screen.getByText(/Stored on this browser profile/)).toBeInTheDocument();
         expect(screen.queryByText(/drag audio files/i)).not.toBeInTheDocument();
     });
 

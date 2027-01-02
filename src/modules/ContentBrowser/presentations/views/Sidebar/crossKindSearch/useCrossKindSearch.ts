@@ -29,7 +29,8 @@ import { readSampleOutline, type SampleOutline } from '#/utils/sampleOutline';
 import { addBrowserSample } from '../../../../useCases/addBrowserSample';
 import { executePresetLoad } from '../../../../useCases/executePresetLoad';
 import { type SampleItem } from '../../../components/Sidebar/sidebarConstants';
-import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
+import { previewImportedSample } from '../../../hooks/previewImportedSample';
+import { type PreviewHandle, type usePreviewAudio } from '../../../hooks/usePreviewAudio';
 import { addDeviceThroughAction } from '../effectsTabHelpers';
 import {
     type InstrumentPresetActions,
@@ -48,7 +49,7 @@ import {
 } from './buildSearchSections';
 
 export type CrossKindPreviewHandle = PreviewHandle & {
-    library?: { auditioned: SampleOutline | null };
+    library?: { auditioned: SampleOutline | null; begin?: ReturnType<typeof usePreviewAudio>['library']['begin'] };
 };
 
 type LibraryRoot = LibraryState['roots'][number];
@@ -249,7 +250,10 @@ async function startLibrarySamplePreview({
     }
 }
 
-function playUserSamplePreview(sample: SampleItem, preview: PreviewHandle): void {
+function playUserSamplePreview(sample: SampleItem, preview: CrossKindPreviewHandle): void {
+    if (previewImportedSample(sample.id, sample.name, preview)) {
+        return;
+    }
     let buffer: AudioBuffer | null | undefined;
     if (sample.audioBufferId) {
         buffer = getCachedAudioBuffer({ bufferId: sample.audioBufferId });
@@ -398,7 +402,7 @@ function toggleSearchSamplePreview({
 }: {
     item: SampleSearchItem;
     roots: readonly LibraryRoot[];
-    preview: PreviewHandle;
+    preview: CrossKindPreviewHandle;
     isCurrent: () => boolean;
 }): void {
     if (preview.playingId === item.sample.id) {

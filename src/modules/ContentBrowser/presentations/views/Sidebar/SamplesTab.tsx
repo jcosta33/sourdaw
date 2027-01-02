@@ -1,6 +1,6 @@
 import { type DragEvent, type ReactElement } from 'react';
 
-import { Star } from 'lucide-react';
+import { Star, Trash2 } from 'lucide-react';
 
 import {
     BROWSER_ROW_EDGE_CLASS_NAME,
@@ -21,27 +21,34 @@ import { EmptyState } from '../../components/Sidebar/EmptyState';
 import { PreviewButton } from '../../components/Sidebar/PreviewButton';
 import { RouteGroup } from '../../components/Sidebar/RouteGroup';
 import { type SampleItem } from '../../components/Sidebar/sidebarConstants';
-import { type PreviewHandle } from '../../hooks/usePreviewAudio';
+import { previewImportedSample } from '../../hooks/previewImportedSample';
+import { type PreviewHandle, type usePreviewAudio } from '../../hooks/usePreviewAudio';
 
 type SamplesTabProps = {
     samples: SampleItem[];
     favorites: Set<string>;
     onToggleFavorite: (id: string) => void;
     onImport: () => void;
-    preview: PreviewHandle;
+    preview: PreviewHandle & { library?: ReturnType<typeof usePreviewAudio>['library'] };
+    onRemove?: (sample: SampleItem) => void;
+    status?: 'loading' | 'ready' | 'failed';
 };
 
 type SampleRowProps = {
     sample: SampleItem;
     isFavorite: boolean;
     onToggleFavorite: (id: string) => void;
-    preview: PreviewHandle;
+    preview: SamplesTabProps['preview'];
+    onRemove?: (sample: SampleItem) => void;
 };
 
 /** The category every imported sample gets; alone, it needs no heading. */
 const DEFAULT_IMPORT_CATEGORY = 'Imported';
 
-const playSamplePreview = (sample: SampleItem, preview: PreviewHandle): void => {
+const playSamplePreview = (sample: SampleItem, preview: SamplesTabProps['preview']): void => {
+    if (previewImportedSample(sample.id, sample.name, preview)) {
+        return;
+    }
     const buffer = sample.audioBufferId ? getCachedAudioBuffer({ bufferId: sample.audioBufferId }) : undefined;
     if (buffer) {
         preview.play(sample.id, buffer);
@@ -62,7 +69,7 @@ const writeSampleDragData = (event: DragEvent<HTMLDivElement>, sample: SampleIte
     event.dataTransfer.effectAllowed = 'copy';
 };
 
-const SampleRow = ({ sample, isFavorite, onToggleFavorite, preview }: SampleRowProps): ReactElement => (
+const SampleRow = ({ sample, isFavorite, onToggleFavorite, preview, onRemove }: SampleRowProps): ReactElement => (
     <div
         draggable
         className={cn('group', BROWSER_ROW_EDGE_CLASS_NAME, BROWSER_ROW_HOVER_CLASS_NAME, FORCED_EDGE_CLASS_NAME)}
@@ -120,6 +127,18 @@ const SampleRow = ({ sample, isFavorite, onToggleFavorite, preview }: SampleRowP
                     )}
                 />
             </Button>
+            {onRemove ? (
+                <Button
+                    variant="bare"
+                    size="bare"
+                    type="button"
+                    aria-label={`Remove ${sample.name} from Imported`}
+                    onClick={() => onRemove(sample)}
+                    className="size-4 shrink-0"
+                >
+                    <Trash2 className="size-3" />
+                </Button>
+            ) : null}
             <span className="shrink-0 font-sans tabular-nums text-[11px] text-text-tertiary">{sample.duration}</span>
         </Row>
     </div>
@@ -131,6 +150,8 @@ export const SamplesTab = ({
     onToggleFavorite,
     onImport,
     preview,
+    onRemove,
+    status = 'ready',
 }: SamplesTabProps): ReactElement => {
     const categories = [...new Set(samples.map((state) => state.category))];
     const onlyDefaultCategory = categories.length === 1 && categories[0] === DEFAULT_IMPORT_CATEGORY;
@@ -145,6 +166,7 @@ export const SamplesTab = ({
                     isFavorite={favorites.has(sample.id)}
                     onToggleFavorite={onToggleFavorite}
                     preview={preview}
+                    onRemove={onRemove}
                 />
             ));
 
@@ -158,12 +180,16 @@ export const SamplesTab = ({
                         {samples.length} {samples.length === 1 ? 'sample' : 'samples'}
                     </span>
                 ) : null}
-                <LatchButton size="sm" className="h-7 gap-1" onClick={onImport}>
+                <LatchButton size="sm" className="h-7 gap-1" onClick={onImport} disabled={status !== 'ready'}>
                     Import
                 </LatchButton>
             </Row>
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-                {samples.length === 0 ? <EmptyState message="No samples yet" /> : null}
+                {status === 'loading' ? <EmptyState message="Loading imported samples…" /> : null}
+                {status === 'failed' ? (
+                    <EmptyState message="Could not read imported samples. Reload to try again." />
+                ) : null}
+                {status === 'ready' && samples.length === 0 ? <EmptyState message="No samples yet" /> : null}
                 {categories.map((category) => {
                     const rows = renderCategoryRows(category);
                     if (onlyDefaultCategory) {
@@ -176,7 +202,9 @@ export const SamplesTab = ({
                     );
                 })}
             </div>
-            <p className="px-1 pt-1 text-[11px] text-muted-foreground">Drop audio files here, or use Import.</p>
+            <p className="px-1 pt-1 text-[11px] text-muted-foreground">
+                Stored on this browser profile; clearing local data removes these copies. Drop audio files here, or use Import.
+            </p>
         </Stack>
     );
 };

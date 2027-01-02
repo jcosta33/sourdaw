@@ -13,3 +13,5 @@ export { seedFactoryLibrary } from './seedFactoryLibrary';
 export { ensureFactorySampleBuffer } from './ensureFactorySampleBuffer';
 export { searchAgentCatalog } from './searchAgentCatalog';
 export { resolveAgentCatalogCandidate } from './resolveAgentCatalogCandidate';
+export { importedSampleLibrary } from './importedSampleLibrary';
+export { isImportedSampleId } from './isImportedSampleId';

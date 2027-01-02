@@ -66,10 +66,11 @@ beforeEach(() => {
     fillCommandRegisteredPorts();
 });
 
-const filesystem = vi.hoisted(() => ({ read: vi.fn() }));
+const filesystem = vi.hoisted(() => ({ read: vi.fn(), readImported: vi.fn() }));
 vi.mock('#/modules/SampleLibrary/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/SampleLibrary/useCases')>()),
     resolveDroppedSampleFile: filesystem.read,
+    importedSampleLibrary: () => ({ read: filesystem.readImported }),
 }));
 
 const factoryRender = vi.hoisted(() => vi.fn());
@@ -318,6 +319,7 @@ describe('imported sample placement after real cache eviction', () => {
         batchAdmission.actions = [];
         factoryRender.mockReset();
         filesystem.read.mockReset();
+        filesystem.readImported.mockReset();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('library sample residency');
         removeCrdtDoc('root');
@@ -470,6 +472,56 @@ describe('imported sample placement after real cache eviction', () => {
             expect(audioBufferCache.has(BUFFER_ID)).toBe(false);
         }
     );
+
+    it('holds decoded imported PCM through staging and releases it after Undo', async () => {
+        const original = originalPcm();
+        const bytes = await audioBufferToWav(original, 32);
+        filesystem.readImported.mockResolvedValue(new NodeFile([bytes], 'Imported.wav', { type: 'audio/wav' }));
+        const context = getAudioContext();
+        const previousDecode = context.decodeAudioData;
+        context.decodeAudioData = vi.fn().mockResolvedValue(original);
+        const cacheWrites = vi.spyOn(audioBufferCache, 'set');
+        const entered = deferred<void>();
+        const continueStaging = deferred<void>();
+        setClipAudioAssetStager(async (buffer, name) => {
+            entered.resolve();
+            await continueStaging.promise;
+            return stageAudioBufferAsset(buffer, name);
+        });
+        const placement = placeLibrarySample({
+            sample: { id: 'imported:123', name: NAME },
+            placement: { trackId: 'target', startBeat: 8 },
+            authority: { isCurrent: () => true },
+            origin: 'browser-add',
+            readTempo: () => 120,
+        });
+        let decodedId: string | undefined;
+        try {
+            await Promise.race([
+                entered.promise,
+                placement.then(() => { throw new Error('Imported placement ended before staging'); }),
+            ]);
+            decodedId = cacheWrites.mock.calls.find((call) => call[1] === original)?.[0];
+            if (!decodedId) {
+                throw new Error('Expected decoded cache identity');
+            }
+            evictUnprotected();
+            expectOriginalPcm(original, decodedId);
+        } finally {
+            continueStaging.resolve();
+            await placement;
+            context.decodeAudioData = previousDecode;
+            cacheWrites.mockRestore();
+            setClipAudioAssetStager(stageAudioBufferAsset);
+        }
+        if (!decodedId) {
+            throw new Error('Expected decoded cache identity');
+        }
+        expect(projectedTracks()[0]!.clips[0]?.audioBufferId).toBe(decodedId);
+        await undo({ stepOverConflicts: false });
+        evictUnprotected();
+        expect(audioBufferCache.has(decodedId)).toBe(false);
+    });
 
     it('protects a newly decoded library file before staging and releases its hold after Undo', async () => {
         const original = originalPcm();

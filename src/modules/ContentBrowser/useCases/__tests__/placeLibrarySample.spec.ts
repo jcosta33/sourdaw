@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
     stageLocalAsset: vi.fn(),
     releaseStagedAsset: vi.fn(),
     promoteStagedAsset: vi.fn(),
+    readImported: vi.fn(),
 }));
 
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
@@ -44,6 +45,7 @@ vi.mock('#/modules/SampleLibrary/useCases', async (importOriginal) => ({
     ensureFactorySampleBuffer: mocks.ensureFactorySampleBuffer,
     resolveDroppedSampleFile: mocks.resolveDroppedSampleFile,
     rememberLibraryAssetMapping: mocks.rememberLibraryAssetMapping,
+    importedSampleLibrary: () => ({ read: mocks.readImported }),
 }));
 
 vi.mock('#/modules/Collaboration/useCases', async (importOriginal) => ({
@@ -134,6 +136,23 @@ describe('placeLibrarySample', () => {
             isCurrent: authority.isCurrent,
         });
         expect(mocks.releaseAudio).toHaveBeenCalledTimes(1);
+    });
+
+    it('places a persisted imported source under a fresh decoded buffer and releases it on refusal', async () => {
+        const file = new File(['source'], 'kick.wav', { type: 'audio/wav' });
+        const buffer = bufferOf(2);
+        mocks.readImported.mockResolvedValue(file);
+        mocks.decodeAudioFile.mockResolvedValue({ id: 'decoded', buffer });
+        mocks.getCachedAudioBuffer.mockReturnValue(buffer);
+        vi.mocked(executeAppActionBatch).mockResolvedValue({ status: 'cancelled', reason: 'refused', actions: [] });
+
+        await place({ id: 'imported:123', name: 'Kick' }, 't1');
+
+        expect(mocks.readImported).toHaveBeenCalledWith('imported:123');
+        expect(mocks.decodeAudioFile).toHaveBeenCalledWith(file, expect.anything(), expect.anything());
+        expect(mocks.stageClipAudioAsset).toHaveBeenCalledWith(buffer, 'Kick');
+        expect(clipPayload()).toEqual(expect.objectContaining({ audioBufferId: 'decoded' }));
+        expect(mocks.discardDecodedAudioFileIfCurrent).toHaveBeenCalledWith('decoded', buffer);
     });
 
     it('refuses commit admission when preflight replaces the exact cached PCM', async () => {
