@@ -11426,9 +11426,6 @@
         }
     },
     "src/modules/MIDI/useCases/webMidiInput/resolveRecordingPlacement.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
             "count": 1
         }
