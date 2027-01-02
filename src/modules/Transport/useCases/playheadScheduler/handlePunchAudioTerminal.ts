@@ -146,6 +146,52 @@ function resolvePunchedStartBeat(input: {
     return audioStartBeat;
 }
 
+function dispatchPunchedAudioCommit(input: {
+    recordedClip: RecordingClip & { audioBufferId: string };
+    captureEvidence: {
+        provisionalStartBeat: number;
+        sourceContextOriginSeconds: number;
+        mediaOriginSeconds: number;
+        sourceDurationSeconds: number;
+    };
+    bufferId: string;
+    endBeat: number;
+    durationSeconds: number;
+    ownsCapture: () => boolean;
+    takeHold?: ReturnType<typeof openCachedAudioBufferHold>;
+    partial?: PartialInfo;
+}): void {
+    const {
+        recordedClip,
+        captureEvidence,
+        bufferId,
+        endBeat,
+        durationSeconds,
+        ownsCapture,
+        takeHold,
+        partial,
+    } = input;
+    if (partial) {
+        const commitPromise = commitPartialPunchedTake({
+            recordedClip,
+            captureEvidence,
+            bufferId,
+            reason: partial.reason,
+            endBeat,
+            durationSeconds,
+            ownsCapture,
+            finalizeTempFile: partial.finalizeTempFile,
+        });
+        recordingLifecycle.trackCommit(takeHold ? commitPromise.finally(takeHold.release) : commitPromise);
+        return;
+    }
+    recordingLifecycle.trackCommit(
+        commitRecording(recordedClip, captureEvidence, { shouldExecute: ownsCapture }).catch((error: unknown) => {
+            handlePunchedCommitFailure(error, recordedClip.id, ownsCapture);
+        })
+    );
+}
+
 function finalizePunchedAudioClip(input: {
     changes: readonly TempoChange[];
     tempo: number;
@@ -213,29 +259,16 @@ function finalizePunchedAudioClip(input: {
         sourceContextOriginSeconds: sampleZeroContextSeconds - admission.latencySeconds,
         mediaOriginSeconds,
     };
-    if (partial) {
-        const commitPromise = commitPartialPunchedTake({
-            recordedClip,
-            captureEvidence: { ...capture, sourceDurationSeconds: buffer.duration },
-            bufferId,
-            reason: partial.reason,
-            endBeat,
-            durationSeconds: buffer.duration,
-            ownsCapture,
-            finalizeTempFile: partial.finalizeTempFile,
-        });
-        recordingLifecycle.trackCommit(takeHold ? commitPromise.finally(takeHold.release) : commitPromise);
-        return;
-    }
-    recordingLifecycle.trackCommit(
-        commitRecording(
-            recordedClip,
-            { ...capture, sourceDurationSeconds: buffer.duration },
-            { shouldExecute: ownsCapture }
-        ).catch((error: unknown) => {
-            handlePunchedCommitFailure(error, recordedClip.id, ownsCapture);
-        })
-    );
+    dispatchPunchedAudioCommit({
+        recordedClip,
+        captureEvidence: { ...capture, sourceDurationSeconds: buffer.duration },
+        bufferId,
+        endBeat,
+        durationSeconds: buffer.duration,
+        ownsCapture,
+        takeHold,
+        partial,
+    });
 }
 
 function preserveMissingClipPartial(
