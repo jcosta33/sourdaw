@@ -43,8 +43,9 @@ Organized by what a device does, not by its name.
 
 **Pitch** — [Knead](./devices/19-knead.md) (clip pitch correction)
 
-**Not yet documented:** built-in devices such as Grand Boule (physical-modeling piano) and
-Transient Shaper (dynamics effect) have no pages yet.
+**Piano** — [Grand Boule](./devices/21-grand-boule.md) (physical-modeling piano)
+
+**Not yet documented:** built-in devices such as Transient Shaper (dynamics effect) have no pages yet.
 
 ## Conventions used in this manual
 
