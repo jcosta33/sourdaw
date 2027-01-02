@@ -30,11 +30,22 @@ describe('OnlineSampleBrowser — source links', () => {
         expect(links.length).toBeGreaterThan(6);
     });
 
-    it('warns that item terms vary without claiming a license', () => {
+    it('warns that item terms vary', () => {
         render(<OnlineSampleBrowser preview={makePreview()} />);
         expect(screen.getByText(/Terms vary by item; verify the selected file before use/i)).toBeInTheDocument();
-        expect(screen.queryByText('CC0')).not.toBeInTheDocument();
         expect(screen.queryByText(/commercially usable/i)).not.toBeInTheDocument();
+    });
+
+    it('shows source-specific summaries and separate dated source links', () => {
+        render(<OnlineSampleBrowser preview={makePreview()} />);
+
+        expect(screen.getByText('LMMS lists CC0; check each sample')).toBeVisible();
+        const source = screen.getByRole('link', { name: 'Source terms for LMMS Drum Samples, checked January 1, 2027' });
+        expect(source).toHaveAttribute('href', 'https://github.com/LMMS/assets#readme');
+        expect(source).toHaveAttribute('target', '_blank');
+        expect(source).toHaveAttribute('rel', 'noopener noreferrer');
+        expect(screen.getByText('Check each instrument’s SFZ license')).toBeVisible();
+        expect(screen.getAllByText('Linked collection unavailable; terms unclear')).toHaveLength(2);
     });
 
     it('renders the intro paragraph', () => {
