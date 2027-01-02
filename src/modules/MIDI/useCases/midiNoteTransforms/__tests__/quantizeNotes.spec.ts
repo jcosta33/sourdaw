@@ -155,7 +155,7 @@ describe('quantizeNotes', () => {
             pitchBendByClipId: {},
         });
 
-        quantizeNotes('clip1', 0.25);
+        quantizeNotes('clip1', 1);
 
         expect(midiStore.value?.notesByClipId.clip1?.[0]?.startBeat).toBeCloseTo(-3.37, 10);
     });

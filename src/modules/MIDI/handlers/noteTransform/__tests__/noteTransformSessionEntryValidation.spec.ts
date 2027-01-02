@@ -422,6 +422,11 @@ describe('quantizeNotes song grid origin (#11425)', () => {
         restorePair(nonFinite).inverse.noteTransformReplayGuard!.expectedGridOriginBeat = Number.NaN;
         restorePair(nonFinite).redo.noteTransformReplayGuard!.expectedGridOriginBeat = Number.NaN;
         expect(validateWith(handleQuantizeNotes, nonFinite)).toBe(false);
+
+        const infinite = cloneEntry(entry);
+        restorePair(infinite).inverse.noteTransformReplayGuard!.expectedGridOriginBeat = Number.POSITIVE_INFINITY;
+        restorePair(infinite).redo.noteTransformReplayGuard!.expectedGridOriginBeat = Number.POSITIVE_INFINITY;
+        expect(validateWith(handleQuantizeNotes, infinite)).toBe(false);
     });
 });
 

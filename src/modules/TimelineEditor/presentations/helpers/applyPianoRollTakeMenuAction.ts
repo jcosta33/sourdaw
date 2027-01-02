@@ -257,10 +257,13 @@ export async function transformPianoRollTakeNotes(
         actions.push(rowAction(owner, editedSourceRow(owner, output)));
     }
     const baseRows = uniqueBaseRows(projection, selectedNoteIds);
-    const resolvedBaseTransform =
-        transform.kind === 'quantize'
-            ? { ...transform, gridOriginBeat: resolveClipSongGridOriginForTracks(clipId, trackStore.value?.tracks ?? []) }
-            : transform;
+    let resolvedBaseTransform = transform;
+    if (transform.kind === 'quantize') {
+        resolvedBaseTransform = {
+            ...transform,
+            gridOriginBeat: resolveClipSongGridOriginForTracks(clipId, trackStore.value?.tracks ?? []),
+        };
+    }
     const transformedBase = projectMidiNoteMenuTransform(baseRows, resolvedBaseTransform);
     for (const [index, row] of baseRows.entries()) {
         const output = transformedBase[index];

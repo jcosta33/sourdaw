@@ -24,7 +24,7 @@ import { midiFxNotesProjectionByActionType, noNotesProjection } from './midiFxNo
 import { projectArpeggiateNotes } from './projectArpeggiateNotes';
 import { projectMidiNoteWrite } from './projectMidiNoteWrite';
 import { projectShortMidiOverlapRemoval } from './projectShortMidiOverlapRemoval';
-import { resolveMidiClipSongGridOriginForBatch } from './resolveMidiClipSongGridOrigin';
+import { resolveMidiClipSongGridOrigin } from './resolveMidiClipSongGridOrigin';
 import { sessionLauncherNotesProjectionByActionType } from './sessionLauncherNotesProjectionByActionType';
 import { yeastNotesProjectionByActionType } from './yeastNotesProjectionByActionType';
 
@@ -104,7 +104,7 @@ function projectQuantizeNotes(
         strength: action.payload.strength,
         swing: action.payload.swing,
         noteIds: action.payload.noteIds,
-        gridOriginBeat: resolveMidiClipSongGridOriginForBatch(action.payload.clipId, context),
+        gridOriginBeat: resolveMidiClipSongGridOrigin(action.payload.clipId, context),
     });
 }
 

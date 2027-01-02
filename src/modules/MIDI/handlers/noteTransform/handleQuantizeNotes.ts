@@ -4,7 +4,7 @@ import { type AppAction, type HandlerNoopContext, type HandlerValidationContext 
 import { type MidiNote } from '../../models/MidiNote';
 import { quantizeMidiNotes } from '../../transformers/quantizeMidiNotes';
 import { quantizeNotes } from '../../useCases/midiNoteTransforms/quantizeNotes';
-import { resolveMidiClipSongGridOriginForBatch } from '../../useCases/midiNoteTransforms/resolveMidiClipSongGridOrigin';
+import { resolveMidiClipSongGridOrigin } from '../../useCases/midiNoteTransforms/resolveMidiClipSongGridOrigin';
 import { getWritableMidiClipReplayGuardForBatch } from '../getWritableMidiClipReplayGuard';
 
 import { isMidiNoteTransformSessionEntry } from './isMidiNoteTransformSessionEntry';
@@ -54,7 +54,7 @@ function findQuantizeNotesRefusal(action: QuantizeNotesAction, context?: Handler
 function prepareQuantizeNotes(action: QuantizeNotesAction, context?: HandlerValidationContext | HandlerNoopContext) {
     const label =
         action.payload.noteIds && action.payload.noteIds.length > 0 ? 'Quantize selected notes' : 'Quantize notes';
-    const gridOriginBeat = resolveMidiClipSongGridOriginForBatch(action.payload.clipId, context);
+    const gridOriginBeat = resolveMidiClipSongGridOrigin(action.payload.clipId, context);
     return prepareMidiNoteTransformUndo({
         context,
         clipId: action.payload.clipId,
@@ -99,10 +99,10 @@ export const handleQuantizeNotes = createHandler<'quantizeNotes'>({
         if (action.type !== 'quantizeNotes') {
             return false;
         }
-        const gridOriginBeat =
-            entry.inverseAction?.type === 'restoreMidiClipNotes'
-                ? (entry.inverseAction.payload.noteTransformReplayGuard?.expectedGridOriginBeat ?? 0)
-                : 0;
+        let gridOriginBeat = 0;
+        if (entry.inverseAction?.type === 'restoreMidiClipNotes') {
+            gridOriginBeat = entry.inverseAction.payload.noteTransformReplayGuard?.expectedGridOriginBeat ?? 0;
+        }
         return isMidiNoteTransformSessionEntry({
             entry,
             clipId: action.payload.clipId,
