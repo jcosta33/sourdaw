@@ -47,13 +47,89 @@ pub(crate) struct OutputTiming {
     pub presentation_end: Option<PresentationTime>,
 }
 
+/// Inclusive buffer-size range and step advertised by an audio device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BufferSizeRange {
+    pub min_frames: usize,
+    pub max_frames: usize,
+    pub step_frames: usize,
+}
+
+impl BufferSizeRange {
+    pub const fn new(min_frames: usize, max_frames: usize, step_frames: usize) -> Option<Self> {
+        if min_frames == 0 || max_frames == 0 || min_frames > max_frames {
+            return None;
+        }
+        let step_frames = if step_frames == 0 { 1 } else { step_frames };
+        Some(Self {
+            min_frames,
+            max_frames,
+            step_frames,
+        })
+    }
+
+    pub const fn clamp_request(
+        &self,
+        requested_frames: usize,
+        ceiling_frames: usize,
+    ) -> Option<usize> {
+        if requested_frames == 0 || ceiling_frames == 0 {
+            return None;
+        }
+        let step = if self.step_frames == 0 {
+            1
+        } else {
+            self.step_frames
+        };
+        let effective_max = if self.max_frames < ceiling_frames {
+            self.max_frames
+        } else {
+            ceiling_frames
+        };
+        let Some(aligned_min) = self.min_frames.div_ceil(step).checked_mul(step) else {
+            return None;
+        };
+        if aligned_min > effective_max {
+            return None;
+        }
+        let capped = if requested_frames < effective_max {
+            requested_frames
+        } else {
+            effective_max
+        };
+        let snapped_down = effective_max - (effective_max % step);
+        let Some(aligned) = capped.div_ceil(step).checked_mul(step) else {
+            return Some(if snapped_down >= aligned_min {
+                snapped_down
+            } else {
+                effective_max
+            });
+        };
+        let floored = if aligned > aligned_min {
+            aligned
+        } else {
+            aligned_min
+        };
+        if floored <= effective_max {
+            Some(floored)
+        } else if snapped_down >= aligned_min {
+            Some(snapped_down)
+        } else {
+            Some(effective_max)
+        }
+    }
+}
+
 /// What the caller asks of the platform when opening the default output.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct DeviceOpenRequest {
     /// Skip period negotiation and take the device or engine default —
     /// the retry lever `EngineHandle::new` pulls when a negotiated
     /// period may have been the sole reason a build failed.
     pub force_default_period: bool,
+    /// Optional user-preferred period in frames; `None` keeps the backend's
+    /// default negotiation policy.
+    pub requested_buffer_frames: Option<usize>,
     /// Claim the endpoint exclusively (WASAPI Exclusive). An explicit
     /// user opt-in, never a default: a refused claim degrades observably
     /// to the shared path, and a backend without an exclusive mode opens
@@ -67,6 +143,8 @@ pub(crate) struct DeviceOpenRequest {
 pub(crate) struct NegotiatedOutput {
     pub sample_rate: f32,
     pub channels: usize,
+    pub granted_buffer_frames: Option<usize>,
+    pub supported_buffer_size_range: Option<BufferSizeRange>,
 }
 
 /// The engine's render callback: fill `data` — interleaved f32, whose

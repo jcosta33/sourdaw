@@ -81,7 +81,25 @@ pub(crate) fn engine_handle_fixture(
         retrospective: crate::retrospective::retrospective_capture().0,
         master_pcm_left_rx,
         master_pcm_right_rx,
+        requested_buffer_frames: None,
+        negotiated_buffer_frames: None,
+        supported_buffer_size_range: None,
+        active_project_take: None,
     })
+}
+
+#[cfg(any(test, feature = "command-capture-fixture"))]
+impl EngineHandle {
+    pub fn set_negotiated_buffer_for_test(
+        &mut self,
+        requested: Option<usize>,
+        negotiated: Option<usize>,
+        supported: Option<crate::BufferSizeRange>,
+    ) {
+        self.requested_buffer_frames = requested;
+        self.negotiated_buffer_frames = negotiated;
+        self.supported_buffer_size_range = supported;
+    }
 }
 
 /// A command-capture handle, the consumer its commands land in, and the

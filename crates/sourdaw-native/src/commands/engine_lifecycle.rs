@@ -164,6 +164,26 @@ pub async fn retire_native_engine(
             } => (handle, engine_owned_plugins, crumbs_work),
         };
 
+    let retired_instance_ids = finish_retired_engine_drain(
+        state,
+        crumbs,
+        windows_host,
+        retired_engine,
+        engine_owned_plugins,
+        crumbs_work,
+    );
+
+    RetireNativeEngineResult::of(RetireOutcome::Retired, retired_instance_ids)
+}
+
+fn finish_retired_engine_drain(
+    state: &AppState,
+    crumbs: &CrumbsState,
+    windows_host: &dyn PluginWindowHost,
+    retired_engine: Box<EngineHandle>,
+    engine_owned_plugins: Vec<(String, EnginePluginInstanceData)>,
+    crumbs_work: Vec<crumbs::DrainedCrumbsWork>,
+) -> Vec<String> {
     let crumbs_work = crumbs::finish_detached_crumbs(crumbs_work, crumbs);
     let retired_instance_ids =
         retire_engine_owned_plugins(state, engine_owned_plugins, Some(windows_host));
@@ -177,7 +197,183 @@ pub async fn retire_native_engine(
     // next one, exactly as `sweep_retired_engine_plugins` intends.
     state.sweep_retired_engine_plugins(windows_host);
 
-    RetireNativeEngineResult::of(RetireOutcome::Retired, retired_instance_ids)
+    retired_instance_ids
+}
+
+/// Live audio buffer configuration, granted period, and device-supported bounds.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioBufferStatus {
+    pub running: bool,
+    pub requested_buffer_frames: Option<u64>,
+    pub granted_buffer_frames: Option<u64>,
+    pub supported_min_buffer_frames: Option<u64>,
+    pub supported_max_buffer_frames: Option<u64>,
+    pub supported_step_buffer_frames: Option<u64>,
+    pub sample_rate: f32,
+}
+
+/// Read the current engine's negotiated buffer status and user preference.
+pub fn get_audio_buffer_status(state: &AppState) -> AudioBufferStatus {
+    let preferred = *locked_or_poisoned(&state.preferred_buffer_frames);
+    let engine_guard = locked_or_poisoned(&state.engine);
+    match engine_guard.as_ref() {
+        Some(engine) => {
+            let range = engine.supported_buffer_size_range();
+            AudioBufferStatus {
+                running: engine.is_rendering(),
+                requested_buffer_frames: engine.requested_buffer_frames().map(|n| n as u64),
+                granted_buffer_frames: engine.granted_buffer_frames().map(|n| n as u64),
+                supported_min_buffer_frames: range.map(|r| r.min_frames as u64),
+                supported_max_buffer_frames: range.map(|r| r.max_frames as u64),
+                supported_step_buffer_frames: range.map(|r| r.step_frames as u64),
+                sample_rate: engine.sample_rate(),
+            }
+        }
+        None => AudioBufferStatus {
+            running: false,
+            requested_buffer_frames: preferred.map(|n| n as u64),
+            ..AudioBufferStatus::default()
+        },
+    }
+}
+
+/// Outcome of requesting a preferred audio buffer size change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReconfigureBufferOutcome {
+    Applied,
+    Unchanged,
+    RefusedWhileRecording,
+    InvalidBufferSize,
+}
+
+/// Reply returned by `set_preferred_buffer_frames`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReconfigureBufferResult {
+    pub outcome: ReconfigureBufferOutcome,
+    pub requested_buffer_frames: Option<u64>,
+    pub retired_instance_ids: Vec<String>,
+}
+
+impl ReconfigureBufferResult {
+    fn of(
+        outcome: ReconfigureBufferOutcome,
+        requested_buffer_frames: Option<usize>,
+        retired_instance_ids: Vec<String>,
+    ) -> Self {
+        Self {
+            outcome,
+            requested_buffer_frames: requested_buffer_frames.map(|n| n as u64),
+            retired_instance_ids,
+        }
+    }
+}
+
+enum BufferReconfigureDrain {
+    Drained {
+        handle: Box<EngineHandle>,
+        engine_owned_plugins: Vec<(String, EnginePluginInstanceData)>,
+        crumbs_work: Vec<crumbs::DrainedCrumbsWork>,
+    },
+    AppliedStopped,
+    NothingToRetire(ReconfigureBufferOutcome),
+}
+
+async fn drain_for_buffer_reconfigure(
+    requested_buffer_frames: Option<usize>,
+    state: &AppState,
+    crumbs: &CrumbsState,
+) -> BufferReconfigureDrain {
+    let _runtime_guard = hold_plugin_runtime_gate().await;
+    let mut registry = locked_or_poisoned(&state.graph);
+
+    if crumbs::has_active_recording(crumbs) {
+        return BufferReconfigureDrain::NothingToRetire(
+            ReconfigureBufferOutcome::RefusedWhileRecording,
+        );
+    }
+
+    let handle = {
+        let mut slot = locked_or_poisoned(&state.engine);
+        if slot.as_ref().is_some_and(|engine| engine.has_active_recording()) {
+            return BufferReconfigureDrain::NothingToRetire(
+                ReconfigureBufferOutcome::RefusedWhileRecording,
+            );
+        }
+        let mut preferred = locked_or_poisoned(&state.preferred_buffer_frames);
+        if *preferred == requested_buffer_frames {
+            return BufferReconfigureDrain::NothingToRetire(ReconfigureBufferOutcome::Unchanged);
+        }
+        *preferred = requested_buffer_frames;
+        let Some(handle) = slot.take() else {
+            return BufferReconfigureDrain::AppliedStopped;
+        };
+        handle.clear_render_recovery_observer();
+        handle
+    };
+
+    crate::host::dormant_attach_wake::clear_owed_hold(
+        crate::host::dormant_attach_wake::AttachHold::RenderStall,
+    );
+
+    let engine_owned_plugins = take_engine_owned_plugins(state);
+    let crumbs_work = crumbs::detach_from_retired_engine(crumbs);
+    registry.reset_for_engine_restart();
+
+    BufferReconfigureDrain::Drained {
+        handle: Box::new(handle),
+        engine_owned_plugins,
+        crumbs_work,
+    }
+}
+
+/// Update the preferred output buffer size, retiring any running non-recording
+/// engine so the next graph batch boots with the new negotiation request.
+pub async fn set_preferred_buffer_frames(
+    requested_buffer_frames: Option<usize>,
+    state: &AppState,
+    crumbs: &CrumbsState,
+    windows_host: &dyn PluginWindowHost,
+) -> ReconfigureBufferResult {
+    if requested_buffer_frames == Some(0) {
+        return ReconfigureBufferResult::of(
+            ReconfigureBufferOutcome::InvalidBufferSize,
+            requested_buffer_frames,
+            Vec::new(),
+        );
+    }
+
+    match drain_for_buffer_reconfigure(requested_buffer_frames, state, crumbs).await {
+        BufferReconfigureDrain::NothingToRetire(outcome) => {
+            ReconfigureBufferResult::of(outcome, requested_buffer_frames, Vec::new())
+        }
+        BufferReconfigureDrain::AppliedStopped => ReconfigureBufferResult::of(
+            ReconfigureBufferOutcome::Applied,
+            requested_buffer_frames,
+            Vec::new(),
+        ),
+        BufferReconfigureDrain::Drained {
+            handle,
+            engine_owned_plugins,
+            crumbs_work,
+        } => {
+            let retired_instance_ids = finish_retired_engine_drain(
+                state,
+                crumbs,
+                windows_host,
+                handle,
+                engine_owned_plugins,
+                crumbs_work,
+            );
+            ReconfigureBufferResult::of(
+                ReconfigureBufferOutcome::Applied,
+                requested_buffer_frames,
+                retired_instance_ids,
+            )
+        }
+    }
 }
 
 /// What the guarded section handed back: the drained handle and the records it

@@ -10,10 +10,10 @@
 //! nothing here may name a `windows`-crate type.
 
 use super::super::{
-    CaptureFn, InputBackend, InputOpenRefusal, InputOpenRequest, NegotiatedInput, OpenInput,
-    StreamErrorFn,
+    BufferSizeRange, CaptureFn, InputBackend, InputOpenRefusal, InputOpenRequest, NegotiatedInput,
+    OpenInput, StreamErrorFn,
 };
-use crate::audio_thread::PREFERRED_BUFFER_FRAMES;
+use crate::audio_thread::{MAX_CALLBACK_FRAMES, PREFERRED_BUFFER_FRAMES};
 use crate::engine_events::StreamErrorKind;
 
 // AUDCLNT_E_* facility codes:
@@ -90,21 +90,53 @@ pub(crate) struct SharedEnginePeriods {
 /// falls back to the driver's own default period rather than asking for
 /// something the range says is impossible.
 pub(crate) fn negotiated_shared_period(periods: &SharedEnginePeriods) -> u32 {
+    negotiated_shared_period_for(periods, None)
+}
+
+pub(crate) fn negotiated_shared_period_for(
+    periods: &SharedEnginePeriods,
+    requested_buffer_frames: Option<usize>,
+) -> u32 {
     let fundamental = periods.fundamental.max(1);
     let minimum = periods.min.max(1);
     let aligned_minimum = minimum.div_ceil(fundamental) * fundamental;
-    if periods.max != 0 && aligned_minimum > periods.max {
+    let Some(requested) = requested_buffer_frames.filter(|&frames| frames > 0) else {
+        if periods.max != 0 && aligned_minimum > periods.max {
+            return periods.default;
+        }
+        let preferred = PREFERRED_BUFFER_FRAMES.div_ceil(fundamental) * fundamental;
+        let floored = preferred.max(aligned_minimum);
+        return if periods.max != 0 {
+            // `max` is a driver-reported supported period, so clamping onto it
+            // needs no further alignment.
+            floored.min(periods.max)
+        } else {
+            floored
+        };
+    };
+
+    let effective_max = if periods.max != 0 {
+        periods.max.min(MAX_CALLBACK_FRAMES as u32)
+    } else {
+        MAX_CALLBACK_FRAMES as u32
+    };
+    if aligned_minimum > effective_max {
         return periods.default;
     }
-    let preferred = PREFERRED_BUFFER_FRAMES.div_ceil(fundamental) * fundamental;
-    let floored = preferred.max(aligned_minimum);
-    if periods.max != 0 {
-        // `max` is a driver-reported supported period, so clamping onto it
-        // needs no further alignment.
-        floored.min(periods.max)
-    } else {
-        floored
-    }
+    BufferSizeRange::new(minimum as usize, effective_max as usize, fundamental as usize)
+        .and_then(|range| range.clamp_request(requested, MAX_CALLBACK_FRAMES))
+        .map_or(periods.default, |frames| frames as u32)
+}
+
+pub(crate) fn supported_buffer_size_range_from_periods(
+    periods: Option<SharedEnginePeriods>,
+) -> Option<BufferSizeRange> {
+    let periods = periods?;
+    BufferSizeRange::new(
+        periods.min.max(1) as usize,
+        periods.max as usize,
+        periods.fundamental.max(1) as usize,
+    )
 }
 
 /// The sample layouts the engine's render callback can fill without a
@@ -256,6 +288,7 @@ pub(crate) struct NegotiatedPlan {
     /// refused: the stream degraded to the shared path, observably —
     /// the caller must report it — and carries the last refusal's code.
     pub exclusive_degraded: Option<i32>,
+    pub supported_periods: Option<SharedEnginePeriods>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -324,6 +357,7 @@ pub(crate) fn negotiate_windows_stream(
     session: &mut impl DeviceNegotiation,
     exclusive: bool,
     force_default_period: bool,
+    requested_buffer_frames: Option<usize>,
 ) -> Result<NegotiatedPlan, NegotiationFailure> {
     let mix = session
         .mix_format()
@@ -349,6 +383,7 @@ pub(crate) fn negotiate_windows_stream(
                         format: *candidate,
                         refusals,
                         exclusive_degraded: None,
+                        supported_periods: None,
                     });
                 }
                 ExclusiveClaimOutcome::Fail { hresult } => {
@@ -374,7 +409,8 @@ pub(crate) fn negotiate_windows_stream(
         if !force_default_period && !shared_mode_needs_autoconvert(candidate) {
             match session.shared_engine_periods(candidate) {
                 Ok(periods) => {
-                    let period_frames = negotiated_shared_period(&periods);
+                    let period_frames =
+                        negotiated_shared_period_for(&periods, requested_buffer_frames);
                     match session.init_shared_low_latency(candidate, period_frames) {
                         Ok(()) => {
                             return Ok(NegotiatedPlan {
@@ -382,6 +418,7 @@ pub(crate) fn negotiate_windows_stream(
                                 format: *candidate,
                                 refusals,
                                 exclusive_degraded,
+                                supported_periods: Some(periods),
                             });
                         }
                         Err(hresult) if is_fatal_negotiation_hresult(hresult) => {
@@ -418,6 +455,7 @@ pub(crate) fn negotiate_windows_stream(
                 format: *candidate,
                 refusals,
                 exclusive_degraded,
+                supported_periods: None,
             });
         }
     }
@@ -493,7 +531,8 @@ impl OpenInput for NoWasapiInput {
 mod tests {
     use super::{
         exclusive_claim_outcome, format_ladder, negotiate_windows_stream, negotiated_shared_period,
-        shared_mode_needs_autoconvert, stream_error_kind_for_hresult, CandidateSource,
+        negotiated_shared_period_for, shared_mode_needs_autoconvert,
+        stream_error_kind_for_hresult, supported_buffer_size_range_from_periods, CandidateSource,
         DeviceNegotiation, ExclusiveClaimOutcome, FormatCandidate, FormatRefusal, FormatSpec,
         MixFormatReport, NegotiationFailure, NegotiationStage, SampleLayout, SharedEnginePeriods,
         WindowsStreamPath, AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED, AUDCLNT_E_DEVICE_INVALIDATED,
@@ -807,7 +846,7 @@ mod tests {
         // and the driver minimum is not requested.
         let mut session = FakeSession::new(MIX_F32_STEREO_48K);
 
-        let plan = negotiate_windows_stream(&mut session, false, false).expect("a stream");
+        let plan = negotiate_windows_stream(&mut session, false, false, None).expect("a stream");
 
         assert_eq!(
             plan.path,
@@ -838,7 +877,7 @@ mod tests {
             Err(AUDCLNT_E_UNSUPPORTED_FORMAT),
         );
 
-        let plan = negotiate_windows_stream(&mut session, false, false).expect("a stream");
+        let plan = negotiate_windows_stream(&mut session, false, false, None).expect("a stream");
 
         assert_eq!(plan.format.source, CandidateSource::EngineF32);
         assert_eq!(
@@ -867,7 +906,7 @@ mod tests {
             .periods
             .insert(CandidateSource::DeviceMix, Err(E_NOINTERFACE));
 
-        let plan = negotiate_windows_stream(&mut session, false, false).expect("a stream");
+        let plan = negotiate_windows_stream(&mut session, false, false, None).expect("a stream");
 
         assert_eq!(plan.path, WindowsStreamPath::SharedDefaultPeriod);
         assert_eq!(
@@ -887,7 +926,7 @@ mod tests {
         // may have caused the failure.
         let mut session = FakeSession::new(MIX_F32_STEREO_48K);
 
-        let plan = negotiate_windows_stream(&mut session, false, true).expect("a stream");
+        let plan = negotiate_windows_stream(&mut session, false, true, None).expect("a stream");
 
         assert_eq!(plan.path, WindowsStreamPath::SharedDefaultPeriod);
         assert!(!session.calls.iter().any(|call| call.starts_with("periods")));
@@ -909,7 +948,7 @@ mod tests {
                 .insert(source, Err(AUDCLNT_E_UNSUPPORTED_FORMAT));
         }
 
-        let failure = negotiate_windows_stream(&mut session, false, false)
+        let failure = negotiate_windows_stream(&mut session, false, false, None)
             .expect_err("no format was accepted");
 
         let NegotiationFailure::Exhausted { refusals } = failure else {
@@ -949,7 +988,7 @@ mod tests {
             renderable: None,
         });
 
-        let plan = negotiate_windows_stream(&mut session, false, false).expect("a stream");
+        let plan = negotiate_windows_stream(&mut session, false, false, None).expect("a stream");
 
         assert_eq!(plan.path, WindowsStreamPath::SharedDefaultPeriod);
         assert_eq!(plan.format.source, CandidateSource::EngineF32);
@@ -969,7 +1008,7 @@ mod tests {
         );
 
         assert_eq!(
-            negotiate_windows_stream(&mut session, false, false),
+            negotiate_windows_stream(&mut session, false, false, None),
             Err(NegotiationFailure::Fatal {
                 hresult: AUDCLNT_E_DEVICE_INVALIDATED
             })
@@ -980,7 +1019,7 @@ mod tests {
     fn an_accepted_exclusive_claim_takes_the_exclusive_path() {
         let mut session = FakeSession::new(MIX_F32_STEREO_48K);
 
-        let plan = negotiate_windows_stream(&mut session, true, false).expect("a stream");
+        let plan = negotiate_windows_stream(&mut session, true, false, None).expect("a stream");
 
         assert_eq!(plan.path, WindowsStreamPath::Exclusive);
         assert_eq!(plan.exclusive_degraded, None);
@@ -995,7 +1034,7 @@ mod tests {
                 .insert(source, Err(AUDCLNT_E_DEVICE_IN_USE));
         }
 
-        let plan = negotiate_windows_stream(&mut session, true, false).expect("a shared stream");
+        let plan = negotiate_windows_stream(&mut session, true, false, None).expect("a shared stream");
 
         // Degraded, not silent: the plan carries the refusal for the caller
         // to report, and the shared path still opened.
@@ -1022,7 +1061,7 @@ mod tests {
                 .insert(source, Err(AUDCLNT_E_UNSUPPORTED_FORMAT));
         }
 
-        let plan = negotiate_windows_stream(&mut session, true, false).expect("a shared stream");
+        let plan = negotiate_windows_stream(&mut session, true, false, None).expect("a shared stream");
 
         assert_eq!(plan.exclusive_degraded, Some(AUDCLNT_E_UNSUPPORTED_FORMAT));
         assert_ne!(plan.path, WindowsStreamPath::Exclusive);
@@ -1037,7 +1076,7 @@ mod tests {
         );
 
         assert_eq!(
-            negotiate_windows_stream(&mut session, true, false),
+            negotiate_windows_stream(&mut session, true, false, None),
             Err(NegotiationFailure::Fatal {
                 hresult: AUDCLNT_E_DEVICE_INVALIDATED
             })
@@ -1108,6 +1147,46 @@ mod tests {
         assert_eq!(
             stream_error_kind_for_hresult(0x8889_00FF_u32 as i32),
             StreamErrorKind::BackendSpecific
+        );
+    }
+
+    #[test]
+    fn explicit_shared_period_requests_align_clamp_and_report_supported_periods() {
+        let bounded = SharedEnginePeriods {
+            default: 512,
+            fundamental: 128,
+            min: 128,
+            max: 2048,
+        };
+        assert_eq!(negotiated_shared_period_for(&bounded, Some(64)), 128);
+        assert_eq!(negotiated_shared_period_for(&bounded, Some(256)), 256);
+        assert_eq!(negotiated_shared_period_for(&bounded, Some(300)), 384);
+        assert_eq!(negotiated_shared_period_for(&bounded, Some(4096)), 2048);
+        assert_eq!(negotiated_shared_period_for(&bounded, Some(0)), 512);
+
+        let wide = SharedEnginePeriods {
+            default: 512,
+            fundamental: 8,
+            min: 128,
+            max: 8192,
+        };
+        assert_eq!(
+            negotiated_shared_period_for(&wide, Some(8192)),
+            crate::audio_thread::MAX_CALLBACK_FRAMES as u32
+        );
+
+        let mut session = FakeSession::new(MIX_F32_STEREO_48K);
+        session.periods.insert(CandidateSource::DeviceMix, Ok(bounded));
+        let plan =
+            negotiate_windows_stream(&mut session, false, false, Some(256)).expect("a stream");
+        assert_eq!(
+            plan.path,
+            WindowsStreamPath::SharedLowLatency { period_frames: 256 }
+        );
+        assert_eq!(plan.supported_periods, Some(bounded));
+        assert_eq!(
+            supported_buffer_size_range_from_periods(plan.supported_periods),
+            super::super::super::BufferSizeRange::new(128, 2048, 128)
         );
     }
 }

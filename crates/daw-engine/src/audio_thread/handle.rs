@@ -13,7 +13,7 @@ use super::{
     RETIREMENT_RECLAIMER_POLL_INTERVAL,
 };
 use crate::capture_clock::CaptureClock;
-use crate::device::PlatformInputBackend;
+use crate::device::{BufferSizeRange, NegotiatedOutput, PlatformInputBackend};
 use crate::engine_events::{engine_event_channel, EngineEvent};
 use crate::midi::diagnostics::{
     active_midi_rt_diagnostics_channel, ActiveMidiRtDiagnosticsSnapshot,
@@ -405,6 +405,7 @@ pub fn spawn_audio_thread(
         meter_tx,
         engine_event_tx,
         None,
+        None,
         false,
     )
     .map(|spawned| spawned.handle)
@@ -417,6 +418,8 @@ pub(crate) struct SpawnedAudioThread {
     pub capture_clock: CaptureClock,
     /// The rate the stream actually opened at.
     pub sample_rate: f32,
+    pub negotiated_buffer_frames: Option<usize>,
+    pub supported_buffer_size_range: Option<BufferSizeRange>,
     /// What the capture side published as its settled latency, or zero when
     /// no input stream was opened.
     pub input_latency_frames: Arc<AtomicUsize>,
@@ -466,13 +469,14 @@ pub(crate) fn spawn_audio_thread_with_diagnostics(
     meter_tx: Input<MeterSnapshot>,
     engine_event_tx: Producer<EngineEvent>,
     capture_event_tx: Option<Producer<EngineEvent>>,
+    requested_buffer_frames: Option<usize>,
     force_default_buffer: bool,
 ) -> Result<super::SpawnedAudioThread, AudioThreadError> {
     let capture_clock = CaptureClock::new();
     let (retired_tx, retired_rx) = RingBuffer::new(RETIREMENT_QUEUE_CAPACITY);
     let (reclaimer_shutdown_tx, retired_adoption_tx) = spawn_retirement_reclaimer(retired_rx)?;
-    let sample_rate_cell = Arc::new(OnceLock::new());
-    let sample_rate_slot = Arc::clone(&sample_rate_cell);
+    let negotiated_cell: Arc<OnceLock<NegotiatedOutput>> = Arc::new(OnceLock::new());
+    let negotiated_slot = Arc::clone(&negotiated_cell);
     let input_latency_frames = new_input_latency_slot();
     let input_latency_slot = Arc::clone(&input_latency_frames);
     let output_buffer_frames = super::new_output_buffer_frames_slot();
@@ -509,8 +513,9 @@ pub(crate) fn spawn_audio_thread_with_diagnostics(
             meter_tx,
             engine_event_tx,
             capture_event_tx,
+            requested_buffer_frames,
             force_default_buffer,
-            &sample_rate_slot,
+            &negotiated_slot,
             &input_latency_slot,
             &output_buffer_frames_slot,
             &output_path_frames_slot,
@@ -561,14 +566,16 @@ pub(crate) fn spawn_audio_thread_with_diagnostics(
     // The factory fills the cell before the stream is built, and the ready
     // handshake the spawn waited on happens after the factory returned, so a
     // successful spawn implies a filled cell.
-    let sample_rate = *sample_rate_cell
+    let negotiated = *negotiated_cell
         .get()
         .ok_or(AudioThreadError::StartedWithoutSampleRate)?;
     Ok(SpawnedAudioThread {
         handle,
         capture_period_revoked,
         capture_clock,
-        sample_rate,
+        sample_rate: negotiated.sample_rate,
+        negotiated_buffer_frames: negotiated.granted_buffer_frames,
+        supported_buffer_size_range: negotiated.supported_buffer_size_range,
         input_latency_frames,
         output_buffer_frames,
         output_path_frames,

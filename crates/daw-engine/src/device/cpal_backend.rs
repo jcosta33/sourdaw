@@ -93,8 +93,21 @@ impl OutputBackend for CpalOutputBackend {
         // carry, but only where the device could otherwise exceed it, or not
         // at all on the fallback build.
         let mut stream_config: cpal::StreamConfig = config.into();
-        stream_config.buffer_size =
-            effective_buffer_size(config.buffer_size(), request.force_default_period);
+        stream_config.buffer_size = effective_buffer_size(
+            config.buffer_size(),
+            request.requested_buffer_frames,
+            request.force_default_period,
+        );
+        let supported_buffer_size_range = match *config.buffer_size() {
+            cpal::SupportedBufferSize::Range { min, max } => {
+                super::BufferSizeRange::new(min as usize, max as usize, 1)
+            }
+            cpal::SupportedBufferSize::Unknown => None,
+        };
+        let granted_buffer_frames = match stream_config.buffer_size {
+            cpal::BufferSize::Fixed(frames) => Some(frames as usize),
+            cpal::BufferSize::Default => None,
+        };
 
         Ok(CpalOpenOutput {
             device,
@@ -103,6 +116,8 @@ impl OutputBackend for CpalOutputBackend {
             negotiated: NegotiatedOutput {
                 sample_rate,
                 channels,
+                granted_buffer_frames,
+                supported_buffer_size_range,
             },
         })
     }
