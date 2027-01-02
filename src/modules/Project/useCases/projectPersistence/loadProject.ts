@@ -43,10 +43,7 @@ import {
 import { markProjectDurabilityPending } from './helpers/markProjectDurabilityPending';
 import { migrateLoadedLegacyVcaGroups } from './helpers/migrateLoadedLegacyVcaGroups';
 import { prepareBrowserAudioWithFolderFallback } from './helpers/prepareBrowserAudioWithFolderFallback';
-import {
-    type OutgoingProjectDisposition,
-    type ReplacedProject,
-} from './helpers/replaceCrdtProjectWithTransportStopped';
+import { type OutgoingProjectDisposition } from './helpers/replaceCrdtProjectWithTransportStopped';
 import { resetModuleStoresToDefault } from './helpers/resetModuleStoresToDefault';
 import { runProjectLoadTransaction, type ProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { settleBootFolderLink } from './helpers/settleBootFolderLink';
