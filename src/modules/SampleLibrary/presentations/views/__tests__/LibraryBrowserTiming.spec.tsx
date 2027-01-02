@@ -1,4 +1,10 @@
-import { mocks, render, createLibraryState, resetLibraryBrowserFixtures } from '../../../__tests__/libraryBrowserFixtures';
+import {
+    mocks,
+    render,
+    createLibraryState,
+    resetLibraryBrowserFixtures,
+} from '../../../__tests__/libraryBrowserFixtures';
+
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { describe, beforeEach, it, expect, vi } from 'vitest';
 import { toBpm } from '../../../models/LibraryTypes';
@@ -13,7 +19,6 @@ function enterSourceBpm(value: string): void {
     fireEvent.change(input, { target: { value } });
     fireEvent.keyDown(input, { key: 'Enter' });
 }
-
 
 describe('LibraryBrowser', () => {
     beforeEach(resetLibraryBrowserFixtures);
@@ -154,7 +159,7 @@ describe('LibraryBrowser', () => {
         expect(mocks.preview.play).toHaveBeenLastCalledWith('sample2', buffer);
         expect(mocks.preview.prepareSync).toHaveBeenCalledTimes(2);
     });
-    it('drags only the rowâ€™s own Sync tempo and preserves a deliberate Raw drag', () => {
+    it('drags only the row’s own Sync tempo and preserves a deliberate Raw drag', () => {
         const state = createLibraryState({
             provider: 'browser',
             ext: 'wav',

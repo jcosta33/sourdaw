@@ -1,9 +1,14 @@
-import { mocks, render, createLibraryState, resetLibraryBrowserFixtures } from '../../../__tests__/libraryBrowserFixtures';
+import {
+    mocks,
+    render,
+    createLibraryState,
+    resetLibraryBrowserFixtures,
+} from '../../../__tests__/libraryBrowserFixtures';
+
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, beforeEach, it, expect } from 'vitest';
 import { FACTORY_LIBRARY_ROOT_ID } from '#/modules/FactorySynthesis/useCases';
 import { LibraryBrowser } from '../LibraryBrowser';
-
 
 describe('LibraryBrowser', () => {
     beforeEach(resetLibraryBrowserFixtures);
@@ -49,7 +54,7 @@ describe('LibraryBrowser', () => {
 
         await waitFor(() => {
             expect(mocks.notifyUser).toHaveBeenCalledWith(
-                '"Texture" is a .flac file â€” your browser may not be able to preview it.',
+                '"Texture" is a .flac file — your browser may not be able to preview it.',
                 'warning'
             );
         });
@@ -74,7 +79,7 @@ describe('LibraryBrowser', () => {
             expect(mocks.preview.playFile).toHaveBeenCalledWith('sample1', file);
         });
         expect(mocks.notifyUser).not.toHaveBeenCalledWith(
-            '"Texture" is a .flac file â€” your browser may not be able to preview it.',
+            '"Texture" is a .flac file — your browser may not be able to preview it.',
             'warning'
         );
     });
@@ -253,7 +258,7 @@ describe('LibraryBrowser', () => {
 
         await waitFor(() => {
             expect(mocks.notifyUser).toHaveBeenCalledWith(
-                '"External Sample" can\'t be previewed â€” its folder is not accessible.',
+                '"External Sample" can\'t be previewed — its folder is not accessible.',
                 'warning'
             );
         });
@@ -309,7 +314,7 @@ describe('LibraryBrowser', () => {
 
         await waitFor(() => {
             expect(mocks.notifyUser).toHaveBeenCalledWith(
-                '"External Sample" can\'t be previewed â€” its folder is not accessible.',
+                '"External Sample" can\'t be previewed — its folder is not accessible.',
                 'warning'
             );
         });
@@ -364,7 +369,7 @@ describe('LibraryBrowser', () => {
 
         await waitFor(() => {
             expect(mocks.notifyUser).toHaveBeenCalledWith(
-                '"Kick" can\'t be previewed â€” audio buffer is not available.',
+                '"Kick" can\'t be previewed — audio buffer is not available.',
                 'warning'
             );
         });

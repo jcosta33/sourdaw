@@ -106,7 +106,7 @@ vi.mock('../useCases/projectSpatialMap', () => ({
     projectSpatialMap: mocks.projectSpatialMap,
 }));
 
-// Canvas-based renderer â€” irrelevant to these assertions and not jsdom-safe.
+// Canvas-based renderer — irrelevant to these assertions and not jsdom-safe.
 vi.mock('../presentations/views/SpatialMapRenderer', () => ({
     SpatialMapRenderer: () => <div data-testid="spatial-map-renderer" />,
 }));

@@ -1,10 +1,15 @@
-import { mocks, render, createLibraryState, resetLibraryBrowserFixtures } from '../../../__tests__/libraryBrowserFixtures';
+import {
+    mocks,
+    render,
+    createLibraryState,
+    resetLibraryBrowserFixtures,
+} from '../../../__tests__/libraryBrowserFixtures';
+
 import { act, fireEvent, screen } from '@testing-library/react';
 import { describe, beforeEach, it, expect, vi } from 'vitest';
 import { setEmbedding } from '../../../stores/embeddingStore';
 import { libraryStore } from '../../../stores/libraryStore';
 import { LibraryBrowser } from '../LibraryBrowser';
-
 
 describe('LibraryBrowser', () => {
     beforeEach(resetLibraryBrowserFixtures);
@@ -142,7 +147,7 @@ describe('LibraryBrowser', () => {
             .getAllByRole('button', { name: /^Open folder / })
             .map((btn) => btn.getAttribute('aria-label'));
         // Sorted by leaf basename (Loops < Snares < Vinyl), not by the raw
-        // full-path strings (which would order Drumsâ€¦ < Kitsâ€¦ < Loops).
+        // full-path strings (which would order Drums… < Kits… < Loops).
         expect(names).toEqual([
             'Open folder Loops, 0 files',
             'Open folder Snares, 0 files',
