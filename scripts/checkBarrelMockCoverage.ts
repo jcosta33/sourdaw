@@ -1239,6 +1239,8 @@ export function parseCliArgs(argv: ReadonlyArray<string>): {
             }
             specs ??= [];
             specs.push(...parts);
+        } else if (arg !== undefined) {
+            return fail(`unknown argument: ${arg}`);
         }
     }
     return { help: false, scanAll, specs, error: undefined };

@@ -38,7 +38,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 
@@ -1158,12 +1158,68 @@ describe('checkBarrelMockCoverage — targeted spec-list scanning', () => {
         });
     });
 
-    it('parseCliArgs returns an error for missing or empty --specs segments', () => {
-        for (const badArgv of [['--specs'], ['--specs', '--all'], ['--specs='], ['--specs', 'a.spec.ts,']]) {
+    it('parseCliArgs returns an error for missing, empty, or unknown --specs arguments', () => {
+        for (const badArgv of [
+            ['--specs'],
+            ['--specs', '--all'],
+            ['--specs='],
+            ['--specs', 'a.spec.ts,'],
+            ['--spec', 'a.spec.ts'],
+            ['--specs', 'a.spec.ts', 'b.spec.ts'],
+        ]) {
             const parsed = parseCliArgs(badArgv);
             expect(parsed.help).toBe(false);
             expect(parsed.specs).toBeUndefined();
             expect(parsed.error).toEqual(expect.stringMatching(/\S/));
+        }
+    });
+
+    it('scanRepository targeted scan reports only unexempted violations and ignores out-of-target exemptions', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-targeted-scan-active-'));
+        try {
+            const collaborationBarrel = '#/modules/Collaboration/presentations/views';
+            const consumerPath = join(directory, 'Consumer.ts');
+            const tempSpecPath = join(directory, 'targeted.spec.tsx');
+            writeFileSync(
+                consumerPath,
+                `import { CollaborationPanel, PresenceOverlay } from '${collaborationBarrel}';\nexport const Consumer = [CollaborationPanel, PresenceOverlay];\n`
+            );
+            writeFileSync(
+                tempSpecPath,
+                `import { vi } from 'vitest';\nvi.mock('${collaborationBarrel}', () => ({}));\nimport { Consumer } from './Consumer';\nexport { Consumer };\n`
+            );
+            const tempRelPath = relative(repoRoot, tempSpecPath).split(sep).join('/');
+            const customExemptions: ExemptionRow[] = [
+                {
+                    spec: tempRelPath,
+                    barrel: collaborationBarrel,
+                    missingKeys: ['CollaborationPanel'],
+                    reason: 'in-target active exemption',
+                },
+                {
+                    spec: 'src/modules/Unrelated/presentations/views/__tests__/Unrelated.spec.tsx',
+                    barrel: collaborationBarrel,
+                    missingKeys: ['PresenceOverlay'],
+                    reason: 'out-of-target exemption',
+                },
+            ];
+
+            const result = scanRepository(gatedBarrelKinds, customExemptions, () => undefined, [
+                tempSpecPath,
+                tempSpecPath,
+            ]);
+
+            expect(result.specCount).toBe(1);
+            expect(result.staleExemptions).toEqual([]);
+            expect(result.violations.map((v) => ({ barrel: v.barrel, missing: v.missing, usedBy: v.usedBy }))).toEqual([
+                {
+                    barrel: collaborationBarrel,
+                    missing: ['PresenceOverlay'],
+                    usedBy: consumerPath,
+                },
+            ]);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
         }
     });
 
@@ -1269,6 +1325,51 @@ describe('checkBarrelMockCoverage — targeted spec-list scanning', () => {
             expect(result.stderr).toContain('--specs');
         } finally {
             rmSync(diagnosticsDir, { recursive: true, force: true });
+        }
+    }, 45_000);
+
+    it('CLI --specs fails closed on extraction/parser failure in targeted mode', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-targeted-cli-parse-'));
+        const diagnosticsDir = join(directory, 'diagnostics');
+        const brokenSpecPath = join(directory, 'broken.spec.tsx');
+        writeFileSync(
+            brokenSpecPath,
+            "const broken = <div>\nvi.mock('#/modules/Collaboration/presentations/views', () => ({}));\n"
+        );
+        try {
+            const env: NodeJS.ProcessEnv = { ...process.env, SOURDAW_VITEST_DIAGNOSTICS_DIR: diagnosticsDir };
+            delete env.SOURDAW_VITEST_PROGRESS;
+            const result = spawnSync(
+                process.execPath,
+                [join(repoRoot, 'scripts/checkBarrelMockCoverage.ts'), '--specs', brokenSpecPath],
+                { cwd: repoRoot, encoding: 'utf8', env, timeout: 30_000 }
+            );
+            expect(result.error).toBeUndefined();
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain('parser');
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    }, 45_000);
+
+    it('CLI --specs exits 1 and names a directory path instead of a file', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-targeted-cli-dir-'));
+        const diagnosticsDir = join(directory, 'diagnostics');
+        const targetDir = join(directory, 'not-a-file');
+        mkdirSync(targetDir);
+        try {
+            const env: NodeJS.ProcessEnv = { ...process.env, SOURDAW_VITEST_DIAGNOSTICS_DIR: diagnosticsDir };
+            delete env.SOURDAW_VITEST_PROGRESS;
+            const result = spawnSync(
+                process.execPath,
+                [join(repoRoot, 'scripts/checkBarrelMockCoverage.ts'), '--specs', targetDir],
+                { cwd: repoRoot, encoding: 'utf8', env, timeout: 30_000 }
+            );
+            expect(result.error).toBeUndefined();
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain(targetDir);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
         }
     }, 45_000);
 });
