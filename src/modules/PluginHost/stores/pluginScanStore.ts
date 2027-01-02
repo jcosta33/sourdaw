@@ -14,10 +14,17 @@ export type GrantedPluginFolder = {
     unavailableReason: string | null;
 };
 
+/** Progress snapshot while a chunked plugin scan is running. */
+export type ScanProgress = {
+    scanned: number;
+    total: number;
+};
+
 export type PluginScanState = {
     scannedPlugins: ScannedPlugin[];
     scanPaths: string[];
     isScanning: boolean;
+    scanProgress?: ScanProgress | null;
     lastScanTime: number | null;
     /** Whether the last scan that produced the list reached every candidate. Unknown for older stored lists. */
     scanComplete?: boolean;
@@ -59,6 +66,7 @@ export const defaultPluginScanState: PluginScanState = {
     scannedPlugins: [],
     scanPaths: [],
     isScanning: false,
+    scanProgress: null,
     lastScanTime: null,
     errors: [],
     notices: [],
@@ -244,6 +252,7 @@ function readPluginScanState(value: unknown): PluginScanState | null {
         scannedPlugins,
         scanPaths: readStrings(value.scanPaths),
         isScanning: false,
+        scanProgress: null,
         lastScanTime: typeof value.lastScanTime === 'number' ? value.lastScanTime : null,
         errors: [],
         notices: [],

@@ -16,6 +16,7 @@ mod registry_index;
 mod rescan_coalescing;
 mod scan_budget;
 mod scan_cache;
+mod scan_chunking;
 mod scan_path_integrity;
 mod scan_quarantine;
 mod scan_root_authorization;

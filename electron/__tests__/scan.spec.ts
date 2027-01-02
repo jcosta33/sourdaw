@@ -11,7 +11,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import { createScanSupervisor, SCAN_TIMEOUT_MS, type ScanProcess } from '../scan.js';
+import { createScanSupervisor, PLUGIN_SCAN_CANCELLED_MESSAGE, SCAN_TIMEOUT_MS, type ScanProcess } from '../scan.js';
 
 import type { Timers } from '../timers.js';
 
@@ -107,6 +107,17 @@ describe('running a scan', () => {
 
         const scan = supervisor.scan({ paths: ['/Library/Audio/Plug-Ins/CLAP'], retryQuarantined: true });
         expect(worker.sent).toStrictEqual([{ paths: ['/Library/Audio/Plug-Ins/CLAP'], retryQuarantined: true }]);
+        worker.reply({ ok: true, result: [] });
+
+        await scan;
+    });
+
+    it('sends startOffset on the wire when specified', async () => {
+        const worker = fakeProcess();
+        const { supervisor } = supervisorOver([worker]);
+
+        const scan = supervisor.scan({ paths: ['/Library/Audio/Plug-Ins/CLAP'], startOffset: 64 });
+        expect(worker.sent).toStrictEqual([{ paths: ['/Library/Audio/Plug-Ins/CLAP'], startOffset: 64 }]);
         worker.reply({ ok: true, result: [] });
 
         await scan;
@@ -270,5 +281,55 @@ describe('disposal on the quit path', () => {
         supervisor.dispose();
 
         expect(worker.killed()).toBe(1);
+    });
+});
+
+describe('cancelling an active scan', () => {
+    it('returns false when no scan is running', () => {
+        const { supervisor } = supervisorOver([]);
+
+        expect(supervisor.cancel()).toBe(false);
+    });
+
+    it('kills the active worker, rejects with PLUGIN_SCAN_CANCELLED_MESSAGE, and frees the slot', async () => {
+        const [first, second] = [fakeProcess(), fakeProcess()];
+        const { supervisor, cancelled } = supervisorOver([first, second]);
+
+        const pending = supervisor.scan({ paths: ['/CLAP'] });
+        expect(supervisor.cancel()).toBe(true);
+
+        await expect(pending).rejects.toThrow(PLUGIN_SCAN_CANCELLED_MESSAGE);
+        expect(first.killed()).toBe(1);
+        expect(cancelled()).toBe(1);
+        expect(supervisor.isRunning()).toBe(false);
+        expect(supervisor.cancel()).toBe(false);
+
+        const next = supervisor.scan({ paths: ['/CLAP'] });
+        second.reply({ ok: true, result: ['recovered'] });
+        await expect(next).resolves.toEqual(['recovered']);
+    });
+
+    it('rejects with PLUGIN_SCAN_CANCELLED_MESSAGE even when kill() fires onExit synchronously', async () => {
+        const base = fakeProcess();
+        const syncExitWorker: FakeProcess = {
+            ...base,
+            kill: () => {
+                base.kill();
+                base.exit();
+            },
+        };
+        const replacement = fakeProcess();
+        const { supervisor } = supervisorOver([syncExitWorker, replacement]);
+
+        const pending = supervisor.scan({ paths: ['/CLAP'] });
+        expect(supervisor.cancel()).toBe(true);
+
+        await expect(pending).rejects.toThrow(PLUGIN_SCAN_CANCELLED_MESSAGE);
+        expect(syncExitWorker.killed()).toBe(1);
+        expect(supervisor.isRunning()).toBe(false);
+
+        const next = supervisor.scan({ paths: ['/CLAP'] });
+        replacement.reply({ ok: true, result: ['ok'] });
+        await expect(next).resolves.toEqual(['ok']);
     });
 });

@@ -886,10 +886,20 @@ impl SourdawNative {
     }
 
     #[napi]
-    pub async fn scan_plugins(&self, paths: Vec<String>, retry_quarantined: bool) -> Result<Value> {
+    pub async fn scan_plugins(
+        &self,
+        paths: Vec<String>,
+        retry_quarantined: bool,
+        start_offset: Option<u32>,
+    ) -> Result<Value> {
         json(reason(
-            commands::plugins::scan_plugins(paths, retry_quarantined, &self.singletons.app_state)
-                .await,
+            commands::plugins::scan_plugins(
+                paths,
+                retry_quarantined,
+                start_offset,
+                &self.singletons.app_state,
+            )
+            .await,
         )?)
     }
 

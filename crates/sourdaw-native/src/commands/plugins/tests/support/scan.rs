@@ -331,6 +331,7 @@ pub(crate) fn scan_calls_for(log: &ScanCallLog, path: &Path) -> usize {
 pub(crate) const UNCONSTRAINED_SCAN_BUDGET: ScanBudget = ScanBudget {
     walk: Duration::from_secs(30),
     candidate: Duration::from_millis(100),
+    chunk_candidates: MAX_SCAN_CANDIDATES,
 };
 
 /// App state whose registry store is a real file, so a second scan in one

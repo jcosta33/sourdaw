@@ -94,6 +94,9 @@ type SourdawDesktopBridge = {
     pluginFolders: {
         readonly add: () => Promise<SourdawPluginFolderAddResult>;
     };
+    pluginScan?: {
+        readonly cancel: () => Promise<boolean>;
+    };
     paths: {
         readonly samplesBase: () => Promise<string>;
         readonly join: (...segments: readonly string[]) => Promise<string>;
