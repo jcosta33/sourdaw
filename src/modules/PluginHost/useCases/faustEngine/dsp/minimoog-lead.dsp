@@ -18,7 +18,8 @@ osc3lvl = hslider("osc3", 0.3, 0, 1, 0.01);
 cutoff = hslider("cutoff", 1800, 80, 18000, 1);
 mod_cutoff = cutoff * (1 + lfo * 0.5) : si.smoo;
 
-res = hslider("resonance", 4, 0.707, 25, 0.1) : si.smoo;
+raw_res = hslider("resonance", 4, 0.707, 25, 0.1);
+res = min(21.5, min(18.0, raw_res) + 0.5 * max(0.0, raw_res - 18.0)) : si.smoo;
 env_amt = hslider("env_amount", 0.3, 0, 1, 0.01);
 atk = hslider("attack", 0.005, 0.001, 5, 0.001);
 dec = hslider("decay", 0.25, 0.01, 5, 0.01);
