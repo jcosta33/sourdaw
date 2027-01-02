@@ -199,7 +199,7 @@ describe('count-in pre-arming and non-stalling capture', () => {
                 startBeat: expect.closeTo(0.5, 6),
                 endBeat: expect.closeTo(2.5, 6),
             }),
-            expect.objectContaining({ mediaOriginSeconds: 0.25 }),
+            expect.objectContaining({ mediaOriginSeconds: expect.closeTo(0.25, 6) }),
             expect.any(Object)
         );
     });
