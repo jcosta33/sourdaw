@@ -17,7 +17,6 @@ export type Worktree = {
     prunable: boolean;
 };
 
-
 export function inside(parent: string, candidate: string): boolean {
     const path = relative(parent, candidate);
     return path === '' || (path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path));

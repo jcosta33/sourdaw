@@ -17005,21 +17005,27 @@ function deliveredLaneFixture() {
     git('worktree', 'add', '-b', 'fix/other', other, head);
     git('worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, other);
     const prepare = () => {
-        const expected = prepareDeliveredLane(root, pullRequest({
-            headRefName: 'fix/example',
-            headRefOid: head,
-            isCrossRepository: false,
-        }));
+        const expected = prepareDeliveredLane(
+            root,
+            pullRequest({
+                headRefName: 'fix/example',
+                headRefOid: head,
+                isCrossRepository: false,
+            })
+        );
         if (expected === undefined) {
             throw new Error('fixture lane not identified');
         }
         return expected;
     };
-    const worktrees = () => parseWorktrees(execFileSync('git', ['worktree', 'list', '--porcelain', '-z'], {
-        cwd: root,
-        encoding: 'utf8',
-        env: githubAuthorizationGitEnv(),
-    }));
+    const worktrees = () =>
+        parseWorktrees(
+            execFileSync('git', ['worktree', 'list', '--porcelain', '-z'], {
+                cwd: root,
+                encoding: 'utf8',
+                env: githubAuthorizationGitEnv(),
+            })
+        );
     return { root, git, head, parent, lane, other, prepare, worktrees };
 }
 
@@ -17033,53 +17039,57 @@ describe('delivered local lane cleanup', () => {
         'skip worktree',
         'detached operation',
         'ambient Git config',
-    ] as const)('preserves unrelated work and handles a %s lane', (state) => {
-        const { root, git, head, parent, lane, other, prepare } = deliveredLaneFixture();
-        try {
-            if (state === 'ambient Git config') {
-                vi.stubEnv('GIT_CONFIG_COUNT', '1');
-                vi.stubEnv('GIT_CONFIG_KEY_0', 'credential.helper');
-                vi.stubEnv('GIT_CONFIG_VALUE_0', 'fixture-helper');
-            }
-            const expected = prepare();
-            if (state === 'dirty') {
-                writeFileSync(join(lane, 'untracked.txt'), 'keep');
-            }
-            if (state === 'ignored') {
-                writeFileSync(join(lane, '.env'), 'keep');
-            }
-            if (state === 'assume unchanged' || state === 'skip worktree') {
-                const flag = state === 'assume unchanged' ? '--assume-unchanged' : '--skip-worktree';
-                git('-C', lane, 'update-index', flag, '.gitignore');
-                writeFileSync(join(lane, '.gitignore'), 'keep');
-            }
-            if (state === 'detached operation') {
-                const detached = join(parent, 'detached');
-                git('worktree', 'add', '--detach', detached, head);
-                const admin = git('-C', detached, 'rev-parse', '--absolute-git-dir');
-                writeFileSync(join(admin, 'BISECT_START'), 'fix/example');
-            }
-            if (state === 'changed lock') {
-                git('worktree', 'unlock', lane);
-                git('worktree', 'lock', '--reason', 'foreign', lane);
-            }
-            let result = 'removed';
+    ] as const)(
+        'preserves unrelated work and handles a %s lane',
+        (state) => {
+            const { root, git, head, parent, lane, other, prepare } = deliveredLaneFixture();
             try {
-                removeDeliveredLane(root, expected);
-            } catch (error) {
-                result = error instanceof CleanupRefusal ? 'refused' : 'unexpected failure';
+                if (state === 'ambient Git config') {
+                    vi.stubEnv('GIT_CONFIG_COUNT', '1');
+                    vi.stubEnv('GIT_CONFIG_KEY_0', 'credential.helper');
+                    vi.stubEnv('GIT_CONFIG_VALUE_0', 'fixture-helper');
+                }
+                const expected = prepare();
+                if (state === 'dirty') {
+                    writeFileSync(join(lane, 'untracked.txt'), 'keep');
+                }
+                if (state === 'ignored') {
+                    writeFileSync(join(lane, '.env'), 'keep');
+                }
+                if (state === 'assume unchanged' || state === 'skip worktree') {
+                    const flag = state === 'assume unchanged' ? '--assume-unchanged' : '--skip-worktree';
+                    git('-C', lane, 'update-index', flag, '.gitignore');
+                    writeFileSync(join(lane, '.gitignore'), 'keep');
+                }
+                if (state === 'detached operation') {
+                    const detached = join(parent, 'detached');
+                    git('worktree', 'add', '--detach', detached, head);
+                    const admin = git('-C', detached, 'rev-parse', '--absolute-git-dir');
+                    writeFileSync(join(admin, 'BISECT_START'), 'fix/example');
+                }
+                if (state === 'changed lock') {
+                    git('worktree', 'unlock', lane);
+                    git('worktree', 'lock', '--reason', 'foreign', lane);
+                }
+                let result = 'removed';
+                try {
+                    removeDeliveredLane(root, expected);
+                } catch (error) {
+                    result = error instanceof CleanupRefusal ? 'refused' : 'unexpected failure';
+                }
+                const removed = new Set(['clean', 'ambient Git config']).has(state);
+                expect(result).toBe(removed ? 'removed' : 'refused');
+                expect(existsSync(lane)).toBe(!removed);
+                expect(git('for-each-ref', '--format=%(objectname)', 'refs/heads/fix/example')).toBe(removed ? '' : head);
+                expect(existsSync(other)).toBe(true);
+                expect(git('rev-parse', 'refs/heads/fix/other')).toBe(head);
+            } finally {
+                vi.unstubAllEnvs();
+                rmSync(root, { recursive: true, force: true });
             }
-            const removed = new Set(['clean', 'ambient Git config']).has(state);
-            expect(result).toBe(removed ? 'removed' : 'refused');
-            expect(existsSync(lane)).toBe(!removed);
-            expect(git('for-each-ref', '--format=%(objectname)', 'refs/heads/fix/example')).toBe(removed ? '' : head);
-            expect(existsSync(other)).toBe(true);
-            expect(git('rev-parse', 'refs/heads/fix/other')).toBe(head);
-        } finally {
-            vi.unstubAllEnvs();
-            rmSync(root, { recursive: true, force: true });
-        }
-    }, 30_000);
+        },
+        30_000
+    );
 
     it.each(['remove refused', 'registration dropped'] as const)(
         'retains the branch and folder when removal ends with %s',
@@ -17117,17 +17127,20 @@ describe('delivered local lane cleanup', () => {
                 }
                 const registration = worktrees().find((entry) => entry.path === lane);
                 const retained = state === 'remove refused';
-                const mutations = commands.filter((args) =>
-                    args[0] === 'update-ref' ||
-                    (args[0] === 'worktree' && ['unlock', 'remove', 'lock'].includes(args[1] ?? ''))
+                const mutations = commands.filter(
+                    (args) =>
+                        args[0] === 'update-ref' ||
+                        (args[0] === 'worktree' && ['unlock', 'remove', 'lock'].includes(args[1] ?? ''))
                 );
                 const expectedMutations = [['worktree', 'unlock', lane], ['worktree', 'remove', lane]];
                 if (retained) {
                     expectedMutations.push(['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, lane]);
                 }
-                expect(refusal).toBe(retained
-                    ? 'Git refused worktree removal; inspect the retained worktree and local branch'
-                    : 'Git dropped the registration during removal; inspect the remaining folder and local branch');
+                expect(refusal).toBe(
+                    retained
+                        ? 'Git refused worktree removal; inspect the retained worktree and local branch'
+                        : 'Git dropped the registration during removal; inspect the remaining folder and local branch'
+                );
                 expect(mutations).toEqual(expectedMutations);
                 expect(registration?.locked ?? false).toBe(retained);
                 expect(registration?.lockReason).toBe(retained ? AUTHOR_LOCK_REASON : undefined);

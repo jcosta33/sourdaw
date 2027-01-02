@@ -1427,4 +1427,3 @@ describe.skipIf(process.platform === 'win32')('Darwin cohort lane activity proof
         30_000
     );
 });
-
