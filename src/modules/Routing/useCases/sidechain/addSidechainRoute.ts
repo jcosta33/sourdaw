@@ -24,7 +24,7 @@ export function addSidechainRoute(
     targetDeviceId: string,
     targetParameterIdOrOptions: string | AddSidechainRouteOptions = 'threshold'
 ): boolean {
-    let targetParameterId = 'threshold';
+    let targetParameterId: string;
     let tap = DEFAULT_SIDECHAIN_TAP;
     if (typeof targetParameterIdOrOptions === 'string') {
         targetParameterId = targetParameterIdOrOptions;

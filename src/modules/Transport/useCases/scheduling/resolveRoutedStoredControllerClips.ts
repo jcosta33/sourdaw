@@ -18,17 +18,23 @@ export function resolveRoutedStoredControllerClips(input: {
     instrumentTrack: SchedulerTrack;
     tracks: readonly SchedulerTrack[];
     busTrackIds: ReadonlySet<string>;
+    preFaderSidechainSourceIds?: ReadonlySet<string>;
     ccByClipId: MidiStoreState['ccByClipId'];
 }) {
-    const { instrumentTrack, tracks, busTrackIds, ccByClipId } = input;
-    if (shouldWithholdTrackMidi(instrumentTrack, busTrackIds) || frozenBufferIdOf(instrumentTrack)) {
+    const { instrumentTrack, tracks, busTrackIds, preFaderSidechainSourceIds, ccByClipId } = input;
+    const instrumentHasSidechainFeed = preFaderSidechainSourceIds?.has(instrumentTrack.id) ?? false;
+    if (
+        instrumentTrack.disabled ||
+        (!instrumentHasSidechainFeed && shouldWithholdTrackMidi(instrumentTrack, busTrackIds)) ||
+        frozenBufferIdOf(instrumentTrack)
+    ) {
         return [];
     }
     const clips = [];
     for (const candidate of tracks) {
         let candidateWithheld = candidate.muted;
         if (candidate.id === instrumentTrack.id) {
-            candidateWithheld = shouldWithholdTrackMidi(candidate, busTrackIds);
+            candidateWithheld = !instrumentHasSidechainFeed && shouldWithholdTrackMidi(candidate, busTrackIds);
         }
         if (
             candidate.kind !== 'midi' ||

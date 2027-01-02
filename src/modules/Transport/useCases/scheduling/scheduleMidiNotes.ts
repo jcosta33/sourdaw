@@ -13,6 +13,7 @@ import { createMidiNoteExpressionWindow, type MidiTrackPlaybackReceiverFacts } f
 import { createMidiStoredControllerWindow } from './createMidiStoredControllerWindow';
 import { createMidiWindowClock } from './createMidiWindowClock';
 import { createSynthAutomationWindow } from './createSynthAutomationWindow';
+import { collectPreFaderSidechainSourceIds } from './hasActivePreFaderSidechainFeed';
 import { detachSoundingNoteExpression } from './detachSoundingNoteExpression';
 import { createMidiTrackPlayback, type SchedulerTrack } from './resolveMidiTrackPlayback';
 import { resolveScheduledMidiInstrument } from './resolveScheduledMidiInstrument';
@@ -54,6 +55,7 @@ type CreateMidiWindowServicesInput = {
     clock: MidiTrackWindowContext['clock'];
     isCurrent: () => boolean;
     busTrackIds: ReadonlySet<string>;
+    preFaderSidechainSourceIds: ReadonlySet<string>;
 };
 
 function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
@@ -97,6 +99,7 @@ function createMidiWindowServices(input: CreateMidiWindowServicesInput): {
         fromBeat: input.fromBeat,
         toBeat: input.toBeat,
         busTrackIds: input.busTrackIds,
+        preFaderSidechainSourceIds: input.preFaderSidechainSourceIds,
         opensAtRelocation: input.opensAtRelocation,
         clock: input.clock,
         isCurrent: input.isCurrent,
@@ -172,6 +175,7 @@ function createMidiWindowContext(input: CreateMidiWindowContextInput): MidiTrack
     // exists reaches nothing, so both stay skipped, as the audio twin skips
     // them.
     const busTrackIds = collectEnabledBusIds(tracks);
+    const preFaderSidechainSourceIds = collectPreFaderSidechainSourceIds(tracks);
     const clock = createMidiWindowClock({
         changes,
         transport: input.transport,
@@ -191,6 +195,7 @@ function createMidiWindowContext(input: CreateMidiWindowContextInput): MidiTrack
         clock,
         isCurrent: input.isCurrent,
         busTrackIds,
+        preFaderSidechainSourceIds,
     });
     return {
         midiState,

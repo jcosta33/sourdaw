@@ -1,6 +1,7 @@
 import { isMidiTransformDevice } from '#/modules/AudioEngine/useCases';
 import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 
+import { collectPreFaderSidechainSourceIds } from './hasActivePreFaderSidechainFeed';
 import { prepareYeastTrackNotes, type PreparedYeastTrackNotes } from './prepareYeastTrackNotes';
 import { resolveMidiWindowClips } from './resolveMidiWindowClips';
 
@@ -23,26 +24,38 @@ function isTrackFrozen(track: Track): boolean {
     return track.freezeState.status === 'frozen' && Boolean(track.freezeState.frozenBufferId);
 }
 
-function hasAudiblePreFaderSend(track: Track, busIds: ReadonlySet<string>): boolean {
-    return track.sends.some((send) => send.preFader && busIds.has(send.busId));
+function hasAudiblePreFaderFeed(
+    track: Track,
+    busIds: ReadonlySet<string>,
+    preFaderSidechainSourceIds: ReadonlySet<string>
+): boolean {
+    return (
+        track.sends.some((send) => send.preFader && busIds.has(send.busId)) ||
+        preFaderSidechainSourceIds.has(track.id)
+    );
 }
 
 function resolveRoutedInitialYeastDevice(
     track: Track,
     destination: Track,
-    busIds: ReadonlySet<string>
+    busIds: ReadonlySet<string>,
+    preFaderSidechainSourceIds: ReadonlySet<string>
 ): Device | undefined {
     if (track.muted || isTrackFrozen(destination)) {
         return undefined;
     }
-    if (destination.muted && !hasAudiblePreFaderSend(destination, busIds)) {
+    if (destination.muted && !hasAudiblePreFaderFeed(destination, busIds, preFaderSidechainSourceIds)) {
         return undefined;
     }
     return findTransformDevice(track.devices) ?? findTransformDevice(destination.devices);
 }
 
-function resolveLocalInitialYeastDevice(track: Track, busIds: ReadonlySet<string>): Device | undefined {
-    if (isTrackFrozen(track) || (track.muted && !hasAudiblePreFaderSend(track, busIds))) {
+function resolveLocalInitialYeastDevice(
+    track: Track,
+    busIds: ReadonlySet<string>,
+    preFaderSidechainSourceIds: ReadonlySet<string>
+): Device | undefined {
+    if (isTrackFrozen(track) || (track.muted && !hasAudiblePreFaderFeed(track, busIds, preFaderSidechainSourceIds))) {
         return undefined;
     }
     return findTransformDevice(track.devices);
@@ -52,7 +65,8 @@ function resolveLocalInitialYeastDevice(track: Track, busIds: ReadonlySet<string
 function resolveInitialYeastDevice(
     track: Track,
     tracks: readonly Track[],
-    busIds: ReadonlySet<string>
+    busIds: ReadonlySet<string>,
+    preFaderSidechainSourceIds: ReadonlySet<string>
 ): Device | undefined {
     if (track.kind !== 'midi' || track.disabled) {
         return undefined;
@@ -62,15 +76,16 @@ function resolveInitialYeastDevice(
         return undefined;
     }
     if (destination.id !== track.id) {
-        return resolveRoutedInitialYeastDevice(track, destination, busIds);
+        return resolveRoutedInitialYeastDevice(track, destination, busIds, preFaderSidechainSourceIds);
     }
-    return resolveLocalInitialYeastDevice(track, busIds);
+    return resolveLocalInitialYeastDevice(track, busIds, preFaderSidechainSourceIds);
 }
 
 type InitialTrackYeastPreparation = {
     track: Track;
     tracks: readonly Track[];
     busIds: ReadonlySet<string>;
+    preFaderSidechainSourceIds: ReadonlySet<string>;
     midiState: NonNullable<typeof midiStore.value>;
     fromBeat: number;
     toBeat: number;
@@ -85,6 +100,7 @@ async function prepareInitialTrackYeast({
     track,
     tracks,
     busIds,
+    preFaderSidechainSourceIds,
     midiState,
     fromBeat,
     toBeat,
@@ -94,7 +110,7 @@ async function prepareInitialTrackYeast({
     isCurrent,
     browserPlayStartup,
 }: InitialTrackYeastPreparation): Promise<PreparedYeastTrackNotes | null | undefined> {
-    const yeastDevice = resolveInitialYeastDevice(track, tracks, busIds);
+    const yeastDevice = resolveInitialYeastDevice(track, tracks, busIds, preFaderSidechainSourceIds);
     if (!yeastDevice) {
         return undefined;
     }
@@ -138,6 +154,7 @@ export async function prepareInitialMidiWindow(
     const yeastByTrack = new Map<string, PreparedYeastTrackNotes>();
     const tracks = trackState?.tracks ?? [];
     const busIds = collectEnabledBusIds(tracks);
+    const preFaderSidechainSourceIds = collectPreFaderSidechainSourceIds(tracks);
     if (midiState) {
         for (const track of tracks) {
             if (!isCurrent()) {
@@ -147,6 +164,7 @@ export async function prepareInitialMidiWindow(
                 track,
                 tracks,
                 busIds,
+                preFaderSidechainSourceIds,
                 midiState,
                 fromBeat,
                 toBeat,

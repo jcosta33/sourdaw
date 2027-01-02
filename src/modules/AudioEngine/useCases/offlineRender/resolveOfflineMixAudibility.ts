@@ -33,7 +33,6 @@ export function resolveOfflineMixAudibility(input: ReturnType<typeof captureOffl
             .filter((track) => track.kind === 'folder' && track.devices.some((device) => hostsPadOutputs(device.type)))
             .map((track) => track.id)
     );
-    const renderableTrackIds = new Set(allRenderableTracks.map((track) => track.id));
     const wiredDetectorRoutes = collectWiredSidechainDetectorRoutes({
         tracks: allRenderableTracks,
         routes: input.scheduling.latency.routes,
@@ -50,7 +49,7 @@ export function resolveOfflineMixAudibility(input: ReturnType<typeof captureOffl
         soloMode: input.soloMode,
         stripTrackIds,
         padHostTrackIds,
-        sidechainRoutes: hasRenderableSidechainRoutes ? input.scheduling.latency.routes : undefined,
+        sidechainRoutes: hasRenderableSidechainRoutes ? wiredDetectorRoutes : undefined,
     });
     let sendAudition: SendAuditionFeederPlan = {
         ungatedFeederTrackIds: new Set(),
@@ -78,9 +77,7 @@ export function resolveOfflineMixAudibility(input: ReturnType<typeof captureOffl
     const trackTrackIds = new Set(allRenderableTracks.filter((track) => track.kind !== 'bus').map((track) => track.id));
     const sourceTrackIds = new Set(sourceTracks.map((track) => track.id));
     const preFaderSidechainSourceIds = new Set(
-        input.scheduling.latency.routes
-            .filter((route) => route.tap === 'pre-fader' && renderableTrackIds.has(route.targetTrackId))
-            .map((route) => route.sourceTrackId)
+        wiredDetectorRoutes.filter((route) => route.tap === 'pre-fader').map((route) => route.sourceTrackId)
     );
     const cueSendOnlyTracks = allRenderableTracks.filter((track) => {
         if (sourceTrackIds.has(track.id)) {

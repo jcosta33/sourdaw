@@ -190,4 +190,27 @@ describe('resolveOfflineMixAudibility', () => {
         expect(audibility.sendAudition.ungatedFeederTrackIds.size).toBe(0);
         expect(audibility.sendAudition.directOutputMutedTrackIds.size).toBe(0);
     });
+
+    it('omits a muted pre-fader sidechain source when its route has no wired target compressor', () => {
+        const key = makeTrack({ id: 'key', muted: true });
+        const target = makeTrack({ id: 'target' });
+        const input = captureWithRoutes(
+            [target, key],
+            [
+                {
+                    id: 'r-dangling',
+                    sourceTrackId: 'key',
+                    targetTrackId: 'target',
+                    targetDeviceId: 'missing-comp',
+                    targetParameterId: 'threshold',
+                    gain: 1,
+                    tap: 'pre-fader',
+                },
+            ]
+        );
+
+        const audibility = resolveOfflineMixAudibility(input);
+
+        expect(audibility.scheduledTracks.map((t) => t.id)).toEqual(['target']);
+    });
 });
