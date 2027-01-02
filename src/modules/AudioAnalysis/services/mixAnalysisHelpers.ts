@@ -146,6 +146,56 @@ export type DetectIssuesInput = {
     status: MixEvidenceStatus;
 };
 
+function detectSpectralIssues(bands: FrequencyBands): MixIssue[] {
+    const issues: MixIssue[] = [];
+
+    // A band comparison only runs when every band it compares was resolvable;
+    // null means "not measured", and advice on unmeasured bands is invented.
+    if (bands.sub !== null && bands.bass !== null && bands.mid !== null && bands.high !== null) {
+        const lowEnergy = powerAverageDb(bands.sub, bands.bass);
+        const highEnergy = powerAverageDb(bands.mid, bands.high);
+        if (lowEnergy - highEnergy > 6) {
+            issues.push({
+                severity: 'warning',
+                category: 'frequency',
+                message: `Mix is muddy — low-end energy exceeds mids/highs by ${(lowEnergy - highEnergy).toFixed(1)} dB`,
+            });
+        }
+    }
+
+    if (bands.highMid !== null && bands.mid !== null && bands.highMid - bands.mid > 6) {
+        issues.push({
+            severity: 'warning',
+            category: 'frequency',
+            message: `Mix is harsh — high-mid energy exceeds mids by ${(bands.highMid - bands.mid).toFixed(1)} dB`,
+        });
+    }
+
+    return issues;
+}
+
+function detectTrackDiscrepancyIssue(trackLevels: TrackLevelSummary[]): MixIssue | null {
+    const activeTracks = trackLevels.filter((track) => !track.isMuted && track.peakDb > SILENCE_FLOOR_DB);
+    if (activeTracks.length < 2) {
+        return null;
+    }
+
+    const peaks = activeTracks.map((track) => track.peakDb);
+    const maxPeak = Math.max(...peaks);
+    const minPeak = Math.min(...peaks);
+    if (maxPeak - minPeak <= 20) {
+        return null;
+    }
+
+    const loudest = activeTracks.find((track) => track.peakDb === maxPeak);
+    const quietest = activeTracks.find((track) => track.peakDb === minPeak);
+    return {
+        severity: 'info',
+        category: 'level',
+        message: `Track levels differ by ${(maxPeak - minPeak).toFixed(1)} dB (${loudest?.trackName} vs ${quietest?.trackName})`,
+    };
+}
+
 export function detectIssues({ masterLevels, bands, trackLevels, status }: DetectIssuesInput): MixIssue[] {
     const issues: MixIssue[] = [];
 
@@ -177,27 +227,7 @@ export function detectIssues({ masterLevels, bands, trackLevels, status }: Detec
         });
     }
 
-    // A band comparison only runs when every band it compares was resolvable;
-    // null means "not measured", and advice on unmeasured bands is invented.
-    if (bands.sub !== null && bands.bass !== null && bands.mid !== null && bands.high !== null) {
-        const lowEnergy = powerAverageDb(bands.sub, bands.bass);
-        const highEnergy = powerAverageDb(bands.mid, bands.high);
-        if (lowEnergy - highEnergy > 6) {
-            issues.push({
-                severity: 'warning',
-                category: 'frequency',
-                message: `Mix is muddy — low-end energy exceeds mids/highs by ${(lowEnergy - highEnergy).toFixed(1)} dB`,
-            });
-        }
-    }
-
-    if (bands.highMid !== null && bands.mid !== null && bands.highMid - bands.mid > 6) {
-        issues.push({
-            severity: 'warning',
-            category: 'frequency',
-            message: `Mix is harsh — high-mid energy exceeds mids by ${(bands.highMid - bands.mid).toFixed(1)} dB`,
-        });
-    }
+    issues.push(...detectSpectralIssues(bands));
 
     for (const tl of trackLevels) {
         if (tl.isMuted) {
@@ -210,20 +240,9 @@ export function detectIssues({ masterLevels, bands, trackLevels, status }: Detec
         }
     }
 
-    const activeTracks = trackLevels.filter((track) => !track.isMuted && track.peakDb > SILENCE_FLOOR_DB);
-    if (activeTracks.length >= 2) {
-        const peaks = activeTracks.map((track) => track.peakDb);
-        const maxPeak = Math.max(...peaks);
-        const minPeak = Math.min(...peaks);
-        if (maxPeak - minPeak > 20) {
-            const loudest = activeTracks.find((track) => track.peakDb === maxPeak);
-            const quietest = activeTracks.find((track) => track.peakDb === minPeak);
-            issues.push({
-                severity: 'info',
-                category: 'level',
-                message: `Track levels differ by ${(maxPeak - minPeak).toFixed(1)} dB (${loudest?.trackName} vs ${quietest?.trackName})`,
-            });
-        }
+    const discrepancy = detectTrackDiscrepancyIssue(trackLevels);
+    if (discrepancy !== null) {
+        issues.push(discrepancy);
     }
 
     return issues;
@@ -236,6 +255,24 @@ export type GenerateSuggestionsInput = {
     issues: MixIssue[];
     status: MixEvidenceStatus;
 };
+
+function generateSpectralSuggestions(bands: FrequencyBands): string[] {
+    const suggestions: string[] = [];
+
+    if (bands.sub !== null && bands.bass !== null && bands.mid !== null && bands.high !== null) {
+        const lowEnergy = powerAverageDb(bands.sub, bands.bass);
+        const highEnergy = powerAverageDb(bands.mid, bands.high);
+        if (lowEnergy - highEnergy > 6) {
+            suggestions.push('Consider applying a high-pass filter on non-bass tracks to reduce low-end buildup');
+        }
+    }
+
+    if (bands.highMid !== null && bands.mid !== null && bands.highMid - bands.mid > 6) {
+        suggestions.push('Consider a gentle cut around 2–8 kHz on bright tracks to tame harshness');
+    }
+
+    return suggestions;
+}
 
 export function generateSuggestions({
     masterLevels,
@@ -265,17 +302,7 @@ export function generateSuggestions({
         );
     }
 
-    if (bands.sub !== null && bands.bass !== null && bands.mid !== null && bands.high !== null) {
-        const lowEnergy = powerAverageDb(bands.sub, bands.bass);
-        const highEnergy = powerAverageDb(bands.mid, bands.high);
-        if (lowEnergy - highEnergy > 6) {
-            suggestions.push('Consider applying a high-pass filter on non-bass tracks to reduce low-end buildup');
-        }
-    }
-
-    if (bands.highMid !== null && bands.mid !== null && bands.highMid - bands.mid > 6) {
-        suggestions.push('Consider a gentle cut around 2–8 kHz on bright tracks to tame harshness');
-    }
+    suggestions.push(...generateSpectralSuggestions(bands));
 
     // The healthy verdict requires measured evidence: an insufficient render or
     // unresolved band never earns a clean bill of health.
