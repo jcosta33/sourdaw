@@ -199,13 +199,13 @@ describe('LlmStatusBadge', () => {
         const downloadButton = screen.getByRole('button', { name: /^Download and load/ });
         const consentLine = screen.getByText(/^Downloads and verifies this model/);
         const consent = 'Downloads and verifies this model for private use in this browser.';
-        expect(downloadButton).toHaveTextContent('Download and load Pro');
-        expect(consentLine).toHaveTextContent(`${consent} It needs ~10.3 GB of GPU memory.`);
-        expect(screen.getByText('Runs on this computer')).toBeInTheDocument();
-
-        fireEvent.click(screen.getByRole('button', { name: /^Standard/ }));
         expect(downloadButton).toHaveTextContent('Download and load Standard');
         expect(consentLine).toHaveTextContent(`${consent} It needs ~4.3 GB of GPU memory.`);
+        expect(screen.getByText('Runs on this computer')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /^Pro/ }));
+        expect(downloadButton).toHaveTextContent('Download and load Pro');
+        expect(consentLine).toHaveTextContent(`${consent} It needs ~10.3 GB of GPU memory.`);
 
         fireEvent.click(screen.getByRole('button', { name: /^Light/ }));
         expect(downloadButton).toHaveTextContent('Download and load Light');
@@ -264,15 +264,15 @@ describe('LlmStatusBadge', () => {
             const onLoad = vi.fn();
             render(<LlmStatusBadge status={{ state: 'idle' }} onLoad={onLoad} />);
             fireEvent.click(screen.getByRole('button', { name: 'Load AI' }));
-            const standard = screen.getByRole('button', { name: /^Standard/ });
+            const pro = screen.getByRole('button', { name: /^Pro/ });
 
             // A native button turns Enter and Space into this click.
-            expect(standard.tagName).toBe('BUTTON');
-            standard.focus();
-            expect(standard).toHaveFocus();
-            fireEvent.click(standard);
+            expect(pro.tagName).toBe('BUTTON');
+            pro.focus();
+            expect(pro).toHaveFocus();
+            fireEvent.click(pro);
 
-            expect(chosenRow()).toBe(standard);
+            expect(chosenRow()).toBe(pro);
             expect(onLoad).not.toHaveBeenCalled();
         });
 
@@ -484,21 +484,24 @@ describe('LlmStatusBadge', () => {
 
             const lightRow = screen.getByRole('button', { name: light });
             expect(lightRow).toHaveTextContent('~0.99 GB');
-            expect(lightRow).toHaveTextContent('Chat and MIDI ideas, no project edits');
+            expect(lightRow).toHaveTextContent('Fast local chat and MIDI ideas');
             const standardRow = screen.getByRole('button', { name: standard });
             expect(standardRow).toHaveTextContent('~2.28 GB');
-            expect(standardRow).toHaveTextContent('Better chat and MIDI ideas, no project edits');
+            expect(standardRow).toHaveTextContent('Balanced local chat and MIDI ideas');
             const proRow = screen.getByRole('button', { name: pro });
             expect(proRow).toHaveTextContent('~4.63 GB');
-            expect(proRow).toHaveTextContent('Plans project edits. Recommended');
+            expect(proRow).toHaveTextContent('Larger context for local chat and MIDI ideas');
+            expect(screen.getByRole('dialog')).toHaveTextContent('Local models chat; hosted models edit the project.');
+            expect(screen.queryByText(/Plans project edits/i)).not.toBeInTheDocument();
+            expect(screen.queryByText(/Recommended/i)).not.toBeInTheDocument();
             expect(screen.queryByRole('button', { name: large })).not.toBeInTheDocument();
         });
 
-        it('lists the Large model as one that plans project edits, with its memory figure', async () => {
+        it('lists the Large model for local chat and MIDI ideas, with its memory figure', async () => {
             await openPicker({ state: 'known', totalBytes: 64_000_000_000, gpuBudgetBytes: 48_000_000_000 });
 
             const row = screen.getByRole('button', { name: large });
-            expect(row).toHaveTextContent('Plans project edits. Needs ~42.1 GB of GPU memory');
+            expect(row).toHaveTextContent('Local chat and MIDI ideas. Needs ~42.1 GB of GPU memory');
             expect(row).toHaveTextContent('~31.80 GB');
         });
 
@@ -596,13 +599,13 @@ describe('LlmStatusBadge', () => {
 
         it('selects the largest offered model, not the unoffered default, and loads that one', async () => {
             const onLoad = vi.fn();
-            await openPicker({ state: 'known', totalBytes: 8_000_000_000, gpuBudgetBytes: null }, onLoad);
+            await openPicker({ state: 'known', totalBytes: 3_000_000_000, gpuBudgetBytes: null }, onLoad);
 
             const downloadButton = screen.getByRole('button', { name: /^Download and load/ });
-            expect(downloadButton).toHaveTextContent('Download and load Standard');
+            expect(downloadButton).toHaveTextContent('Download and load Light');
 
             fireEvent.click(downloadButton);
-            expect(onLoad).toHaveBeenCalledWith('Qwen3-4B-q4f16_1-MLC');
+            expect(onLoad).toHaveBeenCalledWith('Qwen3-1.7B-q4f16_1-MLC');
         });
 
         it('states the machine memory and offers no download when no local model fits', async () => {
@@ -631,16 +634,16 @@ describe('LlmStatusBadge', () => {
             hostedLlmProviderStatusStore.set(null);
         });
 
-        // The engine's active model id is the Pro default, which is not what the
-        // picker selects on an 8 GB machine.
-        it('retries with the largest offered model, not the unoffered active default, on an 8 GB machine', () => {
-            machineMemoryStore.set({ state: 'known', totalBytes: 8_000_000_000, gpuBudgetBytes: null });
+        // The engine's active model id is the Standard default, which is not what the
+        // picker selects on a 3 GB machine.
+        it('retries with the largest offered model, not the unoffered active default, on a 3 GB machine', () => {
+            machineMemoryStore.set({ state: 'known', totalBytes: 3_000_000_000, gpuBudgetBytes: null });
             const onLoad = vi.fn();
             render(<LlmStatusBadge status={errorStatus} onLoad={onLoad} />);
 
             fireEvent.click(screen.getByRole('button', { name: 'Retry Model Download' }));
 
-            expect(onLoad).toHaveBeenCalledWith('Qwen3-4B-q4f16_1-MLC');
+            expect(onLoad).toHaveBeenCalledWith('Qwen3-1.7B-q4f16_1-MLC');
         });
 
         it('retries a Qwen model directly on a 64 GB machine, as it always did', () => {
@@ -650,7 +653,7 @@ describe('LlmStatusBadge', () => {
 
             fireEvent.click(screen.getByRole('button', { name: 'Retry Model Download' }));
 
-            expect(onLoad).toHaveBeenCalledWith('Qwen3-8B-q4f16_1-MLC');
+            expect(onLoad).toHaveBeenCalledWith('Qwen3-4B-q4f16_1-MLC');
             expect(screen.queryByText(/Built with Llama/)).not.toBeInTheDocument();
         });
 
@@ -791,6 +794,9 @@ describe('LlmStatusBadge', () => {
         };
 
         function renderRefused(status: Parameters<typeof LlmStatusBadge>[0]['status'], onLoad = vi.fn()): void {
+            if (status.state === 'error' && status.refusal !== undefined) {
+                engine.lastLoadedModelId = status.refusal.modelId;
+            }
             capabilityStore.set({ phase: 'done', report: verifiedWebGpuReport });
             render(<LlmStatusBadge status={status} onLoad={onLoad} />);
         }
@@ -872,7 +878,7 @@ describe('LlmStatusBadge', () => {
             fireEvent.click(screen.getByRole('button', { name: 'Retry Model Download' }));
 
             // The picker's selection, not the engine's silent fallback, is what a retry loads.
-            expect(onLoad).toHaveBeenCalledWith('Qwen3-8B-q4f16_1-MLC');
+            expect(onLoad).toHaveBeenCalledWith('Qwen3-4B-q4f16_1-MLC');
             expect(screen.queryByRole('alert')).not.toBeInTheDocument();
         });
     });

@@ -21,6 +21,7 @@ import {
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 
 import { DEFAULT_AGENT_RESOURCE_LIMITS } from '../../models/AgentResourceLimits';
+import { DEFAULT_WEBLLM_MODEL_ID } from '../../models/ModelInfo';
 import { type AnswerSuggestion } from '../../models/PlanningOutcome';
 import { type ToolCallResult } from '../../models/ToolCallResult';
 import { engineState } from '../../repositories/webLlm/engineLifecycleState';
@@ -79,7 +80,7 @@ async function askForWarmth(
     turns: ToolCallResult[][] = [[discover(VOCAL_ID)], [respond(ANSWER_TEXT, RECIPE_SUGGESTION)]]
 ) {
     script(turns);
-    await sendChatMessage(QUESTION);
+    await sendChatMessage(QUESTION, { mode: 'explain' });
     const answer = chatStore.value?.messages.at(-1);
     if (answer === undefined) {
         throw new Error('The question produced no reply.');
@@ -144,6 +145,7 @@ beforeEach(() => {
             detectedAt: 0,
         },
     });
+    engineState.activeModelId = 'Qwen3-8B-q4f16_1-MLC';
     engineState.activeArtifactSetDigest = getWebLlmArtifactManifestModel(engineState.activeModelId).artifactSetDigest;
     engineState.engine = { interruptGenerate: vi.fn(), chat: { completions: { create: provider } } };
     llmStatusStore.set({ state: 'ready', backend: 'webllm', modelId: engineState.activeModelId });
@@ -157,6 +159,7 @@ afterEach(() => {
     clearPendingActionConfirmations();
     agentRunLifecycle.clear();
     engineState.engine = null;
+    engineState.activeModelId = DEFAULT_WEBLLM_MODEL_ID;
     engineState.activeArtifactSetDigest = null;
     aiBackendPreferenceStore.set('auto');
     llmStatusStore.set({ state: 'idle' });

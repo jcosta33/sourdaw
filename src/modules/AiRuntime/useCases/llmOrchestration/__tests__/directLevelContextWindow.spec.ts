@@ -24,6 +24,14 @@ import { generateToolPlanningOutcome, WEBLLM_TOOL_BUDGET } from '../inference';
 registerDeviceEnginePorts();
 
 const mocks = vi.hoisted(() => ({ completion: vi.fn(), toolCalls: vi.fn() }));
+vi.mock('../../../models/ModelInfo', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../models/ModelInfo')>();
+    return {
+        ...actual,
+        DEFAULT_WEBLLM_MODEL_ID: 'Qwen3-8B-q4f16_1-MLC',
+        WEBLLM_PLANNING_MODEL_IDS: new Set(['Qwen3-8B-q4f16_1-MLC', 'Llama-3.1-70B-Instruct-q3f16_1-MLC']),
+    };
+});
 vi.mock('../backendResolution/getBackendChain', () => ({ getBackendChain: () => ['webllm'] }));
 vi.mock('../../../repositories/webLlm/isWebLlmLoaded', () => ({ isWebLlmLoaded: () => true }));
 vi.mock('../../../repositories/webLlm/generateWebLlmCompletion', () => ({

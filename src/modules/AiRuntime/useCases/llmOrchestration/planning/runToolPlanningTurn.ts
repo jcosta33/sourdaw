@@ -64,9 +64,9 @@ function settleRefusedAttempt(turn: ToolPlanningTurn, backend: RunnableAiBackend
     answeringStatus.settle(turn.answeringTurn, answeringStatus.readSettled());
 }
 
-function readChainFailureStatusMessage(lastError: Error | null): string {
+function readChainFailureStatusMessage(lastError: Error | null, readonly: boolean): string {
     if (isLocalModelDownloadRequiredError(lastError)) {
-        return describeNoAiBackendRemedy();
+        return describeNoAiBackendRemedy({ readonly });
     }
     return lastError?.message ?? 'All backends failed';
 }
@@ -203,7 +203,7 @@ export async function runToolPlanningTurn(input: ToolPlanningTurnInput): Promise
     }
     answeringStatus.settle(turn.answeringTurn, {
         state: 'error',
-        message: readChainFailureStatusMessage(lastError),
+        message: readChainFailureStatusMessage(lastError, turn.hostedTurn?.readonlyAnswer === true),
     });
     throw lastError ?? new Error('All AI backends failed');
 }

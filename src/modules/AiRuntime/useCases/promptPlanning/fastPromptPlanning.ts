@@ -14,6 +14,7 @@ import { findDeniedPromptIntent } from '../../transformers/promptParser/findDeni
 import { buildPresetContext, tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { resolveRawPresetActions } from '../aiRuntimeQueries/resolveRawPresetActions';
 import { compileAdoptedRecipeMetricAuthority } from '../compileAdoptedRecipeMetricAuthority';
+import { describeNoAiBackendRemedy } from '../describeNoAiBackendRemedy';
 import { describeRejectedActions } from '../describeRejectedActions';
 import { type ProjectContext } from '../getProjectContext';
 import { listRejectedActions } from '../listRejectedActions';
@@ -337,7 +338,7 @@ export function runFastPromptPlanning(
             requiresConfirmation: false,
             planningOutcome: {
                 kind: 'denied',
-                reason: 'No AI backend is available for this request. Configure a hosted provider in the desktop app or use a WebGPU-capable browser.',
+                reason: describeNoAiBackendRemedy({ readonly }),
             },
         };
     }

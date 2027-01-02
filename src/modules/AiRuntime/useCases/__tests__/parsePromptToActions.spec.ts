@@ -22,6 +22,7 @@ import { LocalModelDownloadRequiredError } from '../../errors/LocalModelDownload
 import { type AgentRunProviderProposal } from '../../models/AgentRun';
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type StemImportPromptScope } from '../../models/StemImportCapability';
+import { engineState } from '../../repositories/webLlm/engineLifecycleState';
 import { aiBackendPreferenceStore } from '../../stores/aiBackendPreferenceStore';
 import { hostedLlmProviderStatusStore } from '../../stores/hostedLlmProviderStatusStore';
 import { llmStatusStore } from '../../stores/llmStatusStore';
@@ -970,7 +971,7 @@ describe('parsePromptToActions', () => {
             requiresConfirmation: false,
             planningOutcome: {
                 kind: 'denied',
-                reason: 'No AI backend is available for this request. Configure a hosted provider in the desktop app or use a WebGPU-capable browser.',
+                reason: describeNoAiBackendRemedy(),
             },
         });
         expect(generateToolCalls).not.toHaveBeenCalled();
@@ -999,8 +1000,9 @@ describe('parsePromptToActions', () => {
             expect(result.rejectionReason).toBeUndefined();
             expect(result.planningOutcome).toEqual({
                 kind: 'denied',
-                reason: 'This request needs an AI model, and none is available. To run it locally, load the local model in Settings > AI > AI Model Manager. To run it on a hosted provider, add a hosted provider in Settings > AI > Hosted AI provider (desktop app) and choose Hosted provider as the AI execution backend.',
+                reason: 'Local models cannot edit the project. To edit the project, add a hosted provider in Settings > AI > Hosted AI provider (desktop app) and choose Hosted provider as the AI execution backend. You can still ask questions in the chat.',
             });
+            expect(JSON.stringify(result.planningOutcome)).not.toContain('load the local model');
             expect(JSON.stringify(result.planningOutcome)).not.toMatch(/OpenAI|Anthropic|Claude|GPT|Gemini/iu);
         });
 
@@ -1041,7 +1043,7 @@ describe('parsePromptToActions', () => {
 
             const reason = result.planningOutcome.kind === 'denied' ? result.planningOutcome.reason : '';
             expect(reason).toMatch(
-                /^Automatic uses only the local model and never sends requests to a hosted provider\. This request needs an AI model/u
+                /^Automatic uses only the local model and never sends requests to a hosted provider\. Local models cannot edit the project\./u
             );
             expect(reason).not.toMatch(/OpenAI|Anthropic|Claude|GPT|Gemini/iu);
         });
@@ -1073,18 +1075,26 @@ describe('parsePromptToActions', () => {
             mockGenerateWebLlmToolCalls.mockReset();
         });
 
-        // The real chain loop and application tool loop run here, so the typed error must survive both.
-        it('denies with the remedy and settles the answering status to it, never a provider failure', async () => {
+        // The real chain loop and application tool loop run here, so the typed error must survive both
+        // when Explain tries to run on a local model whose download awaits consent.
+        it('denies Explain with the local-or-hosted remedy and settles the answering status to it, never a provider failure', async () => {
             const result = await parsePromptToActions({
-                prompt: 'make the chorus feel warmer',
+                prompt: 'explain the chorus',
                 context: baseContext,
                 projectRevision: 'revision-1',
+                profile: 'readonly-answer',
             });
 
             expect(mockGenerateWebLlmToolCalls).toHaveBeenCalled();
             expect(result.rejectionReason).toBeUndefined();
-            expect(result.planningOutcome).toEqual({ kind: 'denied', reason: describeNoAiBackendRemedy() });
-            expect(llmStatusStore.value).toEqual({ state: 'error', message: describeNoAiBackendRemedy() });
+            expect(result.planningOutcome).toEqual({
+                kind: 'denied',
+                reason: describeNoAiBackendRemedy({ readonly: true }),
+            });
+            expect(llmStatusStore.value).toEqual({
+                state: 'error',
+                message: describeNoAiBackendRemedy({ readonly: true }),
+            });
         });
     });
 
@@ -2156,6 +2166,7 @@ describe('parsePromptToActions', () => {
             const previousTrack = structuredClone(trackStore.value);
             const previousMidi = structuredClone(midiStore.value);
             const previousProject = structuredClone(projectStore.value);
+            const previousActiveModelId = engineState.activeModelId;
             const networkTrap = vi.fn(() => {
                 throw new Error('The planner must not reach the network');
             });
@@ -2254,6 +2265,7 @@ describe('parsePromptToActions', () => {
                 let finalHostedHistory: readonly unknown[] = [];
                 let finalLocalMessage = '';
                 if (backend === 'webllm') {
+                    engineState.activeModelId = 'Qwen3-8B-q4f16_1-MLC';
                     providerDouble.chain = ['webllm'];
                     mockGenerateWebLlmToolCalls.mockImplementation((_system: string, userMessage: string) => {
                         finalLocalMessage = userMessage;
@@ -2291,12 +2303,16 @@ describe('parsePromptToActions', () => {
                     );
                 }
 
-                await parsePromptToActions({
+                const planningInput: Parameters<typeof parsePromptToActions>[0] = {
                     prompt: 'compare the phrase-a and phrase-b clips',
                     context: providerContext,
                     musicalContentBinding,
                     projectRevision: musicalContentBinding.expectedRevision,
-                });
+                };
+                if (backend === 'webllm') {
+                    planningInput.profile = 'readonly-answer';
+                }
+                await parsePromptToActions(planningInput);
 
                 expect(providerTurn).toBeGreaterThanOrEqual(2);
                 const receipts = readProviderReceipts(backend, finalLocalMessage, finalHostedHistory);
@@ -2312,6 +2328,7 @@ describe('parsePromptToActions', () => {
                 });
                 expect(networkTrap).not.toHaveBeenCalled();
             } finally {
+                engineState.activeModelId = previousActiveModelId;
                 providerDouble.chain = null;
                 hostedLlmProviderStatusStore.set(null);
                 clearPianoRollSelection();

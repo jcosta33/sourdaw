@@ -793,7 +793,7 @@ describe('sendChatMessage retained-provider selection', () => {
                     actions: [],
                     planningOutcome: {
                         kind: 'denied',
-                        reason: 'No AI backend is available for this request. Configure a hosted provider in the desktop app or use a WebGPU-capable browser.',
+                        reason: 'Local models cannot edit the project. To edit the project, add a hosted provider in Settings > AI > Hosted AI provider (desktop app) and choose Hosted provider as the AI execution backend. You can still ask questions in the chat.',
                     },
                 },
                 projectRevision: 'revision-fixture',
@@ -827,7 +827,7 @@ describe('sendChatMessage retained-provider selection', () => {
             expect.objectContaining({
                 role: 'assistant',
                 content:
-                    'No AI backend is available for this request. Configure a hosted provider in the desktop app or use a WebGPU-capable browser.',
+                    'Local models cannot edit the project. To edit the project, add a hosted provider in Settings > AI > Hosted AI provider (desktop app) and choose Hosted provider as the AI execution backend. You can still ask questions in the chat.',
             })
         );
     });

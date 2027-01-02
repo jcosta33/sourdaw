@@ -47,6 +47,14 @@ fillCommandPaletteLabelsPort();
 
 const completion = vi.hoisted(() => vi.fn());
 const initEngine = vi.hoisted(() => vi.fn());
+vi.mock('../../../models/ModelInfo', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../models/ModelInfo')>();
+    return {
+        ...actual,
+        DEFAULT_WEBLLM_MODEL_ID: 'Qwen3-8B-q4f16_1-MLC',
+        WEBLLM_PLANNING_MODEL_IDS: new Set(['Qwen3-8B-q4f16_1-MLC', 'Llama-3.1-70B-Instruct-q3f16_1-MLC']),
+    };
+});
 vi.mock('../../../repositories/webLlm/initWebLlmEngine', () => ({ initWebLlmEngine: initEngine }));
 vi.mock('../../../repositories/webLlm/isWebLlmLoaded', () => ({ isWebLlmLoaded: () => true }));
 vi.mock('../../../repositories/webLlm/generateWebLlmCompletion', () => ({ generateWebLlmCompletion: completion }));
@@ -771,7 +779,8 @@ it('refuses Explain for a 40-track local project that exceeds the local window',
         code: LOCAL_CONTEXT_WINDOW_EXCEEDED_FAILURE_CODE,
         retryable: false,
     });
-    expect(result.planningOutcome).toMatchObject({ kind: 'denied' });
+    expect(result.rejectionReason).toBeUndefined();
+    expect(result.planningOutcome).toEqual({ kind: 'denied', reason: providerResults[0]!.failure!.safeMessage });
     expect(result.actions).toEqual([]);
     expect(result.requiresConfirmation).toBe(false);
     expect(initEngine).not.toHaveBeenCalled();
