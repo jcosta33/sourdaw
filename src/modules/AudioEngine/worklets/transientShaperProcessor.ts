@@ -46,6 +46,18 @@ function gainForFrame(
     return frame === immediateIndex ? immediate.value : gainAtFrame(values, frame);
 }
 
+function channelAt(channels: Float32Array[] | undefined, index: number): Float32Array | undefined {
+    return channels ? channels[index] : undefined;
+}
+
+function channelLength(channel: Float32Array | undefined): number {
+    return channel ? channel.length : 0;
+}
+
+function channelSample(channel: Float32Array | undefined, frame: number): number {
+    return channel ? (channel[frame] ?? 0) : 0;
+}
+
 class TransientShaperProcessor extends AudioWorkletProcessor {
     private instance: TransientShaperInstance | null = null;
     private disposed = false;
@@ -193,13 +205,11 @@ class TransientShaperProcessor extends AudioWorkletProcessor {
         output: Float32Array[] | undefined,
         parameters: Record<string, Float32Array>
     ): void {
-        const left = output?.[0];
-        const right = output?.[1];
-        const inLeft = inputs[0]?.[0];
-        const inRight = inputs[0]?.[1] ?? inLeft;
-        const attackGain = parameters.attackGain;
-        const sustainGain = parameters.sustainGain;
-        const frames = Math.max(left?.length ?? 0, right?.length ?? 0);
+        const left = channelAt(output, 0);
+        const right = channelAt(output, 1);
+        const inLeft = channelAt(inputs[0], 0);
+        const inRight = channelAt(inputs[0], 1) ?? inLeft;
+        const frames = Math.max(channelLength(left), channelLength(right));
         if (this.hasParamWake(parameters, frames)) {
             this.restGate.wake();
         }
@@ -209,6 +219,24 @@ class TransientShaperProcessor extends AudioWorkletProcessor {
             fillSilentChannels(output);
             return;
         }
+        this.renderFrames(instance, inputs, output, parameters);
+        const outputQuiet = isOutputQuiet(left, right, frames);
+        this.restGate.recordProcessed(holdoverFrames, inputSilent && outputQuiet, frames);
+    }
+
+    private renderFrames(
+        instance: TransientShaperInstance,
+        inputs: Float32Array[][],
+        output: Float32Array[] | undefined,
+        parameters: Record<string, Float32Array>
+    ): void {
+        const left = channelAt(output, 0);
+        const right = channelAt(output, 1);
+        const inLeft = channelAt(inputs[0], 0);
+        const inRight = channelAt(inputs[0], 1) ?? inLeft;
+        const attackGain = parameters.attackGain;
+        const sustainGain = parameters.sustainGain;
+        const frames = Math.max(channelLength(left), channelLength(right));
         const immediateAttack = this.shared.attackGain;
         const immediateSustain = this.shared.sustainGain;
         const blockStart = this.clock.frame;
@@ -220,14 +248,12 @@ class TransientShaperProcessor extends AudioWorkletProcessor {
             const attack = gainForFrame(immediateAttack, attackIndex, attackGain, frame);
             const sustain = gainForFrame(immediateSustain, sustainIndex, sustainGain, frame);
             if (left && frame < left.length) {
-                left[frame] = instance.process_left(inLeft?.[frame] ?? 0, attack, sustain);
+                left[frame] = instance.process_left(channelSample(inLeft, frame), attack, sustain);
             }
             if (right && frame < right.length) {
-                right[frame] = instance.process_right(inRight?.[frame] ?? 0, attack, sustain);
+                right[frame] = instance.process_right(channelSample(inRight, frame), attack, sustain);
             }
         }
-        const outputQuiet = isOutputQuiet(left, right, frames);
-        this.restGate.recordProcessed(holdoverFrames, inputSilent && outputQuiet, frames);
     }
 }
 

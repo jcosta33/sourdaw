@@ -7562,11 +7562,6 @@
             "count": 6
         }
     },
-    "src/modules/AudioEngine/worklets/transientShaperProcessor.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/AudioRendering/handlers/handleRemoveRenderedProjectSections.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1

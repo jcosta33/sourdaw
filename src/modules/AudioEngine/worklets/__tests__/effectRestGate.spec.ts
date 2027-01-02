@@ -82,8 +82,8 @@ describe('effectRestGate silence & quiet helpers', () => {
         const ch0 = new Float32Array(8).fill(0.5);
         const ch1 = new Float32Array(8).fill(-0.5);
         fillSilentChannels([ch0, ch1]);
-        expect(Array.from(ch0)).toEqual(new Array(8).fill(0));
-        expect(Array.from(ch1)).toEqual(new Array(8).fill(0));
+        expect(Array.from(ch0)).toEqual(Array.from({ length: 8 }, () => 0));
+        expect(Array.from(ch1)).toEqual(Array.from({ length: 8 }, () => 0));
     });
 });
 

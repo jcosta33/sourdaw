@@ -350,6 +350,10 @@ class GrinderProcessor extends AudioWorkletProcessor {
         return true;
     }
 
+    private _hasOutputViews(): boolean {
+        return this._wasmOutputLeft !== null && this._wasmOutputRight !== null;
+    }
+
     private _renderBlock(
         input: Float32Array[],
         output: Float32Array[],
@@ -365,39 +369,44 @@ class GrinderProcessor extends AudioWorkletProcessor {
         // actual growth event. The message-path refresh above does not cover
         // growth that happens purely from process() DSP.
         this._refreshWasmViewsIfMemoryChanged();
-        const inst = this._instance;
-        const wasmInputLeft = this._wasmInputLeft;
-        const wasmInputRight = this._wasmInputRight;
-        const wasmOutputLeft = this._wasmOutputLeft;
-        const wasmOutputRight = this._wasmOutputRight;
         const wasmAutomationValues = this._wasmAutomationValues;
-        if (
-            !inst ||
-            !wasmInputLeft ||
-            !wasmInputRight ||
-            !wasmOutputLeft ||
-            !wasmOutputRight ||
-            !wasmAutomationValues
-        ) {
-            return;
-        }
-
         const in0 = input[0];
-        if (!in0) {
-            this._passthrough(input, output);
+        if (!wasmAutomationValues || !in0) {
+            if (!in0) {
+                this._passthrough(input, output);
+            }
             return;
         }
 
-        const in1 = input[1] ?? in0;
         this._writeAutomation(wasmAutomationValues, parameters, frames);
         this._observeAutomationWake(wasmAutomationValues);
 
+        const in1 = input[1] ?? in0;
         const inputSilent = isBlockSilent(in0, in1, frames);
         const holdover = this._restTracker.holdoverFrames(sampleRate);
         if (this._restGate.skipIfSilent(holdover, inputSilent, output)) {
             return;
         }
 
+        this._executeWasmBlock(input, output, out0, holdover);
+    }
+
+    private _executeWasmBlock(
+        input: Float32Array[],
+        output: Float32Array[],
+        out0: Float32Array,
+        holdover: number
+    ): void {
+        const frames = out0.length;
+        const inst = this._instance;
+        const wasmInputLeft = this._wasmInputLeft;
+        const wasmInputRight = this._wasmInputRight;
+        const in0 = input[0];
+        if (!inst || !wasmInputLeft || !wasmInputRight || !this._hasOutputViews() || !in0) {
+            return;
+        }
+
+        const in1 = input[1] ?? in0;
         wasmInputLeft.set(in0);
         wasmInputRight.set(in1);
 
@@ -413,6 +422,7 @@ class GrinderProcessor extends AudioWorkletProcessor {
         // would read from a detached, zero-length view and emit silence.
         this._refreshWasmViewsIfMemoryChanged();
         if (this._copyProcessedOutput(input, output, out0, frames)) {
+            const inputSilent = isBlockSilent(in0, in1, frames);
             const outputQuiet = isOutputQuiet(out0, output[1] ?? out0, frames);
             const enteredRest = this._restGate.recordProcessed(holdover, inputSilent && outputQuiet, frames);
             this._publishMeters(inst, enteredRest);
