@@ -639,16 +639,8 @@ describe('physical-model-string.dsp pitch, decay, and boundedness', () => {
                     },
                     1.2
                 );
-                const earlyMean = meanInRange(
-                    singleOutput,
-                    Math.floor(0.1 * sampleRate),
-                    Math.floor(0.2 * sampleRate)
-                );
-                const lateMean = meanInRange(
-                    singleOutput,
-                    Math.floor(1.0 * sampleRate),
-                    Math.floor(1.1 * sampleRate)
-                );
+                const earlyMean = meanInRange(singleOutput, Math.floor(0.1 * sampleRate), Math.floor(0.2 * sampleRate));
+                const lateMean = meanInRange(singleOutput, Math.floor(1.0 * sampleRate), Math.floor(1.1 * sampleRate));
                 expect(Math.abs(earlyMean)).toBeLessThan(3e-3);
                 expect(Math.abs(lateMean)).toBeLessThan(3e-4);
 
@@ -741,10 +733,7 @@ describe('physical-model-string.dsp pitch, decay, and boundedness', () => {
                         { ...preset.settings, freq: 440, gate: 1 },
                         1.2
                     );
-                    t60ByPreset.set(
-                        preset.name,
-                        measureNarrowbandT60(output, 48_000, 440, [0.05, 0.15], [1.05, 1.15])
-                    );
+                    t60ByPreset.set(preset.name, measureNarrowbandT60(output, 48_000, 440, [0.05, 0.15], [1.05, 1.15]));
                 }
 
                 const harpT60 = t60ByPreset.get('Harp');

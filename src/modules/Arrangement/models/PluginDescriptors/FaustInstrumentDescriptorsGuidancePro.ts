@@ -210,7 +210,9 @@ export const PHYSICAL_MODEL_STRING_PARAMETER_GUIDANCE: Readonly<Record<string, D
         0.4,
         0.95,
         ['damping and body set how long and how bright that burst then rings in the loop.'],
-        ['At 1 with high gain the burst drives the output soft-limiter harder, though single voices stay below full scale.'],
+        [
+            'At 1 with high gain the burst drives the output soft-limiter harder, though single voices stay below full scale.',
+        ],
         noExternalModulation
     ),
     body: parameterGuidance(
