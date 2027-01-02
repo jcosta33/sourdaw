@@ -1,37 +1,48 @@
 import { createHmrPersistentState } from '#/utils/HMR/createHmrPersistentState';
 
+import { parseAudioInputSelection, type AudioInputChannelMode } from '../../models/AudioInputSelection';
+
 /**
- * The selected input a capture serves. `null` is its own key: "no explicit
- * device" is the global/default selection, never the same capture as a track
- * that named a device.
+ * The selected input a track requested (device + channel mode). `null` is its
+ * own key: "no explicit device" in default stereo mode.
  */
 export type MonitorCaptureKey = string | null;
+
+/**
+ * The hardware device a capture serves. Different channel modes on the same
+ * device share one capture and stream.
+ */
+export type MonitorDeviceKey = string | null;
+
+export type MonitorEdge = {
+    channelMode: AudioInputChannelMode;
+    destination: AudioNode;
+    disconnect: () => void;
+};
 
 /** One settled capture: the device stream and the source node feeding its edges. */
 export type MonitorCapture = {
     monitorStream: MediaStream;
     monitorSource: MediaStreamAudioSourceNode;
-    /** Per-track listening edges: trackId → the strip input this capture's source feeds. */
-    monitorEdges: Map<string, AudioNode>;
+    /** Per-track listening edges: trackId → edge feeding the strip input. */
+    monitorEdges: Map<string, MonitorEdge>;
 };
 
 type InputMonitoringSession = {
-    /** Settled captures keyed by selected input; one independent capture per key. */
-    captures: Map<MonitorCaptureKey, MonitorCapture>;
-    /** Which key each track currently monitors, so an input change releases the old edge. */
+    /** Settled captures keyed by hardware device; one independent capture per device. */
+    captures: Map<MonitorDeviceKey, MonitorCapture>;
+    /** Full selection each track currently monitors, so an input or channel change updates or releases the old edge. */
     trackKeys: Map<string, MonitorCaptureKey>;
-    /** Every in-flight acquisition keyed like its eventual capture, deduped per key. */
-    pendingRequests: Map<MonitorCaptureKey, Promise<MediaStream>>;
+    /** Every in-flight acquisition keyed like its eventual capture, deduped per device. */
+    pendingRequests: Map<MonitorDeviceKey, Promise<MediaStream>>;
     /** Counts explicit global teardowns, so an open that outlived one can tell it was cancelled, not refused. */
     teardownEpoch: number;
 };
 
 export const inputMonitoringSession = createHmrPersistentState<InputMonitoringSession>(
-    // v3: captures are keyed by selected input and a track can hold several keys
-    // across its lifetime; a dev session holding the v2 singleton object would
-    // come back without the keyed maps and hand one track another's source.
-    // v4: adds the teardown epoch, which a v3 object would hold as undefined.
-    'audioEngine.inputMonitoring.v4',
+    // v5: captures are keyed by hardware deviceId and monitorEdges store
+    // MonitorEdge records with channelMode and disconnect callbacks.
+    'audioEngine.inputMonitoring.v5',
     () => ({
         captures: new Map(),
         trackKeys: new Map(),
@@ -47,13 +58,13 @@ export const inputMonitoringAdmissionChecks = createHmrPersistentState<Map<strin
 );
 
 /**
- * Every track interested in one key right now: the edge owners of its settled
- * capture plus the tracks still waiting on its in-flight acquisition.
+ * Every track interested in one device right now: the edge owners of its
+ * settled capture plus the tracks still waiting on its in-flight acquisition.
  */
-export function monitorOwnersFor(key: MonitorCaptureKey): Set<string> {
-    const owners = new Set<string>(inputMonitoringSession.captures.get(key)?.monitorEdges.keys());
+export function monitorOwnersFor(deviceKey: MonitorDeviceKey): Set<string> {
+    const owners = new Set<string>(inputMonitoringSession.captures.get(deviceKey)?.monitorEdges.keys());
     for (const [trackId, monitoredKey] of inputMonitoringSession.trackKeys) {
-        if (monitoredKey === key) {
+        if (parseAudioInputSelection(monitoredKey).deviceId === deviceKey) {
             owners.add(trackId);
         }
     }

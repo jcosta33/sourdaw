@@ -670,6 +670,60 @@ describe('RecordingWorkletProcessor (real instance)', () => {
         expect(publishedCount(control)).toBe(2);
     });
 
+    it('preserves right-channel-only stereo signal when left is silent', () => {
+        const { sab, control, ring } = makeSab(8);
+        send(proc, { type: 'init', sab, channelCount: 2 });
+        send(proc, { type: 'start' });
+        vi.stubGlobal('currentFrame', 0);
+        expect(proc.process([[Float32Array.of(0, 0, 0), Float32Array.of(0.25, -0.5, 0.75)]])).toBe(true);
+        send(proc, { type: 'stop' });
+
+        expect(publishedCount(control)).toBe(6);
+        expect(Array.from(ring.slice(0, 6))).toEqual([0, 0.25, 0, -0.5, 0, 0.75]);
+        expect(proc.port.postMessage).toHaveBeenCalledWith({ type: 'stopped', publishedSampleCount: 6 });
+    });
+
+    it('captures mono-1 from channel 0 and mono-2 right-only signal from channel 1 as mono', () => {
+        const mono1 = makeSab(8);
+        send(proc, { type: 'init', sab: mono1.sab, channelCount: 1 });
+        send(proc, { type: 'start' });
+        vi.stubGlobal('currentFrame', 0);
+        expect(proc.process([[Float32Array.of(0.125, -0.25), Float32Array.of(0.5, -0.75)]])).toBe(true);
+        send(proc, { type: 'stop' });
+        expect(publishedCount(mono1.control)).toBe(2);
+        expect(Array.from(mono1.ring.slice(0, 2))).toEqual([0.125, -0.25]);
+
+        const mono2 = makeSab(8);
+        send(proc, { type: 'init', sab: mono2.sab, channelCount: 1, inputChannel: 1 });
+        send(proc, { type: 'start' });
+        vi.stubGlobal('currentFrame', 0);
+        expect(proc.process([[Float32Array.of(0, 0, 0), Float32Array.of(0.25, -0.5, 0.75)]])).toBe(true);
+        send(proc, { type: 'stop' });
+        expect(publishedCount(mono2.control)).toBe(3);
+        expect(Array.from(mono2.ring.slice(0, 3))).toEqual([0.25, -0.5, 0.75]);
+        expect(proc.port.postMessage).toHaveBeenLastCalledWith({ type: 'stopped', publishedSampleCount: 3 });
+    });
+
+    it('dates and bounds the Stop prefix in frames for stereo capture', () => {
+        const { sab, control } = makeSab(1024);
+        send(proc, { type: 'init', sab, channelCount: 2, trackStopPrefix: true });
+        send(proc, { type: 'start' });
+        vi.stubGlobal('currentFrame', 128);
+        expect(proc.process([[new Float32Array(128).fill(0), new Float32Array(128).fill(0.5)]])).toBe(true);
+        vi.stubGlobal('currentFrame', 256);
+        expect(proc.process([[new Float32Array(128).fill(0), new Float32Array(128).fill(-0.25)]])).toBe(true);
+
+        send(proc, { type: 'stop', prefixEndFrame: 300 });
+        expect(publishedCount(control)).toBe(512);
+        expect(proc.port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: 'stopped',
+            publishedSampleCount: 512,
+            prefixEndFrame: 300,
+            prefixFrameCount: 172,
+            sampleZeroContextFrame: 128,
+        });
+    });
+
     it('acknowledges sample count 0 when stopped before init', () => {
         send(proc, { type: 'stop' });
         expect(proc.port.postMessage).toHaveBeenCalledWith({ type: 'stopped', publishedSampleCount: 0 });

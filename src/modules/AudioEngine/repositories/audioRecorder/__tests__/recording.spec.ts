@@ -1,11 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
 import { logger } from '#/infra/logger/appLogger';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
+import { formatAudioInputSelection } from '../../../models/AudioInputSelection';
 import { parseRecordingTempId, recordingLockName, recordingMetaFileName } from '../../../models/RecordingRecovery';
+import { storeRecordingSampleCount, storeRecordingSampleZeroContextFrame } from '../../../models/RecordingRingProtocol';
 import { startAudioRecording } from '../recording';
 import { stopAudioRecording } from '../stopAudioRecording';
 
@@ -77,8 +80,12 @@ describe('startAudioRecording', () => {
 describe('startAudioRecording', () => {
     let media_track_stop: ReturnType<typeof vi.fn>;
     let worklet_nodes: Array<{
+        options?: AudioWorkletNodeOptions;
         port: { postMessage: ReturnType<typeof vi.fn>; onmessage: ((event: { data: unknown }) => void) | null };
         emit: (data: unknown) => void;
+    }>;
+    let worker_instances: Array<{
+        postMessage: ReturnType<typeof vi.fn>;
     }>;
 
     beforeEach(() => {
@@ -86,10 +93,12 @@ describe('startAudioRecording', () => {
         vi.clearAllMocks();
         media_track_stop = vi.fn();
         worklet_nodes = [];
+        worker_instances = [];
         Object.defineProperty(globalThis.navigator, 'mediaDevices', {
             value: {
                 getUserMedia: vi.fn().mockResolvedValue({
                     getTracks: () => [{ stop: media_track_stop }],
+                    getAudioTracks: () => [{ getSettings: () => ({ channelCount: 2 }) }],
                 }),
             },
             configurable: true,
@@ -103,6 +112,7 @@ describe('startAudioRecording', () => {
                 postMessage = vi.fn();
                 terminate = vi.fn();
                 constructor() {
+                    worker_instances.push(this);
                     setTimeout(() => {
                         this.onmessage?.({ data: { type: 'ready' } });
                     }, 0);
@@ -118,7 +128,11 @@ describe('startAudioRecording', () => {
                 } = { postMessage: vi.fn(), onmessage: null };
                 connect = vi.fn();
                 disconnect = vi.fn();
-                constructor() {
+                constructor(
+                    _context: BaseAudioContext,
+                    _name: string,
+                    readonly options?: AudioWorkletNodeOptions
+                ) {
                     worklet_nodes.push(this);
                 }
                 emit(data: unknown): void {
@@ -145,6 +159,7 @@ describe('startAudioRecording', () => {
                 echoCancellation: false,
                 noiseSuppression: false,
                 autoGainControl: false,
+                channelCount: { ideal: 2 },
                 deviceId: { exact: 'dev-123' },
             },
         });
@@ -277,12 +292,14 @@ describe('startAudioRecording', () => {
             echoCancellation: false,
             noiseSuppression: false,
             autoGainControl: false,
+            channelCount: { ideal: 2 },
             deviceId: { exact: 'dev-a' },
         });
         expect(secondCall[0]?.audio).toEqual({
             echoCancellation: false,
             noiseSuppression: false,
             autoGainControl: false,
+            channelCount: { ideal: 2 },
             deviceId: { exact: 'dev-b' },
         });
         expect(vi.mocked(audioEngine.context.createMediaStreamSource)).toHaveBeenNthCalledWith(1, streamA);
@@ -447,7 +464,7 @@ describe('startAudioRecording', () => {
                 trackName: 'Bass',
                 startBeat: 16,
                 sampleRate: 48000,
-                channelCount: 1,
+                channelCount: 2,
                 latencySeconds: 0.008,
                 startedAtMs: 1_700_000_000_000,
                 source: 'arrangement',
@@ -483,5 +500,107 @@ describe('startAudioRecording', () => {
                 Reflect.deleteProperty(navigator, 'locks');
             }
         }
+    });
+
+    it('configures stereo capture, mono 1-channel fallback, mono-1, and mono-2 with shared stream reuse', async () => {
+        const stereoStream = {
+            getTracks: () => [{ stop: media_track_stop }],
+            getAudioTracks: () => [{ getSettings: () => ({ channelCount: 2 }) }],
+        } as unknown as MediaStream;
+        const monoOnlyStream = {
+            getTracks: () => [{ stop: media_track_stop }],
+            getAudioTracks: () => [{ getSettings: () => ({ channelCount: 1 }) }],
+        } as unknown as MediaStream;
+        const getUserMedia = vi.mocked(globalThis.navigator.mediaDevices.getUserMedia);
+        getUserMedia.mockImplementation((request?: MediaStreamConstraints) => {
+            const audio = request?.audio;
+            const deviceId = typeof audio === 'object' ? audio.deviceId : undefined;
+            const exact =
+                typeof deviceId === 'object' && deviceId !== null && !Array.isArray(deviceId)
+                    ? deviceId.exact
+                    : undefined;
+            return Promise.resolve(exact === 'mono-dev' ? monoOnlyStream : stereoStream);
+        });
+
+        await expect(startAudioRecording('track-stereo', vi.fn(), 'stereo-dev')).resolves.toBe(true);
+        await expect(
+            startAudioRecording('track-mono1', vi.fn(), formatAudioInputSelection('stereo-dev', 'mono-1'))
+        ).resolves.toBe(true);
+        await expect(
+            startAudioRecording('track-mono2', vi.fn(), formatAudioInputSelection('stereo-dev', 'mono-2'))
+        ).resolves.toBe(true);
+        await expect(startAudioRecording('track-fallback', vi.fn(), 'mono-dev')).resolves.toBe(true);
+
+        expect(getUserMedia).toHaveBeenCalledTimes(2);
+        expect(worklet_nodes.map((node) => node.options)).toEqual([
+            {
+                numberOfInputs: 1,
+                numberOfOutputs: 0,
+                channelCount: 2,
+                channelCountMode: 'explicit',
+                channelInterpretation: 'discrete',
+            },
+            {
+                numberOfInputs: 1,
+                numberOfOutputs: 0,
+                channelCount: 1,
+                channelCountMode: 'explicit',
+                channelInterpretation: 'discrete',
+            },
+            {
+                numberOfInputs: 1,
+                numberOfOutputs: 0,
+                channelCount: 2,
+                channelCountMode: 'explicit',
+                channelInterpretation: 'discrete',
+            },
+            {
+                numberOfInputs: 1,
+                numberOfOutputs: 0,
+                channelCount: 1,
+                channelCountMode: 'explicit',
+                channelInterpretation: 'discrete',
+            },
+        ]);
+        expect(worklet_nodes.map((node) => node.port.postMessage.mock.calls[0]?.[0])).toEqual([
+            { type: 'init', sab: expect.any(ArrayBuffer), channelCount: 2 },
+            { type: 'init', sab: expect.any(ArrayBuffer), channelCount: 1 },
+            { type: 'init', sab: expect.any(ArrayBuffer), channelCount: 1, inputChannel: 1 },
+            { type: 'init', sab: expect.any(ArrayBuffer), channelCount: 1 },
+        ]);
+        expect(worker_instances.map((worker) => worker.postMessage.mock.calls[0]?.[0])).toEqual([
+            expect.objectContaining({ type: 'init', channelCount: 2 }),
+            expect.objectContaining({ type: 'init', channelCount: 1 }),
+            expect.objectContaining({ type: 'init', channelCount: 1 }),
+            expect.objectContaining({ type: 'init', channelCount: 1 }),
+        ]);
+    });
+
+    it('reports capturedThroughContextSeconds in frames for a stereo session via onCaptureClock', async () => {
+        let readCaptureClock:
+            | (() =>
+                  | { status: 'pending' | 'retry' | 'unavailable' }
+                  | { status: 'captured'; contextSeconds: number; capturedThroughContextSeconds: number })
+            | undefined;
+        await expect(
+            startAudioRecording('track-stereo-clock', vi.fn(), 'stereo-dev', (readStart) => {
+                readCaptureClock = readStart;
+            })
+        ).resolves.toBe(true);
+
+        const init = worklet_nodes[0]?.port.postMessage.mock.calls[0]?.[0] as {
+            sab: SharedArrayBuffer;
+            channelCount?: number;
+        };
+        expect(init.channelCount).toBe(2);
+        const control = new Int32Array(init.sab, 0, RECORDING_RING_CONTROL_INTS);
+        storeRecordingSampleZeroContextFrame(control, 100);
+        storeRecordingSampleCount(control, 240);
+
+        expect(readCaptureClock?.()).toEqual({
+            status: 'captured',
+            contextSeconds: 100 / 48000,
+            capturedThroughContextSeconds: (100 + 120) / 48000,
+        });
     });
 });

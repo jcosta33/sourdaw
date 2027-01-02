@@ -2,6 +2,7 @@ import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingL
 import { logger } from '#/infra/logger/appLogger';
 import { runAllEffects } from '#/utils/runEffects';
 
+import { parseAudioInputSelection, type AudioInputChannelMode } from '../../models/AudioInputSelection';
 import {
     recordingMetaFileName,
     recordingPcmFileName,
@@ -391,7 +392,8 @@ async function prepareLoopTakeRecovery(input: {
 function createCapturePipeline(
     session: CaptureSession,
     context: AudioContext,
-    stream: MediaStream
+    stream: MediaStream,
+    channelMode: AudioInputChannelMode
 ): {
     node: AudioWorkletNode;
     sab: SharedArrayBuffer;
@@ -405,7 +407,26 @@ function createCapturePipeline(
         throw new Error('The selected input did not offer a live audio track.');
     }
     const settings = inputTrack.getSettings();
-    const channelCount = settings.channelCount === 1 ? 1 : 2;
+    let channelCount: 1 | 2;
+    let nodeChannelCount: 1 | 2;
+    let inputChannel: 0 | 1;
+    let channelCountMode: ChannelCountMode;
+    if (channelMode === 'mono-1') {
+        channelCount = 1;
+        nodeChannelCount = 1;
+        inputChannel = 0;
+        channelCountMode = 'explicit';
+    } else if (channelMode === 'mono-2') {
+        channelCount = 1;
+        nodeChannelCount = 2;
+        inputChannel = 1;
+        channelCountMode = 'explicit';
+    } else {
+        channelCount = settings.channelCount === 1 ? 1 : 2;
+        nodeChannelCount = channelCount;
+        inputChannel = 0;
+        channelCountMode = 'clamped-max';
+    }
     inputTrack.addEventListener('ended', session.inputEnded);
     const sab = new SharedArrayBuffer(SAB_BYTES);
     const control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
@@ -414,12 +435,14 @@ function createCapturePipeline(
     const node = new AudioWorkletNode(context, 'recording-processor', {
         numberOfInputs: 1,
         numberOfOutputs: 0,
-        channelCount,
-        channelCountMode: 'clamped-max',
+        channelCount: nodeChannelCount,
+        channelCountMode,
         channelInterpretation: 'discrete',
     });
     session.resources.recordingNode = node;
-    node.port.postMessage({ type: 'init', sab, channelCount });
+    node.port.postMessage(
+        inputChannel === 1 ? { type: 'init', sab, channelCount, inputChannel: 1 } : { type: 'init', sab, channelCount }
+    );
     source.connect(node);
     return { node, sab, control, channelCount, inputLatencySeconds: readInputLatency(settings) };
 }
@@ -437,7 +460,8 @@ async function openCapture(
     if (!isOpening()) {
         return;
     }
-    const stream = await acquireSharedMediaStream(inputConstraints(inputId));
+    const { deviceId, channelMode } = parseAudioInputSelection(inputId);
+    const stream = await acquireSharedMediaStream(inputConstraints(deviceId));
     if (!isOpening() || context !== engine.context) {
         releaseSharedMediaStream(stream);
         if (isOpening()) {
@@ -446,7 +470,12 @@ async function openCapture(
         return;
     }
     resources.mediaStream = stream;
-    const { node, sab, control, channelCount, inputLatencySeconds } = createCapturePipeline(session, context, stream);
+    const { node, sab, control, channelCount, inputLatencySeconds } = createCapturePipeline(
+        session,
+        context,
+        stream,
+        channelMode
+    );
     if (prepareLivePreview) {
         await prepareLivePreview({ sab, channelCount, inputLatencySeconds });
         if (!isOpening()) {

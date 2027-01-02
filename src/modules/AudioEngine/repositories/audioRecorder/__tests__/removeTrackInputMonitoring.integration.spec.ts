@@ -1122,7 +1122,7 @@ describe('track deletion releases the input monitor at Command commit', () => {
             expect(await startInputMonitoring('a', null)).toBe(true);
             expect(monitorOwners()).toEqual(['a']);
             expect(incomingSource.connect).toHaveBeenCalledExactlyOnceWith(incomingGain);
-            expect(inputMonitoringSession.captures.get(null)?.monitorEdges.get('a')).toBe(incomingGain);
+            expect(inputMonitoringSession.captures.get(null)?.monitorEdges.get('a')?.destination).toBe(incomingGain);
             mutateCrdtDoc<{ tracks: { tracks: Array<{ id: string; name: string }> } }>({
                 id: 'root',
                 changeFn: (document) => {
@@ -1411,8 +1411,8 @@ describe('track deletion releases the input monitor at Command commit', () => {
         expect(trackStore.value?.tracks.find((track) => track.id === 'a')).toMatchObject(restoredA);
         expect(engine.setTrackGain).toHaveBeenCalledWith('a', restoredA.gain);
         expect(monitorOwners()).toEqual(['a', 'b']);
-        expect(inputMonitoringSession.captures.get(null)?.monitorEdges.get('a')).toBe(restoredGain);
-        expect(inputMonitoringSession.captures.get(null)?.monitorEdges.get('b')).toBe(gains.get('b'));
+        expect(inputMonitoringSession.captures.get(null)?.monitorEdges.get('a')?.destination).toBe(restoredGain);
+        expect(inputMonitoringSession.captures.get(null)?.monitorEdges.get('b')?.destination).toBe(gains.get('b'));
         expect(connectedGains.has(restoredGain)).toBe(true);
         expect(connectedGains.has(gains.get('b'))).toBe(true);
         expect(currentSource.disconnect).not.toHaveBeenCalledWith(restoredGain);
@@ -2040,6 +2040,7 @@ describe('track deletion releases the input monitor at Command commit', () => {
                 echoCancellation: false,
                 noiseSuppression: false,
                 autoGainControl: false,
+                channelCount: { ideal: 2 },
                 deviceId: { exact: 'committed-input' },
             },
         });
@@ -2541,6 +2542,7 @@ describe('track deletion releases the input monitor at Command commit', () => {
                 echoCancellation: false,
                 noiseSuppression: false,
                 autoGainControl: false,
+                channelCount: { ideal: 2 },
             };
             if (captureInputId !== null) {
                 expectedAudio.deviceId = { exact: captureInputId };

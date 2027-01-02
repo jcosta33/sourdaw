@@ -45,6 +45,7 @@ export type RecordingSession = {
     recordingNode: AudioWorkletNode | null;
     recordingWorker: Worker | null;
     captureSampleRate: number;
+    channelCount: 1 | 2;
     status: 'starting' | 'recording' | 'stopping';
     onTerminal: RecordingTerminalCallback | null;
     stopFlushTimer: ReturnType<typeof setTimeout> | null;

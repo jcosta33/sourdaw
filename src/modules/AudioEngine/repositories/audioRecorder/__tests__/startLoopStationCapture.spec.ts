@@ -260,15 +260,14 @@ describe('startLoopStationCapture', () => {
         const stereo = makeStream(2);
         getUserMedia.mockResolvedValueOnce(mono.stream).mockResolvedValueOnce(stereo.stream);
         const arrangementTerminal = vi.fn();
-        expect(await startAudioRecording('same-track', arrangementTerminal, 'microphone')).toBe(true);
+        expect(await startAudioRecording('same-track', arrangementTerminal, 'arrangement-mic')).toBe(true);
         const a = startSlot('slot-a');
         const b = startSlot('slot-b');
         await vi.advanceTimersByTimeAsync(0);
         expect(getUserMedia.mock.calls.map(([{ audio }]) => audio)).toEqual([
-            expect.objectContaining({ deviceId: { exact: 'microphone' } }),
+            expect.objectContaining({ deviceId: { exact: 'arrangement-mic' }, channelCount: { ideal: 2 } }),
             expect.objectContaining({ deviceId: { exact: 'microphone' }, channelCount: { ideal: 2 } }),
         ]);
-        expect(getUserMedia.mock.calls[0]?.[0].audio).not.toHaveProperty('channelCount');
         expect(nodes.map(({ options }) => options?.channelCount)).toEqual([1, 2, 2]);
         for (const worker of workers) {
             worker.emit({ type: 'ready' });

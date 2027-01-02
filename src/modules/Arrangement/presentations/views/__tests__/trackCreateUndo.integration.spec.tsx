@@ -195,6 +195,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         setTrackVcaMultiplier: vi.fn(),
         requestNativeLiveClipMove: vi.fn(),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
+        formatAudioInputSelection: actual.formatAudioInputSelection,
+        parseAudioInputSelection: actual.parseAudioInputSelection,
         engineSampleRateOf: vi.fn((): number | null => null),
         acceptsSidechainInput: actual.acceptsSidechainInput,
         getSidechainTargetCapability: actual.getSidechainTargetCapability,

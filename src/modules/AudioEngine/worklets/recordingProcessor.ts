@@ -9,11 +9,11 @@
  * a sequence word, unsigned low/high count words, then the Float32 ring.
  *
  * Port protocol:
- *   ← { type: 'init', sab: SharedArrayBuffer, channelCount?: 1 | 2 }
+ *   ← { type: 'init', sab: SharedArrayBuffer, channelCount?: 1 | 2, inputChannel?: 0 | 1 }
  *       wire up a mono or frame-interleaved stereo ring before start
  *   ← { type: 'start', startFrame?: number }      begin at this frame, or immediately
  *   ← { type: 'stop', endFrame?: number }         stop before this frame, or immediately
- *   ← { type: 'stop', prefixEndFrame: number }   stop immediately, date the retained mono prefix
+ *   ← { type: 'stop', prefixEndFrame: number }   stop immediately, date the retained prefix
  *   → { type: 'stopped', publishedSampleCount: number } total samples written
  *       A prefix request also returns its end frame, prefix frame count and sample-zero frame.
  */
@@ -38,6 +38,7 @@ type RecordingMsg =
           type: 'init';
           sab: SharedArrayBuffer;
           channelCount?: 1 | 2;
+          inputChannel?: 0 | 1;
           trackStopPrefix?: true;
           ringDiagnosticSab?: SharedArrayBuffer;
       }
@@ -112,6 +113,7 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
     _range: InputRange = { from: 0, until: 0, firstFrame: 0 };
     _silence = new Float32Array(RENDER_QUANTUM_FRAMES);
     _channelCount: 1 | 2 = 1;
+    _inputChannel: 0 | 1 = 0;
     _publishedSampleCount = 0;
     _correctedQuanta = 0;
     _clock = createWorkletFrameClock();
@@ -139,7 +141,8 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
                     const control = new Int32Array(sab, 0, RECORDING_RING_CONTROL_INTS);
                     this._target = { control, ring: new Float32Array(sab, RECORDING_RING_CONTROL_BYTES) };
                     this._channelCount = data.channelCount ?? 1;
-                    this.stopPrefixEnabled = data.trackStopPrefix === true && this._channelCount === 1;
+                    this._inputChannel = this._channelCount === 1 && data.inputChannel === 1 ? 1 : 0;
+                    this.stopPrefixEnabled = data.trackStopPrefix === true;
                     this._diagnostic = data.ringDiagnosticSab ? new Int32Array(data.ringDiagnosticSab) : null;
                     this._publishedSampleCount = 0;
                     this._correctedQuanta = 0;
@@ -188,8 +191,15 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
             return this.recordSilentQuantum(target, inputBus);
         }
 
-        const right = this._channelCount === 2 ? inputBus[1] : undefined;
-        return this.recordRange(target, input, right, inputBus);
+        if (this._channelCount === 2) {
+            return this.recordRange(target, input, inputBus[1], inputBus);
+        }
+        let monoSource = input;
+        if (this._inputChannel === 1) {
+            const secondary = inputBus[1];
+            monoSource = secondary && secondary.length > 0 ? secondary : this._silence;
+        }
+        return this.recordRange(target, monoSource, undefined, inputBus);
     }
 
     /**
@@ -317,7 +327,11 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         return expected === undefined || firstFrame === expected ? 0 : RECORDING_DIAGNOSTIC.continuity;
     }
 
-    private prefixFramesAt(endFrame: number, sampleZeroContextFrame: number | null): number | null {
+    private prefixFramesAt(
+        endFrame: number,
+        sampleZeroContextFrame: number | null,
+        publishedFrames: number
+    ): number | null {
         if (!this.stopPrefixEnabled || this._startFrame !== undefined || !isRecordingSampleCount(endFrame)) {
             return null;
         }
@@ -327,17 +341,18 @@ class RecordingWorkletProcessor extends AudioWorkletProcessor {
         if (sampleZeroContextFrame === null) {
             return 0;
         }
-        return Math.max(0, Math.min(endFrame - sampleZeroContextFrame, this._publishedSampleCount));
+        return Math.max(0, Math.min(endFrame - sampleZeroContextFrame, publishedFrames));
     }
 
     private acknowledgePrefixStop(endFrame: number): void {
-        // Every accepted mono frame is contiguous on the corrected clock. The final
-        // accepted end and the raw count therefore recover the original sample zero.
+        // Every accepted frame is contiguous on the corrected clock. The final
+        // accepted end and the published frame count therefore recover sample zero.
         const nextFrame = this._nextContextFrame;
+        const publishedFrames = this._publishedSampleCount / this._channelCount;
         const sampleZeroContextFrame =
-            this.stopPrefixEnabled && nextFrame !== null ? nextFrame - this._publishedSampleCount : null;
+            this.stopPrefixEnabled && nextFrame !== null ? nextFrame - publishedFrames : null;
         const message = this.stoppedWithPrefix;
-        message.prefixFrameCount = this.prefixFramesAt(endFrame, sampleZeroContextFrame);
+        message.prefixFrameCount = this.prefixFramesAt(endFrame, sampleZeroContextFrame, publishedFrames);
         message.prefixEndFrame = endFrame;
         message.sampleZeroContextFrame = sampleZeroContextFrame;
         message.publishedSampleCount = this._publishedSampleCount;
