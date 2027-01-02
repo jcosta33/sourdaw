@@ -157,10 +157,10 @@ describe('GrandBoulePanel', () => {
         fireEvent.keyDown(controls, { key: 'PageUp' });
         expect(controls.scrollTop).toBe(120);
 
-        const microphone = within(controls).getByRole('combobox', { name: 'Microphone position' });
-        microphone.focus();
-        expect(microphone).toHaveFocus();
-        expect(fireEvent.keyDown(microphone, { key: 'End' })).toBe(true);
+        const temperament = within(controls).getByRole('combobox', { name: 'Temperament' });
+        temperament.focus();
+        expect(temperament).toHaveFocus();
+        expect(fireEvent.keyDown(temperament, { key: 'End' })).toBe(true);
         expect(controls.scrollTop).toBe(120);
 
         entry.focus();
@@ -308,8 +308,9 @@ describe('GrandBoulePanel', () => {
 
     it('exposes the audible lid and microphone controls', () => {
         render(<GrandBoulePanel deviceId="dev-1" />);
-        expect(screen.getByRole('slider', { name: 'Lid position' })).toHaveValue(1);
-        expect(screen.getByRole('combobox', { name: 'Microphone position' })).toHaveValue('1');
+        expect(screen.getByRole('slider', { name: 'Lid' })).toHaveValue(1);
+        const microphone = screen.getByRole('radiogroup', { name: 'Microphone' });
+        expect(within(microphone).getByRole('radio', { name: 'Player' })).toHaveAttribute('aria-checked', 'true');
     });
 
     it('routes microphone changes through authoritative project truth into the device-owned config', async () => {
@@ -319,9 +320,8 @@ describe('GrandBoulePanel', () => {
             ghostClips: [],
         };
         render(<GrandBoulePanel deviceId="dev-1" />);
-        fireEvent.change(screen.getByRole('combobox', { name: 'Microphone position' }), {
-            target: { value: '2' },
-        });
+        const microphone = screen.getByRole('radiogroup', { name: 'Microphone' });
+        fireEvent.click(within(microphone).getByRole('radio', { name: 'Room' }));
 
         await waitFor(() => {
             expect(createGrandBouleStore('dev-1').value?.config.micPosition).toBe(2);
@@ -524,7 +524,7 @@ describe('GrandBoulePanel', () => {
         const sustain = controls.getByRole('slider', { name: 'Sustain' });
         expect(sustain).toBeVisible();
         expect(controls.getByRole('combobox', { name: 'Temperament' })).toHaveValue('0');
-        expect(controls.getByRole('group', { name: 'Model A' })).toBeVisible();
+        expect(controls.getByRole('radiogroup', { name: 'Piano A' })).toBeVisible();
         expect(controls.getByRole('slider', { name: 'Master' })).toBeVisible();
         expect(controls.getByRole('slider', { name: 'Curve' })).toBeVisible();
         expect(controls.getByRole('button', { name: 'Panic' })).toBeVisible();

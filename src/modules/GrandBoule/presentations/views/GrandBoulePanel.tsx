@@ -7,21 +7,10 @@ import { GrandBouleStringsScreen } from '../components/GrandBouleStringsScreen';
 
 import { GrandBoulePanelHeader } from './GrandBoulePanelHeader';
 import { type EditorSection } from './grandBoulePanelModel';
-import {
-    GrandBouleCalibrationSection,
-    GrandBouleMixCard,
-    GrandBouleMorphSection,
-    GrandBoulePerformanceSection,
-    GrandBoulePerNoteSection,
-    GrandBouleRadiationCard,
-    GrandBouleVoicingCard,
-} from './GrandBoulePanelSections';
+import { GrandBouleCalibrationSection, GrandBoulePerNoteSection } from './GrandBoulePanelSections';
+import { GrandBoulePianoLeftColumn } from './GrandBoulePianoLeftColumn';
+import { GrandBoulePianoRightColumn } from './GrandBoulePianoRightColumn';
 import { useGrandBoulePanel } from './useGrandBoulePanel';
-
-const PIANO_PANEL_CLASS = [
-    'grid min-w-0 grid-cols-1 items-start gap-4',
-    '@[70rem]:grid-cols-[minmax(0,1fr)_640px_minmax(0,1fr)] @[70rem]:gap-[24px]',
-].join(' ');
 
 function tabPanelId(panelId: string, activeTab: EditorSection, section: EditorSection): string {
     if (activeTab === section) {
@@ -32,7 +21,7 @@ function tabPanelId(panelId: string, activeTab: EditorSection, section: EditorSe
 
 export const GrandBoulePanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     const panel = useGrandBoulePanel(deviceId);
-    const pianoPanelClass = panel.editorSection === 'piano' ? PIANO_PANEL_CLASS : 'hidden';
+    const pianoPanelClass = panel.editorSection === 'piano' ? 'grand-boule-piano' : 'hidden';
 
     return (
         <GrandBouleControls>
@@ -54,12 +43,8 @@ export const GrandBoulePanel = ({ deviceId }: { deviceId: string }): ReactElemen
                 hidden={panel.editorSection !== 'piano'}
                 className={pianoPanelClass}
             >
-                <div className="grid min-w-0 gap-2">
-                    <GrandBouleVoicingCard panel={panel} />
-                    <GrandBoulePerformanceSection panel={panel} />
-                    <GrandBouleMorphSection panel={panel} />
-                </div>
-                <div className="flex min-w-0 justify-center">
+                <GrandBoulePianoLeftColumn panel={panel} />
+                <div className="grand-boule-col-center">
                     <GrandBouleStringsScreen
                         deviceId={panel.deviceId}
                         activeNotes={panel.activeNotes}
@@ -75,10 +60,7 @@ export const GrandBoulePanel = ({ deviceId }: { deviceId: string }): ReactElemen
                         onPreviewHoldChange={panel.setPianoPreviewHeld}
                     />
                 </div>
-                <div className="grid min-w-0 gap-2">
-                    <GrandBouleRadiationCard panel={panel} />
-                    <GrandBouleMixCard panel={panel} />
-                </div>
+                <GrandBoulePianoRightColumn panel={panel} />
             </div>
             <div
                 id={tabPanelId(panel.panelId, panel.editorSection, 'controller')}
