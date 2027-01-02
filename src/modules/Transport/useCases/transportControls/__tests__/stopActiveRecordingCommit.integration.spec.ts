@@ -797,6 +797,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
             playheadPosition: 4,
         });
         attachPendingWorker();
+        mocks.getMixLatencySeconds.mockReturnValue(0.25);
         const [provisional] = startRecording(4);
         if (!provisional) {
             throw new Error('expected a provisional MIDI clip');
@@ -810,7 +811,6 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
             configurable: true,
             get: () => mocks.audioClock.currentTime,
         });
-        mocks.getMixLatencySeconds.mockReturnValue(0.25);
         const worker = Promise.withResolvers<void>();
         liveMidiGate.pending = worker.promise;
 

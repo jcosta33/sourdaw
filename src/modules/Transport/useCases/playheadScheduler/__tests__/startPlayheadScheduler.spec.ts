@@ -2304,7 +2304,9 @@ describe('startPlayheadScheduler', () => {
         // Total = 0.045 s -> 0.09 beats at 120 BPM.
         audioEngineMocks.getCompensationDelay.mockReturnValue(0);
         audioEngineMocks.getMixLatencySeconds.mockReturnValue(0.025);
-        arrangementMocks.startRecording.mockReturnValueOnce([{ trackId: 'rec-midi', id: 'clip-rec-midi', startBeat: 16 }]);
+        arrangementMocks.startRecording.mockReturnValueOnce([
+            { trackId: 'rec-midi', id: 'clip-rec-midi', startBeat: 16 },
+        ]);
 
         startPlayheadScheduler();
         ctxTime.now = 0.1;

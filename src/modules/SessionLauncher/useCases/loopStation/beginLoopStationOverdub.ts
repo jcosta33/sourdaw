@@ -99,7 +99,7 @@ export const beginLoopStationOverdub = inject({ startCapture: startLoopStationCa
             const root = captureProjectRootIdentity();
             let preview: Preview | undefined;
             try {
-                const { context, snapshot, playbackDelay } = snapshotSoundingLoop(slot, owner, playback.sampleRate);
+                const { context, snapshot, playbackDelay } = snapshotSoundingLoop(owner, playback.sampleRate);
                 preview = playback.openOverdubPreview({
                     snapshot,
                     playbackDelay,
@@ -135,7 +135,7 @@ export const beginLoopStationOverdub = inject({ startCapture: startLoopStationCa
         }
 );
 
-function snapshotSoundingLoop(slot: LoopSlot, owner: LoopSlotPlayback, sampleRate: number) {
+function snapshotSoundingLoop(owner: LoopSlotPlayback, sampleRate: number) {
     const base = getCachedAudioBuffer({ bufferId: owner.bufferId });
     const context = getAudioContext();
     if (!base || base.sampleRate !== sampleRate || context.sampleRate !== sampleRate) {

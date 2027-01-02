@@ -61,10 +61,7 @@ describe('getMixLatencySeconds', () => {
         expect(getMixLatencySeconds()).toBe(0);
 
         mockTrackStore.value = {
-            tracks: [
-                makeTrack({ id: 'armed', outputId: 'master' }),
-                makeTrack({ id: 'master', kind: 'master' }),
-            ],
+            tracks: [makeTrack({ id: 'armed', outputId: 'master' }), makeTrack({ id: 'master', kind: 'master' })],
         };
 
         expect(getMixLatencySeconds()).toBe(0);
