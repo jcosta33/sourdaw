@@ -334,7 +334,7 @@ function summarizeDeltaNodeDevices(node: unknown): [string, number | undefined][
         if (!isRecord(device)) {
             return ['<non-record>', undefined];
         }
-        const id = typeof device.id === 'string' ? device.id : typeof device.id;
+        const id = typeof device.id === 'string' ? device.id : `<${typeof device.id}>`;
         const paramLen = isUnknownArray(device.parameterIds) ? device.parameterIds.length : undefined;
         return [id, paramLen];
     });
@@ -358,7 +358,7 @@ describe('stopped rebuild on genuine live-strip mismatch', () => {
         if (!strip || !node) {
             throw new Error('Expected warm Fermenter strip');
         }
-        const initialParameterIds = [...(node.parameterIds ?? [])];
+        const initialParameterIds = node.parameterIds ? [...node.parameterIds] : [];
         node.parameterIds = ['foreign-parameter'];
         const applyDeltaSpy = vi.spyOn(engine, 'applyRuntimeGraphDelta');
         const initStripSpy = vi.spyOn(engine, 'initializeTrackStripFromSnapshot');
