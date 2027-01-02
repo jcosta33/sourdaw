@@ -46,7 +46,6 @@ function makeParkedPosition(overrides: Partial<EngineTransportPosition> = {}): E
     return {
         running: true,
         playing: false,
-        sampleRate: 48_000,
         frame: 0,
         positionSeconds: 0,
         loopCount: 0,

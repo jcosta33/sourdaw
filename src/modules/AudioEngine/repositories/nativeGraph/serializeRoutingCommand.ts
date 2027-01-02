@@ -93,6 +93,8 @@ function serializeAuxReturnCommand(command: AuxReturnCommand): NativeRoutingWire
             }
             return command;
     }
+    const unhandled: never = command;
+    throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
 }
 
 export function serializeRoutingCommand(command: AudioGraphRoutingCommand): NativeRoutingWireCommand {
