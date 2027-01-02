@@ -4,7 +4,7 @@ import {
     type NativeReconfigureDeviceResult,
     type NativeRequestedAudioDevice,
 } from '../../models/NativeAudioDeviceSettings';
-import { parseReconfigureDeviceResponse } from '../../models/parseNativeAudioDevicePayloads';
+import { parseReconfigureDeviceResponse } from '../../models/ParseNativeAudioDevicePayloads';
 
 /** Set the native engine's preferred input device (or null for system default). */
 export async function setNativePreferredInputDevice(

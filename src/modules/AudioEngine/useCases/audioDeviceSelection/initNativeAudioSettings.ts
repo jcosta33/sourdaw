@@ -1,11 +1,9 @@
 import { logger } from '#/infra/logger/appLogger';
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
-import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import {
     defaultNativeAudioSettingsState,
     type NativeAudioSettings,
-    type NativeOutputDeviceFallbackNotice,
 } from '../../models/NativeAudioDeviceSettings';
 import { isNativeAudioHostUnavailable } from '../../repositories/engineLifecycle/isNativeAudioHostUnavailable';
 import { setNativePreferredBufferFrames } from '../../repositories/engineLifecycle/setNativePreferredBufferFrames';
@@ -15,7 +13,9 @@ import { setNativePreferredSampleRate } from '../../repositories/engineLifecycle
 import { readNativeAudioSettings } from '../../repositories/readNativeAudioSettings';
 import { nativeAudioSettingsStore } from '../../stores/nativeAudioSettingsStore';
 
-import { refreshNativeAudioDeviceState } from './refreshNativeAudioDeviceState';
+import { enqueueNativeAudioSettingsOperation } from './enqueueNativeAudioSettingsOperation';
+import { loadNativeAudioDeviceState } from './loadNativeAudioDeviceState';
+import { notifyNativeAudioFallback } from './notifyNativeAudioFallback';
 
 async function applySavedSettingsToNative(saved: NativeAudioSettings): Promise<boolean> {
     try {
@@ -41,37 +41,26 @@ async function applySavedSettingsToNative(saved: NativeAudioSettings): Promise<b
     }
 }
 
-function notifyOutputFallbackIfPresent(notice: NativeOutputDeviceFallbackNotice | null): void {
-    if (notice === null) {
-        return;
-    }
-    const requestedLabel = notice.requestedDeviceName ?? notice.requestedDeviceId;
-    const grantedLabel = notice.grantedDeviceName ?? notice.grantedDeviceId ?? 'the system default device';
-    const reasonText = notice.reason === 'device-missing' ? 'could not be found' : 'could not be opened';
-    notifyUser(
-        `Saved audio output "${requestedLabel}" ${reasonText}. Audio is playing on "${grantedLabel}".`,
-        'warning'
-    );
-}
-
 /**
  * Restore client-local native audio hardware preferences on desktop startup,
  * refresh device status, and warn the user if the saved output fell back.
  */
-export async function initNativeAudioSettings(): Promise<void> {
+export function initNativeAudioSettings(): Promise<void> {
     if (!isDesktopRuntime()) {
-        return;
+        return Promise.resolve();
     }
 
-    const saved = readNativeAudioSettings();
-    const initial = nativeAudioSettingsStore.value ?? defaultNativeAudioSettingsState;
-    nativeAudioSettingsStore.set({ ...initial, savedSettings: saved });
+    return enqueueNativeAudioSettingsOperation(async () => {
+        const saved = readNativeAudioSettings();
+        const initial = nativeAudioSettingsStore.value ?? defaultNativeAudioSettingsState;
+        nativeAudioSettingsStore.set({ ...initial, savedSettings: saved });
 
-    const hostAvailable = await applySavedSettingsToNative(saved);
-    if (!hostAvailable) {
-        return;
-    }
+        const hostAvailable = await applySavedSettingsToNative(saved);
+        if (!hostAvailable) {
+            return;
+        }
 
-    await refreshNativeAudioDeviceState();
-    notifyOutputFallbackIfPresent(nativeAudioSettingsStore.value?.deviceStatus?.outputFallbackNotice ?? null);
+        await loadNativeAudioDeviceState();
+        notifyNativeAudioFallback(nativeAudioSettingsStore.value?.deviceStatus?.outputFallbackNotice ?? null);
+    });
 }

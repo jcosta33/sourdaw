@@ -1,7 +1,7 @@
 import { desktopInvoke, isDesktopRuntime } from '#/utils/desktopBridge';
 
 import { type NativeReconfigureSampleRateResult } from '../../models/NativeAudioDeviceSettings';
-import { parseReconfigureSampleRateResponse } from '../../models/parseNativeAudioDevicePayloads';
+import { parseReconfigureSampleRateResponse } from '../../models/ParseNativeAudioDevicePayloads';
 
 /** Set the native engine's preferred sample rate in Hz (or null for device default). */
 export async function setNativePreferredSampleRate(

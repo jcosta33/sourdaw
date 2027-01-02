@@ -90,6 +90,8 @@ import { type createNativeLiveGraphBackend } from '../../repositories/nativeGrap
 import { nativeTimelineMaterialLeases } from '../../repositories/nativeGraph/nativeTimelineMaterialLeases';
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
 
+import { checkNativeAudioFallbackNotice } from '../audioDeviceSelection/checkNativeAudioFallbackNotice';
+
 import { admitNativeClapAuxReturn } from './admitNativeClapAuxReturn';
 import { applyFirstSessionTopology } from './applyFirstSessionTopology';
 import { applyTopologyBatch, type TopologyBatchOutcome } from './applyTopologyBatch';
@@ -755,6 +757,7 @@ async function settleInputMonitorStart(input: {
         return { outcome: 'declined', reason: abandonedReason };
     }
     const { runtimeRevision, reports } = rebound.result;
+    void checkNativeAudioFallbackNotice();
     return { outcome: 'started', runtimeRevision, reports };
 }
 

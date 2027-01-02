@@ -6,10 +6,15 @@ import { writeNativeAudioSettings } from '../writeNativeAudioSettings';
 
 const mocks = vi.hoisted(() => ({
     logger: { warn: vi.fn() },
+    reportStorageFullOnce: vi.fn(),
 }));
 
 vi.mock('#/infra/logger/appLogger', () => ({
     logger: mocks.logger,
+}));
+
+vi.mock('#/infra/store/storage/storageFullNotice', () => ({
+    reportStorageFullOnce: () => mocks.reportStorageFullOnce(),
 }));
 
 const STORAGE_KEY = 'sourdaw-native-audio-settings';
@@ -42,11 +47,27 @@ describe('nativeAudioSettingsStorage', () => {
         expect(readNativeAudioSettings()).toEqual(settings);
     });
 
-    it('logs a warning and falls back to defaults on corrupt JSON', () => {
+    it('reads fresh from storage across independent calls and falls back to defaults on corrupt JSON', () => {
         localStorage.setItem(STORAGE_KEY, '{not valid json');
 
         expect(readNativeAudioSettings()).toEqual(defaultNativeAudioSettings);
-        expect(mocks.logger.warn).toHaveBeenCalledWith(expect.stringContaining('Failed to read native audio settings'));
+
+        localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({
+                outputDevice: { id: 'out-fresh', name: 'Fresh Monitors' },
+                inputDevice: null,
+                bufferFrames: 256,
+                sampleRate: 48000,
+            })
+        );
+
+        expect(readNativeAudioSettings()).toEqual({
+            outputDevice: { id: 'out-fresh', name: 'Fresh Monitors' },
+            inputDevice: null,
+            bufferFrames: 256,
+            sampleRate: 48000,
+        });
     });
 
     it('sanitizes invalid fields while keeping valid sibling fields', () => {
@@ -68,14 +89,16 @@ describe('nativeAudioSettingsStorage', () => {
         });
     });
 
-    it('logs a warning without throwing when localStorage.setItem fails', () => {
+    it('logs a warning and reports storage full without throwing when localStorage.setItem fails', () => {
         vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
             throw new DOMException('QuotaExceededError');
         });
 
         expect(() => writeNativeAudioSettings(defaultNativeAudioSettings)).not.toThrow();
         expect(mocks.logger.warn).toHaveBeenCalledWith(
-            expect.stringContaining('Failed to write native audio settings')
+            expect.stringContaining('Dropped a write to "sourdaw-native-audio-settings"'),
+            expect.anything()
         );
+        expect(mocks.reportStorageFullOnce).toHaveBeenCalledOnce();
     });
 });

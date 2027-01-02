@@ -1,7 +1,7 @@
 import { desktopInvoke, isDesktopRuntime } from '#/utils/desktopBridge';
 
 import { type NativeReconfigureBufferResult } from '../../models/NativeAudioDeviceSettings';
-import { parseReconfigureBufferResponse } from '../../models/parseNativeAudioDevicePayloads';
+import { parseReconfigureBufferResponse } from '../../models/ParseNativeAudioDevicePayloads';
 
 /** Set the native engine's preferred output buffer size in frames. */
 export async function setNativePreferredBufferFrames(

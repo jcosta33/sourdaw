@@ -98,6 +98,9 @@ export type LocalStorageKey =
     // Stores user preferences (theme, audio device, track height, etc.)
     | 'sourdaw-preferences'
 
+    // Stores native desktop audio output/input device, buffer size, and sample rate preferences
+    | 'sourdaw-native-audio-settings'
+
     // Stores the current project state
     | 'sourdaw-project'
 

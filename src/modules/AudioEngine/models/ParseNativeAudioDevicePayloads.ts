@@ -103,7 +103,7 @@ function readNumberArray(value: unknown, field: string): number[] {
     return items;
 }
 
-function readOneOf<T extends string>(value: unknown, allowed: readonly T[], field: string): T {
+function readOneOf<TToken extends string>(value: unknown, allowed: readonly TToken[], field: string): TToken {
     if (typeof value === 'string') {
         const match = allowed.find((candidate) => candidate === value);
         if (match !== undefined) {

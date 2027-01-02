@@ -5,7 +5,12 @@ import {
     defaultNativeAudioSettingsState,
 } from '../../../models/NativeAudioDeviceSettings';
 import { nativeAudioSettingsStore } from '../../../stores/nativeAudioSettingsStore';
+import { defaultNativeEngineRearmState, nativeEngineRearmStore } from '../../../stores/nativeEngineRearmStore';
+import { engineAttachmentTracking } from '../../livePlayback/engineAttachmentTracking';
+import { nativeLiveGraphSession } from '../../livePlayback/nativeLiveGraphSessionState';
+import { checkNativeAudioFallbackNotice } from '../checkNativeAudioFallbackNotice';
 import { initNativeAudioSettings } from '../initNativeAudioSettings';
+import { notifyNativeAudioFallback } from '../notifyNativeAudioFallback';
 import { refreshNativeAudioDeviceState } from '../refreshNativeAudioDeviceState';
 import { setNativeBufferFrames } from '../setNativeBufferFrames';
 import { setNativeInputDevice } from '../setNativeInputDevice';
@@ -29,6 +34,12 @@ const mocks = vi.hoisted(() => ({
     forgetRetiredPluginInstances: vi.fn(),
     notifyUser: vi.fn(),
     logger: { warn: vi.fn() },
+    retractEveryAttachment: vi.fn(),
+    stopLivenessWatch: vi.fn(),
+    stopPlayheadFeed: vi.fn(),
+    disarmAutomation: vi.fn(),
+    disarmMidi: vi.fn(),
+    claimCarriedStrips: vi.fn(),
 }));
 
 vi.mock('#/utils/desktopRuntime', () => ({
@@ -88,9 +99,47 @@ vi.mock('../../../repositories/writeNativeAudioSettings', () => ({
     writeNativeAudioSettings: (settings: unknown) => mocks.writeNativeAudioSettings(settings),
 }));
 
+vi.mock('../../livePlayback/stopNativeEngineLivenessWatch', () => ({
+    stopNativeEngineLivenessWatch: () => mocks.stopLivenessWatch(),
+}));
+
+vi.mock('../../livePlayback/stopNativeEnginePlayheadFeed', () => ({
+    stopNativeEnginePlayheadFeed: () => mocks.stopPlayheadFeed(),
+}));
+
+vi.mock('../../livePlayback/disarmNativeLiveAutomationWriter', () => ({
+    disarmNativeLiveAutomationWriter: () => mocks.disarmAutomation(),
+}));
+
+vi.mock('../../livePlayback/disarmNativeLiveMidiWriter', () => ({
+    disarmNativeLiveMidiWriter: () => mocks.disarmMidi(),
+}));
+
+vi.mock('../../livePlayback/claimCarriedStrips', () => ({
+    claimCarriedStrips: (ids: ReadonlySet<string>) => mocks.claimCarriedStrips(ids),
+}));
+
+function createDeferred<TValue>(): {
+    promise: Promise<TValue>;
+    resolve: (value: TValue) => void;
+} {
+    let resolvePromise: (value: TValue) => void = () => {};
+    const promise = new Promise<TValue>((resolve) => {
+        resolvePromise = resolve;
+    });
+    return { promise, resolve: resolvePromise };
+}
+
+engineAttachmentTracking.configure({
+    markAttached: vi.fn(),
+    readAttachedInstanceIds: () => new Set(),
+    retractEveryAttachment: () => mocks.retractEveryAttachment(),
+});
+
 describe('nativeAudioDeviceSettings use cases', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        notifyNativeAudioFallback(null);
         mocks.isDesktopRuntime.mockReturnValue(true);
         mocks.isNativeAudioHostUnavailable.mockReturnValue(false);
         mocks.readNativeAudioSettings.mockReturnValue(defaultNativeAudioSettings);
@@ -101,6 +150,14 @@ describe('nativeAudioDeviceSettings use cases', () => {
             commit: mocks.liveStatesCommit,
         });
         nativeAudioSettingsStore.set(defaultNativeAudioSettingsState);
+        nativeEngineRearmStore.set(defaultNativeEngineRearmState);
+        nativeLiveGraphSession.backend = null;
+        nativeLiveGraphSession.orphanedBackend = null;
+        nativeLiveGraphSession.rolling = false;
+        nativeLiveGraphSession.audibleCarrier = false;
+        nativeLiveGraphSession.programmeCarrier = false;
+        nativeLiveGraphSession.startsPending = 0;
+        nativeLiveGraphSession.inputMonitorTrackIds = [];
     });
 
     it('refreshNativeAudioDeviceState skips off-desktop', async () => {
@@ -143,7 +200,14 @@ describe('nativeAudioDeviceSettings use cases', () => {
         expect(nativeAudioSettingsStore.value?.lastError).toBeNull();
     });
 
-    it('setNativeOutputDevice reads plugin states first, retires returned instances, persists, and refreshes', async () => {
+    it('setNativeOutputDevice reads plugin states first, tears down live session, retracts attachments, and offers re-arm when rolling', async () => {
+        const disposeBackend = vi.fn();
+        nativeLiveGraphSession.backend = { dispose: disposeBackend } as unknown as typeof nativeLiveGraphSession.backend;
+        nativeLiveGraphSession.rolling = true;
+        nativeLiveGraphSession.audibleCarrier = true;
+        nativeLiveGraphSession.programmeCarrier = true;
+        nativeLiveGraphSession.inputMonitorTrackIds = ['track-1'];
+
         const callOrder: string[] = [];
         mocks.readExternalPluginStatesBeforeEngineRetire.mockImplementationOnce(async () => {
             callOrder.push('read-plugins');
@@ -158,17 +222,87 @@ describe('nativeAudioDeviceSettings use cases', () => {
 
         expect(result).toEqual({ ok: true, outcome: 'applied' });
         expect(callOrder).toEqual(['read-plugins', 'set-output']);
+        expect(disposeBackend).toHaveBeenCalledOnce();
+        expect(nativeLiveGraphSession.backend).toBeNull();
+        expect(nativeLiveGraphSession.rolling).toBe(false);
+        expect(nativeLiveGraphSession.audibleCarrier).toBe(false);
+        expect(nativeLiveGraphSession.programmeCarrier).toBe(false);
+        expect(nativeLiveGraphSession.inputMonitorTrackIds).toEqual([]);
+        expect(mocks.stopLivenessWatch).toHaveBeenCalledOnce();
+        expect(mocks.stopPlayheadFeed).toHaveBeenCalledOnce();
+        expect(mocks.disarmAutomation).toHaveBeenCalledOnce();
+        expect(mocks.disarmMidi).toHaveBeenCalledOnce();
+        expect(mocks.claimCarriedStrips).toHaveBeenCalledWith(new Set());
+        expect(mocks.retractEveryAttachment).toHaveBeenCalledOnce();
         expect(mocks.liveStatesCommit).toHaveBeenCalledWith(['p-1', 'p-2']);
         expect(mocks.forgetRetiredPluginInstances).toHaveBeenCalledWith(['p-1', 'p-2']);
+        expect(nativeEngineRearmStore.value?.offers).toBe(1);
         expect(mocks.writeNativeAudioSettings).toHaveBeenCalledWith({
             ...defaultNativeAudioSettings,
             outputDevice: { id: 'out-2', name: 'Headphones' },
         });
-        expect(nativeAudioSettingsStore.value?.reconfiguring).toBe(false);
-        expect(nativeAudioSettingsStore.value?.lastError).toBeNull();
     });
 
-    it('refuses changes while recording without persisting to localStorage', async () => {
+    it('tears down stopped session on applied reconfigure without offering re-arm', async () => {
+        const disposeBackend = vi.fn();
+        nativeLiveGraphSession.backend = { dispose: disposeBackend } as unknown as typeof nativeLiveGraphSession.backend;
+        nativeLiveGraphSession.rolling = false;
+
+        mocks.setNativePreferredBufferFrames.mockResolvedValueOnce({
+            outcome: 'applied',
+            requestedBufferFrames: 512,
+            retiredInstanceIds: [],
+        });
+
+        const result = await setNativeBufferFrames(512);
+
+        expect(result).toEqual({ ok: true, outcome: 'applied' });
+        expect(disposeBackend).toHaveBeenCalledOnce();
+        expect(mocks.retractEveryAttachment).toHaveBeenCalledOnce();
+        expect(nativeEngineRearmStore.value?.offers).toBe(0);
+    });
+
+    it('serializes back-to-back mutations and concurrent refreshes so no saved field is lost', async () => {
+        const deferredOutput = createDeferred<{
+            outcome: 'applied';
+            retiredInstanceIds: string[];
+            clockDriftWarning: null;
+        }>();
+        const deferredBuffer = createDeferred<{
+            outcome: 'applied';
+            requestedBufferFrames: number;
+            retiredInstanceIds: string[];
+        }>();
+        let persisted = { ...defaultNativeAudioSettings };
+        mocks.readNativeAudioSettings.mockImplementation(() => persisted);
+        mocks.writeNativeAudioSettings.mockImplementation((next: typeof defaultNativeAudioSettings) => {
+            persisted = next;
+        });
+        mocks.setNativePreferredOutputDevice.mockReturnValueOnce(deferredOutput.promise);
+        mocks.setNativePreferredBufferFrames.mockReturnValueOnce(deferredBuffer.promise);
+
+        const p1 = setNativeOutputDevice({ id: 'out-2', name: 'Headphones' });
+        const p2 = setNativeBufferFrames(256);
+        const p3 = refreshNativeAudioDeviceState();
+
+        // Buffer setter must wait for output setter in the FIFO queue.
+        expect(mocks.setNativePreferredBufferFrames).not.toHaveBeenCalled();
+
+        deferredOutput.resolve({ outcome: 'applied', retiredInstanceIds: [], clockDriftWarning: null });
+        await p1;
+        deferredBuffer.resolve({ outcome: 'applied', requestedBufferFrames: 256, retiredInstanceIds: [] });
+        await Promise.all([p2, p3]);
+
+        expect(persisted).toEqual({
+            ...defaultNativeAudioSettings,
+            outputDevice: { id: 'out-2', name: 'Headphones' },
+            bufferFrames: 256,
+        });
+        expect(nativeAudioSettingsStore.value?.savedSettings).toEqual(persisted);
+    });
+
+    it('refuses changes while recording without persisting to localStorage or tearing down session', async () => {
+        nativeLiveGraphSession.rolling = true;
         mocks.setNativePreferredBufferFrames.mockResolvedValueOnce({
             outcome: 'refused-while-recording',
             requestedBufferFrames: 128,
@@ -179,6 +313,8 @@ describe('nativeAudioDeviceSettings use cases', () => {
 
         expect(result).toEqual({ ok: false, outcome: 'refused-while-recording' });
         expect(mocks.writeNativeAudioSettings).not.toHaveBeenCalled();
+        expect(mocks.retractEveryAttachment).not.toHaveBeenCalled();
+        expect(nativeEngineRearmStore.value?.offers).toBe(0);
         expect(nativeAudioSettingsStore.value?.lastError).toContain('recording is active');
         expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('recording is active'), 'warning');
     });
@@ -209,7 +345,7 @@ describe('nativeAudioDeviceSettings use cases', () => {
         expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('audio device is invalid'), 'error');
     });
 
-    it('initNativeAudioSettings applies saved settings on desktop and warns on output fallback', async () => {
+    it('initNativeAudioSettings applies saved settings on desktop and deduplicates identical fallback notices across lazy boot', async () => {
         const saved = {
             outputDevice: { id: 'out-usb', name: 'USB DAC' },
             inputDevice: { id: 'in-mic', name: 'Mic' },
@@ -237,7 +373,7 @@ describe('nativeAudioDeviceSettings use cases', () => {
             requestedSampleRate: 48000,
             retiredInstanceIds: [],
         });
-        mocks.getNativeAudioDeviceStatus.mockResolvedValue({
+        const fallbackStatus = {
             running: true,
             requestedOutputDevice: saved.outputDevice,
             grantedOutputDeviceId: 'out-builtin',
@@ -247,25 +383,35 @@ describe('nativeAudioDeviceSettings use cases', () => {
                 requestedDeviceName: 'USB DAC',
                 grantedDeviceId: 'out-builtin',
                 grantedDeviceName: 'Built-in Speakers',
-                reason: 'device-missing',
+                reason: 'device-missing' as const,
             },
             requestedInputDevice: saved.inputDevice,
             clockDriftWarning: null,
             requestedSampleRate: 48000,
             grantedSampleRate: 48000,
             supportedSampleRates: [48000],
-        });
+        };
+        mocks.getNativeAudioDeviceStatus.mockResolvedValue(fallbackStatus);
 
         await initNativeAudioSettings();
+        await checkNativeAudioFallbackNotice();
 
         expect(mocks.setNativePreferredOutputDevice).toHaveBeenCalledWith(saved.outputDevice);
         expect(mocks.setNativePreferredInputDevice).toHaveBeenCalledWith(saved.inputDevice);
         expect(mocks.setNativePreferredBufferFrames).toHaveBeenCalledWith(256);
         expect(mocks.setNativePreferredSampleRate).toHaveBeenCalledWith(48000);
+        expect(mocks.notifyUser).toHaveBeenCalledTimes(1);
         expect(mocks.notifyUser).toHaveBeenCalledWith(
             expect.stringMatching(/USB DAC.*Built-in Speakers/),
             'warning'
         );
+
+        // Clearing notice resets dedup latch so a later fallback warns again.
+        mocks.getNativeAudioDeviceStatus.mockResolvedValueOnce({ ...fallbackStatus, outputFallbackNotice: null });
+        await checkNativeAudioFallbackNotice();
+        mocks.getNativeAudioDeviceStatus.mockResolvedValueOnce(fallbackStatus);
+        await checkNativeAudioFallbackNotice();
+        expect(mocks.notifyUser).toHaveBeenCalledTimes(2);
     });
 
     it('initNativeAudioSettings exits quietly when native host is unavailable', async () => {

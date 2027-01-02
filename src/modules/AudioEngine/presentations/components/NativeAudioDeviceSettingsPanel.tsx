@@ -452,7 +452,11 @@ export const NativeAudioDeviceSettingsPanel = ({
     onSelectSampleRate,
 }: NativeAudioDeviceSettingsPanelProps): ReactElement => {
     const { inventory, deviceStatus, bufferStatus, savedSettings, loading, reconfiguring, lastError } = state;
-    const selectedOutputId = deviceStatus?.requestedOutputDevice?.id ?? savedSettings.outputDevice?.id ?? '';
+    const fallbackNotice = deviceStatus?.outputFallbackNotice ?? null;
+    const selectedOutputId =
+        fallbackNotice !== null
+            ? (deviceStatus?.grantedOutputDeviceId ?? fallbackNotice.grantedDeviceId ?? '')
+            : (deviceStatus?.requestedOutputDevice?.id ?? savedSettings.outputDevice?.id ?? '');
     const selectedInputId = deviceStatus?.requestedInputDevice?.id ?? savedSettings.inputDevice?.id ?? '';
     const activeBufferFrames = bufferStatus?.requestedBufferFrames ?? savedSettings.bufferFrames;
     const selectedBufferValue = activeBufferFrames !== null ? String(activeBufferFrames) : '';

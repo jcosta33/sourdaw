@@ -363,6 +363,65 @@ describe('AudioDevicePicker', () => {
             );
         });
 
+        it('binds output select to the granted fallback device so reconnecting the missing device allows switching straight back', () => {
+            nativeAudioSettingsStore.set(
+                buildDesktopState({
+                    inventory: {
+                        outputs: [
+                            {
+                                id: 'out-1',
+                                name: 'Studio Monitors',
+                                isDefault: true,
+                                supportedMinBufferFrames: 64,
+                                supportedMaxBufferFrames: 1024,
+                                supportedStepBufferFrames: 1,
+                                supportedSampleRates: [48000],
+                            },
+                            {
+                                id: 'out-missing',
+                                name: 'Bluetooth Headset',
+                                isDefault: false,
+                                supportedMinBufferFrames: 64,
+                                supportedMaxBufferFrames: 1024,
+                                supportedStepBufferFrames: 1,
+                                supportedSampleRates: [48000],
+                            },
+                        ],
+                        inputs: [],
+                    },
+                    deviceStatus: {
+                        running: true,
+                        requestedOutputDevice: { id: 'out-missing', name: 'Bluetooth Headset' },
+                        grantedOutputDeviceId: 'out-1',
+                        grantedOutputDeviceName: 'Studio Monitors',
+                        outputFallbackNotice: {
+                            requestedDeviceId: 'out-missing',
+                            requestedDeviceName: 'Bluetooth Headset',
+                            grantedDeviceId: 'out-1',
+                            grantedDeviceName: 'Studio Monitors',
+                            reason: 'device-missing',
+                        },
+                        requestedInputDevice: null,
+                        clockDriftWarning: null,
+                        requestedSampleRate: 48000,
+                        grantedSampleRate: 48000,
+                        supportedSampleRates: [48000],
+                    },
+                })
+            );
+
+            render(<AudioDevicePicker />);
+
+            const outputSelect = screen.getByLabelText('Audio output device');
+            expect(outputSelect).toHaveValue('out-1');
+
+            fireEvent.change(outputSelect, { target: { value: 'out-missing' } });
+            expect(mocks.setNativeOutputDevice).toHaveBeenCalledWith({
+                id: 'out-missing',
+                name: 'Bluetooth Headset',
+            });
+        });
+
         it('dispatches native reconfiguration use cases on selection changes and refresh', () => {
             nativeAudioSettingsStore.set(buildDesktopState());
             render(<AudioDevicePicker />);

@@ -14,6 +14,10 @@ import { getNativeAudioDeviceStatus } from '../../repositories/engineLifecycle/g
 import { readNativeAudioSettings } from '../../repositories/readNativeAudioSettings';
 import { writeNativeAudioSettings } from '../../repositories/writeNativeAudioSettings';
 import { nativeAudioSettingsStore } from '../../stores/nativeAudioSettingsStore';
+import { queueOnNativeLiveGraphSession } from '../livePlayback/nativeLiveGraphSessionState';
+import { teardownNativeSessionAfterReconfigure } from '../livePlayback/teardownNativeSessionAfterReconfigure';
+
+import { enqueueNativeAudioSettingsOperation } from './enqueueNativeAudioSettingsOperation';
 
 type ReconfigureOutcome =
     | 'applied'
@@ -56,72 +60,84 @@ function recordFailure(message: string, level: 'warning' | 'error'): void {
     notifyUser(message, level);
 }
 
+function commitRetiredPlugins(
+    liveStates: Awaited<ReturnType<typeof readExternalPluginStatesBeforeEngineRetire>>,
+    retiredInstanceIds: readonly string[]
+): void {
+    if (retiredInstanceIds.length > 0) {
+        liveStates.commit(retiredInstanceIds);
+        forgetRetiredPluginInstances(retiredInstanceIds);
+    }
+}
+
+async function applySettingWithinLiveSession<TResult extends ReconfigureResultBase>(
+    applyCommand: () => Promise<TResult>,
+    mergeSavedSettings: (previous: NativeAudioSettings) => NativeAudioSettings
+): Promise<NativeSettingUpdateOutcome<TResult['outcome']>> {
+    const liveStates = await readExternalPluginStatesBeforeEngineRetire();
+    const result = await applyCommand();
+
+    if (result.outcome === 'refused-while-recording') {
+        recordFailure(RECORDING_REFUSAL_MESSAGE, 'warning');
+        return { ok: false, outcome: result.outcome as Exclude<TResult['outcome'], 'applied' | 'unchanged'> };
+    }
+
+    if (result.outcome !== 'applied' && result.outcome !== 'unchanged') {
+        recordFailure(INVALID_OUTCOME_MESSAGES[result.outcome], 'error');
+        return { ok: false, outcome: result.outcome as Exclude<TResult['outcome'], 'applied' | 'unchanged'> };
+    }
+
+    if (result.outcome === 'applied') {
+        teardownNativeSessionAfterReconfigure(() => commitRetiredPlugins(liveStates, result.retiredInstanceIds));
+    } else {
+        commitRetiredPlugins(liveStates, result.retiredInstanceIds);
+    }
+
+    const currentSaved = nativeAudioSettingsStore.value?.savedSettings ?? readNativeAudioSettings();
+    const nextSavedSettings = mergeSavedSettings(currentSaved);
+    writeNativeAudioSettings(nextSavedSettings);
+
+    const [deviceStatus, bufferStatus] = await Promise.all([
+        getNativeAudioDeviceStatus(),
+        getNativeAudioBufferStatus(),
+    ]);
+    const latest = nativeAudioSettingsStore.value ?? defaultNativeAudioSettingsState;
+    nativeAudioSettingsStore.set({
+        ...latest,
+        deviceStatus,
+        bufferStatus,
+        savedSettings: nextSavedSettings,
+        reconfiguring: false,
+        lastError: null,
+    });
+
+    return { ok: true, outcome: result.outcome as Extract<TResult['outcome'], 'applied' | 'unchanged'> };
+}
+
 /**
- * Execute a native audio reconfiguration command with pre-retire external plugin
- * state capture, outcome checking, client-local persistence, and status refresh.
+ * Execute a native audio reconfiguration command serialized across both settings
+ * mutations and the live native graph session queue.
  */
-export async function reconfigureNativeAudioSetting<TResult extends ReconfigureResultBase>({
+export function reconfigureNativeAudioSetting<TResult extends ReconfigureResultBase>({
     applyCommand,
     mergeSavedSettings,
 }: {
     applyCommand: () => Promise<TResult>;
     mergeSavedSettings: (previous: NativeAudioSettings) => NativeAudioSettings;
 }): Promise<NativeSettingUpdateOutcome<TResult['outcome']>> {
-    const initial = nativeAudioSettingsStore.value ?? defaultNativeAudioSettingsState;
-    nativeAudioSettingsStore.set({ ...initial, reconfiguring: true, lastError: null });
+    return enqueueNativeAudioSettingsOperation(async () => {
+        const initial = nativeAudioSettingsStore.value ?? defaultNativeAudioSettingsState;
+        nativeAudioSettingsStore.set({ ...initial, reconfiguring: true, lastError: null });
 
-    try {
-        const liveStates = await readExternalPluginStatesBeforeEngineRetire();
-        const result = await applyCommand();
-
-        if (result.outcome === 'refused-while-recording') {
-            recordFailure(RECORDING_REFUSAL_MESSAGE, 'warning');
-            return {
-                ok: false,
-                outcome: result.outcome as Exclude<TResult['outcome'], 'applied' | 'unchanged'>,
-            };
-        }
-
-        if (result.outcome !== 'applied' && result.outcome !== 'unchanged') {
-            const message = INVALID_OUTCOME_MESSAGES[result.outcome];
+        try {
+            return await queueOnNativeLiveGraphSession(() =>
+                applySettingWithinLiveSession(applyCommand, mergeSavedSettings)
+            );
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            logger.warn(`Failed to update native audio setting: ${message}`);
             recordFailure(message, 'error');
-            return {
-                ok: false,
-                outcome: result.outcome as Exclude<TResult['outcome'], 'applied' | 'unchanged'>,
-            };
+            return { ok: false, outcome: 'error' };
         }
-
-        const currentSaved = nativeAudioSettingsStore.value?.savedSettings ?? readNativeAudioSettings();
-        const nextSavedSettings = mergeSavedSettings(currentSaved);
-        writeNativeAudioSettings(nextSavedSettings);
-
-        if (result.retiredInstanceIds.length > 0) {
-            liveStates.commit(result.retiredInstanceIds);
-            forgetRetiredPluginInstances(result.retiredInstanceIds);
-        }
-
-        const [deviceStatus, bufferStatus] = await Promise.all([
-            getNativeAudioDeviceStatus(),
-            getNativeAudioBufferStatus(),
-        ]);
-        const latest = nativeAudioSettingsStore.value ?? defaultNativeAudioSettingsState;
-        nativeAudioSettingsStore.set({
-            ...latest,
-            deviceStatus,
-            bufferStatus,
-            savedSettings: nextSavedSettings,
-            reconfiguring: false,
-            lastError: null,
-        });
-
-        return {
-            ok: true,
-            outcome: result.outcome as Extract<TResult['outcome'], 'applied' | 'unchanged'>,
-        };
-    } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        logger.warn(`Failed to update native audio setting: ${message}`);
-        recordFailure(message, 'error');
-        return { ok: false, outcome: 'error' };
-    }
+    });
 }
