@@ -50,6 +50,7 @@ function makeFakeBackend(options: {
     startDelaySamples: number;
     endDelaySamples?: number;
 }): LoopbackAudioBackend {
+    let sweepCount = 0;
     return {
         readDefaultDevices: async () => ({
             input: options.inputDevice ?? 'Scarlett 2i2 USB',
@@ -66,22 +67,23 @@ function makeFakeBackend(options: {
             return samples;
         },
         playAndRecord: async ({ playbackSamples, sampleRate, captureDurationSeconds }) => {
-            if (playbackSamples.length < Math.round(0.4 * sampleRate) && options.probeOverride) {
+            const isProbe = playbackSamples.length < Math.round(0.4 * sampleRate);
+            if (isProbe && options.probeOverride) {
                 return options.probeOverride;
             }
             const totalFrames = Math.round(captureDurationSeconds * sampleRate);
-            const isProbe = playbackSamples.length < Math.round(0.4 * sampleRate);
-            const delay = isProbe ? 64 : options.startDelaySamples;
-            if (!isProbe && options.endDelaySamples !== undefined && calls.playCount > 1) {
-                return delaySignal(playbackSamples, options.endDelaySamples, totalFrames);
+            if (isProbe) {
+                return delaySignal(playbackSamples, 64, totalFrames);
             }
-            calls.playCount += 1;
+            sweepCount += 1;
+            const delay =
+                sweepCount >= 2 && options.endDelaySamples !== undefined
+                    ? options.endDelaySamples
+                    : options.startDelaySamples;
             return delaySignal(playbackSamples, delay, totalFrames);
         },
     };
 }
-
-const calls = { playCount: 0 };
 
 describe('loopback signal generation', () => {
     it('generates identical deterministic sweeps with safe -18 dBFS peak', () => {
@@ -307,7 +309,6 @@ describe('runListenLoopback CLI and host interlock', () => {
     const tempDirs: string[] = [];
 
     afterEach(() => {
-        calls.playCount = 0;
         vi.restoreAllMocks();
         for (const dir of tempDirs.splice(0)) {
             rmSync(dir, { recursive: true, force: true });
@@ -359,6 +360,33 @@ describe('runListenLoopback CLI and host interlock', () => {
             errorLog: (line) => errors.push(line),
         });
         expect(btCode).toBe(2);
+    });
+
+    it('runs live --drift-seconds 600 with sleep spy and enforces drift limits', async () => {
+        const passLogs: string[] = [];
+        const passSleep = vi.fn(async () => undefined);
+        const passCode = await runListenLoopback(['--reported-latency-samples', '128', '--drift-seconds', '600'], {
+            backend: makeFakeBackend({ startDelaySamples: 128, endDelaySamples: 128 + 12 }),
+            sleep: passSleep,
+            log: (line) => passLogs.push(line),
+            errorLog: () => undefined,
+        });
+        expect(passCode).toBe(0);
+        expect(passSleep).toHaveBeenCalledExactlyOnceWith(600_000);
+        expect(passLogs.join('\n')).toContain('+0.25 ms');
+        expect(passLogs.join('\n')).toContain('OVERALL: PASS');
+
+        const failLogs: string[] = [];
+        const failSleep = vi.fn(async () => undefined);
+        const failCode = await runListenLoopback(['--reported-latency-samples', '128', '--drift-seconds', '600'], {
+            backend: makeFakeBackend({ startDelaySamples: 128, endDelaySamples: 128 + 72 }),
+            sleep: failSleep,
+            log: (line) => failLogs.push(line),
+            errorLog: () => undefined,
+        });
+        expect(failCode).toBe(1);
+        expect(failSleep).toHaveBeenCalledExactlyOnceWith(600_000);
+        expect(failLogs.join('\n')).toContain('OVERALL: FAIL');
     });
 
     it('supports --write-reference, WAV analysis round-trip with drift, and refuses in-checkout output', async () => {

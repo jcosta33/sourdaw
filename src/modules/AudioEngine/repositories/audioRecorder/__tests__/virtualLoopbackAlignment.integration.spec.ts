@@ -62,8 +62,6 @@ const hardware = vi.hoisted(() => ({
     sampleRate: 48000,
     baseLatencySeconds: 0,
     outputLatencySeconds: 0,
-    mixLatencySeconds: 0,
-    compensationDelayByTrack: new Map<string, number>(),
     recordingBackings: new Map<string, ArrayBuffer>(),
     schedulerWorker: null as { onmessage: ((event: { data: unknown }) => void) | null; generation: number; sequence: number } | null,
     readyWorkers: [] as Array<{ onmessage: ((event: { data: unknown }) => void) | null }>,
@@ -120,12 +118,6 @@ vi.mock('../../../useCases/scheduling/createBufferSource', () => ({
 }));
 vi.mock('../../../useCases/engineAccess/resumeEngine', () => ({ resumeEngine: () => Promise.resolve() }));
 vi.mock('../../../useCases/livePlayback/nativeLiveGraphSessionOffered', () => ({ nativeLiveGraphSessionOffered: () => false }));
-vi.mock('../../../useCases/latencyCompensation/compensation/getCompensationDelay', () => ({
-    getCompensationDelay: (trackId: string) => hardware.compensationDelayByTrack.get(trackId) ?? 0,
-}));
-vi.mock('../../../useCases/latencyCompensation/compensation/getMixLatencySeconds', () => ({
-    getMixLatencySeconds: () => hardware.mixLatencySeconds,
-}));
 vi.mock('../../../useCases/scheduling/stopAllScheduled', () => ({ stopAllScheduled: vi.fn() }));
 vi.mock('../../../useCases/engineAccess/refreshSidechainAlignment', () => ({ refreshSidechainAlignment: vi.fn() }));
 vi.mock('../../../useCases/adjustmentLayer/scheduleAdjustmentLayers', () => ({ scheduleAdjustmentLayers: vi.fn() }));
@@ -196,6 +188,8 @@ async function pumpCableAndTicks(input: {
         quantumIndex += 1;
         if (quantumIndex % tickIntervalQuanta === 0 && hardware.schedulerWorker) {
             await schedulerTick((frame + QUANTUM_FRAMES) / hardware.sampleRate);
+            await Promise.resolve();
+            flushReadyWorkers();
         }
     }
     flushReadyWorkers();
@@ -269,9 +263,14 @@ async function recordManualAndRender(options: {
     preRollSample?: number;
     renderFrames?: number;
     countInBars?: number;
+    afterClear?: () => void;
 }): Promise<Float32Array> {
-    const { startBeat, cableDelayFrames, ref, preRollSample = 0, renderFrames = ref.length, countInBars = 0 } = options;
-    await executeAppAction({ type: 'setTrackClips', payload: { trackId: TRACK_ID, clips: [] } }, { skipUndo: true });
+    const { startBeat, cableDelayFrames, ref, preRollSample = 0, renderFrames = ref.length, countInBars = 0, afterClear } = options;
+    const existingClips = trackStore.value?.tracks.find((candidate) => candidate.id === TRACK_ID)?.clips ?? [];
+    for (const clip of existingClips) {
+        await executeAppAction({ type: 'removeClip', payload: { clipId: clip.id } }, { skipUndo: true });
+    }
+    afterClear?.();
     transportStore.set({
         ...defaultTransportState,
         tempo: 120,
@@ -330,8 +329,6 @@ describe('browser web-audio virtual loopback alignment', () => {
         hardware.sampleRate = 48000;
         hardware.baseLatencySeconds = 0;
         hardware.outputLatencySeconds = 0;
-        hardware.mixLatencySeconds = 0;
-        hardware.compensationDelayByTrack.clear();
         hardware.recordingBackings.clear();
         hardware.schedulerWorker = null;
         hardware.readyWorkers = [];
@@ -499,7 +496,7 @@ describe('browser web-audio virtual loopback alignment', () => {
         await vi.waitFor(() => expect(transportStore.value?.isPlaying).toBe(true), { interval: 1 });
         const rollSec = playheadClockRef.audioTimeSeconds;
         await pumpCableAndTicks({
-            startFrame: Math.round(50.05 * hardware.sampleRate),
+            startFrame: Math.round((rollSec - 0.05) * hardware.sampleRate),
             endFrame: Math.round((rollSec + 3 * loopSeconds + 0.08) * hardware.sampleRate),
             cable,
             sampleAtTime: (t) => (t < rollSec ? 0 : (ref[Math.round(((t - rollSec) % loopSeconds) * hardware.sampleRate)] ?? 0)),
@@ -523,16 +520,39 @@ describe('browser web-audio virtual loopback alignment', () => {
         hardware.baseLatencySeconds = 80 / hardware.sampleRate;
         hardware.outputLatencySeconds = 40 / hardware.sampleRate;
 
-        const uncompensated = await recordManualAndRender({ startBeat: 0, cableDelayFrames: 120 + pdcFrames, ref, renderFrames: ref.length + pdcFrames });
-        const uncompMeasured = measureBrowserOffset(uncompensated.subarray(0, ref.length), ref, 512);
+        const uncompensated = await recordManualAndRender({ startBeat: 0, cableDelayFrames: 120 + pdcFrames, ref });
+        const uncompMeasured = measureBrowserOffset(uncompensated, ref, 512);
         expect(uncompMeasured.offsetSamples).toBe(pdcFrames);
-        expect(() => assertBrowserLoopbackAligned('pdc-uncompensated', uncompensated.subarray(0, ref.length), ref, 512)).toThrow();
+        expect(() => assertBrowserLoopbackAligned('pdc-uncompensated', uncompensated, ref, 512)).toThrow();
 
-        const compSec = pdcFrames / hardware.sampleRate;
-        hardware.mixLatencySeconds = compSec;
-        hardware.compensationDelayByTrack.set(TRACK_ID, compSec);
-        const compensated = await recordManualAndRender({ startBeat: 0, cableDelayFrames: 120 + pdcFrames, ref, renderFrames: ref.length + pdcFrames });
-        const aligned = assertBrowserLoopbackAligned('pdc-compensated', compensated.subarray(pdcFrames), ref, 64);
+        const compensated = await recordManualAndRender({
+            startBeat: 0,
+            cableDelayFrames: 120 + pdcFrames,
+            ref,
+            afterClear: () => {
+                const current = trackStore.value!;
+                trackStore.set({
+                    ...current,
+                    tracks: current.tracks.map((track) =>
+                        track.id === TRACK_ID
+                            ? {
+                                  ...track,
+                                  devices: [
+                                      {
+                                          id: 'pdc-comp',
+                                          name: 'Compressor',
+                                          type: 'builtin-compressor',
+                                          bypassed: false,
+                                          parameterValues: {},
+                                      },
+                                  ],
+                              }
+                            : track
+                    ),
+                });
+            },
+        });
+        const aligned = assertBrowserLoopbackAligned('pdc-compensated', compensated.subarray(0, ref.length), ref, 64);
         expect(aligned.offsetSamples).toBe(0);
         expect(aligned.correlation).toBeGreaterThanOrEqual(MIN_LOOPBACK_CORRELATION);
     });
