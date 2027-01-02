@@ -2478,23 +2478,23 @@ describe('project directory save and cold Recent open', () => {
                 runtime.directory.beforeRead = undefined;
                 vi.restoreAllMocks();
             }
+            let successorOptions: Parameters<typeof runtime.project.loadProject>[0];
             if (boundary === 'clear-runtime' || boundary === 'persist') {
                 if (!binding || !prepareDirectoryRead) {
                     throw new Error('Expected a real saved directory binding');
                 }
                 const successorDirectory = await prepareDirectoryRead(binding, () => true);
-                await expect(
-                    runtime.project.loadProject({
-                        transaction: runtime.runProjectLoadTransaction(),
-                        directory: successorDirectory,
-                        explicit: true,
-                    })
-                ).resolves.toBe(true);
+                successorOptions = {
+                    transaction: runtime.runProjectLoadTransaction(),
+                    directory: successorDirectory,
+                    explicit: true,
+                };
             } else {
-                await expect(
-                    runtime.project.loadProject({ transaction: runtime.runProjectLoadTransaction() })
-                ).resolves.toBe(true);
+                successorOptions = {
+                    transaction: runtime.runProjectLoadTransaction(),
+                };
             }
+            await expect(runtime.project.loadProject(successorOptions)).resolves.toBe(true);
             expect(runtime.project.getDurableProjectOwnerId()).toBe(runtime.projectId);
             expect(
                 runtime.audio.getCachedAudioBuffer({ bufferId: runtime.clip.audioBufferId! })?.getChannelData(0)[1]
