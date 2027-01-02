@@ -78,7 +78,11 @@ function findMetricHoldClash(
             },
         };
         const clashed = constraintHolds.find((hold) => hasContradictoryMetricGoals([recipeGoal, hold]));
-        if (clashed !== undefined && clashed.source.kind === 'constraint') {
+        if (
+            clashed !== undefined &&
+            clashed.source.kind === 'constraint' &&
+            clashed.source.constraintId !== 'unsupported'
+        ) {
             return {
                 targetId: input.targetId,
                 role: input.role,
