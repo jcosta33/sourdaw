@@ -9,6 +9,7 @@ import { readWav, writeWav } from '../../scripts/listening/readWav';
 import { expect, test } from './e2eTest';
 import { launch_new_project, open_browser_instrument, open_timeline_clips, setupWorkspace } from './e2eUtils';
 import { installFilePickerCapture } from './exportFilePickerCapture';
+import { openBottomDock } from './helpers/bottomDock';
 
 const ENTRY = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
 const SAMPLE_RATE = 48_000;
@@ -257,10 +258,7 @@ test('soloed Toaster pad stays audible through its folder and bus', async ({ pag
     await launch_new_project(page);
     await importUnrelatedSource(page);
     const fixture = await prepareToasterRoute(page);
-    const dock = page.getByRole('button', { name: 'Toggle bottom dock', exact: true });
-    if ((await dock.getAttribute('aria-pressed')) !== 'true') {
-        await dock.click();
-    }
+    await openBottomDock(page);
     await page.getByRole('tablist', { name: 'Bottom dock' }).getByRole('tab', { name: 'Mixer', exact: true }).click();
     const mixer = page.getByRole('region', { name: 'Mixer panel' });
     const bus = mixer.getByRole('row', { name: 'Solo witness bus channel', exact: true });
