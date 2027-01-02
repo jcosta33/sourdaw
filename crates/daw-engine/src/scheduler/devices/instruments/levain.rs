@@ -5,6 +5,7 @@ use crate::plugin_slot::MidiControlEvent;
 use crate::plugin_slot::MidiNoteEvent;
 use crate::scheduler::devices::builtin_type::BuiltinEffectType;
 use crate::scheduler::devices::patch::precedence_first;
+use crate::scheduler::devices::resting::is_block_silent;
 use crate::scheduler::midi_rules::member_channel;
 use crate::scheduler::midi_rules::CC_RESET_ALL_CONTROLLERS;
 use crate::scheduler::midi_rules::CC_SUSTAIN_PEDAL;
@@ -109,6 +110,10 @@ pub struct LevainBody {
     /// (`LevainEngine::note_off`), so the note-offs a stop pays would leave the
     /// voices ringing with nothing coming to release them.
     sustain_held: bool,
+    settle_runs_remaining: u16,
+    quiet_runs: u8,
+    #[cfg(test)]
+    pub(in crate::scheduler) rested_runs: u64,
 }
 
 impl LevainBody {
@@ -122,6 +127,10 @@ impl LevainBody {
         Self {
             instance,
             sustain_held: false,
+            settle_runs_remaining: 0,
+            quiet_runs: 0,
+            #[cfg(test)]
+            rested_runs: 0,
         }
     }
 
@@ -147,6 +156,17 @@ impl LevainBody {
         frames: usize,
         events: &[MidiNoteEvent],
     ) {
+        self.process_with_resting(left, right, frames, events, true);
+    }
+
+    pub(in crate::scheduler::devices) fn process_with_resting(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        frames: usize,
+        events: &[MidiNoteEvent],
+        resting_enabled: bool,
+    ) {
         let mut next_event = 0;
         let mut rendered = 0;
         while rendered < frames {
@@ -162,7 +182,25 @@ impl LevainBody {
                 self.deliver(event);
                 next_event += 1;
             }
-            self.render_run(&mut left[rendered..run_end], &mut right[rendered..run_end]);
+            if resting_enabled
+                && self.settle_runs_remaining == 0
+                && self.instance.active_voices() == 0
+                && self.quiet_runs >= 2
+            {
+                #[cfg(test)]
+                {
+                    self.rested_runs += 1;
+                }
+            } else {
+                self.settle_runs_remaining = self.settle_runs_remaining.saturating_sub(1);
+                let run_silent =
+                    self.render_run(&mut left[rendered..run_end], &mut right[rendered..run_end]);
+                if self.instance.active_voices() == 0 && run_silent {
+                    self.quiet_runs = self.quiet_runs.saturating_add(1);
+                } else {
+                    self.quiet_runs = 0;
+                }
+            }
             rendered = run_end;
         }
     }
@@ -204,6 +242,7 @@ impl LevainBody {
             MidiChannelMessage::Note => {
                 let channel = member_channel(event.channel);
                 if event.is_note_on {
+                    self.quiet_runs = 0;
                     // An unaddressable channel still sounds: the key went down, and the
                     // base member channel is where a note with no channel of its own
                     // belongs.
@@ -260,6 +299,7 @@ impl LevainBody {
     /// Real-time safe: every arm the instrument takes stores or recomputes over
     /// state its constructor already sized.
     pub(in crate::scheduler::devices) fn control_change(&mut self, event: MidiControlEvent) {
+        self.settle_runs_remaining = 16;
         if event.controller == CC_RESET_ALL_CONTROLLERS {
             // RP-015 Reset All Controllers: lift sustain and reset modulation,
             // breath, and expression; leave CC7 volume untouched.
@@ -299,16 +339,18 @@ impl LevainBody {
         if !self.sustain_held {
             return false;
         }
+        self.settle_runs_remaining = 16;
         self.instance.all_notes_off();
         true
     }
 
-    /// Render one run into the instrument's own buffers and sum them out.
+    /// Render one run into the instrument's own buffers, sum them out, and
+    /// answer whether the rendered run itself was completely silent.
     pub(in crate::scheduler::devices) fn render_run(
         &mut self,
         left: &mut [f32],
         right: &mut [f32],
-    ) {
+    ) -> bool {
         let run = left.len();
         // The right pointer is derived after the render, never before: the
         // render takes a mutable reborrow of each buffer and writes through it,
@@ -332,12 +374,14 @@ impl LevainBody {
         // buffer, sized and bounded exactly as the left one above, and nothing
         // mutates the instrument before this copy.
         let rendered_right = unsafe { std::slice::from_raw_parts(rendered_right, run) };
+        let silent = is_block_silent(rendered_left, rendered_right, run);
         for (out, sample) in left.iter_mut().zip(rendered_left) {
             *out += *sample;
         }
         for (out, sample) in right.iter_mut().zip(rendered_right) {
             *out += *sample;
         }
+        silent
     }
 
     /// Write one of the sampler's own parameters by name.
@@ -355,6 +399,7 @@ impl LevainBody {
     /// crossfader's time constant in place without allocating
     /// (`DynamicCrossfader`).
     pub(in crate::scheduler::devices) fn set_param(&mut self, name: &str, value: f32) {
+        self.settle_runs_remaining = 16;
         self.instance.set_param(name, value);
     }
 

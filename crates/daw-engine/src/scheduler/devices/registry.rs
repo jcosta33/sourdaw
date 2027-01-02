@@ -378,7 +378,7 @@ impl PluginCore {
     }
 
     pub fn stock_gain_with_patch(patch: &[(BuiltinParamName, f32)]) -> Self {
-        let mut body = StockGainBody { amplitude: 1.0 };
+        let mut body = StockGainBody::new();
         for (name, value) in patch {
             if let Some(name) = name.as_str() {
                 body.set_param(name, *value);

@@ -264,6 +264,7 @@ impl AudioScheduler {
         // let go of, with no message left anywhere to lift it.
         if let Some(slot) = self.effect_index.lookup(id) {
             if let Some(effect) = self.effects.get_mut(slot) {
+                effect.rest_gate.wake();
                 effect.instance.control_change(event);
                 if effect
                     .instance

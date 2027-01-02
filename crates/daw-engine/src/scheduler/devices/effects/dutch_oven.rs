@@ -86,6 +86,7 @@ pub(in crate::scheduler::devices) const DUTCH_OVEN_PATCH_PRECEDENCE: &[&str] = &
 /// declares 0.
 pub struct DutchOvenBody {
     instance: ProofChamberInstance,
+    mod_depth: f32,
 }
 
 impl DutchOvenBody {
@@ -102,7 +103,15 @@ impl DutchOvenBody {
     pub(in crate::scheduler::devices) fn new(sample_rate: f32) -> Self {
         Self {
             instance: ProofChamberInstance::new(sample_rate),
+            mod_depth: 0.3,
         }
+    }
+
+    /// Whether chorus/tank modulation is active; modulated reverbs stay awake
+    /// so FDN LFO phase never drifts across silence.
+    #[inline]
+    pub(in crate::scheduler::devices) fn has_modulation(&self) -> bool {
+        self.mod_depth.abs() > 0.0
     }
 
     /// Process the block in place.
@@ -179,6 +188,9 @@ impl DutchOvenBody {
     /// instance's fixed-capacity parameter cache — which evicts rather than
     /// grows — and forwarded to the selected engine.
     pub(in crate::scheduler::devices) fn set_param(&mut self, name: &str, value: f32) {
+        if name == "mod_depth" {
+            self.mod_depth = value.clamp(0.0, 1.0);
+        }
         self.instance.set_param(name, value);
     }
 

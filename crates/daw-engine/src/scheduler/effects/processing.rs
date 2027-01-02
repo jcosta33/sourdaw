@@ -9,6 +9,8 @@ use crate::midi::diagnostics::ActiveMidiRtDiagnostics;
 use crate::midi_fx::MidiFx;
 use crate::plugin_slot::TransportState;
 use crate::scheduler::devices::processing::DeviceAudioSpan;
+use crate::scheduler::devices::resting::is_block_silent;
+use crate::scheduler::devices::resting::EffectRestPolicy;
 use crate::scheduler::effects::effect::ActiveEffect;
 
 /// Run a device's dry delay over the signal passing through its place.
@@ -71,6 +73,7 @@ pub(in crate::scheduler) fn process_device(
     transport: &TransportState,
     sample_rate: f32,
     midi_rt_diagnostics: &mut ActiveMidiRtDiagnostics,
+    resting_enabled: bool,
     DeviceAudioSpan {
         left,
         right,
@@ -103,6 +106,24 @@ pub(in crate::scheduler) fn process_device(
         .confirm_queued_live(effect.pending_midi.as_slice());
     effect.spared_midi_prefix = 0;
 
+    let quiet_policy = if resting_enabled && frames > 0 {
+        let policy = effect.instance.rest_policy(sample_rate);
+        if matches!(policy, EffectRestPolicy::QuietHoldover { .. }) {
+            let input_silent = is_block_silent(left, right, frames);
+            if effect.rest_gate.should_skip(policy, input_silent) {
+                return;
+            }
+            Some((policy, input_silent))
+        } else {
+            None
+        }
+    } else {
+        if !resting_enabled {
+            effect.rest_gate.wake();
+        }
+        None
+    };
+
     let consumed = effect.instance.process_block(
         DeviceAudioSpan {
             left,
@@ -114,8 +135,16 @@ pub(in crate::scheduler) fn process_device(
         effect.pending_midi.as_slice(),
         transport,
         midi_rt_diagnostics,
+        resting_enabled,
     );
     if consumed {
         effect.pending_midi.clear();
+    }
+
+    if let Some((policy, input_silent)) = quiet_policy {
+        let output_silent = is_block_silent(left, right, frames);
+        effect
+            .rest_gate
+            .record_processed(policy, input_silent, output_silent, frames);
     }
 }

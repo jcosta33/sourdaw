@@ -58,6 +58,10 @@ pub struct StockDelayBody {
     write: usize,
     left: FeedbackChannel,
     right: FeedbackChannel,
+    resting: bool,
+    quiet_frames: usize,
+    #[cfg(test)]
+    pub(crate) rested_blocks: u64,
 }
 
 impl StockDelayBody {
@@ -74,6 +78,10 @@ impl StockDelayBody {
             write: 0,
             left: FeedbackChannel::new(capacity),
             right: FeedbackChannel::new(capacity),
+            resting: true,
+            quiet_frames: 0,
+            #[cfg(test)]
+            rested_blocks: 0,
         }
     }
 
@@ -107,11 +115,41 @@ impl StockDelayBody {
     }
 
     pub(crate) fn process(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
+        self.process_with_resting(left, right, frames, true);
+    }
+
+    pub(crate) fn process_with_resting(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        frames: usize,
+        resting_enabled: bool,
+    ) {
+        if frames == 0 {
+            return;
+        }
+        let start = if resting_enabled && self.resting {
+            let Some(k) = crate::scheduler::first_nonzero_frame(left, right, frames) else {
+                #[cfg(test)]
+                {
+                    self.rested_blocks += 1;
+                }
+                return;
+            };
+            self.write = (self.write + k) % self.left.history.len();
+            self.resting = false;
+            self.quiet_frames = 0;
+            k
+        } else {
+            0
+        };
+        let input_silent =
+            resting_enabled && start == 0 && crate::scheduler::is_block_silent(left, right, frames);
         let whole = self.delay_frames as usize;
         let fraction = self.delay_frames.fract() as f32;
         let wet = f64::from(self.mix);
         let dry = 1.0 - wet;
-        for (left, right) in left[..frames].iter_mut().zip(&mut right[..frames]) {
+        for (left, right) in left[start..frames].iter_mut().zip(&mut right[start..frames]) {
             let l = finite(*left);
             let r = finite(*right);
             let delayed_l = self.left.read(self.write, whole, fraction);
@@ -138,6 +176,19 @@ impl StockDelayBody {
             if self.write == self.left.history.len() {
                 self.write = 0;
             }
+        }
+        if resting_enabled {
+            if input_silent && crate::scheduler::is_block_silent(left, right, frames) {
+                self.quiet_frames = self.quiet_frames.saturating_add(frames);
+                if self.quiet_frames >= self.left.history.len() + 8 {
+                    self.resting = true;
+                }
+            } else {
+                self.quiet_frames = 0;
+            }
+        } else {
+            self.resting = false;
+            self.quiet_frames = 0;
         }
     }
 }
@@ -207,6 +258,7 @@ mod tests {
             delay.left.history[recent - 1] = -f32::MAX;
             delay.right.history[recent] = -f32::MAX;
             delay.right.history[recent - 1] = f32::MAX;
+            delay.resting = false;
             let mut left = [0.0; 320];
             let mut right = [0.0; 320];
 

@@ -5,6 +5,10 @@ use daw_dsp::proof::biquad::{BiquadCoeffs, BiquadState};
 pub struct StockEqBody {
     sample_rate: f64,
     bands: [Band; 3],
+    resting: bool,
+    quiet_frames: usize,
+    #[cfg(test)]
+    pub(crate) rested_blocks: u64,
 }
 
 struct Band {
@@ -81,6 +85,10 @@ impl StockEqBody {
         Self {
             sample_rate: f64::from(sample_rate),
             bands: [100.0, 1_000.0, 8_000.0].map(Band::new),
+            resting: true,
+            quiet_frames: 0,
+            #[cfg(test)]
+            rested_blocks: 0,
         }
     }
 
@@ -114,7 +122,36 @@ impl StockEqBody {
     }
 
     pub(crate) fn process(&mut self, left: &mut [f32], right: &mut [f32], frames: usize) {
-        for (left, right) in left[..frames].iter_mut().zip(&mut right[..frames]) {
+        self.process_with_resting(left, right, frames, true);
+    }
+
+    pub(crate) fn process_with_resting(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        frames: usize,
+        resting_enabled: bool,
+    ) {
+        if frames == 0 {
+            return;
+        }
+        let start = if resting_enabled && self.resting {
+            let Some(k) = crate::scheduler::first_nonzero_frame(left, right, frames) else {
+                #[cfg(test)]
+                {
+                    self.rested_blocks += 1;
+                }
+                return;
+            };
+            self.resting = false;
+            self.quiet_frames = 0;
+            k
+        } else {
+            0
+        };
+        let input_silent =
+            resting_enabled && start == 0 && crate::scheduler::is_block_silent(left, right, frames);
+        for (left, right) in left[start..frames].iter_mut().zip(&mut right[start..frames]) {
             // An invalid sample from a preceding plugin must not poison
             // the filter histories on every subsequent callback.
             let mut left_sample = finite_sample(*left);
@@ -125,6 +162,19 @@ impl StockEqBody {
             }
             *left = left_sample;
             *right = right_sample;
+        }
+        if resting_enabled {
+            if input_silent && crate::scheduler::is_block_silent(left, right, frames) {
+                self.quiet_frames = self.quiet_frames.saturating_add(frames);
+                if self.quiet_frames >= 8 {
+                    self.resting = true;
+                }
+            } else {
+                self.quiet_frames = 0;
+            }
+        } else {
+            self.resting = false;
+            self.quiet_frames = 0;
         }
     }
 }

@@ -24,6 +24,7 @@ use crate::scheduler::midi_rules::MIDI_SWITCH_THRESHOLD;
 use crate::scheduler::midi_rules::MIDI_VELOCITY_FULL_SCALE;
 use crate::timeline::BuiltinParamName;
 use daw_dsp::grand_boule::GrandBouleInstance;
+use daw_dsp::primitives::ProcessLifecycle;
 use std::num::NonZeroU32;
 
 pub(in crate::scheduler) mod constants;
@@ -60,6 +61,9 @@ pub struct GrandBouleBody {
     /// above: a capture standing holds a released key exactly as the damper
     /// does.
     sostenuto_engaged: bool,
+    settle_runs_remaining: u16,
+    #[cfg(test)]
+    pub(in crate::scheduler) rested_runs: u64,
 }
 
 impl GrandBouleBody {
@@ -73,6 +77,9 @@ impl GrandBouleBody {
             pending_preview_count: 0,
             damper_position: 0.0,
             sostenuto_engaged: false,
+            settle_runs_remaining: 0,
+            #[cfg(test)]
+            rested_runs: 0,
         }
     }
 
@@ -172,6 +179,18 @@ impl GrandBouleBody {
         events: &[MidiNoteEvent],
         diagnostics: &mut ActiveMidiRtDiagnostics,
     ) {
+        self.process_with_resting(left, right, frames, events, diagnostics, true);
+    }
+
+    pub(in crate::scheduler::devices) fn process_with_resting(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        frames: usize,
+        events: &[MidiNoteEvent],
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+        resting_enabled: bool,
+    ) {
         let mut next_event = 0;
         let mut rendered = 0;
         while rendered < frames {
@@ -191,7 +210,19 @@ impl GrandBouleBody {
                 self.push_event(event, at.saturating_sub(rendered) as u32, diagnostics);
                 next_event += 1;
             }
-            self.render_run(&mut left[rendered..run_end], &mut right[rendered..run_end]);
+            if resting_enabled
+                && self.pending_preview_count == 0
+                && self.settle_runs_remaining == 0
+                && self.instance.lifecycle_state() == ProcessLifecycle::SLEEP_CODE
+            {
+                #[cfg(test)]
+                {
+                    self.rested_runs += 1;
+                }
+            } else {
+                self.settle_runs_remaining = self.settle_runs_remaining.saturating_sub(1);
+                self.render_run(&mut left[rendered..run_end], &mut right[rendered..run_end]);
+            }
             rendered = run_end;
         }
     }
@@ -307,6 +338,7 @@ impl GrandBouleBody {
     /// asking for. Reset All Controllers lifts the pedals, which is the state
     /// that made the kill necessary.
     pub(in crate::scheduler::devices) fn control_change(&mut self, event: MidiControlEvent) {
+        self.settle_runs_remaining = 16;
         match event.controller {
             CC_SUSTAIN_PEDAL => {
                 self.set_sustain(f32::from(event.value) / MIDI_CONTROLLER_FULL_SCALE)
@@ -438,6 +470,7 @@ impl GrandBouleBody {
     /// ([`BuiltinParamName`]) and the instrument resolves it by comparison,
     /// allocating nothing.
     pub(in crate::scheduler::devices) fn set_param(&mut self, name: &str, value: f32) {
+        self.settle_runs_remaining = 16;
         self.instance.set_param(name, value);
     }
 

@@ -194,6 +194,7 @@ impl AudioScheduler {
             self.master_work.remove(slot);
         }
         self.effects[slot].placement = placement;
+        self.effects[slot].rest_gate.wake();
         if placement == EffectPlacement::MasterChain {
             self.master_work.append(slot);
         }

@@ -10,6 +10,7 @@ use crate::midi_fx::ProbabilityEvaluator;
 use crate::pdc::CompensationDelay;
 use crate::scheduler::devices::builtin_type::BuiltinEffectType;
 use crate::scheduler::devices::registry::PluginCore;
+use crate::scheduler::devices::resting::EffectRestGate;
 use crate::scheduler::effects::effect::ActiveEffect;
 use crate::scheduler::effects::effect::EffectPlacement;
 use crate::scheduler::retirement::drop_safely;
@@ -85,6 +86,7 @@ impl ActiveEffect {
             placement,
             home,
             pending_params: DeviceParamQueue::new(),
+            rest_gate: EffectRestGate::new(),
         }
     }
 
