@@ -153,5 +153,4 @@ export const setupInstrumentsTabMocks = (): void => {
         commandMocks.executeUserAppAction.mockResolvedValue(undefined);
         commandMocks.executeAppActionBatch.mockResolvedValue({ status: 'committed', actions: [] });
     });
-
 };

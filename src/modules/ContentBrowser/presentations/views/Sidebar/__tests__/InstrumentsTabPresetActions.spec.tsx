@@ -1,6 +1,16 @@
 import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { TooltipProvider } from '#/components/ui/tooltip';
+import { ConfirmDialog } from '#/infra/dialogService/ConfirmDialog';
+import { createEventBus } from '#/infra/events/createEventBus';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
+
 import {
     type FactoryPresetMock,
     arrangementMocks,
@@ -16,16 +26,6 @@ import {
     mockRoute,
     setupInstrumentsTabMocks,
 } from '../../../../__tests__/InstrumentsTabTestFixtures';
-
-import { TooltipProvider } from '#/components/ui/tooltip';
-import { ConfirmDialog } from '#/infra/dialogService/ConfirmDialog';
-import { createEventBus } from '#/infra/events/createEventBus';
-import {
-    type ConfirmPayload,
-    type NotifyPayload,
-    type PromptPayload,
-    setNotificationEventBus,
-} from '#/utils/Notification/notificationEventBus';
 
 import { InstrumentsTab } from '../InstrumentsTab';
 
