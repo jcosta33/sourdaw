@@ -297,14 +297,17 @@ async function readDirectoryGeneration<Pcm>(
             checkCurrent();
             const pcm = await readPcm(manifest.pcm, snapshot);
             checkCurrent();
-            return {
+            const generation: ProjectDirectoryGeneration<Pcm> = {
                 manifest,
                 document,
                 snapshot,
-                ...(branches !== undefined ? { branches } : {}),
                 media,
                 pcm,
             };
+            if (branches !== undefined) {
+                generation.branches = branches;
+            }
+            return generation;
         } catch (error) {
             checkCurrent();
             if (error instanceof ProjectPcmDestinationError || isProjectVersionTooNewError(error)) {
@@ -485,11 +488,13 @@ async function writeProjectDirectory({
         generation: crypto.randomUUID(),
         document: documentEntry,
         snapshot: snapshotEntry,
-        ...(branchesEntry !== undefined ? { branches: branchesEntry } : {}),
         media: mediaEntries,
         unavailableOriginals: [...unavailableOriginals],
         pcm: pcmEntries,
     };
+    if (branchesEntry !== undefined) {
+        manifest.branches = branchesEntry;
+    }
     const manifestBytes = encoder.encode(JSON.stringify(manifest));
     await writeFile(directory, MANIFEST, manifestBytes, isCurrent);
     const committed = await readFile(directory, MANIFEST);

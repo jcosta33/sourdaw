@@ -313,10 +313,13 @@ export async function prepareProjectDirectoryRead(
             throw new Error('Project directory branch list is invalid', { cause: error });
         }
     }
-    const preparedDocument = await prepareExternalProjectDocument(content.document, binding.projectId, {
+    const prepareOptions: { maxSupportedDocumentVersion: number; branchState?: unknown } = {
         maxSupportedDocumentVersion: CURRENT_PROJECT_VERSION,
-        ...(branchState !== undefined ? { branchState } : {}),
-    });
+    };
+    if (branchState !== undefined) {
+        prepareOptions.branchState = branchState;
+    }
+    const preparedDocument = await prepareExternalProjectDocument(content.document, binding.projectId, prepareOptions);
     if (!shouldContinue()) {
         throw new Error('Project directory document validation was superseded');
     }

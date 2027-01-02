@@ -205,15 +205,18 @@ export function parseProjectDirectoryManifest(value: unknown, projectId: string)
     const media = parseMedia(manifest.media);
     const unavailableOriginals = parseUnavailableOriginals(manifest.unavailableOriginals, media);
     const pcm = parsePcm(manifest.pcm);
-    return {
+    const result: ProjectDirectoryManifest = {
         format: PROJECT_DIRECTORY_FORMAT,
         projectId,
         generation: manifest.generation,
         document,
         snapshot,
-        ...(branches !== undefined ? { branches } : {}),
         media,
         unavailableOriginals,
         pcm,
     };
+    if (branches !== undefined) {
+        result.branches = branches;
+    }
+    return result;
 }

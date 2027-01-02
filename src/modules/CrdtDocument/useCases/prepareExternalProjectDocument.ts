@@ -10,6 +10,7 @@ import { resetActionReplayAuthority } from '#/modules/Command/useCases';
 import { createNewerDocumentVersionError } from '../errors/NewerDocumentVersionError';
 import { createSdawFormatError } from '../errors/SdawFormatError';
 import { type DocumentBundle } from '../models/CrdtDocumentTypes';
+import { parseCrdtRootLineage } from '../models/CrdtRootLineage';
 import { automergeRepository, type DecodedBundle } from '../repositories/automergeRepository';
 import { branchStateAuthority, type BranchResetHandle } from '../repositories/branchStateAuthority';
 import { advancePersistenceAuthority } from '../repositories/crdtPersistence/advancePersistenceAuthority';
@@ -18,7 +19,13 @@ import { concatPersistenceBytes } from '../repositories/crdtPersistence/concatPe
 import { loadPersistenceSnapshotFromIdb } from '../repositories/crdtPersistence/loadPersistenceSnapshotFromIdb';
 import { type CrdtPersistenceAuthority } from '../repositories/crdtPersistence/persistenceAuthorityModel';
 import { agentProjectRepairStateStore } from '../stores/agentProjectRepairStateStore';
-import { branchStore, readBranchStoreStateRecord, type BranchStoreState } from '../stores/branchStore';
+import {
+    branchStore,
+    MAIN_BRANCH_DOC_ID,
+    MAIN_BRANCH_ID,
+    type BranchRecord,
+    type BranchStoreState,
+} from '../stores/branchStore';
 
 import { beginPersistenceReplacement } from './beginPersistenceReplacement';
 import { committedPersistenceAuthority } from './committedPersistenceAuthority';
@@ -113,7 +120,89 @@ function installPreparedDirectoryBundle(
     });
 }
 
-async function readSameProjectStoredBranchState(projectId: string): Promise<BranchStoreState | null> {
+function parseExternalBranchRecord(entry: unknown): BranchRecord | null {
+    if (!isRecord(entry)) {
+        return null;
+    }
+    if (
+        typeof entry.name !== 'string' ||
+        typeof entry.rootDocId !== 'string' ||
+        (entry.sourceBranchId !== null && typeof entry.sourceBranchId !== 'string') ||
+        typeof entry.createdAt !== 'number' ||
+        !Number.isFinite(entry.createdAt) ||
+        !Array.isArray(entry.createdFromHeads) ||
+        typeof entry.note !== 'string'
+    ) {
+        return null;
+    }
+
+    const branchId = parseCrdtRootLineage(entry.branchId);
+    const sourceBranchId = entry.sourceBranchId === null ? null : parseCrdtRootLineage(entry.sourceBranchId);
+    if (!branchId || (entry.sourceBranchId !== null && !sourceBranchId)) {
+        return null;
+    }
+
+    if (branchId === MAIN_BRANCH_ID) {
+        const validMainDoc = entry.rootDocId === DOC_PREFIX_ROOT || entry.rootDocId === MAIN_BRANCH_DOC_ID;
+        if (!validMainDoc || entry.sourceBranchId !== null) {
+            return null;
+        }
+    } else if (entry.rootDocId !== `branch_${branchId}` && entry.rootDocId !== DOC_PREFIX_ROOT) {
+        return null;
+    }
+
+    const createdFromHeads: string[] = [];
+    for (const head of entry.createdFromHeads) {
+        if (typeof head !== 'string') {
+            return null;
+        }
+        createdFromHeads.push(head);
+    }
+
+    return {
+        branchId,
+        name: entry.name,
+        rootDocId: entry.rootDocId,
+        sourceBranchId,
+        createdAt: entry.createdAt,
+        createdFromHeads,
+        note: entry.note,
+    };
+}
+
+function parseExternalBranchState(value: unknown, bundle: DocumentBundle): BranchStoreState | null {
+    if (!isRecord(value) || !Array.isArray(value.branches) || typeof value.activeBranchId !== 'string') {
+        return null;
+    }
+
+    const branches: BranchRecord[] = [];
+    const seenBranchIds = new Set<string>();
+    for (const entry of value.branches) {
+        const parsed = parseExternalBranchRecord(entry);
+        if (parsed === null || seenBranchIds.has(parsed.branchId)) {
+            return null;
+        }
+        seenBranchIds.add(parsed.branchId);
+        branches.push(parsed);
+    }
+
+    if (!seenBranchIds.has(MAIN_BRANCH_ID) || !seenBranchIds.has(value.activeBranchId)) {
+        return null;
+    }
+    if (value.activeBranchId !== MAIN_BRANCH_ID && !bundle.has(MAIN_BRANCH_DOC_ID)) {
+        return null;
+    }
+
+    return {
+        branches,
+        activeBranchId: value.activeBranchId,
+    };
+}
+
+async function readSameProjectStoredBranchState(
+    projectId: string,
+    old: CrdtPersistenceAuthority
+): Promise<BranchStoreState | null> {
     let snapshot;
     try {
         snapshot = await loadPersistenceSnapshotFromIdb();
@@ -123,6 +212,9 @@ async function readSameProjectStoredBranchState(projectId: string): Promise<Bran
 
     const rootBytes = snapshot?.bundle?.get(DOC_PREFIX_ROOT);
     if (!snapshot?.bundle || !rootBytes) {
+        return null;
+    }
+    if (snapshot.authority.epoch !== old.epoch || snapshot.authority.rootLineage !== old.rootLineage) {
         return null;
     }
 
@@ -154,7 +246,12 @@ async function readSameProjectStoredBranchState(projectId: string): Promise<Bran
     }
 
     await branchStateAuthority.whenSettled();
-    return branchStateAuthority.readStoredState();
+    if (branchStateAuthority.isListOwnedElsewhere()) {
+        return null;
+    }
+
+    const stored = branchStateAuthority.readStoredState();
+    return stored !== null && stored.activeBranchId === old.rootLineage ? stored : null;
 }
 
 async function commitExternalProjectBundle(
@@ -187,7 +284,7 @@ async function commitExternalProjectBundle(
     }
 
     const sameProjectStoredBranchState =
-        folderBranchState === null ? await readSameProjectStoredBranchState(projectId) : null;
+        folderBranchState === null ? await readSameProjectStoredBranchState(projectId, old) : null;
     const branchState = reconcileExternalBranchState({
         bundle,
         folderBranchState,
@@ -263,7 +360,7 @@ export async function prepareExternalProjectDocument(
 
     let folderBranchState: BranchStoreState | null = null;
     if (options?.branchState !== undefined) {
-        folderBranchState = readBranchStoreStateRecord(options.branchState);
+        folderBranchState = parseExternalBranchState(options.branchState, bundle);
         if (folderBranchState === null) {
             throw new Error('Project directory branch list is invalid');
         }
