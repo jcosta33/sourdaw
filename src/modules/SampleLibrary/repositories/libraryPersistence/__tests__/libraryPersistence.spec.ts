@@ -11,6 +11,7 @@ import * as helpers from '../helpers';
 import { persistLibraryRoots } from '../persistLibraryRoots';
 import { persistSamples } from '../persistSamples';
 import { restoreLibrary } from '../restoreLibrary';
+
 import { createPersistenceDb, createNativeRoot, createLibraryState } from './libraryPersistenceFixtures';
 
 // Mutable stand-in for the store: the real `Store.value` is a readonly getter, so

@@ -5,6 +5,7 @@ import { isDesktopRuntime } from '#/utils/desktopBridge';
 import { updateLibraryRootStatus, type LibraryState } from '../../../stores/libraryStore';
 import { pickNativeSampleFolder } from '../../pickNativeSampleFolder';
 import { requestPermission } from '../requestPermission';
+
 import { createNativeRoot, createLibraryState } from './libraryPersistenceFixtures';
 
 const mockLibraryStore = vi.hoisted(() => ({ value: null as LibraryState | null }));
