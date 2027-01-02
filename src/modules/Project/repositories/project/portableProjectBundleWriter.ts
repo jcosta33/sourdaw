@@ -21,7 +21,7 @@ import {
     type PortableProjectManifest,
     type PortableStoredFile,
 } from '../../models/PortableProjectBundle';
-import { ProjectFileTooLargeError } from '../../models/ProjectFileTooLargeError';
+import { ProjectFileTooLargeError, type ProjectFileTooLargeErrorOptions } from '../../models/ProjectFileTooLargeError';
 
 import type { ProjectData } from '../../models/ProjectData';
 
@@ -219,6 +219,15 @@ async function writeOriginalMediaAssets(
     return originalEntries;
 }
 
+function isArchiveLimitMessage(message: string): boolean {
+    return (
+        message === 'ZIP archive exceeds maximum supported size' ||
+        message.startsWith('ZIP archive byte limit exceeds ') ||
+        message.startsWith('ZIP entry exceeds uncompressed byte limit: ') ||
+        message.includes('exceeds 32-bit ZIP limit')
+    );
+}
+
 function classifySizeLimitError(error: unknown, maxArchiveBytes?: number): ProjectFileTooLargeError | null {
     if (error instanceof RangeError && /invalid string length/i.test(error.message)) {
         return new ProjectFileTooLargeError('Project export exceeds the maximum portable project file size', {
@@ -245,17 +254,15 @@ function classifySizeLimitError(error: unknown, maxArchiveBytes?: number): Proje
             reason: 'entry-count-limit',
         });
     }
-    if (
-        error.message === 'ZIP archive exceeds maximum supported size' ||
-        error.message.startsWith('ZIP archive byte limit exceeds ') ||
-        error.message.startsWith('ZIP entry exceeds uncompressed byte limit: ') ||
-        error.message.includes('exceeds 32-bit ZIP limit')
-    ) {
-        return new ProjectFileTooLargeError('Project export exceeds the maximum portable project file size', {
+    if (isArchiveLimitMessage(error.message)) {
+        const options: ProjectFileTooLargeErrorOptions = {
             cause: error,
             reason: 'archive-limit',
-            ...(maxArchiveBytes !== undefined ? { limitBytes: maxArchiveBytes } : {}),
-        });
+        };
+        if (maxArchiveBytes !== undefined) {
+            options.limitBytes = maxArchiveBytes;
+        }
+        return new ProjectFileTooLargeError('Project export exceeds the maximum portable project file size', options);
     }
     return null;
 }

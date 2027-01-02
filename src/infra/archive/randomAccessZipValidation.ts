@@ -105,35 +105,30 @@ function parseEntryFlagsAndCompression(view: DataView, offset: number): { flags:
     return { flags, compression };
 }
 
-function resolveCentralEntrySizes(input: {
+function resolveZip64CentralEntrySizes(input: {
     centralBytes: Uint8Array;
-    view: DataView;
     offset: number;
     nameLength: number;
     extraLength: number;
+    rawCompressedSize: number;
+    rawUncompressedSize: number;
+    rawDiskStart: number;
+    rawLocalHeaderOffset: number;
 }): { compressedSize: number; uncompressedSize: number; localHeaderOffset: number } {
-    const { centralBytes, view, offset, nameLength, extraLength } = input;
-    const rawCompressedSize = view.getUint32(offset + 20, true);
-    const rawUncompressedSize = view.getUint32(offset + 24, true);
-    const rawDiskStart = view.getUint16(offset + 34, true);
-    const rawLocalHeaderOffset = view.getUint32(offset + 42, true);
-
+    const {
+        centralBytes,
+        offset,
+        nameLength,
+        extraLength,
+        rawCompressedSize,
+        rawUncompressedSize,
+        rawDiskStart,
+        rawLocalHeaderOffset,
+    } = input;
     const needsUncompressed = rawUncompressedSize === ZIP64_SENTINEL_32;
     const needsCompressed = rawCompressedSize === ZIP64_SENTINEL_32;
     const needsOffset = rawLocalHeaderOffset === ZIP64_SENTINEL_32;
     const needsDisk = rawDiskStart === ZIP64_SENTINEL_16;
-
-    if (!needsUncompressed && !needsCompressed && !needsOffset && !needsDisk) {
-        if (rawDiskStart !== 0) {
-            throw new Error('Multi-disk ZIP entries are not supported');
-        }
-        return {
-            compressedSize: rawCompressedSize,
-            uncompressedSize: rawUncompressedSize,
-            localHeaderOffset: rawLocalHeaderOffset,
-        };
-    }
-
     const extraStart = offset + CENTRAL_ENTRY_BYTES + nameLength;
     const extraBytes = centralBytes.subarray(extraStart, extraStart + extraLength);
     const zip64 = parseZip64ExtraField(extraBytes, {
@@ -155,13 +150,53 @@ function resolveCentralEntrySizes(input: {
     return { compressedSize, uncompressedSize, localHeaderOffset };
 }
 
-function parseSingleCentralDirectoryEntry(
-    centralBytes: Uint8Array,
-    view: DataView,
-    offset: number,
-    centralOffset: number,
-    maxEntryBytes: number
-): { entry: RandomAccessZipEntry; nextOffset: number } {
+function resolveCentralEntrySizes(input: {
+    centralBytes: Uint8Array;
+    view: DataView;
+    offset: number;
+    nameLength: number;
+    extraLength: number;
+}): { compressedSize: number; uncompressedSize: number; localHeaderOffset: number } {
+    const { centralBytes, view, offset, nameLength, extraLength } = input;
+    const rawCompressedSize = view.getUint32(offset + 20, true);
+    const rawUncompressedSize = view.getUint32(offset + 24, true);
+    const rawDiskStart = view.getUint16(offset + 34, true);
+    const rawLocalHeaderOffset = view.getUint32(offset + 42, true);
+    const hasZip64Sentinel =
+        rawUncompressedSize === ZIP64_SENTINEL_32 ||
+        rawCompressedSize === ZIP64_SENTINEL_32 ||
+        rawLocalHeaderOffset === ZIP64_SENTINEL_32 ||
+        rawDiskStart === ZIP64_SENTINEL_16;
+    if (!hasZip64Sentinel) {
+        if (rawDiskStart !== 0) {
+            throw new Error('Multi-disk ZIP entries are not supported');
+        }
+        return {
+            compressedSize: rawCompressedSize,
+            uncompressedSize: rawUncompressedSize,
+            localHeaderOffset: rawLocalHeaderOffset,
+        };
+    }
+    return resolveZip64CentralEntrySizes({
+        centralBytes,
+        offset,
+        nameLength,
+        extraLength,
+        rawCompressedSize,
+        rawUncompressedSize,
+        rawDiskStart,
+        rawLocalHeaderOffset,
+    });
+}
+
+function parseSingleCentralDirectoryEntry(input: {
+    centralBytes: Uint8Array;
+    view: DataView;
+    offset: number;
+    centralOffset: number;
+    maxEntryBytes: number;
+}): { entry: RandomAccessZipEntry; nextOffset: number } {
+    const { centralBytes, view, offset, centralOffset, maxEntryBytes } = input;
     if (offset + CENTRAL_ENTRY_BYTES > centralBytes.byteLength) {
         throw new Error('ZIP central directory entry extends beyond bounds');
     }
@@ -249,13 +284,13 @@ export function parseCentralDirectory(
     let totalUncompressed = 0;
 
     for (let index = 0; index < entryCount; index += 1) {
-        const { entry, nextOffset } = parseSingleCentralDirectoryEntry(
+        const { entry, nextOffset } = parseSingleCentralDirectoryEntry({
             centralBytes,
             view,
             offset,
             centralOffset,
-            maxEntryBytes
-        );
+            maxEntryBytes,
+        });
         if (entries.has(entry.path)) {
             throw new Error(`Duplicate ZIP entry path: ${entry.path}`);
         }

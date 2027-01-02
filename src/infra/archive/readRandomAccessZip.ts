@@ -77,41 +77,30 @@ async function readExactRange(
     return bytes;
 }
 
-async function assertLocalHeaderMatchesCentral(input: {
+async function verifyLocalHeaderZip64Sizes(input: {
     source: RandomAccessZipSource;
-    view: DataView;
     entry: RandomAccessZipEntry;
     nameOffset: number;
     localNameLength: number;
     localExtraLength: number;
+    localCompressedSize: number;
+    localUncompressedSize: number;
     maxDataEnd: number;
     checkContinue?: () => void;
 }): Promise<void> {
-    const { source, view, entry, nameOffset, localNameLength, localExtraLength, maxDataEnd, checkContinue } = input;
-    if (view.getUint32(0, true) !== LOCAL_ENTRY_SIGNATURE) {
-        throw new Error(`ZIP local entry signature is invalid: ${entry.path}`);
-    }
-    const localFlags = view.getUint16(6, true);
-    const localCompression = view.getUint16(8, true);
-    const localCrc = view.getUint32(14, true);
-    const localCompressedSize = view.getUint32(18, true);
-    const localUncompressedSize = view.getUint32(22, true);
-    if (localFlags !== entry.flags || localCompression !== entry.compression || localCrc !== entry.crc32) {
-        throw new Error(`ZIP local and central entry metadata disagree: ${entry.path}`);
-    }
-    if ((localFlags & DATA_DESCRIPTOR_FLAG) !== 0) {
-        throw new Error(`ZIP data-descriptor entries are not supported: ${entry.path}`);
-    }
-
+    const {
+        source,
+        entry,
+        nameOffset,
+        localNameLength,
+        localExtraLength,
+        localCompressedSize,
+        localUncompressedSize,
+        maxDataEnd,
+        checkContinue,
+    } = input;
     const needsUncompressed = localUncompressedSize === ZIP64_SENTINEL_32;
     const needsCompressed = localCompressedSize === ZIP64_SENTINEL_32;
-    if (!needsUncompressed && !needsCompressed) {
-        if (localCompressedSize !== entry.compressedSize || localUncompressedSize !== entry.uncompressedSize) {
-            throw new Error(`ZIP local and central entry metadata disagree: ${entry.path}`);
-        }
-        return;
-    }
-
     const extraStart = nameOffset + localNameLength;
     const extraEnd = extraStart + localExtraLength;
     if (!Number.isSafeInteger(extraEnd) || extraEnd > maxDataEnd) {
@@ -129,6 +118,52 @@ async function assertLocalHeaderMatchesCentral(input: {
     if (resolvedCompressed !== entry.compressedSize || resolvedUncompressed !== entry.uncompressedSize) {
         throw new Error(`ZIP local and central entry metadata disagree: ${entry.path}`);
     }
+}
+
+async function assertLocalHeaderMatchesCentral(input: {
+    source: RandomAccessZipSource;
+    view: DataView;
+    entry: RandomAccessZipEntry;
+    nameOffset: number;
+    localNameLength: number;
+    localExtraLength: number;
+    maxDataEnd: number;
+    checkContinue?: () => void;
+}): Promise<void> {
+    const { source, view, entry, nameOffset, localNameLength, localExtraLength, maxDataEnd, checkContinue } = input;
+    if (view.getUint32(0, true) !== LOCAL_ENTRY_SIGNATURE) {
+        throw new Error(`ZIP local entry signature is invalid: ${entry.path}`);
+    }
+    const localFlags = view.getUint16(6, true);
+    const localCompression = view.getUint16(8, true);
+    const localCrc = view.getUint32(14, true);
+    if (localFlags !== entry.flags || localCompression !== entry.compression || localCrc !== entry.crc32) {
+        throw new Error(`ZIP local and central entry metadata disagree: ${entry.path}`);
+    }
+    if ((localFlags & DATA_DESCRIPTOR_FLAG) !== 0) {
+        throw new Error(`ZIP data-descriptor entries are not supported: ${entry.path}`);
+    }
+
+    const localCompressedSize = view.getUint32(18, true);
+    const localUncompressedSize = view.getUint32(22, true);
+    if (localCompressedSize !== ZIP64_SENTINEL_32 && localUncompressedSize !== ZIP64_SENTINEL_32) {
+        if (localCompressedSize !== entry.compressedSize || localUncompressedSize !== entry.uncompressedSize) {
+            throw new Error(`ZIP local and central entry metadata disagree: ${entry.path}`);
+        }
+        return;
+    }
+
+    await verifyLocalHeaderZip64Sizes({
+        source,
+        entry,
+        nameOffset,
+        localNameLength,
+        localExtraLength,
+        localCompressedSize,
+        localUncompressedSize,
+        maxDataEnd,
+        checkContinue,
+    });
 }
 
 async function resolveValidatedEntryDataOffset(input: {
@@ -427,6 +462,25 @@ async function resolveZip64EndRecord(input: {
     return { totalEntries: zip64.totalEntries, centralSize: zip64.centralSize, centralOffset: zip64.centralOffset };
 }
 
+function validateStandardEndRecord(
+    eocd: StandardEocdFields,
+    maxCentralDirectoryBytes: number
+): { totalEntries: number; centralSize: number; centralOffset: number } {
+    if (eocd.diskNumber !== 0 || eocd.centralDisk !== 0 || eocd.entriesOnDisk !== eocd.totalEntries) {
+        throw new Error('ZIP entry counts or disk fields are inconsistent');
+    }
+    if (eocd.totalEntries > MAX_ENTRIES) {
+        throw new Error(`ZIP entry count exceeds ${String(MAX_ENTRIES)}`);
+    }
+    if (eocd.centralSize > maxCentralDirectoryBytes) {
+        throw new Error(`ZIP central directory exceeds maximum size (${String(maxCentralDirectoryBytes)} bytes)`);
+    }
+    if (eocd.centralOffset + eocd.centralSize !== eocd.eocdOffset) {
+        throw new Error('ZIP central directory bounds are inconsistent');
+    }
+    return { totalEntries: eocd.totalEntries, centralSize: eocd.centralSize, centralOffset: eocd.centralOffset };
+}
+
 async function parseEndRecord(input: {
     source: RandomAccessZipSource;
     tail: Uint8Array;
@@ -468,19 +522,7 @@ async function parseEndRecord(input: {
             checkContinue,
         });
     }
-    if (eocd.diskNumber !== 0 || eocd.centralDisk !== 0 || eocd.entriesOnDisk !== eocd.totalEntries) {
-        throw new Error('ZIP entry counts or disk fields are inconsistent');
-    }
-    if (eocd.totalEntries > MAX_ENTRIES) {
-        throw new Error(`ZIP entry count exceeds ${String(MAX_ENTRIES)}`);
-    }
-    if (eocd.centralSize > maxCentralDirectoryBytes) {
-        throw new Error(`ZIP central directory exceeds maximum size (${String(maxCentralDirectoryBytes)} bytes)`);
-    }
-    if (eocd.centralOffset + eocd.centralSize !== eocd.eocdOffset) {
-        throw new Error('ZIP central directory bounds are inconsistent');
-    }
-    return { totalEntries: eocd.totalEntries, centralSize: eocd.centralSize, centralOffset: eocd.centralOffset };
+    return validateStandardEndRecord(eocd, maxCentralDirectoryBytes);
 }
 
 function resolveReaderLimits(options: {

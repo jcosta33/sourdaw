@@ -73,32 +73,37 @@ function buildBufferLabelMap(snapshot?: ProjectData): Map<string, string> {
     return labels;
 }
 
+function findLargestAudioRecording(
+    labels: ReadonlyMap<string, string>,
+    audioBuffers?: Record<string, PortableAudioExportSource>
+): { audioBytes: number; largest: LargestRecording | null } {
+    let audioBytes = 0;
+    let largest: LargestRecording | null = null;
+    for (const [bufferId, source] of Object.entries(audioBuffers ?? {})) {
+        const wavBytes =
+            FLOAT32_WAV_HEADER_BYTES + source.length * source.numberOfChannels * Float32Array.BYTES_PER_ELEMENT;
+        audioBytes += wavBytes;
+        const durationSeconds = source.sampleRate > 0 ? source.length / source.sampleRate : 0;
+        const isLarger = largest === null || wavBytes > largest.bytes;
+        const isLongerTie = largest !== null && wavBytes === largest.bytes && durationSeconds > largest.durationSeconds;
+        if (isLarger || isLongerTie) {
+            largest = {
+                label: labels.get(bufferId) ?? bufferId,
+                bytes: wavBytes,
+                durationSeconds,
+            };
+        }
+    }
+    return { audioBytes, largest };
+}
+
 function measureProjectExportSize(input: {
     labels: ReadonlyMap<string, string>;
     audioBuffers?: Record<string, PortableAudioExportSource>;
     originalMedia?: ReadonlyMap<string, Blob>;
     rootDocumentBytes?: Uint8Array | null;
 }): { totalBytes: number; mediaBytes: number; largest: LargestRecording | null } {
-    let audioBytes = 0;
-    let largest: LargestRecording | null = null;
-    for (const [bufferId, source] of Object.entries(input.audioBuffers ?? {})) {
-        const wavBytes =
-            FLOAT32_WAV_HEADER_BYTES + source.length * source.numberOfChannels * Float32Array.BYTES_PER_ELEMENT;
-        audioBytes += wavBytes;
-        const durationSeconds = source.sampleRate > 0 ? source.length / source.sampleRate : 0;
-        if (
-            largest === null ||
-            wavBytes > largest.bytes ||
-            (wavBytes === largest.bytes && durationSeconds > largest.durationSeconds)
-        ) {
-            largest = {
-                label: input.labels.get(bufferId) ?? bufferId,
-                bytes: wavBytes,
-                durationSeconds,
-            };
-        }
-    }
-
+    const { audioBytes, largest } = findLargestAudioRecording(input.labels, input.audioBuffers);
     let originalBytes = 0;
     for (const blob of input.originalMedia?.values() ?? []) {
         originalBytes += blob.size;
@@ -167,6 +172,16 @@ function formatLimitClause(error: ProjectFileTooLargeError): string | null {
     }
 }
 
+function formatTooLargeSummary(reportedTotalBytes: number, limitClause: string | null): string {
+    if (reportedTotalBytes > 0 && limitClause !== null) {
+        return `Project not exported — it is ${formatBinaryBytes(reportedTotalBytes)} and ${limitClause}.`;
+    }
+    if (limitClause !== null) {
+        return `Project not exported — ${limitClause}.`;
+    }
+    return `Project not exported — it is ${formatBinaryBytes(reportedTotalBytes)}, which exceeds the project file limit.`;
+}
+
 export function formatProjectExportTooLargeMessage(input: FormatProjectExportTooLargeMessageInput): string {
     const labels = buildBufferLabelMap(input.snapshot);
     const { totalBytes, mediaBytes, largest } = measureProjectExportSize({
@@ -193,14 +208,6 @@ export function formatProjectExportTooLargeMessage(input: FormatProjectExportToo
     }
 
     const reportedTotalBytes = totalBytes > 0 ? totalBytes : (input.error.actualBytes ?? 0);
-    const limitClause = formatLimitClause(input.error);
-    let summary: string;
-    if (reportedTotalBytes > 0 && limitClause !== null) {
-        summary = `Project not exported — it is ${formatBinaryBytes(reportedTotalBytes)} and ${limitClause}.`;
-    } else if (limitClause !== null) {
-        summary = `Project not exported — ${limitClause}.`;
-    } else {
-        summary = `Project not exported — it is ${formatBinaryBytes(reportedTotalBytes)}, which exceeds the project file limit.`;
-    }
+    const summary = formatTooLargeSummary(reportedTotalBytes, formatLimitClause(input.error));
     return `${summary}${largestClause} ${FOLDER_SUGGESTION}`;
 }
