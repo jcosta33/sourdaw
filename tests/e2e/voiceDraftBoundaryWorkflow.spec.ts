@@ -206,6 +206,14 @@ test('native transcript stays a draft until explicit submission and confirmation
                 sessionQuiesced: () => Promise.resolve(),
                 sessionQuiesceStarted: () => Promise.resolve(true),
             },
+            safeStart: {
+                getLaunchState: async () => ({ crashMarker: null, requestedByLaunch: false }),
+                dismiss: async () => undefined,
+                beginProjectOpen: async () => undefined,
+                endProjectOpen: async () => undefined,
+                beginPluginLoad: async () => undefined,
+                endPluginLoad: async () => undefined,
+            },
         };
         window.__SOURDAW_VOICE_BOUNDARY__ = probe;
         Reflect.set(window, 'sourdaw', bridge);

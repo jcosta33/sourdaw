@@ -121,6 +121,7 @@ describe('useAppInitialization — safe-start gate and project-open markers', ()
         await waitFor(() => {
             expect(safeStartPromptStore.value).toEqual({
                 reason: 'crash',
+                projectOpen: true,
                 projectId: 'proj-1',
                 projectName: 'Damaged Session',
                 loadingPlugins: [{ instanceId: 'inst-1', pluginId: 'vst3:bad', pluginName: 'BadPlugin' }],

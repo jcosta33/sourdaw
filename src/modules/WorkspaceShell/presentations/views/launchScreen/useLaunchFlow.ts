@@ -334,7 +334,9 @@ const useLaunchProjectActions = ({
     };
 
     const handleNewProject = (): void => {
-        leaveThen(() => void runLaunchNewProject({ openWithoutPlugins, setLoadingName, setView }));
+        leaveThen(() => {
+            void runLaunchNewProject({ openWithoutPlugins, setLoadingName, setView });
+        });
     };
 
     const handleRecentProjectSelect = (entry: RecentProject, options?: { withoutPlugins?: boolean }): void => {
@@ -350,7 +352,9 @@ const useLaunchProjectActions = ({
         if (!template) {
             return;
         }
-        leaveThen(() => void runLaunchTemplate({ template, openWithoutPlugins, setLoadingName, setView }));
+        leaveThen(() => {
+            void runLaunchTemplate({ template, openWithoutPlugins, setLoadingName, setView });
+        });
     };
 
     return { handleNewProject, handleRecentProjectSelect, handleStoredProjectSelect, handleTemplateSelect };
