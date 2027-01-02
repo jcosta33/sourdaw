@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
 
@@ -28,9 +28,12 @@ function validItem(overrides: Partial<SetlistItem> = {}): SetlistItem {
     };
 }
 
+afterEach(() => {
+    vi.restoreAllMocks();
+});
+
 describe('setlistStore', () => {
     beforeEach(() => {
-        vi.restoreAllMocks();
         setlistStore.set({ ...defaultSetlistState, items: [] });
     });
 
