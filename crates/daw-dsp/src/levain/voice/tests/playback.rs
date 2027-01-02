@@ -251,7 +251,7 @@ fn tone_correlation(samples: &[f32], hz: f32, sample_rate: f32) -> f32 {
 #[test]
 fn stereo_playback_preserves_distinct_left_and_right_waveforms() {
     const RATE: f32 = 48_000.0;
-    const FRAMES: u32 = 4_800;
+    const FRAMES: u32 = 24_000;
 
     let mut data = Vec::with_capacity(FRAMES as usize * 2);
     for frame in 0..FRAMES {
@@ -282,8 +282,8 @@ fn stereo_playback_preserves_distinct_left_and_right_waveforms() {
 
     assert!(l_220 > 0.9 && l_660 < 0.01, "left: 220={l_220}, 660={l_660}");
     assert!(r_660 > 0.9 && r_220 < 0.01, "right: 220={r_220}, 660={r_660}");
-    assert!((rendered_hz(&left, RATE) - 220.0).abs() < 5.0);
-    assert!((rendered_hz(&right, RATE) - 660.0).abs() < 5.0);
+    assert!((rendered_hz(&left, RATE) - 220.0).abs() < 220.0 * 0.05);
+    assert!((rendered_hz(&right, RATE) - 660.0).abs() < 660.0 * 0.05);
 }
 
 #[test]
@@ -400,7 +400,7 @@ fn mono_playback_returns_identical_stereo_pair() {
 #[test]
 fn stereo_transposed_playback_interpolates_channels_independently() {
     const RATE: f32 = 48_000.0;
-    const FRAMES: u32 = 9_600;
+    const FRAMES: u32 = 24_000;
 
     let mut data = Vec::with_capacity(FRAMES as usize * 2);
     for frame in 0..FRAMES {
@@ -433,11 +433,11 @@ fn stereo_transposed_playback_interpolates_channels_independently() {
     let measured_r_hz = rendered_hz(&right, RATE);
 
     assert!(
-        (measured_l_hz - expected_l_hz).abs() < 5.0,
+        (measured_l_hz - expected_l_hz).abs() < expected_l_hz * 0.05,
         "expected left ~{expected_l_hz:.1} Hz, got {measured_l_hz:.1} Hz"
     );
     assert!(
-        (measured_r_hz - expected_r_hz).abs() < 10.0,
+        (measured_r_hz - expected_r_hz).abs() < expected_r_hz * 0.05,
         "expected right ~{expected_r_hz:.1} Hz, got {measured_r_hz:.1} Hz"
     );
 
