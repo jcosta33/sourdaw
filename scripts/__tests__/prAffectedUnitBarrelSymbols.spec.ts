@@ -3,6 +3,7 @@ import { posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
+    hasDynamicOrOpaqueReferenceToAny,
     propagateSymbolAwareAffectedFiles,
     type ModuleGraphView,
     type ResolvedSpecifier,
@@ -34,7 +35,8 @@ function createFixtureGraph(options: GraphFixtureOptions): ModuleGraphView {
             if (externalSet.has(specifier) || (!specifier.startsWith('./') && !specifier.startsWith('../'))) {
                 return Promise.resolve({ kind: 'external' });
             }
-            const base = posix.normalize(posix.join(posix.dirname(importer), specifier));
+            const cleanSpecifier = specifier.replace(/[?#].*$/u, '');
+            const base = posix.normalize(posix.join(posix.dirname(importer), cleanSpecifier));
             for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
                 if (candidate in options.files && options.files[candidate] !== undefined) {
                     return Promise.resolve({ kind: 'local', path: candidate });
@@ -257,7 +259,7 @@ describe('propagateSymbolAwareAffectedFiles', () => {
         expect(affected.has('src/pruned.spec.ts')).toBe(false);
     });
 
-    it('fails closed on non-pure barrels, edits, deletions, syntax errors, unresolved exports, and vite edges', async () => {
+    it('fails closed on non-pure barrels, edits, deletions, bad syntax, unresolved, and vite edges', async () => {
         const nonPureGraph = createFixtureGraph({
             files: {
                 'src/leafA.ts': 'export const a = 1;\n',
@@ -310,7 +312,7 @@ describe('propagateSymbolAwareAffectedFiles', () => {
         const badSyntaxBarrelGraph = createFixtureGraph({
             files: {
                 'src/leafA.ts': 'export const a = 1;\n',
-                'src/barrel.ts': "export { a } from './leafA';\nexport const broken = ;\n",
+                'src/barrel.ts': "export { a } from './leafA';\nexport { b as } from './leafB';\n",
                 'src/specB.spec.ts': "import { b } from './barrel';\nvoid b;\n",
             },
             importers: {
@@ -394,5 +396,96 @@ describe('propagateSymbolAwareAffectedFiles', () => {
         const affected = await propagateSymbolAwareAffectedFiles(['src/leafA.ts'], graph);
         expect(affected.has('src/specA.spec.ts')).toBe(true);
         expect(affected.has('src/specB.spec.ts')).toBe(false);
+    });
+
+    it('propagates through non-barrel intermediate modules while pruning unaffected intermediates', async () => {
+        const graph = createFixtureGraph({
+            files: {
+                'src/leafA.ts': 'export const a = 1;\n',
+                'src/leafB.ts': 'export const b = 2;\n',
+                'src/barrel.ts': "export { a } from './leafA';\nexport { b } from './leafB';\n",
+                'src/intermediateA.ts': "import { a } from './barrel';\nexport const wrappedA = a + 1;\n",
+                'src/intermediateB.ts': "import { b } from './barrel';\nexport const wrappedB = b + 1;\n",
+                'src/specTransitiveA.spec.ts': "import { wrappedA } from './intermediateA';\nvoid wrappedA;\n",
+                'src/specTransitiveB.spec.ts': "import { wrappedB } from './intermediateB';\nvoid wrappedB;\n",
+            },
+            importers: {
+                'src/leafA.ts': ['src/barrel.ts'],
+                'src/leafB.ts': ['src/barrel.ts'],
+                'src/barrel.ts': ['src/intermediateA.ts', 'src/intermediateB.ts'],
+                'src/intermediateA.ts': ['src/specTransitiveA.spec.ts'],
+                'src/intermediateB.ts': ['src/specTransitiveB.spec.ts'],
+            },
+        });
+
+        const affected = await propagateSymbolAwareAffectedFiles(['src/leafA.ts'], graph);
+        expect(affected.has('src/specTransitiveA.spec.ts')).toBe(true);
+        expect(affected.has('src/specTransitiveB.spec.ts')).toBe(false);
+    });
+
+    it('fails closed on query imports, CommonJS import-equals, empty re-exports, and globalThis.vi', async () => {
+        const graph = createFixtureGraph({
+            files: {
+                'src/leafA.ts': 'export const a = 1;\n',
+                'src/leafB.ts': 'export const b = 2;\n',
+                'src/barrel.ts': "export { a } from './leafA';\nexport { b } from './leafB';\n",
+                'src/queryConsumer.spec.ts': "import W from './barrel?worker';\nvoid W;\n",
+                'src/importEquals.spec.ts': [
+                    "import barrel = require('./barrel');",
+                    "import { b } from './barrel';",
+                    'void barrel;',
+                    'void b;',
+                    '',
+                ].join('\n'),
+                'src/globalVi.spec.ts':
+                    "import { b } from './barrel';\n(globalThis.vi.mock)('./barrel', () => ({ b }));\n",
+            },
+            importers: {
+                'src/leafA.ts': ['src/barrel.ts'],
+                'src/leafB.ts': ['src/barrel.ts'],
+                'src/barrel.ts': ['src/queryConsumer.spec.ts', 'src/importEquals.spec.ts', 'src/globalVi.spec.ts'],
+            },
+        });
+
+        const affected = await propagateSymbolAwareAffectedFiles(['src/leafA.ts'], graph);
+        expect(affected.has('src/queryConsumer.spec.ts')).toBe(true);
+        expect(affected.has('src/importEquals.spec.ts')).toBe(true);
+        expect(affected.has('src/globalVi.spec.ts')).toBe(true);
+
+        const emptyExportBarrelGraph = createFixtureGraph({
+            files: {
+                'src/leafA.ts': 'export const a = 1;\n',
+                'src/barrel.ts': "export { a } from './leafA';\nexport {} from './missing';\n",
+                'src/specA.spec.ts': "import { a } from './barrel';\nvoid a;\n",
+            },
+            importers: {
+                'src/leafA.ts': ['src/barrel.ts'],
+                'src/barrel.ts': ['src/specA.spec.ts'],
+            },
+            unresolved: ['./missing'],
+        });
+        expect(
+            (await propagateSymbolAwareAffectedFiles(['src/leafA.ts'], emptyExportBarrelGraph)).has('src/specA.spec.ts')
+        ).toBe(true);
+    });
+
+    it('detects dynamic/opaque barrel references without static imports', async () => {
+        const graph = createFixtureGraph({
+            files: {
+                'src/barrel.ts': 'export const a = 1;\n',
+                'src/other.ts': 'export const c = 3;\n',
+                'src/specDynamicOnly.spec.ts': "void vi.importActual('./barrel');\n",
+                'src/specGlobalDynamic.spec.ts': "void (globalThis.vitest.importMock)('./barrel');\n",
+                'src/specUnrelated.spec.ts': "import { c } from './other';\nvoid c;\n",
+            },
+            importers: {},
+        });
+
+        const dirty = new Set(['src/barrel.ts']);
+        await expect(hasDynamicOrOpaqueReferenceToAny('src/specDynamicOnly.spec.ts', dirty, graph)).resolves.toBe(true);
+        await expect(hasDynamicOrOpaqueReferenceToAny('src/specGlobalDynamic.spec.ts', dirty, graph)).resolves.toBe(
+            true
+        );
+        await expect(hasDynamicOrOpaqueReferenceToAny('src/specUnrelated.spec.ts', dirty, graph)).resolves.toBe(false);
     });
 });

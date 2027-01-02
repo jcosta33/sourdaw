@@ -7,11 +7,12 @@
  * validation are owned elsewhere.
  */
 
-import { readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import {
+    hasDynamicOrOpaqueReferenceToAny,
     propagateSymbolAwareAffectedFiles,
     type ModuleGraphView,
     type ResolvedSpecifier,
@@ -175,6 +176,17 @@ type VitestInstance = Awaited<ReturnType<typeof import('vitest/node').createVite
 type VitestProject = VitestInstance['projects'][number];
 type ProjectEnvironment = VitestProject['vite']['environments'][string];
 
+const BUILTIN_VITEST_ENVIRONMENTS = new Set(['node', 'jsdom', 'happy-dom', 'edge-runtime']);
+const VITEST_ENV_DOCBLOCK_PATTERN = /@vitest-environment\s+([^\s*/]+)/u;
+
+function isExpectedFsLookupError(error: unknown): boolean {
+    if (!(error instanceof Error) || !('code' in error)) {
+        return false;
+    }
+    const { code } = error;
+    return code === 'ENOENT' || code === 'ENOTDIR' || code === 'EISDIR' || code === 'EACCES';
+}
+
 function cleanModuleId(id: string): string | undefined {
     if (id.startsWith('\0')) {
         return undefined;
@@ -192,25 +204,16 @@ function toRepoRelativeClean(root: string, canonicalRoot: string, rawId: string)
         return direct;
     }
     try {
+        if (lstatSync(cleaned, { throwIfNoEntry: false }) === undefined) {
+            return undefined;
+        }
         const canonical = relative(canonicalRoot, realpathSync(cleaned)).split(sep).join('/');
         return isSafeRelativePath(canonical) ? canonical : undefined;
-    } catch {
-        return undefined;
-    }
-}
-
-function addProjectRootCandidate(
-    root: string,
-    canonicalRoot: string,
-    target: Set<string>,
-    candidate: string | undefined
-): void {
-    if (candidate === undefined || candidate === '') {
-        return;
-    }
-    const normalized = toRepoRelativeClean(root, canonicalRoot, candidate);
-    if (normalized !== undefined) {
-        target.add(normalized);
+    } catch (error) {
+        if (isExpectedFsLookupError(error)) {
+            return undefined;
+        }
+        throw error;
     }
 }
 
@@ -223,23 +226,28 @@ function collectProjectRootFiles(
     for (const project of projects) {
         const { config } = project;
         const globalSetup = Array.isArray(config.globalSetup) ? config.globalSetup : [config.globalSetup];
-        for (const entry of globalSetup) {
-            addProjectRootCandidate(root, canonicalRoot, rootFiles, entry);
+        const candidates: (string | undefined)[] = [
+            ...globalSetup,
+            ...config.setupFiles,
+            ...config.snapshotSerializers,
+            config.runner,
+            config.snapshotEnvironment,
+            typeof config.diff === 'string' ? config.diff : undefined,
+        ];
+        if (config.environment !== '' && !BUILTIN_VITEST_ENVIRONMENTS.has(config.environment)) {
+            if (config.environment.startsWith('.') || isAbsolute(config.environment)) {
+                candidates.push(resolve(project.config.root, config.environment));
+            }
         }
-        for (const entry of config.setupFiles) {
-            addProjectRootCandidate(root, canonicalRoot, rootFiles, entry);
+        for (const entry of candidates) {
+            if (entry === undefined || entry === '') {
+                continue;
+            }
+            const normalized = toRepoRelativeClean(root, canonicalRoot, entry);
+            if (normalized !== undefined) {
+                rootFiles.add(normalized);
+            }
         }
-        for (const entry of config.snapshotSerializers) {
-            addProjectRootCandidate(root, canonicalRoot, rootFiles, entry);
-        }
-        addProjectRootCandidate(root, canonicalRoot, rootFiles, config.runner);
-        addProjectRootCandidate(root, canonicalRoot, rootFiles, config.snapshotEnvironment);
-        addProjectRootCandidate(
-            root,
-            canonicalRoot,
-            rootFiles,
-            typeof config.diff === 'string' ? config.diff : undefined
-        );
     }
     return rootFiles;
 }
@@ -251,11 +259,24 @@ function hasGlobalFailClosedInput(relatedPaths: ReadonlySet<string>, configDepen
             return true;
         }
         const name = basename(path);
-        if (name.startsWith('.env') || path.endsWith('.snap')) {
+        if (name.startsWith('.env') || path.endsWith('.snap') || path.split('/').includes('__mocks__')) {
             return true;
         }
     }
     return false;
+}
+
+function hasCustomEnvironmentDocblock(file: string, graphView: ModuleGraphView): boolean {
+    const source = graphView.readSource(file);
+    if (source === undefined) {
+        return true;
+    }
+    const match = VITEST_ENV_DOCBLOCK_PATTERN.exec(source);
+    if (match === null) {
+        return false;
+    }
+    const environmentName = match[1];
+    return environmentName === undefined || !BUILTIN_VITEST_ENVIRONMENTS.has(environmentName);
 }
 
 function addMapSetEntry<KeyType, ValueType>(map: Map<KeyType, Set<ValueType>>, key: KeyType, value: ValueType): void {
@@ -267,6 +288,15 @@ function addMapSetEntry<KeyType, ValueType>(map: Map<KeyType, Set<ValueType>>, k
     entries.add(value);
 }
 
+function nodeRepoPath(
+    root: string,
+    canonicalRoot: string,
+    node: { file: string | null; id: string | null }
+): string | undefined {
+    const raw = node.file ?? node.id;
+    return raw === null ? undefined : toRepoRelativeClean(root, canonicalRoot, raw);
+}
+
 function collectEnvironmentEdges(
     root: string,
     canonicalRoot: string,
@@ -275,32 +305,20 @@ function collectEnvironmentEdges(
     environmentsByFile: Map<string, Set<ProjectEnvironment>>
 ): void {
     for (const moduleNode of environment.moduleGraph.idToModuleMap.values()) {
-        const fileRaw = moduleNode.file ?? moduleNode.id;
-        if (fileRaw === null) {
-            continue;
-        }
-        const filePath = toRepoRelativeClean(root, canonicalRoot, fileRaw);
+        const filePath = nodeRepoPath(root, canonicalRoot, moduleNode);
         if (filePath === undefined) {
             continue;
         }
         addMapSetEntry(environmentsByFile, filePath, environment);
         for (const importerNode of moduleNode.importers) {
-            const importerRaw = importerNode.file ?? importerNode.id;
-            if (importerRaw === null) {
-                continue;
-            }
-            const importerPath = toRepoRelativeClean(root, canonicalRoot, importerRaw);
+            const importerPath = nodeRepoPath(root, canonicalRoot, importerNode);
             if (importerPath !== undefined && importerPath !== filePath) {
                 addMapSetEntry(importersByFile, filePath, importerPath);
                 addMapSetEntry(environmentsByFile, importerPath, environment);
             }
         }
         for (const importedNode of moduleNode.importedModules) {
-            const importedRaw = importedNode.file ?? importedNode.id;
-            if (importedRaw === null) {
-                continue;
-            }
-            const importedPath = toRepoRelativeClean(root, canonicalRoot, importedRaw);
+            const importedPath = nodeRepoPath(root, canonicalRoot, importedNode);
             if (importedPath !== undefined && importedPath !== filePath) {
                 addMapSetEntry(importersByFile, importedPath, filePath);
             }
@@ -318,25 +336,19 @@ async function resolveWithEnvironments(
 ): Promise<ResolvedSpecifier> {
     const importerAbs = resolve(canonicalRoot, importer).split(sep).join('/');
     const preferred = environmentsByFile.get(importer);
-    const candidates: ProjectEnvironment[] = [];
-    const tried = new Set<ProjectEnvironment>();
-    if (preferred !== undefined) {
-        for (const environment of preferred) {
-            tried.add(environment);
-            candidates.push(environment);
-        }
-    }
-    for (const environment of allEnvironments) {
-        if (!tried.has(environment)) {
-            candidates.push(environment);
-        }
-    }
+    const candidates =
+        preferred === undefined
+            ? allEnvironments
+            : [...preferred, ...allEnvironments.filter((environment) => !preferred.has(environment))];
     for (const environment of candidates) {
         let resolved = null;
         try {
             resolved = await environment.pluginContainer.resolveId(specifier, importerAbs);
-        } catch {
-            resolved = null;
+        } catch (error) {
+            if (error instanceof Error) {
+                return { kind: 'unresolved' };
+            }
+            throw error;
         }
         if (resolved === null) {
             continue;
@@ -396,10 +408,17 @@ function buildVitestModuleGraphView(
             return pending;
         },
         readSource: (file: string) => {
+            const filePath = join(canonicalRoot, file);
             try {
-                return readFileSync(join(canonicalRoot, file), 'utf8');
-            } catch {
-                return undefined;
+                if (lstatSync(filePath, { throwIfNoEntry: false })?.isFile() !== true) {
+                    return undefined;
+                }
+                return readFileSync(filePath, 'utf8');
+            } catch (error) {
+                if (isExpectedFsLookupError(error)) {
+                    return undefined;
+                }
+                throw error;
             }
         },
     };
@@ -416,15 +435,34 @@ async function pruneSelectedSpecs(
     if (vitestSelectedSpecs.length === 0 || hasGlobalFailClosedInput(relatedPaths, configDependencies)) {
         return vitestSelectedSpecs;
     }
+    const hasDeletedInput = [...relatedPaths].some(
+        (path) => lstatSync(join(canonicalRoot, path), { throwIfNoEntry: false }) === undefined
+    );
+    if (hasDeletedInput) {
+        return vitestSelectedSpecs;
+    }
     const projectRootFiles = collectProjectRootFiles(root, canonicalRoot, vitest.projects);
     const graphView = buildVitestModuleGraphView(root, canonicalRoot, vitest.projects);
     const affectedFiles = await propagateSymbolAwareAffectedFiles([...relatedPaths], graphView);
     for (const rootFile of projectRootFiles) {
-        if (affectedFiles.has(rootFile)) {
+        if (
+            affectedFiles.has(rootFile) ||
+            (await hasDynamicOrOpaqueReferenceToAny(rootFile, affectedFiles, graphView))
+        ) {
             return vitestSelectedSpecs;
         }
     }
-    return vitestSelectedSpecs.filter((spec) => affectedFiles.has(spec));
+    const retained: string[] = [];
+    for (const spec of vitestSelectedSpecs) {
+        if (
+            affectedFiles.has(spec) ||
+            hasCustomEnvironmentDocblock(spec, graphView) ||
+            (await hasDynamicOrOpaqueReferenceToAny(spec, affectedFiles, graphView))
+        ) {
+            retained.push(spec);
+        }
+    }
+    return retained;
 }
 
 type AffectedQueryState = {

@@ -167,11 +167,15 @@ const FIXTURE_FILES: Record<string, string> = {
 
 const folders: string[] = [];
 
-function writeFixture(root: string): void {
-    for (const [path, source] of Object.entries(FIXTURE_FILES)) {
+function writeFileMap(root: string, fileMap: Record<string, string>): void {
+    for (const [path, source] of Object.entries(fileMap)) {
         mkdirSync(dirname(join(root, path)), { recursive: true });
         writeFileSync(join(root, path), source);
     }
+}
+
+function writeFixture(root: string): void {
+    writeFileMap(root, FIXTURE_FILES);
     for (const path of ACTUAL_STYLESHEET_FILES) {
         const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../..', path), 'utf8');
         mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -516,72 +520,78 @@ describe('affected unit graph adapter', () => {
 });
 
 describe('symbol-aware barrel pruning', () => {
-    const specPath = (name: string): string => `src/specs/${name}.spec.ts`;
-    const files: Record<string, string> = {
-        'vite.config.mjs': [
-            'export default {',
-            "    test: { globals: true, environment: 'node', include: ['src/**/*.spec.ts'], watch: false },",
-            '};',
-            '',
-        ].join('\n'),
-        'src/leafA.ts': 'export const a = 1;\n',
-        'src/leafB.ts': 'export const b = 2;\n',
-        'src/subBarrel.ts': "export { a as x } from './leafA';\nexport { b } from './leafB';\n",
-        'src/index.ts': "export { x, b } from './subBarrel';\n",
-        'src/starBarrel.ts': "export * from './leafA';\nexport { b } from './leafB';\n",
-        'src/nonPureBarrel.ts': "console.log('init');\nexport { a } from './leafA';\nexport { b } from './leafB';\n",
-        [specPath('directA')]: "import { x } from '../subBarrel';\nit('d', () => { expect(x).toBe(1); });\n",
-        [specPath('aliasedA')]: "import { x as y } from '../index';\nit('a', () => { expect(y).toBe(1); });\n",
-        [specPath('specB')]: "import { b } from '../index';\nit('b', () => { expect(b).toBe(2); });\n",
-        [specPath('starA')]: "import { a } from '../starBarrel';\nit('sa', () => { expect(a).toBe(1); });\n",
-        [specPath('starB')]: "import { b } from '../starBarrel';\nit('sb', () => { expect(b).toBe(2); });\n",
-        [specPath('ns')]: "import * as ns from '../index';\nit('ns', () => { expect(ns.b).toBe(2); });\n",
-        [specPath('dynamic')]:
-            "import { b } from '../index';\nit('dyn', async () => { await import('../index'); expect(b).toBe(2); });\n",
-        [specPath('sideEffect')]: "import '../index';\nit('se', () => { expect(1).toBe(1); });\n",
-        [specPath('mock')]: [
-            "vi.mock('../index', async (importOriginal) => ({ ...(await importOriginal()) }));",
-            "import { b } from '../index';",
-            "it('m', () => { expect(b).toBe(2); });",
-            '',
-        ].join('\n'),
-        [specPath('nonPure')]: "import { b } from '../nonPureBarrel';\nit('np', () => { expect(b).toBe(2); });\n",
+    const sp = (name: string): string => `src/specs/${name}.spec.ts`;
+    const viteCfg = 'export default { test: { globals: true, environment: "node", include: ["src/**/*.spec.ts"] } };\n';
+    const barrelFolders: string[] = [];
+    const makeDir = (fileMap: Record<string, string>): string => {
+        const dir = mkdtempSync(join(tmpdir(), 'pr-affected-barrel-pruning-'));
+        barrelFolders.push(dir);
+        writeFileMap(dir, fileMap);
+        return dir;
     };
-    let barrelRoot = '';
+    const spec = (body: string, expr = '1'): string => `${body}\nit('ok', () => { expect(${expr}).toBeTruthy(); });\n`;
+    const mockSrc = "vi.mock('../index', async (i) => ({ ...(await i()) }));\nimport { b } from '../index';";
     let barrelGraph: AffectedUnitGraph | undefined;
 
     beforeAll(async () => {
-        barrelRoot = mkdtempSync(join(tmpdir(), 'pr-affected-barrel-pruning-'));
-        for (const [path, source] of Object.entries(files)) {
-            mkdirSync(dirname(join(barrelRoot, path)), { recursive: true });
-            writeFileSync(join(barrelRoot, path), source);
-        }
-        barrelGraph = await openAffectedUnitGraph(barrelRoot);
+        barrelGraph = await openAffectedUnitGraph(
+            makeDir({
+                'vite.config.mjs': viteCfg,
+                'src/leafA.ts': 'export const a = 1;\n',
+                'src/leafB.ts': 'export const b = 2;\n',
+                'src/subBarrel.ts': "export { a as x } from './leafA';\nexport { b } from './leafB';\n",
+                'src/index.ts': "export { x, b } from './subBarrel';\n",
+                'src/starBarrel.ts': "export * from './leafA';\nexport { b } from './leafB';\n",
+                'src/nonPureBarrel.ts': "console.log(1);\nexport { a } from './leafA';\nexport { b } from './leafB';\n",
+                'src/intermediateA.ts': "import { x } from './index';\nexport const ix = x;\n",
+                'src/intermediateB.ts': "import { b } from './index';\nexport const ib = b;\n",
+                [sp('directA')]: spec("import { x } from '../subBarrel';", 'x'),
+                [sp('aliasedA')]: spec("import { x as y } from '../index';", 'y'),
+                [sp('transA')]: spec("import { ix } from '../intermediateA';", 'ix'),
+                [sp('transB')]: spec("import { ib } from '../intermediateB';", 'ib'),
+                [sp('specB')]: spec("import { b } from '../index';", 'b'),
+                [sp('starA')]: spec("import { a } from '../starBarrel';", 'a'),
+                [sp('starB')]: spec("import { b } from '../starBarrel';", 'b'),
+                [sp('ns')]: spec("import * as ns from '../index';", 'ns.b'),
+                [sp('dynamic')]: spec("import { b } from '../index';\nvoid import('../index');", 'b'),
+                [sp('sideEffect')]: spec("import '../index';"),
+                [sp('mock')]: spec(mockSrc, 'b'),
+                [sp('nonPure')]: spec("import { b } from '../nonPureBarrel';", 'b'),
+            })
+        );
     }, 120_000);
 
     afterAll(async () => {
-        if (barrelGraph !== undefined) {
-            await barrelGraph.close();
-        }
-        if (barrelRoot !== '') {
-            rmSync(barrelRoot, { recursive: true, force: true });
+        await barrelGraph?.close();
+        for (const folder of barrelFolders.splice(0)) {
+            rmSync(folder, { recursive: true, force: true });
         }
     }, 30_000);
 
-    it('prunes unaffected barrel consumers while retaining direct, chained, star, and fail-closed specs', async () => {
+    it('prunes unaffected barrel consumers while retaining direct, transitive, and fail-closed specs', async () => {
         if (barrelGraph === undefined) {
             throw new Error('barrelGraph is not initialized');
         }
-        const leafA = await barrelGraph.selectAffected(['src/leafA.ts']);
-        expect(leafA.selectedSpecs).toEqual(
-            ['aliasedA', 'directA', 'dynamic', 'mock', 'nonPure', 'ns', 'sideEffect', 'starA'].map(specPath)
-        );
-        expect(leafA.selectedSpecs).not.toContain(specPath('specB'));
-        expect(leafA.selectedSpecs).not.toContain(specPath('starB'));
+        const leafNames = ['aliasedA', 'directA', 'dynamic', 'mock', 'nonPure', 'ns', 'sideEffect', 'starA', 'transA'];
+        expect((await barrelGraph.selectAffected(['src/leafA.ts'])).selectedSpecs).toEqual(leafNames.map(sp));
+        const idxNames = ['aliasedA', 'dynamic', 'mock', 'ns', 'sideEffect', 'specB', 'transA', 'transB'];
+        expect((await barrelGraph.selectAffected(['src/index.ts'])).selectedSpecs).toEqual(idxNames.map(sp));
+    }, 60_000);
 
-        const directBarrel = await barrelGraph.selectAffected(['src/index.ts']);
-        expect(directBarrel.selectedSpecs).toEqual(
-            ['aliasedA', 'dynamic', 'mock', 'ns', 'sideEffect', 'specB'].map(specPath)
-        );
+    it('retains barrel consumers fail-closed when the barrel file is deleted', async () => {
+        const deletedRoot = makeDir({
+            'vite.config.mjs': viteCfg,
+            'src/leafA.ts': 'export const a = 1;\n',
+            'src/index.ts': "export { a } from './leafA';\n",
+            [sp('consumer')]: spec("import { a } from '../index';", 'a'),
+            [sp('unrelated')]: spec(''),
+        });
+        const deletedGraph = await openAffectedUnitGraph(deletedRoot);
+        try {
+            rmSync(join(deletedRoot, 'src/index.ts'));
+            expect((await deletedGraph.selectAffected(['src/index.ts'])).selectedSpecs).toEqual([sp('consumer')]);
+        } finally {
+            await deletedGraph.close();
+        }
     }, 60_000);
 });

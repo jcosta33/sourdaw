@@ -11,15 +11,13 @@ export type ModuleGraphView = {
     readSource(file: string): string | undefined;
 };
 
-type ParsedBarrelEntry =
-    | { kind: 'star'; specifier: string }
-    | { kind: 'namespace'; exportedName: string; specifier: string }
-    | { kind: 'named'; exportedName: string; importedName: string; specifier: string };
+type BarrelEntrySpec =
+    | { kind: 'star' }
+    | { kind: 'namespace'; exportedName: string }
+    | { kind: 'named'; exportedName: string; importedName: string };
 
-type ResolvedBarrelEntry =
-    | { kind: 'star'; targetPath: string }
-    | { kind: 'namespace'; exportedName: string; targetPath: string }
-    | { kind: 'named'; exportedName: string; importedName: string; targetPath: string };
+type ParsedBarrelEntry = { specifier: string; spec: BarrelEntrySpec };
+type ResolvedBarrelEntry = { targetPath: string; spec: BarrelEntrySpec };
 
 type ParsedPureBarrel = {
     entries: readonly ResolvedBarrelEntry[];
@@ -53,39 +51,26 @@ const VITEST_MODULE_METHODS = new Set(['mock', 'doMock', 'unmock', 'doUnmock', '
 const AST_ERROR_FLAGS = ts.NodeFlags.ThisNodeHasError | ts.NodeFlags.ThisNodeOrAnySubNodesHasError;
 
 function isEligibleJsTsFile(file: string): boolean {
-    if (DECLARATION_EXTENSIONS.some((extension) => file.endsWith(extension))) {
-        return false;
-    }
-    return JS_TS_EXTENSIONS.some((extension) => file.endsWith(extension));
+    return (
+        !DECLARATION_EXTENSIONS.some((extension) => file.endsWith(extension)) &&
+        JS_TS_EXTENSIONS.some((extension) => file.endsWith(extension))
+    );
 }
+
+const SCRIPT_KIND_BY_EXTENSION: Readonly<Record<string, ts.ScriptKind>> = {
+    '.tsx': ts.ScriptKind.TSX,
+    '.jsx': ts.ScriptKind.JSX,
+    '.js': ts.ScriptKind.JS,
+    '.mjs': ts.ScriptKind.JS,
+    '.cjs': ts.ScriptKind.JS,
+};
 
 function scriptKindFor(file: string): ts.ScriptKind {
-    if (file.endsWith('.tsx')) {
-        return ts.ScriptKind.TSX;
-    }
-    if (file.endsWith('.jsx')) {
-        return ts.ScriptKind.JSX;
-    }
-    if (file.endsWith('.js') || file.endsWith('.mjs') || file.endsWith('.cjs')) {
-        return ts.ScriptKind.JS;
-    }
-    return ts.ScriptKind.TS;
+    return SCRIPT_KIND_BY_EXTENSION[file.slice(file.lastIndexOf('.'))] ?? ts.ScriptKind.TS;
 }
 
-function hasAstSyntaxError(root: ts.Node): boolean {
-    let foundError = false;
-    const visit = (node: ts.Node): void => {
-        if (foundError) {
-            return;
-        }
-        if ((node.flags & AST_ERROR_FLAGS) !== 0) {
-            foundError = true;
-            return;
-        }
-        ts.forEachChild(node, visit);
-    };
-    visit(root);
-    return foundError;
+function hasAstSyntaxError(node: ts.Node): boolean {
+    return (node.flags & AST_ERROR_FLAGS) !== 0 || ts.forEachChild(node, hasAstSyntaxError) === true;
 }
 
 function parseCleanSourceFile(file: string, source: string | undefined): ts.SourceFile | undefined {
@@ -114,6 +99,18 @@ function isTypeOnlyImportDeclaration(statement: ts.ImportDeclaration): boolean {
     return elements.length > 0 && elements.every((element) => element.isTypeOnly);
 }
 
+function hasQueryOrFragment(specifier: string): boolean {
+    return specifier.includes('?') || specifier.includes('#');
+}
+
+function unwrapParens(expression: ts.Expression): ts.Expression {
+    let current = expression;
+    while (ts.isParenthesizedExpression(current)) {
+        current = current.expression;
+    }
+    return current;
+}
+
 function extractBarrelExportEntries(statement: ts.ExportDeclaration): ParsedBarrelEntry[] | null {
     if (statement.moduleSpecifier === undefined || !ts.isStringLiteral(statement.moduleSpecifier)) {
         return null;
@@ -122,21 +119,29 @@ function extractBarrelExportEntries(statement: ts.ExportDeclaration): ParsedBarr
         return [];
     }
     const specifier = statement.moduleSpecifier.text;
+    if (hasQueryOrFragment(specifier)) {
+        return null;
+    }
     const { exportClause } = statement;
     if (exportClause === undefined) {
-        return [{ kind: 'star', specifier }];
+        return [{ specifier, spec: { kind: 'star' } }];
     }
     if (ts.isNamespaceExport(exportClause)) {
-        return [{ kind: 'namespace', exportedName: exportClause.name.text, specifier }];
+        return [{ specifier, spec: { kind: 'namespace', exportedName: exportClause.name.text } }];
+    }
+    if (exportClause.elements.length === 0) {
+        return null;
     }
     const entries: ParsedBarrelEntry[] = [];
     for (const element of exportClause.elements) {
         if (!element.isTypeOnly) {
             entries.push({
-                kind: 'named',
-                exportedName: element.name.text,
-                importedName: (element.propertyName ?? element.name).text,
                 specifier,
+                spec: {
+                    kind: 'named',
+                    exportedName: element.name.text,
+                    importedName: (element.propertyName ?? element.name).text,
+                },
             });
         }
     }
@@ -178,10 +183,7 @@ async function resolvePureBarrel(
     resolveCached: (importer: string, specifier: string) => Promise<ResolvedSpecifier>
 ): Promise<ParsedPureBarrel | null> {
     const sourceFile = parseCleanSourceFile(file, graph.readSource(file));
-    if (sourceFile === undefined) {
-        return null;
-    }
-    const parsedEntries = parsePureBarrelStatements(sourceFile);
+    const parsedEntries = sourceFile === undefined ? null : parsePureBarrelStatements(sourceFile);
     if (parsedEntries === null) {
         return null;
     }
@@ -192,26 +194,26 @@ async function resolvePureBarrel(
         if (resolved.kind === 'unresolved') {
             return null;
         }
-        if (entry.kind === 'named' || entry.kind === 'namespace') {
-            explicitExportNames.add(entry.exportedName);
+        if (entry.spec.kind === 'named' || entry.spec.kind === 'namespace') {
+            explicitExportNames.add(entry.spec.exportedName);
         }
-        if (resolved.kind !== 'local') {
-            continue;
-        }
-        if (entry.kind === 'star') {
-            resolvedEntries.push({ kind: 'star', targetPath: resolved.path });
-        } else if (entry.kind === 'namespace') {
-            resolvedEntries.push({ kind: 'namespace', exportedName: entry.exportedName, targetPath: resolved.path });
-        } else {
-            resolvedEntries.push({
-                kind: 'named',
-                exportedName: entry.exportedName,
-                importedName: entry.importedName,
-                targetPath: resolved.path,
-            });
+        if (resolved.kind === 'local') {
+            resolvedEntries.push({ targetPath: resolved.path, spec: entry.spec });
         }
     }
     return { entries: resolvedEntries, explicitExportNames };
+}
+
+function collectRuntimeSpecifiers(
+    elements: ts.NodeArray<ts.ImportSpecifier | ts.ExportSpecifier>
+): string[] {
+    const symbols: string[] = [];
+    for (const element of elements) {
+        if (!element.isTypeOnly) {
+            symbols.push((element.propertyName ?? element.name).text);
+        }
+    }
+    return symbols;
 }
 
 function staticEdgeFromImport(statement: ts.ImportDeclaration): StaticConsumerEdge | undefined {
@@ -220,7 +222,7 @@ function staticEdgeFromImport(statement: ts.ImportDeclaration): StaticConsumerEd
     }
     const specifier = statement.moduleSpecifier.text;
     const clause = statement.importClause;
-    if (clause === undefined) {
+    if (hasQueryOrFragment(specifier) || clause === undefined) {
         return { kind: 'whole', specifier };
     }
     if (clause.namedBindings !== undefined && ts.isNamespaceImport(clause.namedBindings)) {
@@ -231,11 +233,7 @@ function staticEdgeFromImport(statement: ts.ImportDeclaration): StaticConsumerEd
         symbols.push('default');
     }
     if (clause.namedBindings !== undefined) {
-        for (const element of clause.namedBindings.elements) {
-            if (!element.isTypeOnly) {
-                symbols.push((element.propertyName ?? element.name).text);
-            }
-        }
+        symbols.push(...collectRuntimeSpecifiers(clause.namedBindings.elements));
     }
     return symbols.length === 0 ? { kind: 'whole', specifier } : { kind: 'named', specifier, symbols };
 }
@@ -250,44 +248,52 @@ function staticEdgeFromExport(statement: ts.ExportDeclaration): StaticConsumerEd
     }
     const specifier = statement.moduleSpecifier.text;
     const { exportClause } = statement;
-    if (exportClause === undefined || ts.isNamespaceExport(exportClause)) {
+    if (hasQueryOrFragment(specifier) || exportClause === undefined || ts.isNamespaceExport(exportClause)) {
         return { kind: 'whole', specifier };
     }
     const { elements } = exportClause;
     if (elements.length > 0 && elements.every((element) => element.isTypeOnly)) {
         return undefined;
     }
-    const symbols: string[] = [];
-    for (const element of elements) {
-        if (!element.isTypeOnly) {
-            symbols.push((element.propertyName ?? element.name).text);
-        }
-    }
+    const symbols = collectRuntimeSpecifiers(elements);
     return symbols.length === 0 ? { kind: 'whole', specifier } : { kind: 'named', specifier, symbols };
 }
 
-function isVitestModuleTargetCall(expression: ts.Expression): boolean {
-    if (!ts.isPropertyAccessExpression(expression) || !ts.isIdentifier(expression.expression)) {
+function isVitestNamespace(expression: ts.Expression): boolean {
+    const unwrapped = unwrapParens(expression);
+    if (ts.isIdentifier(unwrapped)) {
+        return unwrapped.text === 'vi' || unwrapped.text === 'vitest';
+    }
+    if (!ts.isPropertyAccessExpression(unwrapped)) {
         return false;
     }
-    const receiver = expression.expression.text;
-    return (receiver === 'vi' || receiver === 'vitest') && VITEST_MODULE_METHODS.has(expression.name.text);
-}
-
-function isImportMetaGlobCall(expression: ts.Expression): boolean {
+    const root = unwrapParens(unwrapped.expression);
     return (
-        ts.isPropertyAccessExpression(expression) &&
-        expression.name.text === 'glob' &&
-        ts.isMetaProperty(expression.expression) &&
-        expression.expression.keywordToken === ts.SyntaxKind.ImportKeyword
+        ts.isIdentifier(root) &&
+        root.text === 'globalThis' &&
+        (unwrapped.name.text === 'vi' || unwrapped.name.text === 'vitest')
     );
 }
 
+function isImportMetaGlobCall(expression: ts.Expression): boolean {
+    if (!ts.isPropertyAccessExpression(expression) || expression.name.text !== 'glob') {
+        return false;
+    }
+    const target = unwrapParens(expression.expression);
+    return ts.isMetaProperty(target) && target.keywordToken === ts.SyntaxKind.ImportKeyword;
+}
+
 function isDynamicModuleCall(expression: ts.Expression): boolean {
+    if (expression.kind === ts.SyntaxKind.ImportKeyword) {
+        return true;
+    }
+    if (ts.isIdentifier(expression) && expression.text === 'require') {
+        return true;
+    }
     return (
-        expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(expression) && expression.text === 'require') ||
-        isVitestModuleTargetCall(expression)
+        ts.isPropertyAccessExpression(expression) &&
+        VITEST_MODULE_METHODS.has(expression.name.text) &&
+        isVitestNamespace(expression.expression)
     );
 }
 
@@ -298,13 +304,10 @@ function buildConsumerAstSummary(file: string, source: string | undefined): Cons
     }
     const staticEdges: StaticConsumerEdge[] = [];
     for (const statement of sourceFile.statements) {
-        if (ts.isImportDeclaration(statement)) {
-            const edge = staticEdgeFromImport(statement);
-            if (edge !== undefined) {
-                staticEdges.push(edge);
-            }
-        } else if (ts.isExportDeclaration(statement)) {
-            const edge = staticEdgeFromExport(statement);
+        if (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) {
+            const edge = ts.isImportDeclaration(statement)
+                ? staticEdgeFromImport(statement)
+                : staticEdgeFromExport(statement);
             if (edge !== undefined) {
                 staticEdges.push(edge);
             }
@@ -313,10 +316,20 @@ function buildConsumerAstSummary(file: string, source: string | undefined): Cons
     let hasOpaqueDynamicImport = false;
     const dynamicSpecifiers: string[] = [];
     const visit = (node: ts.Node): void => {
-        if (ts.isCallExpression(node)) {
-            if (isImportMetaGlobCall(node.expression)) {
+        if (ts.isImportEqualsDeclaration(node) && !node.isTypeOnly) {
+            if (
+                ts.isExternalModuleReference(node.moduleReference) &&
+                ts.isStringLiteralLike(node.moduleReference.expression)
+            ) {
+                dynamicSpecifiers.push(node.moduleReference.expression.text);
+            } else {
                 hasOpaqueDynamicImport = true;
-            } else if (isDynamicModuleCall(node.expression)) {
+            }
+        } else if (ts.isCallExpression(node)) {
+            const callee = unwrapParens(node.expression);
+            if (isImportMetaGlobCall(callee)) {
+                hasOpaqueDynamicImport = true;
+            } else if (isDynamicModuleCall(callee)) {
                 const firstArg = node.arguments[0];
                 if (firstArg !== undefined && ts.isStringLiteralLike(firstArg)) {
                     dynamicSpecifiers.push(firstArg.text);
@@ -331,20 +344,44 @@ function buildConsumerAstSummary(file: string, source: string | undefined): Cons
     return { failClosed: false, hasOpaqueDynamicImport, staticEdges, dynamicSpecifiers };
 }
 
+async function hasMatchingDynamicReference(
+    file: string,
+    targets: ReadonlySet<string>,
+    summary: ConsumerAstSummary,
+    resolveSpecifier: (importer: string, specifier: string) => Promise<ResolvedSpecifier>
+): Promise<boolean> {
+    if (summary.failClosed || summary.hasOpaqueDynamicImport) {
+        return true;
+    }
+    for (const specifier of summary.dynamicSpecifiers) {
+        const resolved = await resolveSpecifier(file, specifier);
+        if (resolved.kind === 'unresolved' || (resolved.kind === 'local' && targets.has(resolved.path))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+export async function hasDynamicOrOpaqueReferenceToAny(
+    file: string,
+    targets: ReadonlySet<string>,
+    graph: ModuleGraphView
+): Promise<boolean> {
+    const summary = buildConsumerAstSummary(file, graph.readSource(file));
+    return hasMatchingDynamicReference(file, targets, summary, (importer, specifier) =>
+        graph.resolveSpecifier(importer, specifier)
+    );
+}
+
 async function analyzeConsumerUsage(
     consumerFile: string,
     targetBarrel: string,
     summary: ConsumerAstSummary,
     resolveCached: (importer: string, specifier: string) => Promise<ResolvedSpecifier>
 ): Promise<ConsumerUsage> {
-    if (summary.failClosed || summary.hasOpaqueDynamicImport) {
+    const dynamicHit = await hasMatchingDynamicReference(consumerFile, new Set([targetBarrel]), summary, resolveCached);
+    if (dynamicHit) {
         return { kind: 'whole' };
-    }
-    for (const specifier of summary.dynamicSpecifiers) {
-        const resolved = await resolveCached(consumerFile, specifier);
-        if (resolved.kind === 'unresolved' || (resolved.kind === 'local' && resolved.path === targetBarrel)) {
-            return { kind: 'whole' };
-        }
     }
     let matchedTarget = false;
     const referencedSymbols = new Set<string>();
@@ -382,14 +419,6 @@ function markWholeFileDirty(state: DirtyState): boolean {
     return true;
 }
 
-function markWildcardDirty(state: DirtyState): boolean {
-    if (state.wholeFileDirty || state.wildcardDirty) {
-        return false;
-    }
-    state.wildcardDirty = true;
-    return true;
-}
-
 function markSymbolDirty(state: DirtyState, symbolName: string): boolean {
     if (state.wholeFileDirty || state.dirtySymbols.has(symbolName)) {
         return false;
@@ -408,6 +437,23 @@ function isBarrelSymbolDirty(barrel: ParsedPureBarrel, state: DirtyState, symbol
     return false;
 }
 
+function propagateStarEntry(importerState: DirtyState, sourceState: DirtyState): boolean {
+    if (sourceState.wholeFileDirty || sourceState.wildcardDirty) {
+        if (importerState.wholeFileDirty || importerState.wildcardDirty) {
+            return false;
+        }
+        importerState.wildcardDirty = true;
+        return true;
+    }
+    let grew = false;
+    for (const symbolName of sourceState.dirtySymbols) {
+        if (symbolName !== 'default' && markSymbolDirty(importerState, symbolName)) {
+            grew = true;
+        }
+    }
+    return grew;
+}
+
 function propagateToBarrelImporter(
     importerBarrel: ParsedPureBarrel,
     importerState: DirtyState,
@@ -421,32 +467,87 @@ function propagateToBarrelImporter(
     }
     let grew = false;
     for (const entry of matchingEntries) {
-        if (entry.kind === 'named') {
+        const { spec } = entry;
+        if (spec.kind === 'named') {
             const symbolDirty =
                 sourceState.wholeFileDirty ||
-                (sourceBarrel !== null && isBarrelSymbolDirty(sourceBarrel, sourceState, entry.importedName));
-            if (symbolDirty && markSymbolDirty(importerState, entry.exportedName)) {
+                (sourceBarrel !== null && isBarrelSymbolDirty(sourceBarrel, sourceState, spec.importedName));
+            if (symbolDirty && markSymbolDirty(importerState, spec.exportedName)) {
                 grew = true;
             }
-        } else if (entry.kind === 'namespace') {
+        } else if (spec.kind === 'namespace') {
             const anyDirty =
                 sourceState.wholeFileDirty || sourceState.wildcardDirty || sourceState.dirtySymbols.size > 0;
-            if (anyDirty && markSymbolDirty(importerState, entry.exportedName)) {
+            if (anyDirty && markSymbolDirty(importerState, spec.exportedName)) {
                 grew = true;
             }
-        } else if (sourceState.wholeFileDirty || sourceState.wildcardDirty) {
-            if (markWildcardDirty(importerState)) {
-                grew = true;
-            }
-        } else {
-            for (const symbolName of sourceState.dirtySymbols) {
-                if (symbolName !== 'default' && markSymbolDirty(importerState, symbolName)) {
-                    grew = true;
-                }
-            }
+        } else if (propagateStarEntry(importerState, sourceState)) {
+            grew = true;
         }
     }
     return grew;
+}
+
+type PropagationContext = {
+    graph: ModuleGraphView;
+    dirtyStates: Map<string, DirtyState>;
+    enqueue: (file: string) => void;
+    resolveCached: (importer: string, specifier: string) => Promise<ResolvedSpecifier>;
+    getPureBarrel: (file: string) => Promise<ParsedPureBarrel | null>;
+    getConsumerSummary: (file: string) => ConsumerAstSummary;
+};
+
+async function propagateFromDirtyFile(file: string, context: PropagationContext): Promise<void> {
+    const fileState = context.dirtyStates.get(file);
+    if (fileState === undefined) {
+        return;
+    }
+    const fileBarrel = fileState.wholeFileDirty ? null : await context.getPureBarrel(file);
+    for (const importer of context.graph.getImporters(file)) {
+        const importerState = getOrCreateDirtyState(context.dirtyStates, importer);
+        if (importerState.wholeFileDirty) {
+            continue;
+        }
+        const importerBarrel = await context.getPureBarrel(importer);
+        if (importerBarrel !== null) {
+            if (propagateToBarrelImporter(importerBarrel, importerState, file, fileBarrel, fileState)) {
+                context.enqueue(importer);
+            }
+            continue;
+        }
+        if (fileBarrel === null) {
+            if (markWholeFileDirty(importerState)) {
+                context.enqueue(importer);
+            }
+            continue;
+        }
+        const usage = await analyzeConsumerUsage(
+            importer,
+            file,
+            context.getConsumerSummary(importer),
+            context.resolveCached
+        );
+        const isAffected =
+            usage.kind === 'whole' ||
+            [...usage.symbols].some((symbolName) => isBarrelSymbolDirty(fileBarrel, fileState, symbolName));
+        if (isAffected && markWholeFileDirty(importerState)) {
+            context.enqueue(importer);
+        }
+    }
+}
+
+function memoizeMap<KeyType, ValueType>(
+    cache: Map<KeyType, ValueType>,
+    key: KeyType,
+    compute: () => ValueType
+): ValueType {
+    const existing = cache.get(key);
+    if (existing !== undefined) {
+        return existing;
+    }
+    const value = compute();
+    cache.set(key, value);
+    return value;
 }
 
 export async function propagateSymbolAwareAffectedFiles(
@@ -459,93 +560,40 @@ export async function propagateSymbolAwareAffectedFiles(
     const resolveCache = new Map<string, Promise<ResolvedSpecifier>>();
     const barrelCache = new Map<string, Promise<ParsedPureBarrel | null>>();
     const consumerCache = new Map<string, ConsumerAstSummary>();
-
     const enqueue = (file: string): void => {
         if (!inQueue.has(file)) {
             inQueue.add(file);
             queue.push(file);
         }
     };
-    const resolveCached = (importer: string, specifier: string): Promise<ResolvedSpecifier> => {
-        const key = `${importer}\0${specifier}`;
-        const cached = resolveCache.get(key);
-        if (cached !== undefined) {
-            return cached;
-        }
-        const pending = graph.resolveSpecifier(importer, specifier);
-        resolveCache.set(key, pending);
-        return pending;
-    };
-    const getPureBarrel = (file: string): Promise<ParsedPureBarrel | null> => {
-        const cached = barrelCache.get(file);
-        if (cached !== undefined) {
-            return cached;
-        }
-        const pending = resolvePureBarrel(file, graph, resolveCached);
-        barrelCache.set(file, pending);
-        return pending;
-    };
-    const getConsumerSummary = (file: string): ConsumerAstSummary => {
-        const cached = consumerCache.get(file);
-        if (cached !== undefined) {
-            return cached;
-        }
-        const summary = buildConsumerAstSummary(file, graph.readSource(file));
-        consumerCache.set(file, summary);
-        return summary;
+    const context: PropagationContext = {
+        graph,
+        dirtyStates,
+        enqueue,
+        resolveCached: (importer, specifier) =>
+            memoizeMap(resolveCache, `${importer}\0${specifier}`, () => graph.resolveSpecifier(importer, specifier)),
+        getPureBarrel: (file) =>
+            memoizeMap(barrelCache, file, () => resolvePureBarrel(file, graph, context.resolveCached)),
+        getConsumerSummary: (file) =>
+            memoizeMap(consumerCache, file, () => buildConsumerAstSummary(file, graph.readSource(file))),
     };
 
     for (const file of changedFiles) {
-        const state = getOrCreateDirtyState(dirtyStates, file);
-        if (markWholeFileDirty(state)) {
+        if (markWholeFileDirty(getOrCreateDirtyState(dirtyStates, file))) {
             enqueue(file);
         }
     }
-
     for (let head = 0; head < queue.length; head += 1) {
         const file = queue[head];
-        if (file === undefined) {
-            continue;
-        }
-        inQueue.delete(file);
-        const fileState = dirtyStates.get(file);
-        if (fileState === undefined) {
-            continue;
-        }
-        const fileBarrel = fileState.wholeFileDirty ? null : await getPureBarrel(file);
-        for (const importer of graph.getImporters(file)) {
-            const importerState = getOrCreateDirtyState(dirtyStates, importer);
-            if (importerState.wholeFileDirty) {
-                continue;
-            }
-            const importerBarrel = await getPureBarrel(importer);
-            if (importerBarrel !== null) {
-                if (propagateToBarrelImporter(importerBarrel, importerState, file, fileBarrel, fileState)) {
-                    enqueue(importer);
-                }
-                continue;
-            }
-            if (fileBarrel === null) {
-                if (markWholeFileDirty(importerState)) {
-                    enqueue(importer);
-                }
-                continue;
-            }
-            const usage = await analyzeConsumerUsage(importer, file, getConsumerSummary(importer), resolveCached);
-            const isAffected =
-                usage.kind === 'whole' ||
-                [...usage.symbols].some((symbolName) => isBarrelSymbolDirty(fileBarrel, fileState, symbolName));
-            if (isAffected && markWholeFileDirty(importerState)) {
-                enqueue(importer);
-            }
+        if (file !== undefined) {
+            inQueue.delete(file);
+            await propagateFromDirtyFile(file, context);
         }
     }
 
-    const affected = new Set<string>();
-    for (const [file, state] of dirtyStates) {
-        if (state.wholeFileDirty || state.wildcardDirty || state.dirtySymbols.size > 0) {
-            affected.add(file);
-        }
-    }
-    return affected;
+    return new Set(
+        [...dirtyStates.entries()]
+            .filter(([, state]) => state.wholeFileDirty || state.wildcardDirty || state.dirtySymbols.size > 0)
+            .map(([file]) => file)
+    );
 }
