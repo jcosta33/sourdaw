@@ -479,6 +479,36 @@ describe('createDetachedPanelWindowManager', () => {
         expect(manager.isDetachedWindow(device)).toBe(false);
     });
 
+    it('closes the previous child window and cancels its pending timer when re-registering a panelId', () => {
+        const fakeTimers = createFakeTimers();
+        const boundsStore = createDetachedPanelBoundsStore({ filePath: '' });
+        const manager = createDetachedPanelWindowManager({
+            getDisplays: () => [PRIMARY_DISPLAY],
+            boundsStore,
+            timers: fakeTimers.timers,
+            persistDebounceMs: 150,
+        });
+
+        const first = createFakeChildWindow({ x: 100, y: 100, width: 800, height: 400 });
+        const second = createFakeChildWindow({ x: 200, y: 150, width: 900, height: 450 });
+
+        manager.registerChildWindow('mixer', first);
+        first.emit('move');
+        expect(fakeTimers.pendingCount()).toBe(1);
+
+        manager.registerChildWindow('mixer', second);
+
+        expect(first.closeSpy).toHaveBeenCalledOnce();
+        expect(fakeTimers.pendingCount()).toBe(0);
+        expect(manager.isDetachedWindow(first)).toBe(false);
+        expect(manager.isDetachedWindow(second)).toBe(true);
+        expect(manager.getDetachedWebContents(second)).toBe(second.webContents);
+
+        expect(manager.setTitle('mixer', 'Mixer — New')).toBe(true);
+        expect(second.setTitleSpy).toHaveBeenCalledWith('Mixer — New');
+        expect(first.setTitleSpy).not.toHaveBeenCalled();
+    });
+
     it('reclamps off-screen open windows back onto visible displays', () => {
         let displays: DisplayWorkArea[] = [PRIMARY_DISPLAY, SECONDARY_DISPLAY];
         const boundsStore = createDetachedPanelBoundsStore({ filePath: '' });

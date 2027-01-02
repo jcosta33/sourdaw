@@ -189,6 +189,35 @@ const registerShellAppUpdateChannels = (input: StartShellReadyInput): void => {
     });
 };
 
+const registerShellSupportChannels = (
+    input: StartShellReadyInput,
+    safeStartStore: SafeStartMarkerStore,
+    crashReporterEnabled: boolean,
+    detachedPanelWindows: DetachedPanelWindowManager | undefined
+): void => {
+    const { isAllowedFrameUrl, registerSafeStartChannels, registerDiagnosticReportChannels } = input;
+    registerSafeStartChannels({
+        ipcMain,
+        isTrustedFrameUrl: isAllowedFrameUrl,
+        store: safeStartStore,
+    });
+    registerDiagnosticReportChannels?.({
+        ipcMain,
+        isTrustedFrameUrl: isAllowedFrameUrl,
+        collectSnapshot: () => collectDiagnosticSnapshot(input, safeStartStore, crashReporterEnabled),
+        dialogs: dialog,
+        writeTextFile: (filePath, content) => writeFile(filePath, content, 'utf8'),
+    });
+    if (detachedPanelWindows !== undefined) {
+        input.registerDetachedPanelChannels?.({
+            ipcMain,
+            isTrustedFrameUrl: isAllowedFrameUrl,
+            detachedPanelWindows,
+        });
+    }
+    registerShellAppUpdateChannels(input);
+};
+
 const registerShellIpcChannels = (
     input: StartShellReadyInput,
     safeStartStore: SafeStartMarkerStore,
@@ -210,8 +239,6 @@ const registerShellIpcChannels = (
         registerSystemChannels,
         registerWindowControlChannels,
         registerNativeMenuChannels,
-        registerSafeStartChannels,
-        registerDiagnosticReportChannels,
     } = input;
 
     registerDialogChannels({
@@ -273,26 +300,7 @@ const registerShellIpcChannels = (
             return senderWindow !== null && rendererSessionQuiescer.start(senderWindow, requestId);
         },
     });
-    registerSafeStartChannels({
-        ipcMain,
-        isTrustedFrameUrl: isAllowedFrameUrl,
-        store: safeStartStore,
-    });
-    registerDiagnosticReportChannels?.({
-        ipcMain,
-        isTrustedFrameUrl: isAllowedFrameUrl,
-        collectSnapshot: () => collectDiagnosticSnapshot(input, safeStartStore, crashReporterEnabled),
-        dialogs: dialog,
-        writeTextFile: (filePath, content) => writeFile(filePath, content, 'utf8'),
-    });
-    if (detachedPanelWindows !== undefined) {
-        input.registerDetachedPanelChannels?.({
-            ipcMain,
-            isTrustedFrameUrl: isAllowedFrameUrl,
-            detachedPanelWindows,
-        });
-    }
-    registerShellAppUpdateChannels(input);
+    registerShellSupportChannels(input, safeStartStore, crashReporterEnabled, detachedPanelWindows);
 };
 
 export const startShellReady = (input: StartShellReadyInput): Promise<void> => {

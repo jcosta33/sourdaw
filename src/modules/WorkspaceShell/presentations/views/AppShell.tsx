@@ -16,8 +16,6 @@ import { MIN_ARRANGE_COLUMN_WIDTH } from '#/utils/Layout/allocateMainFirstWidths
 import { cn } from '#/utils/Styles/cn';
 import { SURFACE_FOCUS_CLASS_NAME } from '#/utils/UI/focusOutline';
 
-import { type DetachedPanelId } from '../../models/DetachedPanel';
-
 import { alphaNoticeStore } from '../../stores/alphaNoticeStore';
 import { safeStartPromptStore } from '../../stores/safeStartStore';
 import { AutoSaveFailureBanner } from '../components/AutoSaveFailureBanner';
@@ -53,9 +51,49 @@ import { useShellViewportWidth } from './appShell/useShellViewportWidth';
 import { StatusBar } from './StatusBar';
 import { TransportBar } from './TransportBar';
 
+import type { DetachedPanelId } from '../../models/DetachedPanel';
+
 type AppShellProps = {
     children: ReactNode;
 };
+
+function useDetachedPanelsState(hasActiveDevicePanel: boolean) {
+    const [detachedPanels, setDetachedPanels] = useState<ReadonlySet<DetachedPanelId>>(() => new Set());
+    const [prevHasPanel, setPrevHasPanel] = useState(hasActiveDevicePanel);
+
+    if (hasActiveDevicePanel !== prevHasPanel) {
+        setPrevHasPanel(hasActiveDevicePanel);
+        if (!hasActiveDevicePanel && detachedPanels.has('device')) {
+            const next = new Set(detachedPanels);
+            next.delete('device');
+            setDetachedPanels(next);
+        }
+    }
+
+    function detachPanel(panelId: DetachedPanelId): void {
+        setDetachedPanels((current) => {
+            if (current.has(panelId)) {
+                return current;
+            }
+            const next = new Set(current);
+            next.add(panelId);
+            return next;
+        });
+    }
+
+    function redockPanel(panelId: DetachedPanelId): void {
+        setDetachedPanels((current) => {
+            if (!current.has(panelId)) {
+                return current;
+            }
+            const next = new Set(current);
+            next.delete(panelId);
+            return next;
+        });
+    }
+
+    return { detachedPanels, detachPanel, redockPanel };
+}
 
 /**
  * The shell proper. `MobileGate` sits *above* this component, in the root route, so on
@@ -83,27 +121,7 @@ const useShellState = (selectedClipId: string | null) => {
     const showAlphaNotice = project.initialized && !alphaDismissed;
     const onboarding = useStore(onboardingStore, defaultOnboardingState);
     const { activePanel, closeActivePanel } = useActiveDevicePanel();
-    const [detachedPanels, setDetachedPanels] = useState<ReadonlySet<DetachedPanelId>>(() => new Set());
-    const detachPanel = (panelId: DetachedPanelId): void => {
-        setDetachedPanels((current) => {
-            if (current.has(panelId)) {
-                return current;
-            }
-            const next = new Set(current);
-            next.add(panelId);
-            return next;
-        });
-    };
-    const redockPanel = (panelId: DetachedPanelId): void => {
-        setDetachedPanels((current) => {
-            if (!current.has(panelId)) {
-                return current;
-            }
-            const next = new Set(current);
-            next.delete(panelId);
-            return next;
-        });
-    };
+    const { detachedPanels, detachPanel, redockPanel } = useDetachedPanelsState(activePanel !== null);
 
     useAppInitialization();
     useAppUpdateCheck();
@@ -220,6 +238,38 @@ const isShellInert = (shell: ShellState): boolean =>
     shell.dialogs.cheatSheetOpen ||
     shell.onboarding.active;
 
+function DetachedDockWindows({
+    detachedPanels,
+    onRedock,
+}: {
+    detachedPanels: ReadonlySet<DetachedPanelId>;
+    onRedock: (panelId: DetachedPanelId) => void;
+}): ReactElement {
+    return (
+        <>
+            {detachedPanels.has('mixer') ? (
+                <DetachedPanelWindow
+                    panelId="mixer"
+                    title="Sourdaw — Mixer"
+                    headerActions={<MixerDockActions />}
+                    onRedock={() => onRedock('mixer')}
+                >
+                    <MixerPanel style={{ height: '100%' }} />
+                </DetachedPanelWindow>
+            ) : null}
+            {detachedPanels.has('editor') ? (
+                <DetachedPanelWindow
+                    panelId="editor"
+                    title="Sourdaw — Editor"
+                    onRedock={() => onRedock('editor')}
+                >
+                    <ClipView />
+                </DetachedPanelWindow>
+            ) : null}
+        </>
+    );
+}
+
 /**
  * The plates and the gaps between them: a margin round the window, and the same gap between the bars,
  * the notices and the middle row. It stands apart from the shell root so that the skip link and the
@@ -286,25 +336,7 @@ const ShellPlates = ({
                     onDetach={() => shell.detachPanel('device')}
                     onRedock={() => shell.redockPanel('device')}
                 />
-                {shell.detachedPanels.has('mixer') ? (
-                    <DetachedPanelWindow
-                        panelId="mixer"
-                        title="Sourdaw — Mixer"
-                        headerActions={<MixerDockActions />}
-                        onRedock={() => shell.redockPanel('mixer')}
-                    >
-                        <MixerPanel style={{ height: '100%' }} />
-                    </DetachedPanelWindow>
-                ) : null}
-                {shell.detachedPanels.has('editor') ? (
-                    <DetachedPanelWindow
-                        panelId="editor"
-                        title="Sourdaw — Editor"
-                        onRedock={() => shell.redockPanel('editor')}
-                    >
-                        <ClipView />
-                    </DetachedPanelWindow>
-                ) : null}
+                <DetachedDockWindows detachedPanels={shell.detachedPanels} onRedock={shell.redockPanel} />
                 <ShellCollaborationPanel open={shell.workspaceState.collaborationPanelOpen} />
             </Row>
 

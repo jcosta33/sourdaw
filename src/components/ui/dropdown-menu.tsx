@@ -11,6 +11,7 @@ import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
 import { Check, ChevronRight, Circle } from 'lucide-react';
 
 import { Row } from '#/components/layout';
+import { usePortalContainer } from '#/components/ui/portalContainer';
 import { cn } from '#/utils/Styles/cn';
 import {
     MENU_ENTRY_CLASS_NAME,
@@ -26,7 +27,13 @@ const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
 
 const DropdownMenuGroup = DropdownMenuPrimitive.Group;
 
-const DropdownMenuPortal = DropdownMenuPrimitive.Portal;
+function DropdownMenuPortal({
+    container,
+    ...props
+}: ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Portal>) {
+    const portalContainer = usePortalContainer();
+    return <DropdownMenuPrimitive.Portal container={container ?? portalContainer ?? undefined} {...props} />;
+}
 
 const DropdownMenuSub = DropdownMenuPrimitive.Sub;
 
@@ -94,11 +101,14 @@ DropdownMenuSubContent.displayName = DropdownMenuPrimitive.SubContent.displayNam
 
 type DropdownMenuContentProps = ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content> & {
     ref?: Ref<ElementRef<typeof DropdownMenuPrimitive.Content>>;
+    container?: ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Portal>['container'];
 };
 
-function DropdownMenuContent({ className, sideOffset = 6, ref, ...props }: DropdownMenuContentProps) {
+function DropdownMenuContent({ className, sideOffset = 6, container, ref, ...props }: DropdownMenuContentProps) {
+    const portalContainer = usePortalContainer();
+
     return (
-        <DropdownMenuPrimitive.Portal>
+        <DropdownMenuPrimitive.Portal container={container ?? portalContainer ?? undefined}>
             <DropdownMenuPrimitive.Content
                 ref={ref}
                 sideOffset={sideOffset}

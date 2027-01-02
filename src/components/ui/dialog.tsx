@@ -6,6 +6,7 @@ import { Dialog as DialogPrimitive } from 'radix-ui';
 import { Button } from '#/components/ui/button';
 import { carryDialogTabToNotice, DialogNoticeBranch, isNoticeEvent } from '#/components/ui/dialogNotice';
 import { leaveEscapeToPendingEdit } from '#/components/ui/pending-edit-escape';
+import { usePortalContainer } from '#/components/ui/portalContainer';
 import { cn } from '#/utils/Styles/cn';
 
 export function Dialog({ ...props }: ComponentProps<typeof DialogPrimitive.Root>) {
@@ -30,8 +31,15 @@ export function DialogTrigger({ ...props }: ComponentProps<typeof DialogPrimitiv
     return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />;
 }
 
-export function DialogPortal({ ...props }: ComponentProps<typeof DialogPrimitive.Portal>) {
-    return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />;
+export function DialogPortal({ container, ...props }: ComponentProps<typeof DialogPrimitive.Portal>) {
+    const portalContainer = usePortalContainer();
+    return (
+        <DialogPrimitive.Portal
+            data-slot="dialog-portal"
+            container={container ?? portalContainer ?? undefined}
+            {...props}
+        />
+    );
 }
 
 export function DialogClose({ ...props }: ComponentProps<typeof DialogPrimitive.Close>) {
@@ -155,6 +163,7 @@ export function DialogContent({
     showCloseButton = true,
     size = 'default',
     frame = 'sheet',
+    container,
     onCloseAutoFocus,
     onKeyDown,
     onEscapeKeyDown,
@@ -166,11 +175,12 @@ export function DialogContent({
     size?: keyof typeof DIALOG_SIZE_CLASS_NAMES;
     /** `sheet` draws the card; `flush` drops its padding for a body that fills it; `none` leaves the card to the caller. */
     frame?: keyof typeof DIALOG_FRAME_CLASS_NAMES;
+    container?: ComponentProps<typeof DialogPrimitive.Portal>['container'];
 }) {
     const focusReturn = useFocusReturn({ onCloseAutoFocus });
 
     return (
-        <DialogPortal data-slot="dialog-portal">
+        <DialogPortal data-slot="dialog-portal" container={container}>
             <DialogOverlay className={overlayClassName} />
             <DialogPrimitive.Content
                 data-slot="dialog-content"

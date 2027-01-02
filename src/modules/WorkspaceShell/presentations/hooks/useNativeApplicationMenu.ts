@@ -48,6 +48,7 @@ import { toggleTrackList } from '../../useCases/togglePanel/panelToggles/toggleT
 import { toggleVirtualKeyboard } from '../../useCases/togglePanel/panelToggles/toggleVirtualKeyboard';
 import { zoomToFit } from '../../useCases/togglePanel/zoomOperations/zoomToFit';
 import { zoomToSelection } from '../../useCases/togglePanel/zoomOperations/zoomToSelection';
+import { getFocusedAppActiveElement } from '../helpers/detachedWindowRegistry';
 
 import type { ProjectStoreState } from '#/modules/Project/stores';
 
@@ -313,23 +314,24 @@ const isProjectImportMenuAction = (action: NativeMenuIntent['action']): action i
 
 const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
     const { action } = intent;
+    const activeElement = getFocusedAppActiveElement();
     const deviceHistory =
-        (action === 'edit:undo' || action === 'edit:redo') && isDeviceEditorControlTarget(document.activeElement);
+        (action === 'edit:undo' || action === 'edit:redo') && isDeviceEditorControlTarget(activeElement);
     if (isCanvasEditorCommand(action) && !deviceHistory) {
-        if (isNativeTextEditableTarget(document.activeElement)) {
+        if (isNativeTextEditableTarget(activeElement)) {
             return;
         }
-        if (dispatchCanvasEditorCommand(document.activeElement, action)) {
+        if (dispatchCanvasEditorCommand(activeElement, action)) {
             return;
         }
-        if (document.activeElement?.closest('[data-canvas-editor]') !== null) {
+        if (activeElement?.closest('[data-canvas-editor]') !== null) {
             // Canvas editors own their clipboard policy. Do not reinterpret an
             // unsupported note clipboard command as arrangement clip editing.
             if (action === 'edit:cut' || action === 'edit:copy' || action === 'edit:paste') {
                 return;
             }
         }
-        if (document.activeElement?.closest(DOM_EDIT_OWNER_SELECTOR)) {
+        if (activeElement?.closest(DOM_EDIT_OWNER_SELECTOR)) {
             return;
         }
     }

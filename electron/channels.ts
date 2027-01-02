@@ -13,7 +13,7 @@
 
 import type { NativeMenuIntent } from './applicationMenu.js';
 import type { CrashDumpSummary, CrashDumpsInfo } from './crashDumps.js';
-import type { DetachedPanelId } from './detachedPanelBounds.js';
+import type { DetachedPanelId } from './detachedPanelIds.js';
 import type { DiagnosticLogEntry } from './diagnosticLog.js';
 import type {
     SafeStartLaunchState,

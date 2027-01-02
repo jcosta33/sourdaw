@@ -1,4 +1,4 @@
-type Constructor<T> = abstract new (...args: never[]) => T;
+type Constructor<Target> = abstract new (...args: never[]) => Target;
 
 function resolveRealmWindow(value: object): unknown {
     const ownerDoc: unknown = Reflect.get(value, 'ownerDocument');
@@ -15,11 +15,11 @@ function resolveRealmWindow(value: object): unknown {
     return globalThis;
 }
 
-function isInstanceOfRealmConstructor<T>(
+function isInstanceOfRealmConstructor<Target>(
     value: unknown,
     constructorName: string,
-    fallbackConstructor: Constructor<T> | undefined
-): value is T {
+    fallbackConstructor: Constructor<Target> | undefined
+): value is Target {
     if (typeof value !== 'object' || value === null) {
         return false;
     }

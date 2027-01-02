@@ -12,8 +12,10 @@ import {
 
 import { createPortal } from 'react-dom';
 
+import { usePortalContainer } from '#/components/ui/portalContainer';
 import { cn } from '#/utils/Styles/cn';
 import { MENU_MARGIN_SLOT_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
+import { isDomElement, isHtmlElement } from '#/utils/UI/domRealm';
 
 type DawContextMenuSurfaceProps = ComponentPropsWithRef<'div'> & {
     x: number;
@@ -34,6 +36,7 @@ type MenuPositionInput = {
     xClampOffset: number;
     yClampOffset: number;
     anchorY: 'down' | 'up' | 'auto';
+    targetWindow?: Window;
 };
 
 type TypeaheadState = {
@@ -48,15 +51,22 @@ const IME_COMPOSITION_KEY_CODE = 229;
 const TYPEAHEAD_TIMEOUT_MS = 500;
 
 // Keeps the menu inside the viewport: it opens below the pointer unless there is not room, and then flips above it.
-export const menuPositionStyle = ({ x, y, xClampOffset, yClampOffset, anchorY }: MenuPositionInput): CSSProperties => {
+export const menuPositionStyle = ({
+    x,
+    y,
+    xClampOffset,
+    yClampOffset,
+    anchorY,
+    targetWindow = window,
+}: MenuPositionInput): CSSProperties => {
     const farEdgeInset = 8;
     const availableAbove = Math.max(0, y - farEdgeInset);
-    const availableBelow = Math.max(0, window.innerHeight - y - farEdgeInset);
+    const availableBelow = Math.max(0, targetWindow.innerHeight - y - farEdgeInset);
     const useBottomAnchor = anchorY === 'up' || (availableBelow < yClampOffset && availableAbove > availableBelow);
-    const left = Math.max(farEdgeInset, Math.min(x, window.innerWidth - xClampOffset));
+    const left = Math.max(farEdgeInset, Math.min(x, targetWindow.innerWidth - xClampOffset));
 
     if (useBottomAnchor) {
-        const bottom = Math.max(farEdgeInset, window.innerHeight - y);
+        const bottom = Math.max(farEdgeInset, targetWindow.innerHeight - y);
         return {
             left,
             maxHeight: `calc(100vh - ${String(bottom + farEdgeInset)}px)`,
@@ -81,7 +91,7 @@ const readVisibleText = (node: Node): string => {
     if (node.nodeType === Node.TEXT_NODE) {
         return node.textContent ?? '';
     }
-    if (!(node instanceof Element)) {
+    if (!isDomElement(node)) {
         return '';
     }
     if (node.getAttribute('aria-hidden') === 'true' || isMenuMarginSlot(node)) {
@@ -131,16 +141,16 @@ const isTypeaheadCharacter = (event: KeyboardEvent<HTMLDivElement>): boolean => 
     return isPrintableKeyCharacter(event.key);
 };
 
-const clearTypeaheadTimeout = (state: TypeaheadState): void => {
+const clearTypeaheadTimeout = (state: TypeaheadState, targetWindow: Window): void => {
     if (state.timeoutId === null) {
         return;
     }
-    window.clearTimeout(state.timeoutId);
+    targetWindow.clearTimeout(state.timeoutId);
     state.timeoutId = null;
 };
 
-const resetTypeahead = (state: TypeaheadState): void => {
-    clearTypeaheadTimeout(state);
+const resetTypeahead = (state: TypeaheadState, targetWindow: Window): void => {
+    clearTypeaheadTimeout(state, targetWindow);
     state.prefix = '';
     state.lastCharacter = '';
 };
@@ -179,13 +189,14 @@ const handleTypeaheadKey = (
     event: KeyboardEvent<HTMLDivElement>,
     entries: HTMLElement[],
     currentIndex: number,
-    typeahead: TypeaheadState
+    typeahead: TypeaheadState,
+    targetWindow: Window
 ): void => {
     if (!isTypeaheadCharacter(event)) {
         return;
     }
 
-    clearTypeaheadTimeout(typeahead);
+    clearTypeaheadTimeout(typeahead, targetWindow);
 
     // Repeating a character cycles matches; other characters refine the prefix.
     const character = event.key.toLowerCase();
@@ -195,14 +206,14 @@ const handleTypeaheadKey = (
     const match = wrappingEntries.find((entry) => getEntryLabel(entry).toLowerCase().startsWith(prefix));
 
     if (!match) {
-        resetTypeahead(typeahead);
+        resetTypeahead(typeahead, targetWindow);
         return;
     }
 
     typeahead.prefix = prefix;
     typeahead.lastCharacter = character;
-    typeahead.timeoutId = window.setTimeout(() => {
-        resetTypeahead(typeahead);
+    typeahead.timeoutId = targetWindow.setTimeout(() => {
+        resetTypeahead(typeahead, targetWindow);
     }, TYPEAHEAD_TIMEOUT_MS);
 
     event.preventDefault();
@@ -210,9 +221,14 @@ const handleTypeaheadKey = (
     match.focus({ preventScroll: true });
 };
 
-const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>, typeahead: TypeaheadState): void => {
+const handleMenuKeyDown = (
+    event: KeyboardEvent<HTMLDivElement>,
+    typeahead: TypeaheadState,
+    targetDoc: Document,
+    targetWindow: Window
+): void => {
     const surface = event.currentTarget;
-    const activeElement = document.activeElement;
+    const activeElement = targetDoc.activeElement;
     const entries = getEnabledMenuEntries(surface);
     const currentIndex = entries.findIndex((entry) => entry === activeElement);
     const surfaceIsFocused = activeElement === surface;
@@ -222,24 +238,26 @@ const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>, typeahead: Type
     }
 
     if (isNavigationPress(event)) {
-        resetTypeahead(typeahead);
+        resetTypeahead(typeahead, targetWindow);
         moveMenuFocus(event, entries, currentIndex);
         return;
     }
 
-    handleTypeaheadKey(event, entries, currentIndex, typeahead);
+    handleTypeaheadKey(event, entries, currentIndex, typeahead, targetWindow);
 };
 
 /** Whether the focus is still the closing menu's to hand back: on nothing, on the page, or in the menu itself. */
-const isFocusUnclaimed = (surface: HTMLElement | null): boolean => {
-    const focused = document.activeElement;
-    return focused === null || focused === document.body || surface?.contains(focused) === true;
+const isFocusUnclaimed = (surface: HTMLElement | null, targetDoc: Document): boolean => {
+    const focused = targetDoc.activeElement;
+    return focused === null || focused === targetDoc.body || surface?.contains(focused) === true;
 };
 
 const useMenuFocus = (
     surfaceRef: RefObject<HTMLDivElement | null>,
     typeaheadRef: RefObject<TypeaheadState>,
-    hasCustomKeyDown: boolean
+    hasCustomKeyDown: boolean,
+    targetDoc: Document,
+    targetWindow: Window
 ): void => {
     const hasCustomKeyDownRef = useRef(hasCustomKeyDown);
     const returnFocusRef = useRef<HTMLElement | null>(null);
@@ -254,8 +272,8 @@ const useMenuFocus = (
     // meanwhile keeps it: pressing it is what closed the menu, and pulling the
     // focus back would end its drag and send its keys elsewhere.
     useEffect(() => {
-        const activeElement = document.activeElement;
-        returnFocusRef.current = activeElement instanceof HTMLElement ? activeElement : null;
+        const activeElement = targetDoc.activeElement;
+        returnFocusRef.current = isHtmlElement(activeElement) ? activeElement : null;
 
         const surface = surfaceRef.current;
         if (surface) {
@@ -267,13 +285,13 @@ const useMenuFocus = (
 
         const typeahead = typeaheadRef.current;
         return () => {
-            resetTypeahead(typeahead);
-            if (isFocusUnclaimed(surface)) {
+            resetTypeahead(typeahead, targetWindow);
+            if (isFocusUnclaimed(surface, targetDoc)) {
                 returnFocusRef.current?.focus({ preventScroll: true });
             }
             returnFocusRef.current = null;
         };
-    }, [surfaceRef, typeaheadRef]);
+    }, [surfaceRef, typeaheadRef, targetDoc, targetWindow]);
 };
 
 export const DawContextMenuSurface = ({
@@ -294,10 +312,14 @@ export const DawContextMenuSurface = ({
     ref,
     ...props
 }: DawContextMenuSurfaceProps): ReactElement => {
+    const portalContainer = usePortalContainer();
+    const portalTarget = portalContainer ?? document.body;
+    const targetDoc = portalTarget.ownerDocument;
+    const targetWin = targetDoc.defaultView ?? window;
     const surfaceRef = useRef<HTMLDivElement | null>(null);
     const typeaheadRef = useRef<TypeaheadState>({ prefix: '', lastCharacter: '', timeoutId: null });
 
-    useMenuFocus(surfaceRef, typeaheadRef, onKeyDown !== undefined);
+    useMenuFocus(surfaceRef, typeaheadRef, onKeyDown !== undefined, targetDoc, targetWin);
 
     const setSurfaceRef = (node: HTMLDivElement | null): void => {
         surfaceRef.current = node;
@@ -324,10 +346,17 @@ export const DawContextMenuSurface = ({
             return;
         }
 
-        handleMenuKeyDown(event, typeaheadRef.current);
+        handleMenuKeyDown(event, typeaheadRef.current, targetDoc, targetWin);
     };
 
-    const positionStyle = menuPositionStyle({ x, y, xClampOffset, yClampOffset, anchorY });
+    const positionStyle = menuPositionStyle({
+        x,
+        y,
+        xClampOffset,
+        yClampOffset,
+        anchorY,
+        targetWindow: targetWin,
+    });
 
     const surface = (
         <>
@@ -363,5 +392,5 @@ export const DawContextMenuSurface = ({
         return <>{surface}</>;
     }
 
-    return createPortal(surface, document.body);
+    return createPortal(surface, portalTarget);
 };

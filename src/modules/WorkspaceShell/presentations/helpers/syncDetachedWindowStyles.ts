@@ -47,46 +47,52 @@ function syncBodyClasses(sourceBody: HTMLElement | null, targetBody: HTMLElement
     targetBody.className = [...tokens].join(' ');
 }
 
+function mirrorStylesheetLink(node: Element, targetDoc: Document, targetHead: HTMLHeadElement): void {
+    const rel = node.getAttribute('rel') ?? '';
+    if (rel.toLowerCase() !== 'stylesheet') {
+        return;
+    }
+    const resolvedHref: unknown = Reflect.get(node, 'href');
+    const href =
+        typeof resolvedHref === 'string' && resolvedHref.length > 0 ? resolvedHref : (node.getAttribute('href') ?? '');
+    if (href.length === 0) {
+        return;
+    }
+    const link = targetDoc.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    const media = node.getAttribute('media');
+    if (media !== null) {
+        link.media = media;
+    }
+    const crossOrigin = node.getAttribute('crossorigin');
+    if (crossOrigin !== null) {
+        link.crossOrigin = crossOrigin;
+    }
+    targetHead.appendChild(link);
+}
+
+function mirrorStyleElement(node: Element, targetDoc: Document, targetHead: HTMLHeadElement): void {
+    const style = targetDoc.createElement('style');
+    const media = node.getAttribute('media');
+    if (media !== null) {
+        style.media = media;
+    }
+    style.textContent = node.textContent;
+    targetHead.appendChild(style);
+}
+
 function mirrorHeadElement(node: Node, targetDoc: Document, targetHead: HTMLHeadElement): void {
     if (!isDomElement(node)) {
         return;
     }
     const tagName = node.tagName.toLowerCase();
     if (tagName === 'link') {
-        const rel = node.getAttribute('rel') ?? '';
-        if (rel.toLowerCase() !== 'stylesheet') {
-            return;
-        }
-        const resolvedHref: unknown = Reflect.get(node, 'href');
-        const href =
-            typeof resolvedHref === 'string' && resolvedHref.length > 0
-                ? resolvedHref
-                : (node.getAttribute('href') ?? '');
-        if (href.length === 0) {
-            return;
-        }
-        const link = targetDoc.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = href;
-        const media = node.getAttribute('media');
-        if (media !== null) {
-            link.media = media;
-        }
-        const crossOrigin = node.getAttribute('crossorigin');
-        if (crossOrigin !== null) {
-            link.crossOrigin = crossOrigin;
-        }
-        targetHead.appendChild(link);
+        mirrorStylesheetLink(node, targetDoc, targetHead);
         return;
     }
     if (tagName === 'style') {
-        const style = targetDoc.createElement('style');
-        const media = node.getAttribute('media');
-        if (media !== null) {
-            style.media = media;
-        }
-        style.textContent = node.textContent;
-        targetHead.appendChild(style);
+        mirrorStyleElement(node, targetDoc, targetHead);
     }
 }
 

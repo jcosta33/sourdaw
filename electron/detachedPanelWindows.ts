@@ -59,6 +59,146 @@ export type DetachedPanelWindowManager = {
     readonly getDetachedWebContents: (candidate: unknown) => DetachedChildWindowWebContentsLike | undefined;
 };
 
+const buildWindowOpenOptions = (
+    panelId: DetachedPanelId,
+    boundsStore: DetachedPanelBoundsStore,
+    getDisplays: () => readonly DisplayWorkArea[]
+): BrowserWindowConstructorOptions => {
+    const defaults = DETACHED_PANEL_DEFAULTS[panelId];
+    const bounds = resolveInitialDetachedBounds(panelId, boundsStore.getAll(), getDisplays());
+    return {
+        x: bounds.x,
+        y: bounds.y,
+        width: bounds.width,
+        height: bounds.height,
+        minWidth: defaults.minWidth,
+        minHeight: defaults.minHeight,
+        title: defaults.title,
+        backgroundColor: '#0a0a0a',
+        autoHideMenuBar: true,
+        webPreferences: {
+            sandbox: true,
+            contextIsolation: true,
+            nodeIntegration: false,
+            backgroundThrottling: false,
+        },
+    };
+};
+
+const persistChildWindowBounds = (
+    panelId: DetachedPanelId,
+    childWindow: DetachedChildWindowLike,
+    getDisplays: () => readonly DisplayWorkArea[],
+    boundsStore: DetachedPanelBoundsStore
+): void => {
+    if (childWindow.isDestroyed()) {
+        return;
+    }
+    const topologyKey = computeDisplayTopologyKey(getDisplays());
+    boundsStore.record(topologyKey, panelId, childWindow.getBounds());
+};
+
+const cancelChildTimer = (
+    pendingTimers: Map<DetachedChildWindowLike, TimerHandle>,
+    childWindow: DetachedChildWindowLike
+): void => {
+    const timer = pendingTimers.get(childWindow);
+    if (timer !== undefined) {
+        timer.cancel();
+        pendingTimers.delete(childWindow);
+    }
+};
+
+type BindChildWindowInput = {
+    readonly panelId: DetachedPanelId;
+    readonly childWindow: DetachedChildWindowLike;
+    readonly openWindows: Map<DetachedPanelId, DetachedChildWindowLike>;
+    readonly pendingTimers: Map<DetachedChildWindowLike, TimerHandle>;
+    readonly getDisplays: () => readonly DisplayWorkArea[];
+    readonly boundsStore: DetachedPanelBoundsStore;
+    readonly timers: Timers;
+    readonly persistDebounceMs: number;
+};
+
+const bindChildWindowLifecycle = ({
+    panelId,
+    childWindow,
+    openWindows,
+    pendingTimers,
+    getDisplays,
+    boundsStore,
+    timers,
+    persistDebounceMs,
+}: BindChildWindowInput): void => {
+    childWindow.webContents.on('will-navigate', (event) => {
+        event.preventDefault();
+    });
+    childWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+    const schedulePersist = (): void => {
+        cancelChildTimer(pendingTimers, childWindow);
+        const handle = timers.setTimer(() => {
+            pendingTimers.delete(childWindow);
+            persistChildWindowBounds(panelId, childWindow, getDisplays, boundsStore);
+        }, persistDebounceMs);
+        pendingTimers.set(childWindow, handle);
+    };
+
+    const flushPersist = (): void => {
+        cancelChildTimer(pendingTimers, childWindow);
+        persistChildWindowBounds(panelId, childWindow, getDisplays, boundsStore);
+    };
+
+    childWindow.on('move', schedulePersist);
+    childWindow.on('resize', schedulePersist);
+    childWindow.on('close', flushPersist);
+    childWindow.on('closed', () => {
+        cancelChildTimer(pendingTimers, childWindow);
+        if (openWindows.get(panelId) === childWindow) {
+            openWindows.delete(panelId);
+        }
+    });
+};
+
+const reclampWindowToDisplays = (
+    panelId: DetachedPanelId,
+    win: DetachedChildWindowLike,
+    displays: readonly DisplayWorkArea[]
+): void => {
+    if (win.isDestroyed()) {
+        return;
+    }
+    const defaults = DETACHED_PANEL_DEFAULTS[panelId];
+    const current = win.getBounds();
+    const clamped = clampBoundsToVisibleDisplays(current, displays, {
+        width: defaults.minWidth,
+        height: defaults.minHeight,
+    });
+    if (
+        clamped.x !== current.x ||
+        clamped.y !== current.y ||
+        clamped.width !== current.width ||
+        clamped.height !== current.height
+    ) {
+        win.setBounds(clamped);
+    }
+};
+
+const findTrackedDetachedWindow = (
+    openWindows: ReadonlyMap<DetachedPanelId, DetachedChildWindowLike>,
+    candidate: unknown
+): DetachedChildWindowLike | undefined => {
+    if (candidate === undefined || candidate === null) {
+        return undefined;
+    }
+    for (const win of openWindows.values()) {
+        if (win === candidate && !win.isDestroyed()) {
+            return win;
+        }
+    }
+    return undefined;
+};
+
 export const createDetachedPanelWindowManager = ({
     getDisplays,
     boundsStore,
@@ -68,76 +208,27 @@ export const createDetachedPanelWindowManager = ({
     const openWindows = new Map<DetachedPanelId, DetachedChildWindowLike>();
     const pendingTimers = new Map<DetachedChildWindowLike, TimerHandle>();
 
-    const cancelPendingTimer = (childWindow: DetachedChildWindowLike): void => {
-        const timer = pendingTimers.get(childWindow);
-        if (timer !== undefined) {
-            timer.cancel();
-            pendingTimers.delete(childWindow);
-        }
-    };
-
-    const persistWindowBounds = (panelId: DetachedPanelId, childWindow: DetachedChildWindowLike): void => {
-        if (childWindow.isDestroyed()) {
-            return;
-        }
-        const displays = getDisplays();
-        const topologyKey = computeDisplayTopologyKey(displays);
-        boundsStore.record(topologyKey, panelId, childWindow.getBounds());
-    };
-
     return {
-        getWindowOpenOptions: (panelId) => {
-            const defaults = DETACHED_PANEL_DEFAULTS[panelId];
-            const bounds = resolveInitialDetachedBounds(panelId, boundsStore.getAll(), getDisplays());
-            return {
-                x: bounds.x,
-                y: bounds.y,
-                width: bounds.width,
-                height: bounds.height,
-                minWidth: defaults.minWidth,
-                minHeight: defaults.minHeight,
-                title: defaults.title,
-                backgroundColor: '#0a0a0a',
-                autoHideMenuBar: true,
-                webPreferences: {
-                    sandbox: true,
-                    contextIsolation: true,
-                    nodeIntegration: false,
-                    backgroundThrottling: false,
-                },
-            };
-        },
+        getWindowOpenOptions: (panelId) => buildWindowOpenOptions(panelId, boundsStore, getDisplays),
 
         registerChildWindow: (panelId, childWindow) => {
-            openWindows.set(panelId, childWindow);
-
-            childWindow.webContents.on('will-navigate', (event) => {
-                event.preventDefault();
-            });
-            childWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-
-            const schedulePersist = (): void => {
-                cancelPendingTimer(childWindow);
-                const handle = timers.setTimer(() => {
-                    pendingTimers.delete(childWindow);
-                    persistWindowBounds(panelId, childWindow);
-                }, persistDebounceMs);
-                pendingTimers.set(childWindow, handle);
-            };
-
-            const flushPersist = (): void => {
-                cancelPendingTimer(childWindow);
-                persistWindowBounds(panelId, childWindow);
-            };
-
-            childWindow.on('move', schedulePersist);
-            childWindow.on('resize', schedulePersist);
-            childWindow.on('close', flushPersist);
-            childWindow.on('closed', () => {
-                cancelPendingTimer(childWindow);
-                if (openWindows.get(panelId) === childWindow) {
-                    openWindows.delete(panelId);
+            const previous = openWindows.get(panelId);
+            if (previous !== undefined && previous !== childWindow) {
+                cancelChildTimer(pendingTimers, previous);
+                if (!previous.isDestroyed()) {
+                    previous.close();
                 }
+            }
+            openWindows.set(panelId, childWindow);
+            bindChildWindowLifecycle({
+                panelId,
+                childWindow,
+                openWindows,
+                pendingTimers,
+                getDisplays,
+                boundsStore,
+                timers,
+                persistDebounceMs,
             });
         },
 
@@ -176,7 +267,7 @@ export const createDetachedPanelWindowManager = ({
             const windows = [...openWindows.values()];
             openWindows.clear();
             for (const win of windows) {
-                cancelPendingTimer(win);
+                cancelChildTimer(pendingTimers, win);
                 if (!win.isDestroyed()) {
                     win.close();
                 }
@@ -186,48 +277,12 @@ export const createDetachedPanelWindowManager = ({
         reclampAllToVisibleDisplays: () => {
             const displays = getDisplays();
             for (const [panelId, win] of openWindows) {
-                if (win.isDestroyed()) {
-                    continue;
-                }
-                const defaults = DETACHED_PANEL_DEFAULTS[panelId];
-                const current = win.getBounds();
-                const clamped = clampBoundsToVisibleDisplays(current, displays, {
-                    width: defaults.minWidth,
-                    height: defaults.minHeight,
-                });
-                if (
-                    clamped.x !== current.x ||
-                    clamped.y !== current.y ||
-                    clamped.width !== current.width ||
-                    clamped.height !== current.height
-                ) {
-                    win.setBounds(clamped);
-                }
+                reclampWindowToDisplays(panelId, win, displays);
             }
         },
 
-        isDetachedWindow: (candidate) => {
-            if (candidate === undefined || candidate === null) {
-                return false;
-            }
-            for (const win of openWindows.values()) {
-                if (win === candidate && !win.isDestroyed()) {
-                    return true;
-                }
-            }
-            return false;
-        },
+        isDetachedWindow: (candidate) => findTrackedDetachedWindow(openWindows, candidate) !== undefined,
 
-        getDetachedWebContents: (candidate) => {
-            if (candidate === undefined || candidate === null) {
-                return undefined;
-            }
-            for (const win of openWindows.values()) {
-                if (win === candidate && !win.isDestroyed()) {
-                    return win.webContents;
-                }
-            }
-            return undefined;
-        },
+        getDetachedWebContents: (candidate) => findTrackedDetachedWindow(openWindows, candidate)?.webContents,
     };
 };

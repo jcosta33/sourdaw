@@ -1,18 +1,16 @@
-import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { PanelBottom } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { Button } from '#/components/ui/button';
-import { attachGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
+import { PortalContainerProvider } from '#/components/ui/portalContainer';
 
-import { type DetachedPanelId, detachedPanelFrameName } from '../../../models/DetachedPanel';
-import { closeDetachedPanelWindow } from '../../../useCases/detachedPanels/closeDetachedPanelWindow';
+import { type DetachedPanelId } from '../../../models/DetachedPanel';
 import { focusDetachedPanelWindow } from '../../../useCases/detachedPanels/focusDetachedPanelWindow';
-import { setDetachedPanelWindowTitle } from '../../../useCases/detachedPanels/setDetachedPanelWindowTitle';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
-import { syncDetachedWindowStyles } from '../../helpers/syncDetachedWindowStyles';
+import { createDetachedWindowStore } from '../../helpers/detachedWindowSession';
 
 type DetachedPanelWindowProps = {
     panelId: DetachedPanelId;
@@ -22,98 +20,18 @@ type DetachedPanelWindowProps = {
     children: ReactNode;
 };
 
-/**
- * Opens an independent OS child window via `window.open('about:blank', ...)`,
- * mirrors styles and global keyboard shortcuts into it, and portals `children`
- * into its body until redocked or closed.
- */
-export const DetachedPanelWindow = ({
+function getServerSnapshot(): null {
+    return null;
+}
+
+function DetachedPanelFrame({
     panelId,
     title,
     headerActions,
     onRedock,
     children,
-}: DetachedPanelWindowProps): ReactElement | null => {
-    const [mountNode, setMountNode] = useState<HTMLDivElement | null>(null);
-    const childWindowRef = useRef<Window | null>(null);
-    const onRedockRef = useRef(onRedock);
-    const titleRef = useRef(title);
-
-    useEffect(() => {
-        onRedockRef.current = onRedock;
-        titleRef.current = title;
-    });
-
-    useEffect(() => {
-        const childWin = window.open('about:blank', detachedPanelFrameName(panelId), 'popup=yes');
-        if (childWin === null) {
-            onRedockRef.current();
-            return;
-        }
-        childWindowRef.current = childWin;
-        childWin.document.title = titleRef.current;
-        void setDetachedPanelWindowTitle(panelId, titleRef.current);
-
-        const disposeStyles = syncDetachedWindowStyles(document, childWin.document);
-        childWin.document.body.replaceChildren();
-        const container = childWin.document.createElement('div');
-        container.className = 'flex h-screen w-screen flex-col overflow-hidden bg-surface-app text-foreground';
-        container.setAttribute('data-detached-panel', panelId);
-        childWin.document.body.appendChild(container);
-
-        const detachShortcuts = attachGlobalKeyboardShortcuts(childWin);
-
-        let closedNotified = false;
-        let unmounting = false;
-        const handleClosed = (): void => {
-            if (closedNotified || unmounting) {
-                return;
-            }
-            closedNotified = true;
-            onRedockRef.current();
-        };
-        childWin.addEventListener('beforeunload', handleClosed);
-        childWin.addEventListener('unload', handleClosed);
-
-        const closeChildWindow = (): void => {
-            if (!childWin.closed) {
-                childWin.close();
-            }
-        };
-        window.addEventListener('beforeunload', closeChildWindow);
-
-        setMountNode(container);
-
-        return () => {
-            unmounting = true;
-            setMountNode(null);
-            childWindowRef.current = null;
-            childWin.removeEventListener('beforeunload', handleClosed);
-            childWin.removeEventListener('unload', handleClosed);
-            window.removeEventListener('beforeunload', closeChildWindow);
-            detachShortcuts();
-            disposeStyles();
-            if (!childWin.closed) {
-                childWin.close();
-            }
-            void closeDetachedPanelWindow(panelId);
-        };
-    }, [panelId]);
-
-    useEffect(() => {
-        const childWin = childWindowRef.current;
-        if (childWin === null || childWin.closed) {
-            return;
-        }
-        childWin.document.title = title;
-        void setDetachedPanelWindowTitle(panelId, title);
-    }, [panelId, title]);
-
-    if (mountNode === null) {
-        return null;
-    }
-
-    return createPortal(
+}: DetachedPanelWindowProps): ReactElement {
+    return (
         <>
             <DawHeaderBand
                 compact
@@ -141,10 +59,42 @@ export const DetachedPanelWindow = ({
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <ErrorBoundary variant="inline">{children}</ErrorBoundary>
             </div>
-        </>,
-        mountNode
+        </>
     );
-};
+}
+
+/**
+ * Opens an independent OS child window via `window.open('about:blank', ...)`,
+ * mirrors styles, portal container context, and global keyboard shortcuts into
+ * it, and portals `children` into its body until redocked or closed.
+ */
+export function DetachedPanelWindow({
+    panelId,
+    title,
+    headerActions,
+    onRedock,
+    children,
+}: DetachedPanelWindowProps): ReactElement | null {
+    const [store] = useState(() => createDetachedWindowStore(panelId, title, onRedock));
+    const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, getServerSnapshot);
+
+    useEffect(() => {
+        store.setHandlers(onRedock, title);
+    }, [store, onRedock, title]);
+
+    if (snapshot === null) {
+        return null;
+    }
+
+    return createPortal(
+        <PortalContainerProvider value={snapshot.portalRoot}>
+            <DetachedPanelFrame panelId={panelId} title={title} headerActions={headerActions} onRedock={onRedock}>
+                {children}
+            </DetachedPanelFrame>
+        </PortalContainerProvider>,
+        snapshot.mountNode
+    );
+}
 
 const PANEL_LABELS: Record<DetachedPanelId, string> = {
     mixer: 'Mixer',
@@ -158,7 +108,7 @@ type DetachedPanelPlaceholderProps = {
 };
 
 /** Dock placeholder shown when Mixer or Editor is currently open in a separate window. */
-export const DetachedPanelPlaceholder = ({ panelId, onRedock }: DetachedPanelPlaceholderProps): ReactElement => {
+export function DetachedPanelPlaceholder({ panelId, onRedock }: DetachedPanelPlaceholderProps): ReactElement {
     const panelLabel = PANEL_LABELS[panelId];
     return (
         <div
@@ -183,4 +133,4 @@ export const DetachedPanelPlaceholder = ({ panelId, onRedock }: DetachedPanelPla
             </div>
         </div>
     );
-};
+}

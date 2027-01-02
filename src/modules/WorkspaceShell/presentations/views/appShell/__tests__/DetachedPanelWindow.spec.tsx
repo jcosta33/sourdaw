@@ -1,9 +1,11 @@
 import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { usePortalContainer } from '#/components/ui/portalContainer';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { defaultProjectStoreState, projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
 
+import { getFocusedAppActiveElement } from '../../../helpers/detachedWindowRegistry';
 import { DetachedPanelWindow } from '../DetachedPanelWindow';
 
 const commandMocks = vi.hoisted(() => ({
@@ -185,5 +187,55 @@ describe('DetachedPanelWindow', () => {
         ).not.toThrow();
 
         expect(onRedock).toHaveBeenCalledTimes(1);
+    });
+
+    it('provides PortalContainerProvider targeting the child window document', () => {
+        const childWin = createMockChildWindow();
+        Reflect.set(
+            window,
+            'open',
+            vi.fn(() => childWin)
+        );
+        let observedOwnerDoc: Document | null = null;
+        function PortalProbe() {
+            const container = usePortalContainer();
+            observedOwnerDoc = container?.ownerDocument ?? null;
+            return <div data-testid="portal-probe">{container?.getAttribute('data-detached-portal-root')}</div>;
+        }
+
+        render(
+            <DetachedPanelWindow panelId="mixer" title="Sourdaw — Mixer" onRedock={vi.fn<() => void>()}>
+                <PortalProbe />
+            </DetachedPanelWindow>
+        );
+
+        expect(observedOwnerDoc).toBe(childWin.document);
+        expect(within(childWin.document.body).getByTestId('portal-probe')).toHaveTextContent('mixer');
+    });
+
+    it('resolves getFocusedAppActiveElement from the focused detached child window', () => {
+        const childWin = createMockChildWindow();
+        Reflect.set(
+            window,
+            'open',
+            vi.fn(() => childWin)
+        );
+        const childButton = childWin.document.createElement('button');
+        childWin.document.hasFocus = () => true;
+        Object.defineProperty(childWin.document, 'activeElement', {
+            configurable: true,
+            value: childButton,
+        });
+
+        const { unmount } = render(
+            <DetachedPanelWindow panelId="editor" title="Sourdaw — Editor" onRedock={vi.fn<() => void>()}>
+                <div>Editor Body</div>
+            </DetachedPanelWindow>
+        );
+
+        expect(getFocusedAppActiveElement()).toBe(childButton);
+
+        unmount();
+        expect(getFocusedAppActiveElement()).toBe(document.activeElement);
     });
 });

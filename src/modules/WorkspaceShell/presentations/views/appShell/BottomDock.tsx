@@ -277,6 +277,40 @@ const renderBottomTabContent: RenderTabContent = (activeBottomTab, requestedAgen
     return renderTab(requestedAgentRun);
 };
 
+type BottomDockActionsProps = {
+    activeBottomTab: BottomTabValue;
+    detachableTabId: 'mixer' | 'editor' | null;
+    isActiveTabDetached: boolean;
+    onDetachPanel?: (panelId: DetachedPanelId) => void;
+};
+
+function BottomDockActions({
+    activeBottomTab,
+    detachableTabId,
+    isActiveTabDetached,
+    onDetachPanel,
+}: BottomDockActionsProps): ReactElement {
+    const label = detachableTabId === 'mixer' ? 'Open Mixer in separate window' : 'Open Editor in separate window';
+    return (
+        <>
+            {activeBottomTab === 'mixer' && !isActiveTabDetached ? <MixerDockActions /> : null}
+            {detachableTabId !== null && !isActiveTabDetached && onDetachPanel !== undefined ? (
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-transport"
+                    aria-label={label}
+                    title={label}
+                    data-testid={`detach-panel-${detachableTabId}`}
+                    onClick={() => onDetachPanel(detachableTabId)}
+                >
+                    <ExternalLink className="size-3.5" aria-hidden="true" />
+                </Button>
+            ) : null}
+        </>
+    );
+}
+
 type BottomDockProps = {
     workspaceState: WorkspaceState;
     bottomTabs: BottomDockTabs;
@@ -318,7 +352,6 @@ export const BottomDock = ({
                 className="shrink contain-strict overflow-hidden"
                 style={bottomDock.style}
             >
-                {/* Bottom panel tab bar */}
                 <DawHeaderBand
                     compact
                     className="flex h-(--spacing-dock-tab-row) items-center gap-2 px-1.5 py-0"
@@ -333,31 +366,13 @@ export const BottomDock = ({
                         onChange={setBottomTab}
                         className="flex-1"
                     />
-
-                    {activeBottomTab === 'mixer' && !isActiveTabDetached ? <MixerDockActions /> : null}
-                    {detachableTabId !== null && !isActiveTabDetached && onDetachPanel !== undefined ? (
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-transport"
-                            aria-label={
-                                detachableTabId === 'mixer'
-                                    ? 'Open Mixer in separate window'
-                                    : 'Open Editor in separate window'
-                            }
-                            title={
-                                detachableTabId === 'mixer'
-                                    ? 'Open Mixer in separate window'
-                                    : 'Open Editor in separate window'
-                            }
-                            data-testid={`detach-panel-${detachableTabId}`}
-                            onClick={() => onDetachPanel(detachableTabId)}
-                        >
-                            <ExternalLink className="size-3.5" aria-hidden="true" />
-                        </Button>
-                    ) : null}
+                    <BottomDockActions
+                        activeBottomTab={activeBottomTab}
+                        detachableTabId={detachableTabId}
+                        isActiveTabDetached={isActiveTabDetached}
+                        onDetachPanel={onDetachPanel}
+                    />
                 </DawHeaderBand>
-                {/* Panel content */}
                 <div
                     role="tabpanel"
                     id={BOTTOM_TABPANEL_ID}

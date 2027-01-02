@@ -160,10 +160,7 @@ export const createProductionShellComposition = <Menu>({
         getMainTarget: () => {
             const focused = getFocusedWindow();
             if (isDetachedPanelWindow?.(focused) === true) {
-                const detachedTarget = getDetachedPanelTarget?.(focused);
-                if (detachedTarget !== undefined) {
-                    return detachedTarget;
-                }
+                return getDetachedPanelTarget?.(focused);
             }
             const window = getMainWindow();
             return window === undefined || window.isDestroyed() ? undefined : window.webContents;
