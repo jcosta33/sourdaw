@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SPECTRUM_FFT_SIZE, SPECTRUM_PLOT_HEIGHT, SPECTRUM_PLOT_WIDTH } from '../../helpers/grandBouleSpectrumModel';
@@ -99,6 +99,7 @@ describe('GrandBouleSpectrumView', () => {
     });
 
     afterEach(() => {
+        Reflect.deleteProperty(document, 'hidden');
         vi.restoreAllMocks();
     });
 
@@ -148,9 +149,13 @@ describe('GrandBouleSpectrumView', () => {
         expect(release).toHaveBeenCalledTimes(2);
     });
 
-    it('scrolls canvas rightwards at 30 px/s using the dedicated 16384-bin analyser', () => {
+    it('scrolls canvas rightwards at 30 px/s using the dedicated 16384-bin analyser', async () => {
         const { source } = createMockSourceAnalyser();
         const { container } = render(<GrandBouleSpectrumView {...baseProps()} analyser={source} />);
+
+        await waitFor(() => {
+            expect(container.querySelector('canvas')).not.toBeNull();
+        });
 
         const canvas = container.querySelector('canvas');
         expect(canvas).toHaveAttribute('width', String(SPECTRUM_PLOT_WIDTH));
@@ -168,10 +173,14 @@ describe('GrandBouleSpectrumView', () => {
         expect(ctx?.putImageData.mock.calls[2]?.[1]).toBe(2);
     });
 
-    it('updates once per second under prefers-reduced-motion and stops rAF when inactive or unmounted', () => {
+    it('updates once per second under prefers-reduced-motion and stops rAF when inactive or unmounted', async () => {
         reducedMotionMatches = true;
         const { source } = createMockSourceAnalyser();
-        const { rerender, unmount } = render(<GrandBouleSpectrumView {...baseProps()} analyser={source} />);
+        const { container, rerender, unmount } = render(<GrandBouleSpectrumView {...baseProps()} analyser={source} />);
+
+        await waitFor(() => {
+            expect(container.querySelector('canvas')).not.toBeNull();
+        });
         const ctx = ctxs[0];
         expect(ctx).toBeDefined();
 
@@ -187,8 +196,44 @@ describe('GrandBouleSpectrumView', () => {
         expect(rafCallbacks.size).toBe(0);
 
         rerender(<GrandBouleSpectrumView {...baseProps()} analyser={source} active />);
-        expect(rafCallbacks.size).toBe(1);
+        await waitFor(() => {
+            expect(rafCallbacks.size).toBe(1);
+        });
         unmount();
         expect(rafCallbacks.size).toBe(0);
+    });
+
+    it('pauses the rAF loop when document becomes hidden and resumes when visible again', async () => {
+        let hidden = false;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+
+        const { source, dedicated } = createMockSourceAnalyser();
+        const { container } = render(<GrandBouleSpectrumView {...baseProps()} analyser={source} />);
+
+        await waitFor(() => {
+            expect(container.querySelector('canvas')).not.toBeNull();
+        });
+
+        flushRafAt(0);
+        flushRafAt(100);
+        expect(dedicated.getFloatFrequencyData).toHaveBeenCalledTimes(1);
+        expect(rafCallbacks.size).toBe(1);
+
+        hidden = true;
+        act(() => {
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
+        expect(rafCallbacks.size).toBe(0);
+        expect(dedicated.getFloatFrequencyData).toHaveBeenCalledTimes(1);
+
+        hidden = false;
+        act(() => {
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
+        expect(rafCallbacks.size).toBe(1);
+
+        flushRafAt(200);
+        flushRafAt(300);
+        expect(dedicated.getFloatFrequencyData).toHaveBeenCalledTimes(2);
     });
 });

@@ -1,4 +1,4 @@
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SPECTRUM_FFT_SIZE, SPECTRUM_SMOOTHING } from '../../helpers/grandBouleSpectrumModel';
@@ -35,12 +35,14 @@ describe('useSpectrumAnalyserTap', () => {
         expect(source.connect).not.toHaveBeenCalled();
     });
 
-    it('creates a 16384-bin dedicated analyser without mutating the source track analyser', () => {
+    it('creates a 16384-bin dedicated analyser without mutating the source track analyser', async () => {
         const { source, dedicated, createAnalyser } = createMockSourceAnalyser();
         const { result } = renderHook(() => useSpectrumAnalyserTap(source, true));
 
+        await waitFor(() => {
+            expect(result.current).toBe(dedicated);
+        });
         expect(createAnalyser).toHaveBeenCalledTimes(1);
-        expect(result.current).toBe(dedicated);
         expect(dedicated.fftSize).toBe(SPECTRUM_FFT_SIZE);
         expect(dedicated.smoothingTimeConstant).toBe(SPECTRUM_SMOOTHING);
         expect(source.connect).toHaveBeenCalledWith(dedicated);
@@ -48,14 +50,16 @@ describe('useSpectrumAnalyserTap', () => {
         expect(source.smoothingTimeConstant).toBe(0.25);
     });
 
-    it('disconnects only the dedicated analyser on deactivation and unmount', () => {
+    it('disconnects only the dedicated analyser on deactivation and unmount', async () => {
         const { source, dedicated } = createMockSourceAnalyser();
         const { result, rerender, unmount } = renderHook(
             ({ active }: { active: boolean }) => useSpectrumAnalyserTap(source, active),
             { initialProps: { active: true } }
         );
 
-        expect(result.current).toBe(dedicated);
+        await waitFor(() => {
+            expect(result.current).toBe(dedicated);
+        });
 
         rerender({ active: false });
         expect(result.current).toBeNull();
@@ -63,6 +67,9 @@ describe('useSpectrumAnalyserTap', () => {
         expect(source.disconnect).not.toHaveBeenCalledWith();
 
         rerender({ active: true });
+        await waitFor(() => {
+            expect(result.current).toBe(dedicated);
+        });
         unmount();
         expect(source.disconnect).toHaveBeenCalledTimes(2);
         expect(source.disconnect).toHaveBeenNthCalledWith(2, dedicated);

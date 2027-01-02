@@ -6,18 +6,21 @@ type AnalyserContextLike = {
     createAnalyser?: () => AnalyserNode;
 };
 
+type AnalyserTapState = {
+    readonly source: AnalyserNode;
+    readonly dedicated: AnalyserNode;
+};
+
 export function useSpectrumAnalyserTap(sourceAnalyser: AnalyserNode | null, active: boolean): AnalyserNode | null {
-    const [dedicatedAnalyser, setDedicatedAnalyser] = useState<AnalyserNode | null>(null);
+    const [tap, setTap] = useState<AnalyserTapState | null>(null);
 
     useEffect(() => {
         if (!active || sourceAnalyser === null) {
-            setDedicatedAnalyser(null);
             return undefined;
         }
 
         const context: AnalyserContextLike | undefined = sourceAnalyser.context;
         if (context === undefined || typeof context.createAnalyser !== 'function') {
-            setDedicatedAnalyser(null);
             return undefined;
         }
 
@@ -29,16 +32,19 @@ export function useSpectrumAnalyserTap(sourceAnalyser: AnalyserNode | null, acti
             sourceAnalyser.connect(dedicated);
         } catch (error) {
             void error;
-            setDedicatedAnalyser(null);
             return undefined;
         }
 
-        setDedicatedAnalyser(dedicated);
+        let cancelled = false;
+        queueMicrotask(() => {
+            if (!cancelled) {
+                setTap({ source: sourceAnalyser, dedicated });
+            }
+        });
 
         return () => {
-            setDedicatedAnalyser(null);
+            cancelled = true;
             try {
-                sourceAnalyser.connect(dedicated);
                 sourceAnalyser.disconnect(dedicated);
             } catch (error) {
                 void error;
@@ -46,5 +52,8 @@ export function useSpectrumAnalyserTap(sourceAnalyser: AnalyserNode | null, acti
         };
     }, [sourceAnalyser, active]);
 
-    return dedicatedAnalyser;
+    if (!active || sourceAnalyser === null || tap === null || tap.source !== sourceAnalyser) {
+        return null;
+    }
+    return tap.dedicated;
 }

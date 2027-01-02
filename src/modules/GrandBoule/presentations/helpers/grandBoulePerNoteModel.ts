@@ -413,7 +413,11 @@ export function buildPerNoteMapGeometry(input: PerNoteMapGeometryInput): PerNote
         .map((ratio) => `M${PER_NOTE_X0} ${perNotePartialY(ratio) + 0.5}H${PER_NOTE_MAP_WIDTH - 11}`)
         .join('');
     const columnBottom = input.available ? PER_NOTE_BOARD_Y : 222;
-    const { unselectedPartials, selectedPartials } = buildPartialLayers(input.asBuilt, input.current, input.selectedKey);
+    const { unselectedPartials, selectedPartials } = buildPartialLayers(
+        input.asBuilt,
+        input.current,
+        input.selectedKey
+    );
     const plainChosen = input.asBuilt[input.selectedKey - 1];
     const currentChosen = input.current[input.selectedKey - 1];
     let peak = 1e-24;
