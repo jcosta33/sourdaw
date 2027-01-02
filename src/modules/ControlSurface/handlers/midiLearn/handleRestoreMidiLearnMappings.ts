@@ -1,7 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 
 import { type MidiLearnMappingsActionSnapshot } from '../../events/controlSurfaceAppActions';
@@ -146,6 +146,23 @@ function projectMappings(state: MidiLearnState, action: MidiLearnMutationAction)
     return state.mappings.filter((mapping) => mapping.id !== action.payload.mappingId);
 }
 
+function projectPrefixState(
+    state: MidiLearnState,
+    context: Partial<Pick<HandlerValidationContext, 'actions' | 'actionIndex'>> | undefined
+): MidiLearnState {
+    if (!context?.actions || context.actionIndex === undefined || context.actionIndex <= 0) {
+        return state;
+    }
+
+    let projected = state;
+    for (const prior of context.actions.slice(0, context.actionIndex)) {
+        if (prior.type === 'removeMidiMapping') {
+            projected = { ...projected, mappings: projectMappings(projected, prior) };
+        }
+    }
+    return projected;
+}
+
 export const handleCompleteMidiLearn = createHandler<'completeMidiLearn'>({
     execute: (action) => {
         const state = midiLearnStore.value;
@@ -213,13 +230,14 @@ export const handleRemoveMidiMapping = createHandler<'removeMidiMapping'>({
         midiLearnStore.set({ ...state, mappings });
         return { status: 'written' };
     },
-    describe: (action) => {
+    describe: (action, context) => {
         const state = midiLearnStore.value;
         if (!state) {
             return { label: 'Remove MIDI mapping' };
         }
-        const before = snapshotMappings(state.mappings);
-        const after = snapshotMappings(projectMappings(state, action));
+        const beforeState = projectPrefixState(state, context);
+        const before = snapshotMappings(beforeState.mappings);
+        const after = snapshotMappings(projectMappings(beforeState, action));
         return {
             label: 'Remove MIDI mapping',
             inverseAction: {
@@ -238,9 +256,13 @@ export const handleRemoveMidiMapping = createHandler<'removeMidiMapping'>({
             },
         };
     },
-    isNoop: (action) => {
+    isNoop: (action, context) => {
         const state = midiLearnStore.value;
-        return !state || !state.mappings.some((mapping) => mapping.id === action.payload.mappingId);
+        if (!state) {
+            return true;
+        }
+        const beforeState = projectPrefixState(state, context);
+        return !beforeState.mappings.some((mapping) => mapping.id === action.payload.mappingId);
     },
     undoable: true,
 });

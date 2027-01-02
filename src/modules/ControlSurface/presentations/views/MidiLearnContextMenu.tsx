@@ -16,10 +16,13 @@ import { getPlatformCapabilities, isMacPlatform } from '#/utils/platformCapabili
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { midiLearnStore, type MidiMapping, type MidiMappingTargetType } from '../../stores/midiLearnStore';
-import { findMappingForTarget } from '../../useCases/midiLearn/findMappingForTarget';
+import { findMappingsForTarget } from '../../useCases/midiLearn/findMappingsForTarget';
 import { removeMapping } from '../../useCases/midiLearn/removeMapping';
+import { removeMappings } from '../../useCases/midiLearn/removeMappings';
 import { startMidiLearn } from '../../useCases/midiLearn/startMidiLearn';
 import { stopMidiLearn } from '../../useCases/midiLearn/stopMidiLearn';
+
+import { formatMidiMappingSummary } from './formatMidiMappingSummary';
 
 type MixerTarget = {
     targetType: Extract<MidiMappingTargetType, 'trackGain' | 'trackPan'>;
@@ -92,12 +95,19 @@ type MidiLearnMenuProps = {
     label: string;
     position: MenuPosition;
     target: MixerTarget;
-    mapping: MidiMapping | undefined;
+    mappings: readonly MidiMapping[];
     isLearning: boolean;
     onClose: () => void;
 };
 
-const MidiLearnMenu = ({ label, position, target, mapping, isLearning, onClose }: MidiLearnMenuProps): ReactElement => {
+const MidiLearnMenu = ({
+    label,
+    position,
+    target,
+    mappings,
+    isLearning,
+    onClose,
+}: MidiLearnMenuProps): ReactElement => {
     const menuRef = useRef<HTMLDivElement>(null);
     const reasonId = useId();
     useContextMenuDismiss(menuRef, onClose);
@@ -138,9 +148,17 @@ const MidiLearnMenu = ({ label, position, target, mapping, isLearning, onClose }
                     MIDI Learn
                 </DawMenuButton>
             )}
-            {mapping ? (
-                <DawMenuButton role="menuitem" onClick={() => run(() => removeMapping(mapping.id))}>
-                    Remove MIDI CC {mapping.cc} (ch {mapping.channel + 1})
+            {mappings.map((mapping) => (
+                <DawMenuButton key={mapping.id} role="menuitem" onClick={() => run(() => removeMapping(mapping.id))}>
+                    Remove {formatMidiMappingSummary([mapping])}
+                </DawMenuButton>
+            ))}
+            {mappings.length >= 2 ? (
+                <DawMenuButton
+                    role="menuitem"
+                    onClick={() => run(() => removeMappings(mappings.map((mapping) => mapping.id)))}
+                >
+                    Remove all
                 </DawMenuButton>
             ) : null}
             {reason ? <DawMenuMutedRow id={reasonId}>{reason}</DawMenuMutedRow> : null}
@@ -148,13 +166,35 @@ const MidiLearnMenu = ({ label, position, target, mapping, isLearning, onClose }
     );
 };
 
-/** The short text a mapping or a running learn shows, and the words that name it; `null` when there is neither. */
-function readMappingStatus(mapping: MidiMapping | undefined, isLearning: boolean) {
+function areMidiMappingsEqual(a: readonly MidiMapping[], b: readonly MidiMapping[]): boolean {
+    if (a.length !== b.length) {
+        return false;
+    }
+    return a.every((mapping, index) => {
+        const other = b[index];
+        return (
+            other !== undefined && mapping.id === other.id && mapping.channel === other.channel && mapping.cc === other.cc
+        );
+    });
+}
+
+/** The short text mappings or a running learn shows, and the words that name them; `null` when there is neither. */
+function readMappingStatus(mappings: readonly MidiMapping[], isLearning: boolean) {
     if (isLearning) {
         return { text: 'Listening…', spoken: 'MIDI Learn: Listening…' };
     }
-    if (mapping) {
-        return { text: `CC ${mapping.cc}`, spoken: `MIDI CC ${mapping.cc}, channel ${mapping.channel + 1}` };
+    const [first] = mappings;
+    if (mappings.length === 1 && first) {
+        return { text: `CC ${first.cc}`, spoken: `MIDI CC ${first.cc}, channel ${first.channel + 1}` };
+    }
+    if (mappings.length >= 2) {
+        const spokenList = mappings
+            .map((mapping) => `MIDI CC ${String(mapping.cc)}, channel ${String(mapping.channel + 1)}`)
+            .join('; ');
+        return {
+            text: `${String(mappings.length)} controls`,
+            spoken: `${String(mappings.length)} controls: ${spokenList}`,
+        };
     }
     return null;
 }
@@ -178,7 +218,7 @@ export const MidiLearnContextMenu = ({
     const hintId = useId();
     const statusId = useId();
     const target: MixerTarget = { targetType, trackId };
-    const mapping = useStoreSelector(midiLearnStore, () => findMappingForTarget(target));
+    const mappings = useStoreSelector(midiLearnStore, () => findMappingsForTarget(target), areMidiMappingsEqual);
     const isLearning = useStoreSelector(
         midiLearnStore,
         (state) =>
@@ -188,7 +228,7 @@ export const MidiLearnContextMenu = ({
     );
     const menu = useControlMenu();
 
-    const status = readMappingStatus(mapping, isLearning);
+    const status = readMappingStatus(mappings, isLearning);
     let describedBy = hintId;
     let mappingStatus: ReactNode = null;
     if (status) {
@@ -217,7 +257,7 @@ export const MidiLearnContextMenu = ({
                     label={label}
                     position={menu.position}
                     target={target}
-                    mapping={mapping}
+                    mappings={mappings}
                     isLearning={isLearning}
                     onClose={menu.close}
                 />

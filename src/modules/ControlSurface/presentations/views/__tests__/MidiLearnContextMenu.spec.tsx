@@ -10,6 +10,7 @@ import {
     type MidiMapping,
 } from '../../../stores/midiLearnStore';
 import { removeMapping } from '../../../useCases/midiLearn/removeMapping';
+import { removeMappings } from '../../../useCases/midiLearn/removeMappings';
 import { MidiLearnContextMenu } from '../MidiLearnContextMenu';
 
 const platform = vi.hoisted(() => ({ hasMidiInput: true, isMac: false, reason: 'No MIDI input in this browser.' }));
@@ -39,7 +40,48 @@ const gainMapping: MidiMapping = {
     maxValue: 1,
 };
 
+const cc71Mapping: MidiMapping = {
+    id: 'cc-71',
+    channel: 0,
+    cc: 71,
+    targetType: 'trackGain',
+    trackId: 'track-1',
+    minValue: 0,
+    maxValue: 1,
+};
+
+const cc72Mapping: MidiMapping = {
+    id: 'cc-72',
+    channel: 0,
+    cc: 72,
+    targetType: 'trackGain',
+    trackId: 'track-1',
+    minValue: 0,
+    maxValue: 1,
+};
+
+const cc73Mapping: MidiMapping = {
+    id: 'cc-73',
+    channel: 0,
+    cc: 73,
+    targetType: 'trackGain',
+    trackId: 'track-1',
+    minValue: 0,
+    maxValue: 1,
+};
+
+const otherTargetMapping: MidiMapping = {
+    id: 'other',
+    channel: 2,
+    cc: 90,
+    targetType: 'trackPan',
+    trackId: 'track-1',
+    minValue: -50,
+    maxValue: 50,
+};
+
 const dispatch = vi.fn((_action: unknown) => Promise.resolve());
+const dispatchBatch = vi.fn((_actions: unknown, _options?: unknown) => Promise.resolve());
 
 function setLearnState(overrides: Partial<MidiLearnState>): void {
     act(() => midiLearnStore.set({ ...defaultMidiLearnState, ...overrides }));
@@ -77,6 +119,7 @@ describe('MidiLearnContextMenu', () => {
         platform.hasMidiInput = true;
         platform.isMac = false;
         injectDependencies(removeMapping, { executeUserAppAction: dispatch });
+        injectDependencies(removeMappings, { executeUserAppActionBatch: dispatchBatch });
         setLearnState({});
     });
 
@@ -156,6 +199,7 @@ describe('MidiLearnContextMenu', () => {
 
         fireEvent.contextMenu(control());
         expect(item('MIDI Learn')).toBeEnabled();
+        expect(screen.queryByRole('menuitem', { name: 'Remove all' })).not.toBeInTheDocument();
         fireEvent.click(item('Remove MIDI CC 74 (ch 2)'));
 
         expect(dispatch).toHaveBeenCalledExactlyOnceWith({
@@ -163,6 +207,70 @@ describe('MidiLearnContextMenu', () => {
             payload: { mappingId: 'gain-map' },
         });
         expect(control()).toHaveFocus();
+    });
+
+    it('discloses every mapping on a target, removes an individual mapping by id, and offers Remove all', () => {
+        renderControl();
+        setLearnState({ mappings: [cc71Mapping, otherTargetMapping, cc72Mapping] });
+
+        expect(
+            screen.getByRole('status', { name: 'Keys volume 2 controls: MIDI CC 71, channel 1; MIDI CC 72, channel 1' })
+        ).toHaveTextContent('2 controls');
+        expect(control()).toHaveAccessibleDescription(/2 controls: MIDI CC 71, channel 1; MIDI CC 72, channel 1/);
+
+        fireEvent.contextMenu(control());
+        expect(item('Remove MIDI CC 71 (ch 1)')).toBeInTheDocument();
+        expect(item('Remove MIDI CC 72 (ch 1)')).toBeInTheDocument();
+        expect(item('Remove all')).toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: /CC 90/ })).not.toBeInTheDocument();
+
+        fireEvent.click(item('Remove MIDI CC 72 (ch 1)'));
+        expect(dispatch).toHaveBeenCalledExactlyOnceWith({
+            type: 'removeMidiMapping',
+            payload: { mappingId: 'cc-72' },
+        });
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(control()).toHaveFocus();
+
+        fireEvent.contextMenu(control());
+        fireEvent.click(item('Remove all'));
+        expect(dispatchBatch).toHaveBeenCalledExactlyOnceWith(
+            [
+                { type: 'removeMidiMapping', payload: { mappingId: 'cc-71' } },
+                { type: 'removeMidiMapping', payload: { mappingId: 'cc-72' } },
+            ],
+            { groupLabel: 'Remove MIDI mappings' }
+        );
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(control()).toHaveFocus();
+    });
+
+    it('updates the open menu immediately when mappings mutate and removes by live mapping id', () => {
+        renderControl();
+        setLearnState({ mappings: [cc71Mapping, cc72Mapping] });
+
+        fireEvent.contextMenu(control());
+        expect(item('Remove MIDI CC 71 (ch 1)')).toBeInTheDocument();
+
+        setLearnState({ mappings: [cc72Mapping, cc73Mapping] });
+        expect(screen.queryByRole('menuitem', { name: 'Remove MIDI CC 71 (ch 1)' })).not.toBeInTheDocument();
+        expect(item('Remove MIDI CC 73 (ch 1)')).toBeInTheDocument();
+
+        fireEvent.click(item('Remove MIDI CC 72 (ch 1)'));
+        expect(dispatch).toHaveBeenCalledExactlyOnceWith({
+            type: 'removeMidiMapping',
+            payload: { mappingId: 'cc-72' },
+        });
+
+        fireEvent.contextMenu(control());
+        fireEvent.click(item('Remove all'));
+        expect(dispatchBatch).toHaveBeenCalledExactlyOnceWith(
+            [
+                { type: 'removeMidiMapping', payload: { mappingId: 'cc-72' } },
+                { type: 'removeMidiMapping', payload: { mappingId: 'cc-73' } },
+            ],
+            { groupLabel: 'Remove MIDI mappings' }
+        );
     });
 
     it("shows nothing for another control's or another track's learn and mapping", () => {
@@ -213,6 +321,21 @@ describe('MidiLearnContextMenu', () => {
         expect(dispatch).toHaveBeenCalledExactlyOnceWith({
             type: 'removeMidiMapping',
             payload: { mappingId: 'gain-map' },
+        });
+    });
+
+    it('with no MIDI input and multiple mappings, still removes an individual mapping and offers Remove all', () => {
+        platform.hasMidiInput = false;
+        setLearnState({ mappings: [cc71Mapping, cc72Mapping] });
+        renderControl();
+
+        fireEvent.contextMenu(control());
+        expect(item('Remove all')).toBeInTheDocument();
+        fireEvent.click(item('Remove MIDI CC 71 (ch 1)'));
+
+        expect(dispatch).toHaveBeenCalledExactlyOnceWith({
+            type: 'removeMidiMapping',
+            payload: { mappingId: 'cc-71' },
         });
     });
 

@@ -10,10 +10,12 @@ import {
     type LearningTarget,
     type MidiLearnState,
 } from '../../stores/midiLearnStore';
-import { findMappingForTarget } from '../../useCases/midiLearn/findMappingForTarget';
+import { findMappingsForTarget } from '../../useCases/midiLearn/findMappingsForTarget';
 import { removeMapping } from '../../useCases/midiLearn/removeMapping';
 import { startMidiLearn } from '../../useCases/midiLearn/startMidiLearn';
 import { stopMidiLearn } from '../../useCases/midiLearn/stopMidiLearn';
+
+import { formatMidiMappingSummary } from './formatMidiMappingSummary';
 
 // Discriminated on `targetType` so an incomplete target cannot type-check
 // (F-11): `fermenterGlobalParam` is the only variant that needs neither
@@ -50,14 +52,16 @@ export const MidiLearnRotaryKnob = ({
     const isLearning = Boolean(
         paramId && midiLearnState.isLearning && isSameTarget(midiLearnState.learningTarget, target)
     );
-    const existingMapping = paramId ? findMappingForTarget(target) : undefined;
-    const isMapped = Boolean(existingMapping);
+    const existingMappings = paramId ? findMappingsForTarget(target) : [];
+    const [firstMapping] = existingMappings;
+    const isMapped = existingMappings.length > 0;
+    const mappingSummary = existingMappings.length > 1 ? formatMidiMappingSummary(existingMappings) : undefined;
     const capabilities = getPlatformCapabilities();
     let unavailableReason: string | undefined;
     if (paramId) {
         unavailableReason = capabilities.degradations.find((entry) => entry.feature === 'midi-input')?.message;
     }
-    const title = [props.title, unavailableReason].filter(Boolean).join(' — ') || undefined;
+    const title = [props.title, mappingSummary, unavailableReason].filter(Boolean).join(' — ') || undefined;
 
     const handleContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
         if (!paramId) {
@@ -76,8 +80,8 @@ export const MidiLearnRotaryKnob = ({
         // Alt+right-click on an already-mapped, non-learning knob removes the
         // single mapping instead of starting a new learn (F-10) — the panic
         // clear-all was previously the only way to drop one binding.
-        if (event.altKey && existingMapping) {
-            removeMapping(existingMapping.id);
+        if (event.altKey && firstMapping) {
+            removeMapping(firstMapping.id);
             return;
         }
 
