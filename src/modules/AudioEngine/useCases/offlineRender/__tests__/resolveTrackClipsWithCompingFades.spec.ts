@@ -74,11 +74,10 @@ function makeTrack(clips: Clip[]): Track {
 }
 
 function expectNoPartialKeys(clip: Partial<Record<string, unknown>>, allowed: readonly string[] = []): void {
-    for (const key of PARTIAL_FADE_ENDPOINT_KEYS) {
-        if (!allowed.includes(key)) {
-            expect(Object.hasOwn(clip, key)).toBe(false);
-        }
-    }
+    const presentDisallowed = PARTIAL_FADE_ENDPOINT_KEYS.filter(
+        (key) => !allowed.includes(key) && Object.hasOwn(clip, key)
+    );
+    expect(presentDisallowed).toEqual([]);
 }
 
 function recordGainCalls() {

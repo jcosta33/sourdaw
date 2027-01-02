@@ -357,13 +357,15 @@ function resolveSelectedTakeRegion(
         fragment.midiTakeId = take.id;
     }
     const shifted = isShiftedAudioTake(take);
-    return applyCompFragmentFades(
-        fragment,
-        sourceClip,
-        { startBeat: overlapStart, endBeat: overlapEnd },
-        { start: overlapStart > sourceClip.startBeat || shifted, end: overlapEnd < sourceClip.endBeat || shifted },
-        timeline
-    );
+    return applyCompFragmentFades(fragment, {
+        source: sourceClip,
+        span: { startBeat: overlapStart, endBeat: overlapEnd },
+        cut: {
+            start: overlapStart > sourceClip.startBeat || shifted,
+            end: overlapEnd < sourceClip.endBeat || shifted,
+        },
+        timeline,
+    });
 }
 
 function resolveEffectiveCompRegions(
@@ -430,13 +432,12 @@ function resolveOfflineBaseGapWindow(
             loopEnabled: clip.loopEnabled ?? false,
         }),
     };
-    return applyCompFragmentFades(
-        fragment,
-        clip,
-        { startBeat: window.startBeat, endBeat: window.endBeat },
-        { start: window.startBeat > clip.startBeat, end: window.endBeat < clip.endBeat },
-        timeline
-    );
+    return applyCompFragmentFades(fragment, {
+        source: clip,
+        span: { startBeat: window.startBeat, endBeat: window.endBeat },
+        cut: { start: window.startBeat > clip.startBeat, end: window.endBeat < clip.endBeat },
+        timeline,
+    });
 }
 
 function resolveBaseGapClips(

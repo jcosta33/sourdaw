@@ -139,13 +139,15 @@ function resolveSelectedTakeRegion(
         fragment.midiTakeId = take.id;
     }
     const shifted = isShiftedAudioTake(take);
-    return applyCompFragmentFades(
-        fragment,
-        sourceClip,
-        { startBeat: overlapStart, endBeat: overlapEnd },
-        { start: overlapStart > sourceClip.startBeat || shifted, end: overlapEnd < sourceClip.endBeat || shifted },
-        timeline
-    );
+    return applyCompFragmentFades(fragment, {
+        source: sourceClip,
+        span: { startBeat: overlapStart, endBeat: overlapEnd },
+        cut: {
+            start: overlapStart > sourceClip.startBeat || shifted,
+            end: overlapEnd < sourceClip.endBeat || shifted,
+        },
+        timeline,
+    });
 }
 
 type CompingWindow = { fromBeat: number; toBeat: number };

@@ -301,11 +301,14 @@ export function stripCutEdgeMicroFades<TClip extends CutEdgeStripClip>(
 /** Applies sliced source fades and strips stale cut-edge micro-fade flags for comped audio fragments. */
 export function applyCompFragmentFades<TClip extends SliceableClipFade & CutEdgeStripClip>(
     fragment: TClip,
-    source: SliceableClipFade,
-    span: { startBeat: number; endBeat: number },
-    cut: { start: boolean; end: boolean },
-    timeline: FadeSliceTimeline
+    input: {
+        source: SliceableClipFade;
+        span: { startBeat: number; endBeat: number };
+        cut: { start: boolean; end: boolean };
+        timeline: FadeSliceTimeline;
+    }
 ): TClip {
+    const { source, span, cut, timeline } = input;
     if (source.type !== 'audio') {
         return fragment;
     }

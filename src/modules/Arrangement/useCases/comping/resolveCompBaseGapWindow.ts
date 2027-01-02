@@ -58,11 +58,10 @@ export function resolveCompBaseGapWindow(
             loopEnabled: clip.loopEnabled ?? false,
         }),
     };
-    return applyCompFragmentFades(
-        fragment,
-        clip,
-        { startBeat: window.startBeat, endBeat: window.endBeat },
-        { start: window.startBeat > clip.startBeat, end: window.endBeat < clip.endBeat },
-        timeline
-    );
+    return applyCompFragmentFades(fragment, {
+        source: clip,
+        span: { startBeat: window.startBeat, endBeat: window.endBeat },
+        cut: { start: window.startBeat > clip.startBeat, end: window.endBeat < clip.endBeat },
+        timeline,
+    });
 }
