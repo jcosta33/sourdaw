@@ -142,6 +142,7 @@ impl crate::device::OutputBackend for FakeOutputBackend {
                 device_id: None,
                 device_name: None,
                 fallback_notice: None,
+                supported_sample_rates: Vec::new(),
             },
         })
     }
@@ -176,6 +177,7 @@ fn open_fake_output(
             requested_buffer_frames,
             exclusive: false,
             requested_output_device: None,
+            preferred_sample_rate: None,
         },
         &out,
     )

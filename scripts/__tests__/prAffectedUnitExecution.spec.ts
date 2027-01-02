@@ -951,7 +951,8 @@ describe('affected unit execution', () => {
     it('rejects unsafe, non-selectable, excluded and missing selected paths before any runner call', async () => {
         const { root, head } = temporaryGitRoot();
         writeSpec(root, ALPHA);
-        writeSpec(root, 'scripts/__tests__/tool.spec.ts');
+        writeSpec(root, 'electron/__tests__/tool.spec.ts');
+        writeSpec(root, 'scripts/__tests__/releaseProof.spec.ts');
         writeSpec(root, EXCLUDED);
 
         const cases: { path: string; code: string }[] = [
@@ -968,7 +969,8 @@ describe('affected unit execution', () => {
             { path: 'src/modules/Sample//__tests__/empty.spec.ts', code: 'spec-path-unsafe' },
             { path: 'src/modules/Sample/./__tests__/dot.spec.ts', code: 'spec-path-unsafe' },
             { path: '', code: 'spec-path-unsafe' },
-            { path: 'scripts/__tests__/tool.spec.ts', code: 'spec-not-selectable' },
+            { path: 'electron/__tests__/tool.spec.ts', code: 'spec-not-selectable' },
+            { path: 'scripts/__tests__/releaseProof.spec.ts', code: 'spec-not-selectable' },
             { path: EXCLUDED, code: 'spec-not-selectable' },
             { path: 'src/modules/Sample/__tests__/missing.spec.ts', code: 'spec-missing' },
         ];
@@ -1139,6 +1141,75 @@ describe('affected unit execution', () => {
         expect(calls[0]?.args).toEqual(['test:run', resolve(root, IGNORED), '--maxWorkers=2']);
         expect(result.annotations[0]).toContain(`::notice title=${AFFECTED_UNIT_EXECUTION_TITLE}::`);
     }, 60_000);
+
+    it('fails closed on hosted Linux when an isolated guard shard has no AFFECTED_UNIT_ISOLATED_CONTEXT', async () => {
+        const { root, head } = temporaryGitRoot();
+        const guardSpec = 'scripts/__tests__/resourceGuardStorage.spec.ts';
+        writeSpec(root, guardSpec);
+        writePlan(root, sealedPlan(head, 'affected', [guardSpec]));
+        const { runner, calls } = createRunner();
+        let collectorCalled = false;
+        const collector = async (): Promise<readonly string[]> => {
+            collectorCalled = true;
+            return [guardSpec];
+        };
+
+        const result = await executeAffectedUnitPlan(
+            root,
+            environmentFor(head, { GITHUB_ACTIONS: 'true', RUNNER_OS: 'Linux' }),
+            runner,
+            collector
+        );
+
+        expect(collectorCalled).toBe(false);
+        expect(calls).toHaveLength(0);
+        expect(result.exitCode).not.toBe(0);
+        expect(result.status).toBe('error');
+        expect(result.summary).toContain('- **Error:** `isolated-account-required`');
+        expect(result.annotations[0]).toContain('isolated-account-required');
+    });
+
+    it('delegates to runIsolatedUnitShard affected-specs when AFFECTED_UNIT_ISOLATED_CONTEXT is provided', async () => {
+        const { root, head } = temporaryGitRoot();
+        const guardA = 'scripts/__tests__/resourceGuard.spec.ts';
+        const guardB = 'scripts/__tests__/resourceGuardStorage.spec.ts';
+        writeSpec(root, guardA);
+        writeSpec(root, guardB);
+        writePlan(root, sealedPlan(head, 'affected', [guardA, guardB]));
+        const { runner, calls } = createRunner();
+        const isolatedContext = join(root, '.agents/guard-storage-fixtures/unit-account-123.json');
+        let collectorCalled = false;
+        const collector = async (): Promise<readonly string[]> => {
+            collectorCalled = true;
+            return [guardA, guardB];
+        };
+
+        const result = await executeAffectedUnitPlan(
+            root,
+            environmentFor(head, {
+                GITHUB_ACTIONS: 'true',
+                RUNNER_OS: 'Linux',
+                AFFECTED_UNIT_ISOLATED_CONTEXT: isolatedContext,
+            }),
+            runner,
+            collector
+        );
+
+        expect(collectorCalled).toBe(false);
+        expect(result.exitCode).toBe(0);
+        expect(result.status).toBe('success');
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.command).toBe(process.execPath);
+        expect(calls[0]?.args).toEqual([
+            resolve(root, 'scripts/runIsolatedUnitShard.ts'),
+            'affected-specs',
+            '--context',
+            isolatedContext,
+            '--specs',
+            `${guardA},${guardB}`,
+        ]);
+        expect(calls[0]?.options.cwd).toBe(root);
+    });
 
     it('rejects a selected spec that Vitest excludes from collection', async () => {
         const { root, head } = temporaryGitRoot();

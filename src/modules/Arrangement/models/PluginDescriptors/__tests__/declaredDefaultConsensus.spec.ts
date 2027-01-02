@@ -1252,6 +1252,7 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/GrandBoule/presentations/components/MidiCalibrationPanel.tsx', readable: 0 },
     { file: 'src/modules/GrandBoule/presentations/components/MorphPanel.tsx', readable: 0 },
     { file: 'src/modules/GrandBoule/presentations/components/PerNoteEditor.tsx', readable: 0 },
+    { file: 'src/modules/GrandBoule/presentations/views/GrandBouleControllerTab.tsx', readable: 0 },
     { file: 'src/modules/GrandBoule/presentations/views/GrandBoulePianoLeftColumn.tsx', readable: 0 },
     { file: 'src/modules/GrandBoule/presentations/views/GrandBoulePianoRightColumn.tsx', readable: 0 },
     { file: 'src/modules/GrandBoule/presentations/views/GrandBouleSectionPrimitives.tsx', readable: 0 },

@@ -529,7 +529,7 @@ describe('GrandBoulePanel', () => {
         expect(controls.getByRole('slider', { name: 'Curve' })).toBeVisible();
         expect(controls.getByRole('button', { name: 'Panic' })).toBeVisible();
         expect(controls.getByRole('group', { name: 'Preset' })).toHaveTextContent(/^Classic Miche$/);
-        expect(controls.queryByRole('slider', { name: 'Velocity Curve' })).not.toBeInTheDocument();
+        expect(controls.queryByRole('slider', { name: 'Velocity curve' })).not.toBeInTheDocument();
 
         const svg = controls.getByRole('img', { name: 'Ring time of all 88 keys. Click a key to hear it.' });
         vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 640, 584));
@@ -540,7 +540,7 @@ describe('GrandBoulePanel', () => {
         expect(controllerTab).toHaveFocus();
         expect(controllerTab).toHaveAttribute('aria-selected', 'true');
         expect(pianoTab).toHaveAttribute('aria-selected', 'false');
-        expect(controls.getByRole('slider', { name: 'Velocity Curve' })).toBeVisible();
+        expect(controls.getByRole('slider', { name: 'Velocity curve' })).toBeVisible();
         expect(controls.queryByRole('slider', { name: 'Sustain' })).not.toBeInTheDocument();
         expect(svg).toBeInTheDocument();
         expect(svg).not.toBeVisible();
@@ -552,7 +552,7 @@ describe('GrandBoulePanel', () => {
         expect(sustain).toBeVisible();
         expect(controls.getByRole('img', { name: 'Ring time of all 88 keys. Click a key to hear it.' })).toBe(svg);
         expect(svg).toBeVisible();
-        expect(controls.queryByRole('slider', { name: 'Velocity Curve' })).not.toBeInTheDocument();
+        expect(controls.queryByRole('slider', { name: 'Velocity curve' })).not.toBeInTheDocument();
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 

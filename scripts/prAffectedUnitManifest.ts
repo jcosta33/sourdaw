@@ -1,3 +1,4 @@
+import { isolatedShardIndices } from './prAffectedUnitShards.ts';
 import { manifestDigestMatches } from './prManifestDigest.ts';
 import { canonicalChangedRecords, normalizeDiffSummary, type ChangedRecord } from './prValidationScopeCheckout.ts';
 
@@ -127,6 +128,7 @@ export function renderAffectedUnitOutputs(manifest: AffectedUnitPlanManifest): s
         `skippedCount=${outputValue(manifest.skippedCount)}`,
         `shardCount=${manifest.shards.length}`,
         `shards=${JSON.stringify(manifest.shards.map((shard) => shard.index))}`,
+        `isolatedShards=${JSON.stringify(isolatedShardIndices(manifest.shards))}`,
         '',
     ].join('\n');
 }
