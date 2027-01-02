@@ -77,7 +77,11 @@ export const extractExternalFilePathsFromArgv = ({
         let candidatePath = arg;
         if (arg.startsWith('file://')) {
             try {
-                candidatePath = fileURLToPath(arg);
+                const parsed = new URL(arg);
+                if (parsed.hostname !== '' && parsed.hostname.toLowerCase() !== 'localhost') {
+                    continue;
+                }
+                candidatePath = fileURLToPath(parsed);
             } catch {
                 continue;
             }
@@ -191,13 +195,15 @@ export const createExternalFileOpenCoordinator = ({
             }
 
             const host = getNativeHost();
-            if (host !== undefined) {
-                try {
-                    await host.grantPath(validated.path, 'read', false);
-                } catch (error) {
-                    logWarn(`[external-file-open] Refused path grant for ${validated.path}: ${String(error)}`);
-                    return;
-                }
+            if (host === undefined) {
+                logWarn(`[external-file-open] Native host unavailable; refused ungranted path: ${validated.path}`);
+                return;
+            }
+            try {
+                await host.grantPath(validated.path, 'read', false);
+            } catch (error) {
+                logWarn(`[external-file-open] Refused path grant for ${validated.path}: ${String(error)}`);
+                return;
             }
 
             focusMainWindow?.();

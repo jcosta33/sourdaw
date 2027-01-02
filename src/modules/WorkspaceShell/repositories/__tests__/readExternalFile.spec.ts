@@ -22,5 +22,6 @@ describe('readExternalFile', () => {
         expect(file).toBeInstanceOf(File);
         expect(file.name).toBe('kick.wav');
         expect(file.size).toBe(3);
+        expect(new Uint8Array(await file.arrayBuffer())).toEqual(new Uint8Array([10, 20, 30]));
     });
 });

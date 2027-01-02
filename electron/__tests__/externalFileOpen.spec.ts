@@ -112,6 +112,7 @@ describe('externalFileOpen', () => {
                         '-v',
                         'relative.sourdaw',
                         songUri,
+                        'file://remote-host/share/song.sourdaw',
                         'notes.txt',
                         'file://%zz',
                         '--',
@@ -261,6 +262,28 @@ describe('externalFileOpen', () => {
             expect(focusMainWindow).not.toHaveBeenCalled();
             expect(dispatch).not.toHaveBeenCalled();
             expect(logWarn).toHaveBeenCalledTimes(2);
+        });
+
+        it('fails closed without focusing or dispatching when the native host is unavailable', async () => {
+            const dispatch = vi.fn();
+            const focusMainWindow = vi.fn();
+            const logWarn = vi.fn();
+            const coordinator = createExternalFileOpenCoordinator({
+                getNativeHost: () => undefined,
+                dispatch,
+                focusMainWindow,
+                isDefaultApp: false,
+                validatePath: async (rawPath) => ({ kind: 'project', path: rawPath }),
+                logWarn,
+            });
+
+            coordinator.markReady();
+            coordinator.enqueuePath('/projects/song.sourdaw');
+            await coordinator.whenIdle();
+
+            expect(focusMainWindow).not.toHaveBeenCalled();
+            expect(dispatch).not.toHaveBeenCalled();
+            expect(logWarn).toHaveBeenCalledTimes(1);
         });
     });
 

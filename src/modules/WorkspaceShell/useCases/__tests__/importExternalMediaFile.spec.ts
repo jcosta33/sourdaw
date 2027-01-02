@@ -126,4 +126,21 @@ describe('importExternalMediaFile', () => {
         expect(mocks.newProject).not.toHaveBeenCalled();
         expect(mocks.importAudioFile).not.toHaveBeenCalled();
     });
+
+    it('returns false when importing an external audio file is superseded', async () => {
+        mocks.readExternalFile.mockResolvedValueOnce(new File(['RIFF'], 'kick.wav'));
+        mocks.importAudioFile.mockResolvedValueOnce('superseded');
+
+        await expect(importExternalMediaFile('audio', '/audio/kick.wav')).resolves.toBe(false);
+    });
+
+    it('notifies, logs, and returns false when importing an external audio file throws', async () => {
+        mocks.readExternalFile.mockResolvedValueOnce(new File(['RIFF'], 'kick.wav'));
+        mocks.importAudioFile.mockRejectedValueOnce(new Error('decode crashed'));
+
+        await expect(importExternalMediaFile('audio', '/audio/kick.wav')).resolves.toBe(false);
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith('Failed to import audio file', 'error');
+        expect(mocks.loggerError).toHaveBeenCalledTimes(1);
+    });
 });

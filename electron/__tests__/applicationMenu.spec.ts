@@ -236,6 +236,7 @@ describe('createApplicationMenuTemplate', () => {
 
         expect(isNativeMenuIntent({ action: 'project:open-file' })).toBe(false);
         expect(isNativeMenuIntent({ action: 'project:open-file', filePath: '' })).toBe(false);
+        expect(isNativeMenuIntent({ action: 'project:open-file', filePath: '   ' })).toBe(false);
         expect(isNativeMenuIntent({ action: 'project:open-audio-file', filePath: 42 })).toBe(false);
         expect(isNativeMenuIntent({ action: 'project:open-midi-file' })).toBe(false);
         expect(isNativeMenuIntent({ action: 'project:new', filePath: '/projects/song.sourdaw' })).toBe(false);

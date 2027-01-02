@@ -404,7 +404,9 @@ export const useNativeApplicationMenu = (project: ProjectStoreState): void => {
                 intent.action === 'project:open-audio-file' ||
                 intent.action === 'project:open-midi-file'
             ) {
-                projectTransition.current = projectTransition.current.then(() => runMenuAction(intent));
+                projectTransition.current = projectTransition.current
+                    .catch(() => undefined)
+                    .then(() => runMenuAction(intent));
                 return;
             }
             void runMenuAction(intent);

@@ -200,7 +200,7 @@ export const isNativeMenuIntent = (value: unknown): value is NativeMenuIntent =>
     }
     const action = value.action as NativeMenuAction;
     const hasFilePath = 'filePath' in value;
-    if (hasFilePath && (typeof value.filePath !== 'string' || value.filePath.length === 0)) {
+    if (hasFilePath && (typeof value.filePath !== 'string' || value.filePath.trim().length === 0)) {
         return false;
     }
     if (isExternalOpenAction(action)) {
