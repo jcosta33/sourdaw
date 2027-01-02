@@ -390,7 +390,9 @@ describe('one gain across a stem export', () => {
         const frames = 44_100;
         const rate = 44_100;
         const makeCustomStem = (id: string, fn: (frame: number, channel: number) => number): Stem => {
-            const pcm = [0, 1].map((channel) => Float32Array.from({ length: frames }, (_, frame) => fn(frame, channel)));
+            const pcm = [0, 1].map((channel) =>
+                Float32Array.from({ length: frames }, (_, frame) => fn(frame, channel))
+            );
             return {
                 id,
                 length: frames,

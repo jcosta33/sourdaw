@@ -391,7 +391,10 @@ describe('multi-target actual output', () => {
         expect(peakDb('ceiling-1')).toBeLessThanOrEqual(-10);
         expect(peakDb('ceiling-1')).toBeGreaterThan(-11);
         expect(onLimited).toHaveBeenCalledTimes(1);
-        expect(onLimited).toHaveBeenCalledWith(expect.objectContaining({ id: 'ceiling-1', ceilingDbTp: -10 }), 'ceiling');
+        expect(onLimited).toHaveBeenCalledWith(
+            expect.objectContaining({ id: 'ceiling-1', ceilingDbTp: -10 }),
+            'ceiling'
+        );
     });
     it('feeds a target Opus pass 48 kHz PCM while its other formats keep the target rate', async () => {
         useRealOggWorkerTransport();
@@ -1035,11 +1038,7 @@ describe('loudness-normalised stem exports', () => {
                         (_, frame) => quietDecoded[frame * 2 + channel]! + loudDecoded[frame * 2 + channel]!
                     )
                 );
-                const lufs = measureIntegratedLoudness({
-                    channels: summed,
-                    length: quiet.length,
-                    sampleRate: 48_000,
-                });
+                const lufs = measureIntegratedLoudness({ channels: summed, length: quiet.length, sampleRate: 48_000 });
                 expect(lufs).toBeCloseTo(-14, 1);
             }
             for (const [format, precision] of [
@@ -1101,8 +1100,20 @@ describe('loudness-normalised stem exports', () => {
             await stemSet.dispose();
 
             const entries = unzipSync(joinBytes(sink.chunks));
-            expectReportDescribes(entries['Quiet.wav.loudness.json']!, entries['Quiet.wav']!, 'Quiet.wav', 'track-quiet', targets[0]);
-            expectReportDescribes(entries['Loud.wav.loudness.json']!, entries['Loud.wav']!, 'Loud.wav', 'track-loud', targets[0]);
+            expectReportDescribes(
+                entries['Quiet.wav.loudness.json']!,
+                entries['Quiet.wav']!,
+                'Quiet.wav',
+                'track-quiet',
+                targets[0]
+            );
+            expectReportDescribes(
+                entries['Loud.wav.loudness.json']!,
+                entries['Loud.wav']!,
+                'Loud.wav',
+                'track-loud',
+                targets[0]
+            );
 
             const wasmDecoder = await decoder();
             const quietDecoded = wasmDecoder.decode_audio_bytes(entries['Quiet.wav']!).take_samples();
@@ -1117,10 +1128,9 @@ describe('loudness-normalised stem exports', () => {
                     (_, frame) => quietDecoded[frame * 2 + channel]! + loudDecoded[frame * 2 + channel]!
                 )
             );
-            expect(measureIntegratedLoudness({ channels: summed, length: quiet.length, sampleRate: 48_000 })).toBeCloseTo(
-                -14,
-                1
-            );
+            expect(
+                measureIntegratedLoudness({ channels: summed, length: quiet.length, sampleRate: 48_000 })
+            ).toBeCloseTo(-14, 1);
             expect(output.reportedFiles()).toBe(2);
         } finally {
             storage.restore();

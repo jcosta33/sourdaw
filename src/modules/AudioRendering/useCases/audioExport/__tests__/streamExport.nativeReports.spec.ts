@@ -189,7 +189,13 @@ describe('reported WAV stems on the native adapter', () => {
                         (_, frame) => amplitude * Math.sin((2 * Math.PI * hz * frame) / 48_000 + channel * 0.37)
                     )
                 );
-                return { length: frames, numberOfChannels: 2, sampleRate: 48_000, pcm, getChannelData: (c: number) => pcm[c]! };
+                return {
+                    length: frames,
+                    numberOfChannels: 2,
+                    sampleRate: 48_000,
+                    pcm,
+                    getChannelData: (c: number) => pcm[c]!,
+                };
             };
             const quiet = makeStem(431, 0.02);
             const loud = makeStem(733, 0.1);
@@ -220,9 +226,7 @@ describe('reported WAV stems on the native adapter', () => {
             await output.commit(() => {});
             await stemSet.dispose();
 
-            expect(openNative).toHaveBeenCalledExactlyOnceWith(
-                expect.objectContaining({ directoryPath: '/picked' })
-            );
+            expect(openNative).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ directoryPath: '/picked' }));
             expect(batch.commit).toHaveBeenCalledOnce();
 
             const url = pathToFileURL(resolve('public/wasm/daw-wasm-decoder/daw_wasm_decoder.js'));

@@ -316,9 +316,21 @@ describe('createStemSet', () => {
 
         const norm14 = set.normalizationFor(targets[0]!);
         const norm23 = set.normalizationFor(targets[1]!);
-        const expected14 = await prepareDeliveryTarget({ source: mixSource, target: targets[0]!, checkCancelled: () => {} });
-        const expected23 = await prepareDeliveryTarget({ source: mixSource, target: targets[1]!, checkCancelled: () => {} });
-        const quietOwn14 = await prepareDeliveryTarget({ source: quietStem, target: targets[0]!, checkCancelled: () => {} });
+        const expected14 = await prepareDeliveryTarget({
+            source: mixSource,
+            target: targets[0]!,
+            checkCancelled: () => {},
+        });
+        const expected23 = await prepareDeliveryTarget({
+            source: mixSource,
+            target: targets[1]!,
+            checkCancelled: () => {},
+        });
+        const quietOwn14 = await prepareDeliveryTarget({
+            source: quietStem,
+            target: targets[0]!,
+            checkCancelled: () => {},
+        });
 
         expect(norm14).toBeDefined();
         expect(norm23).toBeDefined();

@@ -65,7 +65,7 @@ async function measureStemLayouts(input: {
     let unnormalizedSetPeak = input.unnormalizedSetPeak;
     const peakByLayout = new Map<string, number>();
 
-    const measureLayoutPeak = async (delivery: LaidOutDelivery, sampleRate: number): Promise<number> => {
+    async function measureLayoutPeak(delivery: LaidOutDelivery, sampleRate: number): Promise<number> {
         const layout = `${sampleRate}:${delivery.channels}`;
         const cached = peakByLayout.get(layout);
         if (cached !== undefined) {
@@ -79,7 +79,7 @@ async function measureStemLayouts(input: {
         const peak = (prepared.samplePeak ?? 0) * (prepared.gain ?? 1);
         peakByLayout.set(layout, peak);
         return peak;
-    };
+    }
 
     for (const delivery of laidOut) {
         if (delivery.normalization === 'off') {
